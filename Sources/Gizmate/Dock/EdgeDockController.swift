@@ -37,6 +37,10 @@ final class EdgeDockPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool { true }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        EditKeyEquivalent.perform(event, in: self) || super.performKeyEquivalent(with: event)
+    }
 }
 
 /// One dock, on one edge.

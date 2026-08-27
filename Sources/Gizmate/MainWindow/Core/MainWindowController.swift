@@ -8,33 +8,7 @@ final class MainWindow: NSWindow {
     // Transparent-titlebar windows swallow Cmd+A/C/V/X before SwiftUI TextFields
     // see them. Re-dispatch to the first responder, mirroring SnippetsWindow.
     override func sendEvent(_ event: NSEvent) {
-        guard event.type == .keyDown else {
-            super.sendEvent(event)
-            return
-        }
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        guard flags == .command,
-              let key = event.charactersIgnoringModifiers?.lowercased()
-        else {
-            super.sendEvent(event)
-            return
-        }
-        let selector: Selector?
-        switch key {
-        case "a": selector = #selector(NSText.selectAll(_:))
-        case "c": selector = #selector(NSText.copy(_:))
-        case "v": selector = #selector(NSText.paste(_:))
-        case "x": selector = #selector(NSText.cut(_:))
-        default: selector = nil
-        }
-        guard let selector else {
-            super.sendEvent(event)
-            return
-        }
-        if let responder = firstResponder, responder.responds(to: selector) {
-            responder.perform(selector, with: self)
-            return
-        }
+        if EditKeyEquivalent.perform(event, in: self) { return }
         super.sendEvent(event)
     }
 }

@@ -129,43 +129,7 @@ final class SnippetsStore: ObservableObject {
 @MainActor
 private final class SnippetsWindow: NSWindow {
     override func sendEvent(_ event: NSEvent) {
-        guard event.type == .keyDown else {
-            super.sendEvent(event)
-            return
-        }
-
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        guard flags == .command,
-              let key = event.charactersIgnoringModifiers?.lowercased()
-        else {
-            super.sendEvent(event)
-            return
-        }
-
-        let selector: Selector?
-        switch key {
-        case "a":
-            selector = #selector(NSText.selectAll(_:))
-        case "c":
-            selector = #selector(NSText.copy(_:))
-        case "v":
-            selector = #selector(NSText.paste(_:))
-        case "x":
-            selector = #selector(NSText.cut(_:))
-        default:
-            selector = nil
-        }
-
-        guard let selector else {
-            super.sendEvent(event)
-            return
-        }
-
-        if let responder = firstResponder, responder.responds(to: selector) {
-            responder.perform(selector, with: self)
-            return
-        }
-
+        if EditKeyEquivalent.perform(event, in: self) { return }
         super.sendEvent(event)
     }
 }
@@ -432,37 +396,7 @@ final class SnippetsWindowController: NSWindowController, NSWindowDelegate {
 @MainActor
 private final class ShortcutTextField: NSTextField {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        guard flags == .command,
-              let key = event.charactersIgnoringModifiers?.lowercased()
-        else {
-            return super.performKeyEquivalent(with: event)
-        }
-
-        let selector: Selector?
-        switch key {
-        case "a":
-            selector = #selector(NSText.selectAll(_:))
-        case "c":
-            selector = #selector(NSText.copy(_:))
-        case "v":
-            selector = #selector(NSText.paste(_:))
-        case "x":
-            selector = #selector(NSText.cut(_:))
-        default:
-            selector = nil
-        }
-
-        guard let selector else {
-            return super.performKeyEquivalent(with: event)
-        }
-
-        if let editor = currentEditor(), editor.responds(to: selector) {
-            editor.perform(selector, with: self)
-            return true
-        }
-
-        return NSApp.sendAction(selector, to: nil, from: self)
+        EditKeyEquivalent.perform(event, in: window) || super.performKeyEquivalent(with: event)
     }
 }
 
