@@ -45,6 +45,11 @@ struct SurfaceView: View {
     /// that cost. Empty for every gizmo surface, which has no selection.
     var selectedIDs: Set<String> = []
 
+    /// What the content keeps clear of the overlay scroller, trailing and
+    /// bottom. Named because the grid has to be told its width net of it
+    /// (see `body`) and `FolderHubView.preferredTopHeight` has to add it back.
+    static let scrollerGutter: CGFloat = 4
+
     var body: some View {
         // `GeometryReader` here, not inside `OverlayScrollHost`: its document
         // view leaves height deliberately unbounded so the `NSScrollView` has
@@ -71,7 +76,13 @@ struct SurfaceView: View {
                         SurfaceApprovalPrompt(approve: approve)
                     }
                     SurfaceTreeView(
-                        node: layout, rows: rows, availableWidth: geo.size.width,
+                        node: layout, rows: rows,
+                        // Net of the gutter padded on below. A grid lays its
+                        // columns out to exactly the width it is told, so
+                        // told the full width it came out that gutter wider
+                        // than its host, and the scroll view obliged by
+                        // letting the whole shelf slide sideways by it.
+                        availableWidth: geo.size.width - Self.scrollerGutter,
                         selectedIDs: selectedIDs
                     )
                     if let stale {
@@ -83,8 +94,8 @@ struct SurfaceView: View {
                 }
                 // Clear of the overlay scroller, which floats over the content —
                 // the same trailing/bottom pad `DockNotesView` uses.
-                .padding(.trailing, 4)
-                .padding(.bottom, 4)
+                .padding(.trailing, Self.scrollerGutter)
+                .padding(.bottom, Self.scrollerGutter)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -169,22 +180,12 @@ private struct SurfaceGrid: View {
     let availableWidth: CGFloat
     var selectedIDs: Set<String> = []
 
-    private static let spacing: CGFloat = 8
-
-    /// Same formula `GridItem(.adaptive(minimum:))` uses: as many columns of
-    /// at least `minimumWidth` as fit, never fewer than one. Falls back to a
-    /// single column rather than dividing by a width that isn't known yet —
-    /// `GeometryReader` reports a real size from its first frame here (see
-    /// `SurfaceView`), but a defensive floor is cheaper than a crash if that
-    /// ever stops being true.
     private var columns: Int {
-        guard availableWidth > 0 else { return 1 }
-        return max(1, Int((availableWidth + Self.spacing) / (minimumWidth + Self.spacing)))
+        SurfaceGridMetrics.columns(available: availableWidth, minimum: minimumWidth)
     }
 
     private var columnWidth: CGFloat {
-        guard availableWidth > 0 else { return minimumWidth }
-        return max((availableWidth - CGFloat(columns - 1) * Self.spacing) / CGFloat(columns), 0)
+        SurfaceGridMetrics.columnWidth(available: availableWidth, minimum: minimumWidth)
     }
 
     /// A trailing row shorter than `columns` stays left-aligned rather than
@@ -196,9 +197,9 @@ private struct SurfaceGrid: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Self.spacing) {
+        VStack(alignment: .leading, spacing: SurfaceGridMetrics.spacing) {
             ForEach(Array(chunkedRows.enumerated()), id: \.offset) { _, rowChunk in
-                HStack(alignment: .top, spacing: Self.spacing) {
+                HStack(alignment: .top, spacing: SurfaceGridMetrics.spacing) {
                     ForEach(rowChunk, id: \.id) { row in
                         // Square: the height a cell gets is the width it was
                         // already given. Every card in the grid is then the
@@ -213,6 +214,30 @@ private struct SurfaceGrid: View {
                 }
             }
         }
+    }
+}
+
+/// The column arithmetic `SurfaceGrid` lays out by, on its own so a host can
+/// do the same sum before the grid exists: `FolderHubView.preferredTopHeight`
+/// sizes its dock to exactly two rows of the cells this will produce.
+enum SurfaceGridMetrics {
+    static let spacing: CGFloat = 8
+
+    /// Same formula `GridItem(.adaptive(minimum:))` uses: as many columns of
+    /// at least `minimum` as fit, never fewer than one. Falls back to a
+    /// single column rather than dividing by a width that isn't known yet —
+    /// `GeometryReader` reports a real size from its first frame (see
+    /// `SurfaceView`), but a defensive floor is cheaper than a crash if that
+    /// ever stops being true.
+    static func columns(available: CGFloat, minimum: CGFloat) -> Int {
+        guard available > 0 else { return 1 }
+        return max(1, Int((available + spacing) / (minimum + spacing)))
+    }
+
+    static func columnWidth(available: CGFloat, minimum: CGFloat) -> CGFloat {
+        guard available > 0 else { return minimum }
+        let count = CGFloat(columns(available: available, minimum: minimum))
+        return max((available - (count - 1) * spacing) / count, 0)
     }
 }
 

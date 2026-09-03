@@ -42,9 +42,10 @@ struct SurfaceSelection: Equatable {
     /// plain click means is the host's to decide, since the host owns both the
     /// selection and the order the rows are in.
     var click: (SurfaceRow, Bool) -> Void
-    /// Told when the card's menu moved files to the Trash, so the host can drop
-    /// them from what it is showing. `nil` means it worked.
-    var onTrashed: ((Error?) -> Void)?
+    /// Told when the card's menu moved something on disk — to the Trash, or to
+    /// a new name — so the host can stop showing what is gone. `nil` means it
+    /// worked.
+    var onFilesChanged: ((Error?) -> Void)?
     /// The files a drag starting on this row should carry, in the order shown.
     /// Empty means no drag at all — a row with nothing to hand over must not
     /// start a session that hands over nothing.
@@ -67,6 +68,11 @@ struct SurfaceCardMouse: NSViewRepresentable {
     let row: SurfaceRow
     let selection: SurfaceSelection
     let activate: ((SurfaceRow) -> Void)?
+    /// The pointer arrived on, or left, this card. Reported from here rather
+    /// than read with `.onHover` on the card underneath: this view covers the
+    /// card, and SwiftUI does not deliver hover to content under an AppKit
+    /// view, so a `.onHover` there never fired — measured, not assumed.
+    let onHover: (Bool) -> Void
 
     func makeNSView(context: Context) -> SurfaceCardMouseView {
         let view = SurfaceCardMouseView()
@@ -87,7 +93,8 @@ struct SurfaceCardMouse: NSViewRepresentable {
         view.onClick = { command in selection.click(row, command) }
         view.onActivate = { activate?(row) }
         view.urls = { selection.dragURLs(row) }
-        view.onTrashed = selection.onTrashed
+        view.onFilesChanged = selection.onFilesChanged
+        view.onHover = onHover
     }
 }
 
@@ -103,7 +110,9 @@ final class SurfaceCardMouseView: NSView, NSDraggingSource {
     var onClick: (Bool) -> Void = { _ in }
     var onActivate: () -> Void = {}
     var urls: () -> [URL] = { [] }
-    var onTrashed: ((Error?) -> Void)?
+    var onFilesChanged: ((Error?) -> Void)?
+    var onHover: (Bool) -> Void = { _ in }
+    private var hoverTracking: NSTrackingArea?
 
     /// The press a drag would start from, cleared once one has or the button
     /// came back up. Held rather than re-read because `beginDraggingSession`
@@ -128,12 +137,31 @@ final class SurfaceCardMouseView: NSView, NSDraggingSource {
     /// card from another app is spent activating Gizmate instead.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    /// `.activeAlways` for the reason `CursorTrackingView` gives: a dock is
+    /// hovered while some other app is the active one, and a tracking area
+    /// for the active app only would go quiet exactly there.
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTracking { removeTrackingArea(hoverTracking) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.activeAlways, .mouseEnteredAndExited],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverTracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { onHover(true) }
+    override func mouseExited(with event: NSEvent) { onHover(false) }
+
     /// Right-click. `urls()` applies Finder's own rule on the way — a card
     /// outside the selection becomes the selection — so the menu is always
     /// about what the user is looking at, never about a selection they left
     /// behind in another folder.
     override func menu(for event: NSEvent) -> NSMenu? {
-        let target = FileActionMenu(urls: urls(), onTrashed: onTrashed)
+        let target = FileActionMenu(urls: urls(), onFilesChanged: onFilesChanged)
         menuTarget = target
         return target.makeMenu()
     }

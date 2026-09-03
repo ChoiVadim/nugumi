@@ -102,6 +102,34 @@ final class FolderHubStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testLastShownSurvivesReloadAndFallsBackWhenRemoved() throws {
+        let (defaults, cleanup) = store()
+        defer { cleanup() }
+        let first = try makeTempDir()
+        let second = try makeTempDir()
+        defer {
+            try? FileManager.default.removeItem(at: first)
+            try? FileManager.default.removeItem(at: second)
+        }
+        defaults.set([first.path, second.path], forKey: FolderHubStore.defaultsKey)
+
+        let sut = FolderHubStore(defaults: defaults)
+        XCTAssertEqual(sut.lastShown?.path, first.path, "never shown anything: the first folder")
+
+        sut.lastShown = second
+        XCTAssertEqual(
+            FolderHubStore(defaults: defaults).lastShown?.path, second.path,
+            "the next open lands on the chip the last one ended on"
+        )
+
+        sut.remove(second)
+        XCTAssertEqual(
+            sut.lastShown?.path, first.path,
+            "a removed folder is not something the hub can reopen on"
+        )
+    }
+
+    @MainActor
     func testLoadDropsAPathThatNoLongerExists() {
         let (defaults, cleanup) = store()
         defer { cleanup() }

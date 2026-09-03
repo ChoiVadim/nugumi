@@ -522,7 +522,7 @@ share of users regardless of what looks right.
   `EdgeDockController.topContentInset` rather than to any one view: every top
   resident pays the same toll, and a hub that padded itself would leave the
   next one to rediscover the notch. The inset is added to the panel's height
-  as well as to its content, so a top dock still gets its full 300pt.
+  as well as to its content, so a top dock still gets its full height.
 - **Never auto-close over a text field.** While the panel holds key focus in an
   `NSTextView`, the pointer is parked elsewhere by definition, and closing throws
   away what was typed.
@@ -768,6 +768,67 @@ share of users regardless of what looks right.
   selection rather than falling back to whatever the pointer is over: a
   destructive key acting on something you did not choose is the one miss the
   Trash does not excuse.
+- **A hub reopens on the chip it was left on.** Every reveal builds a fresh
+  `FolderHubView`, so which chip is selected cannot live in the view: it reset
+  to the first folder on every hover, and a person who keeps three folders on
+  the shelf switched to the same one every time. `FolderHubStore.lastShown`
+  remembers it in defaults, written by the one switch that lands on a chip
+  (`show(_:asRoot: true)`, which adding a folder now also goes through) and
+  read back through `folders`, so a folder removed since falls through to the
+  first one with nothing to clear. Where inside that folder the last visit
+  wandered is deliberately not kept: a hub reopens at the top of its folder.
+- **Every hosting view in a non-key panel takes the first click.** A dock is
+  a `.nonactivatingPanel` that opens on hover, so its window is not key when
+  the first click lands, and AppKit asks the view under it whether it wants
+  that click or whether it is only there to make the window key. A plain
+  `NSHostingView` says no. The cards were fine, because `SurfaceCardMouseView`
+  answers yes, and that is exactly why the bug hid: the first press on a
+  folder chip was spent on the window and the second one switched, while
+  the file right under the chips clicked on the first. `FirstMouseHostingView`
+  is the hosting view for every dock resident, the tab rail, and
+  `OverlayScrollHost`'s inner host; a new SwiftUI surface in any
+  non-activating panel uses it, not `NSHostingView`.
+- **A grid is told its width net of the scroller gutter.** `SurfaceView` pads
+  its content 4pt trailing to keep clear of the overlay scroller, and the grid
+  lays its columns out to exactly the width it is told. Told the full width,
+  it came out 4pt wider than its host, and the scroll view obliged by letting
+  the whole shelf slide sideways by 4pt. The width handed down is the measured
+  width less `SurfaceView.scrollerGutter`, and that one constant is also the
+  padding, so the two cannot drift apart again.
+- **A top dock is as tall as the hub asks, and the hub asks for two rows.** A
+  card is a square as wide as its column, so the height two rows need moves
+  with the width, and the one constant the dock used for every resident left
+  the second row a couple of points short, which scrolled. `DockItem.
+preferredTopHeight` lets a resident answer at the width its content will get;
+  `EdgeDockController` then puts back around that answer everything `install`
+  takes off the panel: the margins, the drag handle's gutter when pinned, the
+  tab rail when the edge holds more than one resident. Only the hub answers,
+  and only a top dock asks: a side dock runs as tall as the screen allows,
+  and two rows on a 580pt edge would be a shelf with its bottom half missing.
+  The sum lives in `FolderHubView.preferredTopHeight` and reads its parts from
+  where they are defined (`SurfaceGridMetrics`, `ResetDiscButton.diameter`,
+  `SurfaceView.scrollerGutter`) rather than restating them.
+- **Renaming is an alert, one file at a time.** Not a field inside the card:
+  the card sits in a panel that closes when the pointer leaves and is not key
+  until clicked, and a text field under both of those loses what was typed.
+  `FileActionMenu` offers Rename… for a single file only, as Finder's own
+  menu does, activates the app for the duration (an alert in an inactive app
+  takes no typing) and hands focus back after through `SelfActivationGuard`.
+  The stem starts selected, the extension does not: the extension is the part
+  people change by accident. A slash is refused, because a name with one is a
+  path and "rename" would become a move.
+- **A movie plays where its still was, while the pointer rests on it.** A
+  still frame says what a video is of, not what happens in it. After a beat
+  (250ms, cancelled the moment the pointer leaves, since it crosses the whole
+  first row on its way into the panel) the card's `FileThumbnail` overlays a
+  muted `AVPlayerLooper` on the still, in the still's own frame, so nothing
+  reflows. Hover is the card's to know, not the thumbnail's:
+  `SurfaceCardMouseView` covers a selectable card and SwiftUI delivers no
+  `.onHover` to content under an AppKit view, measured with the pointer parked
+  on a video for two seconds and the frame not changing. The overlay reports
+  entered and exited itself, with an `.activeAlways` tracking area for the
+  reason `CursorTrackingView` has one, and `SurfaceCard` holds the answer for
+  whichever of its two mouse owners is installed.
 - **One tool never configures itself in the main window.** The folder hub's
   folder list once lived two places at once: `FolderHubView`'s own chips, for
   use once it's docked, and a second, independent view onto the same

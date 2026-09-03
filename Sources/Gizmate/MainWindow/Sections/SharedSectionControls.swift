@@ -121,12 +121,16 @@ struct ResetDiscButton: View {
     let action: () -> Void
     @State private var hovering = false
 
+    /// The disc's size, and so the height of any header it stands in — which
+    /// is why `FolderHubView.preferredTopHeight` reads it from here.
+    static let diameter: CGFloat = 30
+
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(hovering ? FlowTheme.ink : FlowTheme.inkSecondary)
-                .frame(width: 30, height: 30)
+                .frame(width: Self.diameter, height: Self.diameter)
                 // Bare at rest. A disc painted whether or not the pointer is
                 // near it is a permanent grey circle competing with the
                 // content it sits beside; the glyph alone already says what it

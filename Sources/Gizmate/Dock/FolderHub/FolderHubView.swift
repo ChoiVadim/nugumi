@@ -68,9 +68,36 @@ struct FolderHubView: View {
             // action is bound to a row, not to the hub's own position in a
             // tree. `activate` below does both, on double-click.
         )),
-        minimumWidth: 96,
+        minimumWidth: cellMinimumWidth,
         empty: "Nothing here yet."
     )
+
+    /// A cell is never narrower than this; the grid fits as many columns of at
+    /// least it as the panel is wide. Named because `preferredTopHeight` has
+    /// to do the same sum the grid will.
+    private static let cellMinimumWidth = 96
+    /// Between the chip row and the grid.
+    private static let headerSpacing: CGFloat = 10
+
+    /// What a top dock should give the hub: exactly two rows of cards at
+    /// `width`, under the chip row.
+    ///
+    /// Worked out rather than chosen, because a card is a square as wide as
+    /// its column, so the height two rows need moves with the width. The one
+    /// constant the dock used for every resident left the second row a few
+    /// points short, and a shelf whose last row has to be scrolled into view
+    /// is a shelf that looks broken. Two rows, not three: a shelf is for what
+    /// you just got, and a taller notch is a taller thing hanging over
+    /// whatever you were reading. The chip row is as tall as its `+` disc,
+    /// the tallest thing in it.
+    static func preferredTopHeight(forWidth width: CGFloat) -> CGFloat {
+        let cell = SurfaceGridMetrics.columnWidth(
+            available: width - SurfaceView.scrollerGutter,
+            minimum: CGFloat(cellMinimumWidth)
+        )
+        return ResetDiscButton.diameter + headerSpacing
+            + 2 * cell + SurfaceGridMetrics.spacing + SurfaceView.scrollerGutter
+    }
 
     /// Rounded, not a capsule: fully round ends read as a tag — something the
     /// content is labelled with — and these are buttons you press. Continuous
@@ -84,17 +111,21 @@ struct FolderHubView: View {
     /// frame before the real contents land.
     init(store: FolderHubStore) {
         self.store = store
-        let initial = store.folders.first
+        // The chip the last visit ended on, which is the store's to remember:
+        // every open builds a fresh view (`EdgeDockController.expandedView`
+        // calls `makeView()` each time it expands), so state kept here would
+        // reset to the first folder on every hover.
+        let initial = store.lastShown
         _selected = State(initialValue: initial)
-        // Every open builds a fresh view (`EdgeDockController.expandedView`
-        // calls `makeView()` each time it expands), so a hub always opens at
-        // the chip's own folder rather than wherever the last visit wandered.
+        // The chip's own folder, though, not wherever inside it the last visit
+        // wandered: a hub reopens at the top of the folder, not three levels
+        // down in it.
         _current = State(initialValue: initial)
         _rows = State(initialValue: initial.map { FolderHubRows.rows(in: $0, limit: FolderHubRows.defaultLimit) } ?? [])
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Self.headerSpacing) {
             header
             if let problem {
                 Text(problem)
@@ -124,7 +155,7 @@ struct FolderHubView: View {
                             selectedFiles = [row.id]
                         }
                     },
-                    onTrashed: { error in
+                    onFilesChanged: { error in
                         problem = error?.localizedDescription
                         refresh(in: current)
                     },
@@ -424,8 +455,10 @@ struct FolderHubView: View {
         store.add(picked)
         // Read back from the store rather than trust `picked` directly: `add`
         // is what decides the canonical form a folder is compared by, and
-        // matching it here is what keeps the new chip lit as selected.
-        selected = store.folders.first { $0.path == picked.path } ?? picked
+        // matching it here is what keeps the new chip lit as selected. Through
+        // `show`, like every other switch: setting `selected` alone lit the
+        // new chip over a grid still listing the old folder.
+        show(store.folders.first { $0.path == picked.path } ?? picked, asRoot: true)
     }
 
     /// Double-click: a file opens in whatever owns it, a folder is browsed in
@@ -457,7 +490,10 @@ struct FolderHubView: View {
     /// never inside wherever the previous chip was browsed to. Walking into a
     /// subfolder moves `current` alone, which is what keeps the crumb trail.
     private func show(_ folder: URL, asRoot: Bool) {
-        if asRoot { selected = folder }
+        if asRoot {
+            selected = folder
+            store.lastShown = folder
+        }
         guard current?.path != folder.path else {
             // Already here. `current` would not change, so nothing downstream
             // would fire — re-read in place rather than clearing a grid that

@@ -16,6 +16,14 @@ struct DockItem {
     /// wear bundled Phosphor art, and inventing SF Symbol stand-ins for them
     /// would put a different glyph in the dock than on the ring button.
     let icon: RingIconKind
+    /// How tall a top dock should be for this resident, asked at the width its
+    /// content will get; `nil` takes the dock's default. Only the folder hub
+    /// answers: its cards are squares as wide as their column, so "show two
+    /// rows" is a height nobody but the hub can work out, and only once the
+    /// width is known. A side dock never asks — it runs as tall as the screen
+    /// allows, and two rows of cards on a 580pt edge would be a shelf with
+    /// its bottom half missing.
+    var preferredTopHeight: ((_ contentWidth: CGFloat) -> CGFloat)? = nil
     let makeView: () -> NSView
 }
 
@@ -102,7 +110,8 @@ enum DockCatalog {
         DockItem(
             id: ToolRef.folderHub.storageID,
             title: "Folder hub",
-            icon: .symbol("folder")
+            icon: .symbol("folder"),
+            preferredTopHeight: FolderHubView.preferredTopHeight(forWidth:)
         ) { [weak host] in
             guard let host else { return NSView() }
             return hosted(AnyView(FolderHubView(store: host.folderHub)))
@@ -172,7 +181,7 @@ enum DockCatalog {
     }
 
     private static func hosted(_ view: AnyView) -> NSView {
-        let hosting = NSHostingView(rootView: view)
+        let hosting = FirstMouseHostingView(rootView: view)
         hosting.translatesAutoresizingMaskIntoConstraints = false
         return hosting
     }

@@ -449,13 +449,24 @@ final class EdgeDockController {
                 view: expandedView(items: items, active: item),
                 showsDragHandle: isPinned(item.id)
             )
+            let width: CGFloat = edge == .top ? 620 : 380
+            // Same 580-with-screen-clamp as presentResult above.
+            var height: CGFloat = edge == .top ? 300 : 580
+            if edge == .top, let preferred = item.preferredTopHeight {
+                // The resident is asked at the width its content will get, and
+                // everything `install` and `margined` take off the panel around
+                // it is put back around its answer: the margins, the drag
+                // handle's gutter when pinned, and the tab rail when this edge
+                // holds more than one resident.
+                let insets = DockGeometry.contentInsets(for: edge)
+                let margins = 2 * DockGeometry.contentMargin
+                height = preferred(width - insets.left - insets.right - margins) + margins
+                    + (isPinned(item.id) ? DockDragHandle.width : 0)
+                    + (items.count > 1 ? DockGeometry.stripMaxBreadth : 0)
+            }
             // The notch's height is added to the panel rather than taken out
-            // of it, so a top dock still gets its full 300pt of content.
-            let size = NSSize(
-                width: edge == .top ? 620 : 380,
-                // Same 580-with-screen-clamp as presentResult above.
-                height: (edge == .top ? 300 : 580) + topContentInset
-            )
+            // of it, so a top dock still gets its full height of content.
+            let size = NSSize(width: width, height: height + topContentInset)
             // Only a panel already expanded morphs into the next one — that is
             // one object resizing, and it keeps the tab you clicked on screen
             // throughout. Coming from the strip is not that: a 40pt tab
@@ -572,7 +583,7 @@ final class EdgeDockController {
     }
 
     private func hostingView(_ view: some View) -> NSView {
-        let host = NSHostingView(rootView: view)
+        let host = FirstMouseHostingView(rootView: view)
         host.translatesAutoresizingMaskIntoConstraints = false
         return host
     }

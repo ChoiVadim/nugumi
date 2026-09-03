@@ -14,8 +14,21 @@ final class FolderHubStore: ObservableObject {
     @Published private(set) var folders: [URL]
 
     static let defaultsKey = "com.gizmate.app.folderHub.v1"
+    static let lastShownKey = "com.gizmate.app.folderHub.lastShown.v1"
 
     private let defaults: UserDefaults
+
+    /// The chip the hub last showed, so the next open lands where the last one
+    /// left off rather than on the first folder every time. Resolved through
+    /// `folders` on every read: a folder removed since it was shown falls
+    /// through to the first one, and nothing has to remember to clear the key.
+    var lastShown: URL? {
+        get {
+            let path = defaults.string(forKey: Self.lastShownKey)
+            return folders.first { $0.path == path } ?? folders.first
+        }
+        set { defaults.set(newValue?.path, forKey: Self.lastShownKey) }
+    }
 
     /// Injectable so tests run against a scratch suite rather than the user's
     /// real folder list — the pattern `DockStore` already uses.

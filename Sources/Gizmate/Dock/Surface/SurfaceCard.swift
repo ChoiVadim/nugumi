@@ -27,6 +27,13 @@ struct SurfaceCard: View {
     /// Always false for a gizmo surface, which has no selection.
     var isSelected: Bool = false
 
+    /// Whether the pointer is on this card, kept by the card because the two
+    /// things that can know are both below it: a `.onHover` on its own body
+    /// when SwiftUI owns the mouse, the AppKit overlay when a host installed
+    /// one. What it feeds is the preview: a movie plays while its card is
+    /// pointed at.
+    @State private var hovered = false
+
     private var resolvedTitle: String { SurfaceBinding.resolve(card.title, in: row) }
 
     /// `nil` both when the layout never asked for a subtitle and when the key
@@ -92,7 +99,9 @@ struct SurfaceCard: View {
                 .strokeBorder(FlowTheme.ink.opacity(isSelected ? 0.75 : 0), lineWidth: 1.5)
         )
         .contentShape(Rectangle())
-        .modifier(SurfaceCardInteractionModifier(drag: card.drag, tap: card.tap, row: row))
+        .modifier(SurfaceCardInteractionModifier(
+            drag: card.drag, tap: card.tap, row: row, hovered: $hovered
+        ))
     }
 
     private var fill: Color {
@@ -243,7 +252,7 @@ struct SurfaceCard: View {
                     // Everything the fixed-height cell has left after the
                     // label, so a wider column buys a bigger preview with no
                     // second constant to keep in step with the first.
-                    FileThumbnail(path: path)
+                    FileThumbnail(path: path, hovered: hovered)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -341,17 +350,24 @@ private struct SurfaceCardInteractionModifier: ViewModifier {
     let drag: ToolAgentLayoutDragV1?
     let tap: ToolAgentLayoutTapV1?
     let row: SurfaceRow
+    /// Written by whichever of the two branches owns the mouse — see
+    /// `SurfaceCardMouse.onHover` for why the overlay has to report it.
+    let hovered: Binding<Bool>
     @Environment(\.surfaceSelection) private var selection
     @Environment(\.surfaceActivate) private var activate
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if let selection {
-            content.overlay(SurfaceCardMouse(row: row, selection: selection, activate: activate))
+            content.overlay(SurfaceCardMouse(
+                row: row, selection: selection, activate: activate,
+                onHover: { hovered.wrappedValue = $0 }
+            ))
         } else {
             content
                 .modifier(SurfaceCardDragModifier(drag: drag, row: row))
                 .modifier(SurfaceCardTapModifier(tap: tap, row: row))
+                .onHover { hovered.wrappedValue = $0 }
         }
     }
 }

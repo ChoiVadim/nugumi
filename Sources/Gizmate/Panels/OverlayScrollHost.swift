@@ -39,7 +39,10 @@ struct OverlayScrollHost<Content: View>: NSViewRepresentable {
 
         let document = FlippedScrollDocument()
         document.translatesAutoresizingMaskIntoConstraints = false
-        let host = NSHostingView(rootView: AnyView(content()))
+        // First-mouse for the same reason the panel's outer hosting view is:
+        // this one is inside the same non-key window, and a card's first
+        // click must not be spent on the window either.
+        let host = FirstMouseHostingView(rootView: AnyView(content()))
         host.translatesAutoresizingMaskIntoConstraints = false
         document.addSubview(host)
         scroll.documentView = document

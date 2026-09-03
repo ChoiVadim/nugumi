@@ -20,14 +20,15 @@ import AppKit
 @MainActor
 final class FileActionMenu: NSObject {
     private let urls: [URL]
-    /// Told when something on disk moved, so whatever is showing these files can
-    /// stop showing one that is gone. `nil` on success. Optional because a
-    /// surface with no way to refresh is still allowed to offer the menu.
-    private let onTrashed: ((Error?) -> Void)?
+    /// Told when something on disk moved — to the Trash or to a new name — so
+    /// whatever is showing these files can stop showing one that is gone.
+    /// `nil` on success. Optional because a surface with no way to refresh is
+    /// still allowed to offer the menu.
+    private let onFilesChanged: ((Error?) -> Void)?
 
-    init(urls: [URL], onTrashed: ((Error?) -> Void)? = nil) {
+    init(urls: [URL], onFilesChanged: ((Error?) -> Void)? = nil) {
         self.urls = urls
-        self.onTrashed = onTrashed
+        self.onFilesChanged = onFilesChanged
     }
 
     /// `nil` when there is nothing to act on. AppKit takes that as "no menu",
@@ -46,6 +47,11 @@ final class FileActionMenu: NSObject {
         menu.addItem(item("Show in Finder", #selector(showInFinder)))
         menu.addItem(.separator())
         menu.addItem(item("Copy", #selector(copyFiles)))
+        if urls.count == 1 {
+            // One file at a time, as in Finder's own menu: renaming nine files
+            // at once is a pattern editor, and nothing here is one.
+            menu.addItem(item("Rename…", #selector(renameFile)))
+        }
         menu.addItem(.separator())
         // Last, after a separator, and named for the Trash rather than for
         // deleting: the word is the difference between an action with a way
@@ -112,8 +118,47 @@ final class FileActionMenu: NSObject {
     /// file lands in the Trash with Put Back working and the sound playing.
     /// Deleting would make a right-click one slip away from unrecoverable.
     @objc private func trashFiles() {
-        NSWorkspace.shared.recycle(urls) { [onTrashed] _, error in
-            Task { @MainActor in onTrashed?(error) }
+        NSWorkspace.shared.recycle(urls) { [onFilesChanged] _, error in
+            Task { @MainActor in onFilesChanged?(error) }
+        }
+    }
+
+    /// An alert with a name field, not an editor inside the card: the card
+    /// sits in a panel that closes when the pointer leaves it and is not key
+    /// until clicked, and a text field under both of those is a field that
+    /// loses what you typed. The stem starts selected, the way Finder begins a
+    /// rename — the extension is the part people change by accident.
+    @objc private func renameFile() {
+        guard let url = urls.first else { return }
+        let alert = NSAlert()
+        alert.messageText = "Rename “\(url.lastPathComponent)”"
+        alert.addButton(withTitle: "Rename")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(string: url.lastPathComponent)
+        field.frame = NSRect(x: 0, y: 0, width: 280, height: 24)
+        alert.accessoryView = field
+        // A dock never activates the app, and an alert in an inactive app
+        // takes no typing. Handed back afterwards so the rename leaves the user
+        // in the app they were in, as dismissing any other panel does.
+        SelfActivationGuard.activate()
+        defer { SelfActivationGuard.relinquish() }
+        alert.layout()
+        alert.window.makeFirstResponder(field)
+        let stem = url.deletingPathExtension().lastPathComponent
+        field.currentEditor()?.selectedRange = NSRange(location: 0, length: stem.utf16.count)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A slash would make the name a path and "rename" a move into a
+        // subfolder that may not exist; Finder refuses it at the keystroke.
+        guard !name.isEmpty, name != url.lastPathComponent, !name.contains("/") else { return }
+        do {
+            try FileManager.default.moveItem(
+                at: url, to: url.deletingLastPathComponent().appendingPathComponent(name)
+            )
+            onFilesChanged?(nil)
+        } catch {
+            onFilesChanged?(error)
         }
     }
 
