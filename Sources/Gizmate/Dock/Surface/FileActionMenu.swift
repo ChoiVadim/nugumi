@@ -25,10 +25,20 @@ final class FileActionMenu: NSObject {
     /// `nil` on success. Optional because a surface with no way to refresh is
     /// still allowed to offer the menu.
     private let onFilesChanged: ((Error?) -> Void)?
+    /// The level of the window this menu came from. A dock panel floats at
+    /// `.statusBar`, above where a modal alert sits, so an alert left at its
+    /// own level opened underneath the very shelf whose file it was asking
+    /// about. Whatever the host's level is, the alert goes one above it.
+    private let windowLevel: NSWindow.Level
 
-    init(urls: [URL], onFilesChanged: ((Error?) -> Void)? = nil) {
+    init(
+        urls: [URL],
+        onFilesChanged: ((Error?) -> Void)? = nil,
+        windowLevel: NSWindow.Level = .normal
+    ) {
         self.urls = urls
         self.onFilesChanged = onFilesChanged
+        self.windowLevel = windowLevel
     }
 
     /// `nil` when there is nothing to act on. AppKit takes that as "no menu",
@@ -144,6 +154,18 @@ final class FileActionMenu: NSObject {
         defer { SelfActivationGuard.relinquish() }
         alert.layout()
         alert.window.makeFirstResponder(field)
+        // One above the host, so a dock at `.statusBar` cannot cover the
+        // dialog about its own file. Set from a main-queue block rather than
+        // inline: `runModal` orders the window front at `.modalPanel` as it
+        // starts, *after* an inline level would have been set, so the inline
+        // one loses. This block is pumped by the modal run loop once that
+        // ordering is done, and re-levels above it — verified by CG layer,
+        // not just `NSWindow.level`, which reads back the value either way.
+        let raised = NSWindow.Level(rawValue: windowLevel.rawValue + 1)
+        DispatchQueue.main.async { [weak alertWindow = alert.window] in
+            alertWindow?.level = raised
+            alertWindow?.orderFrontRegardless()
+        }
         let stem = url.deletingPathExtension().lastPathComponent
         field.currentEditor()?.selectedRange = NSRange(location: 0, length: stem.utf16.count)
         guard alert.runModal() == .alertFirstButtonReturn else { return }

@@ -161,7 +161,9 @@ final class SurfaceCardMouseView: NSView, NSDraggingSource {
     /// about what the user is looking at, never about a selection they left
     /// behind in another folder.
     override func menu(for event: NSEvent) -> NSMenu? {
-        let target = FileActionMenu(urls: urls(), onFilesChanged: onFilesChanged)
+        let target = FileActionMenu(
+            urls: urls(), onFilesChanged: onFilesChanged, windowLevel: window?.level ?? .normal
+        )
         menuTarget = target
         return target.makeMenu()
     }

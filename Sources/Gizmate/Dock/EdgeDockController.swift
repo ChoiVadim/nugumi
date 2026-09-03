@@ -234,6 +234,10 @@ final class EdgeDockController {
     private func closeIfPointerStillAway() {
         pointerLeftTimer = nil
         if panel.isKeyWindow, panel.firstResponder is NSTextView { return }
+        // A question this dock asked is still on screen (Rename… is one). The
+        // pointer is on the alert by definition, and a shelf that closes
+        // under the dialog about one of its files is answering nothing.
+        if NSApp.modalWindow != nil { return }
         transition(to: .hidden)
     }
 
@@ -751,12 +755,15 @@ final class EdgeDockController {
                 Task { @MainActor [weak self] in self?.transition(to: .hidden) }
             })
         }
+        // Escape closes the dock, unless a modal alert is up: then it is the
+        // alert's Cancel, and swallowing it here closed the dock and left the
+        // alert standing over nothing.
         monitors.append(NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard event.keyCode == 53 else { return }  // Escape
+            guard event.keyCode == 53, NSApp.modalWindow == nil else { return }  // Escape
             Task { @MainActor [weak self] in self?.transition(to: .hidden) }
         })
         monitors.append(NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard event.keyCode == 53 else { return event }
+            guard event.keyCode == 53, NSApp.modalWindow == nil else { return event }
             Task { @MainActor [weak self] in self?.transition(to: .hidden) }
             return nil
         })
