@@ -1,6 +1,6 @@
 # Gizmate Core implementation
 
-Status: implemented on `codex/gizmate-core`, 2026-09-15. This records shipped-in-branch behavior; the [proposal](2026-09-15-gizmate-core-proposal.md) remains the design brief. Live native acceptance is recorded separately below.
+Status: implemented on `codex/gizmate-core`, 2026-09-15. This records implemented branch behavior; the [proposal](2026-09-15-gizmate-core-proposal.md) remains the design brief. Live native acceptance is recorded separately below.
 
 ## Architecture and entrypoints
 
@@ -58,7 +58,7 @@ The registered native components are stack, text, markdown, table, list, grid, g
 
 ## Compatibility and storage
 
-`GizmoLegacyAdapter.swift` projects existing definitions at the boundary; it does not rewrite their original files. `GizmateApp+LegacyPlatform.swift` preserves their executor/delivery behavior through the coordinator. Existing `ToolRef` identities remain `builtin.<action>` and `tool.<UUID>`; installed built-in aliases do not gain duplicate generated identities. Native package projections provide stable IDs for placement without another persisted tool format. Ring, Dock/Edges, and shortcut catalogs refresh when packages change. The five new `bundled.*-v2` IDs intentionally coexist with legacy built-ins.
+`GizmoLegacyAdapter.swift` projects existing definitions at the boundary; it does not rewrite their original files. `GizmateApp+LegacyPlatform.swift` preserves their executor/delivery behavior through the coordinator. Existing `ToolRef` identities remain `builtin.<action>`, `folderhub`, and `tool.<UUID>`; installed built-in aliases do not gain duplicate generated identities. Native package projections provide stable IDs for placement without another persisted tool format. Ring, Dock/Edges, and shortcut catalogs refresh when packages change. The five new `bundled.*-v2` IDs intentionally coexist with legacy built-ins.
 
 `GizmatePaths.root` owns application storage; V2 stores live below `GizmoPlatform/`. `GIZMATE_DATA_ROOT` accepts an absolute development directory and avoids seeding legacy user data. An invalid isolated root fails rather than falling back to the user's real data directory.
 
@@ -78,8 +78,8 @@ Verified logs on 2026-09-15:
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| Full Swift suite | 990 executed, 1 skipped, 0 failures | `.build/final-swift-tests.log` |
-| Full TypeScript suite | 49 passed, 0 failed/skipped | `.build/final-ts-tests.log` |
+| Full Swift suite | 999 executed, 1 skipped, 0 failures | `.build/final-swift-tests.log` |
+| Full TypeScript suite | 50 passed, 0 failed/skipped | `.build/final-ts-tests.log` |
 | Generated schema/types | Current (`--check`) | Final integration check reported by the integration owner |
 | Runtime preparation | Pinned runtime prepared successfully | `.build/prepare-core-runtime.log` |
 
@@ -95,6 +95,10 @@ python3 Scripts/generate-gizmo-protocol.py --check
 bash Scripts/prepare-tool-agent-runtime.sh
 ```
 
-### Live native QA — pending integration-owner update
+### Live native QA
 
-Final evidence for the visible native application, real provider creation/runs, cross-tool reuse, capture/dictation interactions, and relaunch behavior is pending here. Automated tests and runtime preparation alone do not establish those outcomes. The integration owner should replace this section with the exact exercised scenarios, observed results, and any remaining failures.
+See [acceptance evidence](2026-09-15-gizmate-core-acceptance.md) for actual native-model creation of prompt, script, agent and app packages, Save/placement, image → OCR → Explain reuse, cancellation/resume, and persistent app state. Screen acquisition and microphone recording were not exercised against the real Mac; supplied-image bypass and cancellation/acquisition contracts were covered without expanding OS permissions.
+
+### Local preview
+
+`Scripts/build-core-preview.sh` packages a Debug **Gizmate Core Preview.app** in `dist/`, including the native resources, Node service and cached legacy XPC Python runtime. Prepare runtime dependencies first; `SKIP_BUILD=1` packages an already-built Debug tree. Its separate bundle identity and Debug-only data-root metadata preserve `.build/core-preview-data` even when opened normally without shell environment variables. Production bundle metadata is unchanged. The local preview shares the existing credential broker by directory reference; no credential values are embedded in the app. It is an ad-hoc signed local build, not a notarized release.

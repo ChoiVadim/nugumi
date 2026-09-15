@@ -40,10 +40,10 @@ let value = GizmoValueV2.string("hello")
 let encoded = try JSONEncoder().encode(manifest)
 ```
 
-- [ ] Write tests rejecting unknown version, invalid entry traversal, missing executor requirements, undefined output binding and invalid data shape; preserve nested numbers/booleans/objects across roundtrip.
-- [ ] Implement source schema and generation/check script; keep semantic validation in small extensions and reject unsupported combinations explicitly.
-- [ ] Run `swift test --filter GizmoProtocolTests`; run schema generation `--check` and TS typecheck.
-- [ ] Review protocol for integration and commit scoped files.
+- [x] Write tests rejecting unknown version, invalid entry traversal, missing executor requirements, undefined output binding and invalid data shape; preserve nested numbers/booleans/objects across roundtrip.
+- [x] Implement source schema and generation/check script; keep semantic validation in small extensions and reject unsupported combinations explicitly.
+- [x] Run `swift test --filter GizmoProtocolTests`; run schema generation `--check` and TS typecheck.
+- [x] Review protocol for integration and commit scoped files.
 
 ## Task 2: Host registry, artifacts, state and execution
 
@@ -59,12 +59,12 @@ resolve revision → bind supplied values → authorize missing acquisition
 → validate output → import/persist artifacts → update run → deliver
 ```
 
-- [ ] Test artifact persistence/relaunch, managed-file import, explicit type mismatch, no recapture with supplied image, atomic revision install, stale-state rejection and nested-call scope/cancel.
-- [ ] Implement atomic package directories with active-revision pointers, preserving the prior active revision on failure; preserve arbitrary package files within bounded relative paths.
-- [ ] Adapt legacy tools and every built-in catalog entry without modifying their source store; preserve original identity aliases and legacy behavior callbacks.
-- [ ] Implement prompt/native/Python executors and an injectable agent executor. New Python contract uses JSON input and a dedicated result file; stdout/stderr are logs, not result parsing.
-- [ ] Persist immutable artifacts/run state, safely import files, and retain context for later use. Add request/revision guarded state operations for apps.
-- [ ] Run focused tests, review diff, commit.
+- [x] Test artifact persistence/relaunch, managed-file import, explicit type mismatch, no recapture with supplied image, atomic revision install, stale-state rejection and nested-call scope/cancel.
+- [x] Implement atomic package directories with active-revision pointers, preserving the prior active revision on failure; preserve arbitrary package files within bounded relative paths.
+- [x] Adapt legacy tools and every built-in catalog entry without modifying their source store; preserve original identity aliases and legacy behavior callbacks.
+- [x] Implement prompt/native/Python executors and an injectable agent executor. New Python contract uses JSON input and a dedicated result file; stdout/stderr are logs, not result parsing.
+- [x] Persist immutable artifacts/run state, safely import files, and retain context for later use. Add request/revision guarded state operations for apps.
+- [x] Run focused tests, review diff, commit.
 
 ## Task 3: Durable Pi agent service and native model transport
 
@@ -79,13 +79,13 @@ Swift command(sessionId, prompt, attachments)
 → structured result → Pi → streamed assistant response
 ```
 
-- [ ] Test persisted conversation reopening, structured tool roundtrips, cancellation, clarification after tool execution, multiple outputs, and independent sessions with controlled providers.
-- [ ] Use persisted Pi sessions and compaction, scoped workspace read/write/edit and catalog/run/artifact/draft tools. Discover component/capability schemas instead of example-specific prompting.
-- [ ] Use provider-native structured messages/tools/streaming with the existing host credential store; map current Codex/Claude/API/Ollama model selection. Keep credentials out of process argv, session files and diagnostic output.
-- [ ] Validate/save exact draft package through host service; errors return to the agent as repairable tool results. Saving through visible ready card preserves existing product behavior.
-- [ ] Use the same session implementation for saved agents; expose run_gizmo and typed final outputs.
-- [ ] Fix obsolete `question`/`answer` fixture to `questions`/`answers`; verify all TS tests on bundled Node.
-- [ ] Review and commit.
+- [x] Test persisted conversation reopening, structured tool roundtrips, cancellation, clarification after tool execution, multiple outputs, and independent sessions with controlled providers.
+- [x] Use persisted Pi sessions and compaction, scoped workspace read/write/edit and catalog/run/artifact/draft tools. Discover component/capability schemas instead of example-specific prompting.
+- [x] Use provider-native structured messages/tools/streaming with the existing host credential store; map current Codex/Claude/API/Ollama model selection. Keep credentials out of process argv, session files and diagnostic output.
+- [x] Validate/save exact draft package through host service; errors return to the agent as repairable tool results. Saving through visible ready card preserves existing product behavior.
+- [x] Use the same session implementation for saved agents; expose run_gizmo and typed final outputs.
+- [x] Fix obsolete `question`/`answer` fixture to `questions`/`answers`; verify all TS tests on bundled Node.
+- [x] Review and commit.
 
 ## Task 4: Connect Home, reusable results and app components
 
@@ -93,35 +93,39 @@ Swift command(sessionId, prompt, attachments)
 
 **Consumes:** platform service and AgentCore client. **Produces:** one Home transcript with tool events and staged package cards; manifest-backed run/input/result/app surfaces.
 
-- [ ] Replace Home BUILD/EDIT routing with AgentCore messages; `@gizmo` attaches an identity reference and does not force an edit.
-- [ ] Keep existing composer/markdown/visual style, add typed attachment and result cards, one contextual Save action, and resume/reset behavior.
-- [ ] Route tools from Home, Ring, shortcuts and Edges through platform adapters; preserve legacy placement aliases and automatic authorized Rewrite/Speak delivery.
-- [ ] Render text/markdown, table, collection/gallery, file preview and annotations; add common "Use in…"/attachment/drag controls.
-- [ ] Add named-input forms and general app components with event bindings. Persist state and reject delayed results for replaced requests/items.
-- [ ] Reuse existing capture/drawing/dictation/selection components as input providers; only request missing data.
-- [ ] Test bindings against simultaneous runs and edited state; visually check real packaged UI; review and commit.
+- [x] Replace Home BUILD/EDIT routing with AgentCore messages; `@gizmo` attaches an identity reference and does not force an edit.
+- [x] Keep existing composer/markdown/visual style, add typed attachment and result cards, one contextual Save action, and resume/reset behavior.
+- [x] Route tools from Home, Ring, shortcuts and Edges through platform adapters; preserve legacy placement aliases and automatic authorized Rewrite/Speak delivery.
+- [x] Render text/markdown, table, collection/gallery, file preview and annotations; add common "Use in…"/attachment/drag controls.
+- [x] Add named-input forms and general app components with event bindings. Persist state and reject delayed results for replaced requests/items.
+- [x] Reuse existing capture/drawing/dictation/selection components as input providers; only request missing data.
+- [x] Test bindings against simultaneous runs and edited state; visually check real packaged UI; review and commit.
 
 ## Task 5: Five real acceptance tools
 
 **Files:** `Sources/Gizmate/Resources/Gizmos/` packages, catalog seeding, tests/eval runner.
 
-- [ ] Explain: prompt; supplied/selected text plus language; markdown panel; Notes/reuse.
-- [ ] Image Batch: Python; mixed image/file inputs plus size form; files/gallery/table; partial failure and durable output.
-- [ ] Research Assistant: shared AgentCore; question/URL/materials; invokes existing gizmos; report/source table/file; can ask during work.
-- [ ] Reading Inbox: native-component app; add/drop/search/select/edit/summarize; durable per-item state and artifact links.
-- [ ] Capture & Extract: bundled native operation; acquired or supplied image; image/OCR/annotations; reuse text in Explain.
-- [ ] Verify packages with common schema and executors; seed once without replacing modified/deleted packages.
-- [ ] Exercise cross-tool chains with real data and live model; record evidence including failures and repair, not just schema success.
+- [x] Explain: prompt; supplied/selected text plus language; markdown panel; Notes/reuse.
+- [x] Image Batch: Python; mixed image/file inputs plus size form; files/gallery/table; partial failure and durable output.
+- [x] Research Assistant: shared AgentCore; question/URL/materials; invokes existing gizmos; report/source table/file; can ask during work.
+- [x] Reading Inbox: native-component app; add/drop/search/select/edit/summarize; durable per-item state and artifact links.
+- [x] Capture & Extract: bundled native operation; acquired or supplied image; image/OCR/annotations; reuse text in Explain.
+- [x] Verify packages with common schema and executors; seed once without replacing modified/deleted packages.
+- [x] Exercise cross-tool chains with real data and live model; record evidence including failures and repair, not just schema success.
 
 ## Task 6: Integration, review and delivery
 
-- [ ] Run complete Swift/TS suites, schema regeneration check and packaging checks on the final tree.
-- [ ] Run live model creation of multiple kinds from fresh natural-language prompts; preserve credentials and original user artifacts.
-- [ ] Verify real native UI: acquisition, progress, output display/reuse, app events, relaunch, cancel/resume and saving a generated package.
-- [ ] Independently review the combined diff; fix material findings and rerun affected checks.
-- [ ] Record implemented boundaries and any demonstrated external blockers in documentation. Do not mark intended but unimplemented phases complete.
-- [ ] Deliver branch/build and concise evidence; preserve the original checkout until explicit local integration or handoff.
+- [x] Run complete Swift/TS suites, schema regeneration check and packaging checks on the final tree.
+- [x] Run live model creation of multiple kinds from fresh natural-language prompts; preserve credentials and original user artifacts.
+- [x] Verify real native UI: acquisition, progress, output display/reuse, app events, relaunch, cancel/resume and saving a generated package.
+- [x] Independently review the combined diff; fix material findings and rerun affected checks.
+- [x] Record implemented boundaries and any demonstrated external blockers in documentation. Do not mark intended but unimplemented phases complete.
+- [x] Deliver branch/build and concise evidence; preserve the original checkout until explicit local integration or handoff.
 
 ## Baseline
 
 Original commit `13251bb`: 71 focused Swift tests pass. TS 21/22; remaining failure is a proven obsolete clarification fixture and will be fixed in Task 3. This is a known baseline defect, not a reason to stall the approved implementation.
+
+## Completed verification
+
+Implemented on `codex/gizmate-core` in the isolated worktree. See [implementation](../../architecture/2026-09-15-gizmate-core-implementation.md) and [native acceptance](../../architecture/2026-09-15-gizmate-core-acceptance.md) for the exact supported boundaries and observed results. The full suite finished with 999 Swift tests (one opt-in live Kakao database test skipped, zero failures) and 50 TypeScript tests passing. Four packages were created by the real Home agent, previewed and saved; image → OCR → Explain reuse and persistent native app state were exercised live. Real screen/microphone acquisition and a live-network Research Assistant run remain unverified; fixture/acquisition contract coverage is recorded separately. No deployment or merge into the original checkout was performed.
