@@ -1,4 +1,5 @@
 import SwiftUI
+import GizmateToolAgentCore
 
 /// The front door: every tool in one list, whichever way it came to exist — a
 /// shipped ring action or a gizmo the user built — with where it currently
@@ -76,6 +77,7 @@ struct HomeSectionContent: View {
     /// gizmo in the same relative spot.
     private var gizmoRows: [HomeRow] {
         tools.usableTools()
+            .filter { tool in !(bridge.host?.gizmoPlatformService?.packages.packages.contains { GizmoPresentation.toolID($0.manifest.id) == tool.id } ?? false) }
             .sorted { $0.createdAt < $1.createdAt }
             .map { tool in
                 HomeRow(
@@ -106,11 +108,12 @@ struct HomeSectionContent: View {
     var body: some View {
         DetailCard {
             HStack(spacing: 0) {
-                if let host = bridge.host {
+                if let host = bridge.host, let platform = host.gizmoPlatformService, let ui = host.gizmoUIContext {
                     HomeChatPane(
                         tools: tools,
                         conversation: host.homeChat,
-                        builder: host.gizmoBuilder
+                        platform: platform,
+                        ui: ui
                     )
                 }
                 if bridge.showsGizmoRail {
@@ -131,8 +134,9 @@ struct HomeSectionContent: View {
                             symbol: "square.and.pencil",
                             help: "Start a new chat"
                         ) {
-                            host.homeChat.clear()
-                            host.gizmoBuilder.startFresh()
+                            Task { await host.homeChat.clear() }
+                            host.gizmoUIContext?.attachments = []
+                            host.gizmoUIContext?.mentions = []
                         }
                     }
                     PanelToggleButton(
@@ -173,13 +177,16 @@ struct HomeSectionContent: View {
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    if gizmoRows.isEmpty {
+                    if gizmoRows.isEmpty && (bridge.host?.gizmoPlatformService?.packages.packages.isEmpty ?? true) {
                         Text("Nothing built yet. Describe what you want in the chat.")
                             .font(.system(size: 11.5))
                             .foregroundStyle(FlowTheme.inkTertiary)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 16)
                             .padding(.bottom, 10)
+                    }
+                    if let platform = bridge.host?.gizmoPlatformService, let ui = bridge.host?.gizmoUIContext {
+                        V2HomeGizmoRows(platform: platform, ui: ui)
                     }
                     ForEach(gizmoRows) { row in
                         railRow(row, isActive: isActive(row))
@@ -460,6 +467,43 @@ struct HomeRowLocationLabel: View {
                 .font(.system(size: 11))
                 .foregroundStyle(FlowTheme.inkTertiary)
                 .lineLimit(1)
+        }
+    }
+}
+
+/// Observes the registry directly so saving a draft updates the rail immediately.
+private struct V2HomeGizmoRows: View {
+    @ObservedObject var platform: GizmoPlatform
+    @ObservedObject var ui: GizmoUIContext
+    @EnvironmentObject private var bridge: GizmateSettingsBridge
+    var body: some View {
+        ForEach(platform.packages.packages, id: \.manifest.id) { package in
+            let manifest = package.manifest
+            Button { ui.open(manifest.id, [:]) } label: {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: manifest.icon ?? "sparkles").font(.system(size: 14))
+                        .frame(width: 26, height: 26).background(Circle().fill(Color.white.opacity(0.08)))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(manifest.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                        Text(manifest.summary).font(.system(size: 11)).foregroundStyle(FlowTheme.inkTertiary).lineLimit(2)
+                    }
+                    Spacer(minLength: 0)
+                }.padding(.horizontal, 16).padding(.vertical, 8).contentShape(Rectangle())
+            }.plainButton().foregroundStyle(FlowTheme.ink)
+            .contextMenu {
+                Button("Mention in chat") {
+                    if !ui.mentions.contains(manifest.id) { ui.mentions.append(manifest.id) }; ui.showHome()
+                }
+                Button("Choose a Ring slot") { bridge.host?.presentMainWindow(section: .ring) }
+                if manifest.experience == .app {
+                    Menu("Place on an edge") {
+                        ForEach([DockEdge.left, .right], id: \.self) { edge in
+                            Button(edge.displayName) { bridge.dock.dock(ToolRef.generated(GizmoPresentation.toolID(manifest.id)).storageID, to: edge) }
+                        }
+                    }
+                }
+                Button("Record shortcut") { bridge.perform(.recordToolShortcut(GizmoPresentation.toolID(manifest.id))) }
+            }
         }
     }
 }

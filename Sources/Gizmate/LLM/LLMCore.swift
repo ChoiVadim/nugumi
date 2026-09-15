@@ -148,7 +148,19 @@ enum KeychainStore {
     /// This used to compute that path a second time, which is how a rename could
     /// move the gizmos and leave the credentials behind. `GizmatePaths.root` is
     /// the only place it is named, and it carries the Nugumi-to-Gizmate seeding.
-    static var storageDirectory: URL { GizmatePaths.root }
+    static var storageDirectory: URL {
+        #if DEBUG
+        // An isolated acceptance build can use the host credential broker
+        // without copying refresh tokens or touching the user's tool data.
+        if GizmatePaths.isIsolated, let path = ProcessInfo.processInfo.environment["GIZMATE_CREDENTIAL_ROOT"] {
+            guard let url = try? GizmatePaths.developmentRoot(path) else {
+                fatalError("GIZMATE_CREDENTIAL_ROOT must be an absolute directory other than the filesystem root.")
+            }
+            return url
+        }
+        #endif
+        return GizmatePaths.root
+    }
 
     static func apiKey(for provider: CloudProvider) -> String? {
         if let entry = cache[provider] {

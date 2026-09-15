@@ -1,0 +1,39 @@
+import XCTest
+@testable import Gizmate
+import GizmateToolAgentCore
+
+@MainActor
+final class GizmoPresentationContractTests: XCTestCase {
+    func testUnsupportedEventsAndReadOnlyControlsFailAuthoringValidation() throws {
+        let operation = GizmoOperationV2(id: "run", inputs: [.init(name: "source", type: .text)], outputs: [.init(name: "result", type: .text)], execution: .init(runtime: .prompt, instruction: "Repeat source"))
+        var manifest = GizmoManifestV2(id: "user.form", revision: "1", name: "Form", origin: .user, operations: [operation], views: [
+            .init(id: "form", component: "form", actions: [.init(id: "run", event: "click", operation: "run")])
+        ])
+        XCTAssertThrowsError(try GizmoComponentCatalog.validate(manifest))
+        manifest.views[0].actions[0].event = "submit"
+        XCTAssertNoThrow(try GizmoComponentCatalog.validate(manifest))
+        manifest.views[0].controls = [.init(id: "text", kind: .text, binding: .init(source: .output, operation: "run", name: "result"))]
+        XCTAssertThrowsError(try GizmoComponentCatalog.validate(manifest))
+        manifest.views[0].controls[0].binding = .init(source: .input, operation: "run", name: "source")
+        XCTAssertNoThrow(try GizmoComponentCatalog.validate(manifest))
+    }
+
+    func testSelectedTableCellsAndCollectionItemsKeepTheirOwnTypes() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = GizmoArtifactStore(directory: root)
+        let producer = GizmoArtifactProducerV2(runID: "run", gizmoID: "test", gizmoRevision: "1", outputName: "result")
+        let table = GizmoTableValueV2(columns: [.init(name: "score", type: .number)], rows: [.init(id: "stable", values: ["score": .number(7)])])
+        let artifact = try store.publish(type: .table, value: .init(encoding: table), producer: producer)
+        let row = GizmoArtifactReferenceV2(id: artifact.id, path: ["rows", "stable", "values"])
+        let cell = GizmoArtifactReferenceV2(id: artifact.id, path: row.path + ["score"])
+        XCTAssertEqual(GizmoSelectionMetadata.resolve(row, store: store)?.type, .record)
+        XCTAssertEqual(GizmoSelectionMetadata.resolve(cell, store: store)?.type, .number)
+        XCTAssertEqual(GizmoSelectionMetadata.resolve(cell, store: store)?.multiple, false)
+        let items = [GizmoCollectionItemV2(id: "stable-item", type: .markdown, value: .string("# A result"))]
+        let collection = try store.publish(type: .collection, value: .init(encoding: items), producer: producer)
+        let selected = GizmoArtifactReferenceV2(id: collection.id, path: ["stable-item", "value"])
+        XCTAssertEqual(GizmoSelectionMetadata.resolve(selected, store: store)?.type, .markdown)
+        XCTAssertEqual(try store.value(selected), .string("# A result"))
+    }
+}

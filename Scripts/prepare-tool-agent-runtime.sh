@@ -29,8 +29,10 @@ done
 
 mkdir -p "$ROOT/.build" "$CACHE_ROOT"
 WORK_ROOT="$(/usr/bin/mktemp -d "$ROOT/.build/tool-agent-runtime.XXXXXX")"
-trap '/bin/rm -rf "$WORK_ROOT"' EXIT
-GPG_HOME="$WORK_ROOT/gnupg"
+# gpg-agent uses a Unix socket; a long checkout/worktree path exceeds its
+# path limit even when only importing the public release verification key.
+GPG_HOME="$(/usr/bin/mktemp -d /tmp/gizmate-gpg.XXXXXX)"
+trap '/bin/rm -rf "$WORK_ROOT" "$GPG_HOME"' EXIT
 BUILD_SOURCE="$WORK_ROOT/source"
 DEPLOY_ROOT="$WORK_ROOT/deploy"
 STAGED_RUNTIME="$WORK_ROOT/runtime"
