@@ -311,25 +311,88 @@ struct GizmoComponentView: View {
     }
 }
 
+enum GizmoAnnotationGeometry {
+    static func imageRect(size image: CGSize, in canvas: CGSize) -> CGRect {
+        guard image.width > 0, image.height > 0, canvas.width > 0, canvas.height > 0,
+              image.width.isFinite, image.height.isFinite, canvas.width.isFinite, canvas.height.isFinite else { return .zero }
+        let scale = min(canvas.width / image.width, canvas.height / image.height)
+        let size = CGSize(width: image.width * scale, height: image.height * scale)
+        return CGRect(x: (canvas.width - size.width) / 2, y: (canvas.height - size.height) / 2, width: size.width, height: size.height)
+    }
+
+    static func point(_ geometry: GizmoValueV2, x: String = "x", y: String = "y", in image: CGRect) -> CGPoint? {
+        guard let x = geometry[x]?.numberValue, let y = geometry[y]?.numberValue, x.isFinite, y.isFinite else { return nil }
+        return CGPoint(x: image.minX + min(1, max(0, x)) * image.width, y: image.minY + min(1, max(0, y)) * image.height)
+    }
+
+    static func rect(_ geometry: GizmoValueV2, in image: CGRect) -> CGRect? {
+        guard let x = geometry["x"]?.numberValue, let y = geometry["y"]?.numberValue,
+              let width = geometry["width"]?.numberValue, let height = geometry["height"]?.numberValue,
+              x.isFinite, y.isFinite, width.isFinite, height.isFinite, width >= 0, height >= 0 else { return nil }
+        let rect = CGRect(x: image.minX + x * image.width, y: image.minY + y * image.height,
+                          width: width * image.width, height: height * image.height)
+        guard rect.origin.x.isFinite, rect.origin.y.isFinite, rect.width.isFinite, rect.height.isFinite else { return nil }
+        // Shapes may cross the image border. Preserve their location and size;
+        // the shared Canvas clips paint instead of shifting the annotation.
+        return rect
+    }
+
+    static func path(_ mark: GizmoAnnotationV2, in image: CGRect) -> Path? {
+        switch mark.kind {
+        case "rectangle": return rect(mark.geometry, in: image).map { Path($0) }
+        case "ellipse": return rect(mark.geometry, in: image).map { Path(ellipseIn: $0) }
+        case "arrow":
+            guard let start = point(mark.geometry, x: "fromX", y: "fromY", in: image),
+                  let end = point(mark.geometry, x: "toX", y: "toY", in: image) else { return nil }
+            let dx = end.x - start.x, dy = end.y - start.y
+            let length = hypot(dx, dy)
+            guard length > 0 else { return nil }
+            let head = min(12, length / 3)
+            let direction = CGPoint(x: dx / length, y: dy / length)
+            var path = Path()
+            path.move(to: start)
+            path.addLine(to: end)
+            path.move(to: CGPoint(x: end.x - head * direction.x + head * 0.5 * direction.y,
+                                 y: end.y - head * direction.y - head * 0.5 * direction.x))
+            path.addLine(to: end)
+            path.addLine(to: CGPoint(x: end.x - head * direction.x - head * 0.5 * direction.y,
+                                    y: end.y - head * direction.y + head * 0.5 * direction.x))
+            return path
+        default: return nil
+        }
+    }
+}
+
 private struct GizmoAnnotationImage: View {
     let value: GizmoValueV2
     let annotations: GizmoValueV2
     var body: some View {
-        if let path = value["path"]?.stringValue, let image = NSImage(contentsOfFile: path) {
-            Image(nsImage: image).resizable().scaledToFit()
-                .overlay {
-                    GeometryReader { proxy in
-                        ForEach((try? annotations.decode([GizmoAnnotationV2].self)) ?? [], id: \.id) { mark in
-                            if let x = mark.geometry["x"]?.numberValue, let y = mark.geometry["y"]?.numberValue,
-                               let width = mark.geometry["width"]?.numberValue, let height = mark.geometry["height"]?.numberValue {
-                                Rectangle().stroke(FlowTheme.accent, lineWidth: 1)
-                                    .frame(width: max(0, min(1, width)) * proxy.size.width, height: max(0, min(1, height)) * proxy.size.height)
-                                    .offset(x: max(0, min(1, x)) * proxy.size.width, y: max(0, min(1, y)) * proxy.size.height)
-                                    .help(mark.label ?? "")
-                            }
-                        }
+        if let path = value["path"]?.stringValue, let image = NSImage(contentsOfFile: path), image.size.width > 0, image.size.height > 0 {
+            Canvas { context, size in
+                let frame = GizmoAnnotationGeometry.imageRect(size: image.size, in: size)
+                context.draw(Image(nsImage: image), in: frame)
+                context.clip(to: Path(frame))
+                for mark in (try? annotations.decode([GizmoAnnotationV2].self)) ?? [] {
+                    let tint = AskAnnotationPalette.color(named: mark.data?["color"]?.stringValue)
+                    if let path = GizmoAnnotationGeometry.path(mark, in: frame) {
+                        context.stroke(path, with: .color(.white.opacity(0.9)), lineWidth: 4)
+                        context.stroke(path, with: .color(Color(nsColor: tint)), lineWidth: 2)
+                    } else if mark.kind == "label", let label = mark.label,
+                              let point = GizmoAnnotationGeometry.point(mark.geometry, in: frame) {
+                        let text = context.resolve(Text(label).font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(Color(nsColor: AskAnnotationPalette.ink(on: tint))))
+                        let measured = text.measure(in: CGSize(width: max(1, frame.width - 12), height: max(1, frame.height - 8)))
+                        let labelSize = CGSize(width: min(frame.width, measured.width + 12), height: min(frame.height, measured.height + 8))
+                        let labelFrame = CGRect(x: min(point.x, frame.maxX - labelSize.width), y: min(point.y, frame.maxY - labelSize.height),
+                                                width: labelSize.width, height: labelSize.height)
+                        context.fill(Path(roundedRect: labelFrame, cornerRadius: 4), with: .color(Color(nsColor: tint)))
+                        context.draw(text, in: labelFrame.insetBy(dx: 6, dy: 4))
                     }
-                }.frame(maxHeight: 320)
+                }
+            }
+            .aspectRatio(image.size.width / image.size.height, contentMode: .fit)
+            .frame(maxHeight: 320)
+            .accessibilityLabel("Annotated image")
         }
     }
 }
