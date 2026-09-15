@@ -10,7 +10,7 @@ enum GizmoLegacyAdapter {
         let script = store.script(for: tool.id) ?? ""
         let sourceType: GizmoDataTypeV2 = tool.input.isImage ? .image : tool.input == .files ? .file : .text
         var inputs: [GizmoPortV2] = tool.input == .none ? [] : [
-            .init(name: "source", type: sourceType, multiple: tool.input == .files, acquisition: tool.input.rawValue)
+            .init(name: "source", type: sourceType, multiple: tool.input == .files, acquisition: [tool.input.rawValue])
         ]
         if !tool.options.isEmpty { inputs.append(.init(name: "option", type: .text, required: false)) }
         let outputType: GizmoDataTypeV2 = tool.output == .files ? .file : tool.output == .surface ? .record : .text
@@ -32,7 +32,7 @@ enum GizmoLegacyAdapter {
         var config: [String: GizmoValueV2] = ["builtIn": .string(id.rawValue)]
         if let prompt = overrides.prompt(for: id) { config["prompt"] = .string(prompt) }
         let inputs: [GizmoPortV2] = [.explain, .rewrite, .genZ, .reply, .saveNote].contains(id)
-            ? [.init(name: "source", type: .text, acquisition: "selection")] : []
+            ? [.init(name: "source", type: .text, acquisition: ["selection"])] : []
         let definition = (try? GizmoValueV2(encoding: overrides.overrides[id] ?? BuiltInOverride())) ?? .null
         config["override"] = definition
         let revision = GizmoDisk.key(definition.platformText)

@@ -12,6 +12,7 @@ final class GizmoHostTools {
     let platform: GizmoPlatform
     private var grants: [String: Grants] = [:]
     private var scopes: [String: GizmoRunScope] = [:]
+    private var scopeVersions: [String: UUID] = [:]
 
     init(platform: GizmoPlatform) { self.platform = platform }
 
@@ -22,15 +23,16 @@ final class GizmoHostTools {
             value.artifacts.insert(reference.id)
         }
         try save(value, sessionID: sessionID)
+        scopes[sessionID]?.artifactIDs?.formUnion(references.map(\.id))
     }
 
     func setScope(_ scope: GizmoRunScope, for sessionID: String) throws {
         scopes[sessionID] = scope
-        if let ids = scope.artifactIDs {
-            var value = try permissions(sessionID)
-            value.artifacts.formUnion(ids)
-            try save(value, sessionID: sessionID)
-        }
+        scopeVersions[sessionID] = UUID()
+    }
+
+    private func effectiveArtifacts(_ grant: Grants, sessionID: String) -> Set<String> {
+        scopes[sessionID]?.artifactIDs ?? grant.artifacts
     }
 
     func handle(_ method: String, params: GizmoValueV2, sessionID: String) async throws -> GizmoValueV2 {
@@ -84,37 +86,50 @@ final class GizmoHostTools {
             let inputs = try (params["inputs"] ?? .object([:])).decode([String: GizmoInputBindingV2].self)
             var scope = scopes[sessionID] ?? GizmoRunScope()
             scope.sessionID = sessionID
-            scope.artifactIDs = grant.artifacts
+            scope.artifactIDs = effectiveArtifacts(grant, sessionID: sessionID)
+            let scopeVersion = scopeVersions[sessionID]
+            let manifest: GizmoManifestV2
+            if let draftID, let draft = platform.packages.drafts.first(where: { $0.id == draftID && $0.manifest.id == gizmoID }) {
+                manifest = draft.manifest
+            } else { manifest = try platform.package(gizmoID).manifest }
+            let instanceID = manifest.state.map { _ in
+                GizmoPlatform.appInstanceID(sessionID: sessionID, gizmoID: gizmoID, instanceID: params["instanceID"]?.stringValue ?? "default")
+            }
             let run = try await platform.run(gizmoID: gizmoID, operationID: operationID, inputs: inputs, scope: scope,
-                instanceID: params["instanceID"]?.stringValue.map { sessionID + ":" + $0 },
+                instanceID: instanceID,
                 itemID: params["itemID"]?.stringValue, draftID: draftID)
             let produced = try run.outputs.values.map { try platform.artifacts.artifact($0) }
             // Merge grants again after await: a user's attachment may have
             // arrived while the executor was running.
             grant = try permissions(sessionID)
-            grant.artifacts.formUnion(produced.map(\.id))
-            grant.artifacts.formUnion(run.inputs.values.compactMap { $0.artifact?.id })
+            let created = Set(produced.map(\.id)).union(run.inputs.values.compactMap { $0.artifact?.id })
+            grant.artifacts.formUnion(created)
+            // A completed call may extend the scope it started in, never a
+            // newer, narrower scope installed while it was suspended.
+            if scopeVersions[sessionID] == scopeVersion {
+                scopes[sessionID]?.artifactIDs?.formUnion(created)
+            }
             try save(grant, sessionID: sessionID)
             return .object(["run": try .init(encoding: run), "artifacts": try .init(encoding: produced)])
         case "artifacts.list":
-            return try .init(encoding: platform.artifacts.artifacts.filter { grant.artifacts.contains($0.id) })
+            return try .init(encoding: platform.artifacts.artifacts.filter { effectiveArtifacts(grant, sessionID: sessionID).contains($0.id) })
         case "artifacts.read":
             let reference: GizmoArtifactReferenceV2
             if let payload = params["reference"] { reference = try payload.decode(GizmoArtifactReferenceV2.self) }
             else { reference = .init(id: try string("id", in: params)) }
-            guard grant.artifacts.contains(reference.id) else { throw GizmoPlatformError.permissionRequired("this saved result") }
+            guard effectiveArtifacts(grant, sessionID: sessionID).contains(reference.id) else { throw GizmoPlatformError.permissionRequired("this saved result") }
             return .object(["artifact": try .init(encoding: platform.artifacts.artifact(reference)), "value": try platform.artifacts.value(reference)])
         case "state.read", "state.update":
             let gizmoID = try string("gizmoID", in: params)
             let package = try platform.package(gizmoID)
             guard let definition = package.manifest.state else { throw GizmoPlatformError.execution("This gizmo has no state.") }
-            let instanceID = sessionID + ":" + (params["instanceID"]?.stringValue ?? gizmoID)
+            let instanceID = GizmoPlatform.appInstanceID(sessionID: sessionID, gizmoID: gizmoID, instanceID: params["instanceID"]?.stringValue ?? "default")
             if method == "state.read" { return try .init(encoding: platform.states.state(instanceID: instanceID, definition: definition)) }
             guard let revision = params["expectedRevision"]?.numberValue,
-                  revision.rounded() == revision, revision >= 0, revision <= Double(Int.max), let value = params["value"] else {
+                  revision >= 0, let expectedRevision = Int(exactly: revision), let value = params["value"] else {
                 throw GizmoPlatformError.execution("State updates require expectedRevision and value.")
             }
-            return try .init(encoding: platform.states.update(instanceID: instanceID, expectedRevision: Int(revision), value: value, definition: definition))
+            return try .init(encoding: platform.states.update(instanceID: instanceID, expectedRevision: expectedRevision, value: value, definition: definition))
         default: throw GizmoPlatformError.unsupportedCapability(method)
         }
     }

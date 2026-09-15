@@ -47,7 +47,7 @@ enum GizmoComponentCatalog {
         try visit(manifest.views)
         for operation in manifest.operations {
             for input in operation.inputs {
-                if let acquisition = input.acquisition, !acquisitions.contains(acquisition) {
+                for acquisition in input.acquisition where !acquisitions.contains(acquisition) {
                     throw GizmoPlatformError.unsupportedCapability("input " + acquisition)
                 }
             }

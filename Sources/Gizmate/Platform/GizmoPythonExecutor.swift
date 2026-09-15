@@ -16,6 +16,24 @@ enum GizmoPythonExecutor {
         let state: GizmoValueV2?
     }
 
+    static func timeoutSeconds(_ requested: Double?) -> Int {
+        let value = requested ?? 120
+        return Int(min(900, max(5, value.isFinite ? value : 120)))
+    }
+
+    static func readLogs(_ file: URL) throws -> String {
+        let limit = 1024 * 1024
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        guard try handle.seekToEnd() <= limit else {
+            throw GizmoPlatformError.execution("The script exceeded the log limit.")
+        }
+        try handle.seek(toOffset: 0)
+        let data = try handle.read(upToCount: limit + 1) ?? Data()
+        guard data.count <= limit else { throw GizmoPlatformError.execution("The script exceeded the log limit.") }
+        return String(decoding: data, as: UTF8.self)
+    }
+
     static func execute(_ context: GizmoExecutionContext, uv: URL, environment runtimeEnvironment: [String: String]? = nil) async throws -> GizmoExecutionResult {
         guard let entry = context.operation.execution.entry else { throw ToolRunError.scriptMissing }
         let code = context.workspace.appendingPathComponent("package", isDirectory: true)
@@ -45,12 +63,12 @@ enum GizmoPythonExecutor {
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = log
         process.standardError = log
+        let seconds = timeoutSeconds(context.operation.execution.config["timeoutSeconds"]?.numberValue)
         try Task.checkCancellation()
         do { try process.run() } catch { throw ToolRunError.launchFailed(error.localizedDescription) }
-        let seconds = min(900, max(5, Int(context.operation.execution.config["timeoutSeconds"]?.numberValue ?? 120)))
         let deadline = Date().addingTimeInterval(TimeInterval(seconds))
         while process.isRunning {
-            let bytes = (try? logFile.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            let bytes = ((try? FileManager.default.attributesOfItem(atPath: logFile.path)[.size]) as? NSNumber)?.intValue ?? 0
             if Task.isCancelled || Date() > deadline || bytes > 1024 * 1024 {
                 await ToolRunner.killTree(process)
                 if Task.isCancelled { throw CancellationError() }
@@ -60,7 +78,7 @@ enum GizmoPythonExecutor {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         try Task.checkCancellation()
-        let logs = (try? String(contentsOf: logFile, encoding: .utf8)) ?? ""
+        let logs = try readLogs(logFile)
         guard process.terminationStatus == 0 else {
             throw GizmoPlatformError.execution("Script exited with status \(process.terminationStatus).\n" + String(logs.suffix(4096)))
         }

@@ -14,7 +14,7 @@ final class GizmoPlatformIntegrationTests: XCTestCase {
         let definition = GizmoManifestV2(id: "user.python-test", revision: "1", name: "JSON tool", origin: .user,
             operations: [.init(id: "run", inputs: [.init(name: "count", type: .number)],
                 outputs: [.init(name: "count", type: .number), .init(name: "report", type: .file)],
-                execution: .init(runtime: .python, entry: "main.py"))])
+                execution: .init(runtime: .python, entry: "main.py", config: ["timeoutSeconds": .number(1e100)]))])
         let script = """
         import json, os, pathlib
         request = json.loads(pathlib.Path(os.environ['GIZMO_INPUT_FILE']).read_text())

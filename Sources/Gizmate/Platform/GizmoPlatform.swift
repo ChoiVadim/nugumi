@@ -87,6 +87,12 @@ final class GizmoPlatform: ObservableObject {
         return try packages.package(id, revision: revision)
     }
 
+    static func appInstanceID(sessionID: String, gizmoID: String, instanceID: String = "default") -> String {
+        [sessionID, gizmoID, instanceID].map {
+            $0.replacingOccurrences(of: "%", with: "%25").replacingOccurrences(of: ":", with: "%3A")
+        }.joined(separator: ":")
+    }
+
     func cancel(_ runID: String) {
         tasks[runID]?.cancel()
         for run in runs.runs where run.parentRunID == runID { cancel(run.id) }
@@ -117,11 +123,26 @@ final class GizmoPlatform: ObservableObject {
                              sessionID: scope.sessionID, requestID: requestID,
                              createdAt: ISO8601DateFormatter().string(from: Date()))
         try runs.put(run)
+        // Register intent synchronously before acquisition, permission or task
+        // scheduling can suspend this invocation. Execution and CAS share it.
+        let state: GizmoStateSnapshot?
+        do {
+            state = try instanceID.flatMap { id in
+                guard let definition = snapshot.manifest.state else { return nil }
+                return try states.beginRequest(instanceID: id, itemID: itemID ?? "$app", requestID: requestID, definition: definition)
+            }
+        } catch {
+            run.status = .failed
+            run.error = error.localizedDescription
+            try? runs.put(run)
+            if let draftID { try? packages.recordPreview(draftID, runID: runID, succeeded: false) }
+            throw error
+        }
         activeRunIDs.insert(runID)
         let task = Task { @MainActor [self] () throws -> GizmoRunV2 in
-            let workspace = try GizmoDisk.ensure(root.appendingPathComponent("Workspaces/" + runID))
-            defer { try? FileManager.default.removeItem(at: workspace) }
             do {
+                let workspace = try GizmoDisk.ensure(root.appendingPathComponent("Workspaces/" + runID))
+                defer { try? FileManager.default.removeItem(at: workspace) }
                 var runScope = scope
                 var values: [String: GizmoValueV2] = [:]
                 var references: [GizmoArtifactReferenceV2] = []
@@ -149,15 +170,26 @@ final class GizmoPlatform: ObservableObject {
                             runScope.fileRoots.append(try artifacts.managedDirectory(reference))
                         }
                     } else if let value = port.defaultValue { values[port.name] = value }
-                    else if let acquisition = port.acquisition {
-                        try await permit(["input." + acquisition], manifest: snapshot.manifest, scope: &runScope)
-                        try Task.checkCancellation()
-                        run.status = .awaitingInput
-                        try runs.put(run)
-                        let acquired = try await acquire(port)
-                        values[port.name] = acquired.value
-                        runScope.fileRoots += acquired.fileRoots
-                    } else if port.required { throw GizmoPlatformError.missingInput(port.name) }
+                    else {
+                        for provider in port.acquisition {
+                            try await permit(["input." + provider], manifest: snapshot.manifest, scope: &runScope)
+                            try Task.checkCancellation()
+                            run.status = .awaitingInput
+                            try runs.put(run)
+                            var attempt = port
+                            attempt.acquisition = [provider]
+                            do {
+                                let acquired = try await acquire(attempt)
+                                values[port.name] = acquired.value
+                                runScope.fileRoots += acquired.fileRoots
+                                break
+                            } catch GizmoPlatformError.missingInput {
+                                // Only an unavailable input permits the next provider.
+                                continue
+                            }
+                        }
+                        if values[port.name] == nil, port.required { throw GizmoPlatformError.missingInput(port.name) }
+                    }
                     if let value = values[port.name] {
                         do { try value.validate(as: port.type, multiple: port.multiple, schema: port.schema) }
                         catch { throw GizmoPlatformError.incompatibleInput(port.name) }
@@ -184,9 +216,6 @@ final class GizmoPlatform: ObservableObject {
                 try Task.checkCancellation()
                 run.status = .running
                 try runs.put(run)
-                let state = try instanceID.map { id in
-                    try states.beginRequest(instanceID: id, itemID: itemID ?? "$app", requestID: requestID, definition: snapshot.manifest.state)
-                }
                 runScope.parentRunID = runID
                 runScope.ancestry.append(gizmoID + ":" + operationID)
                 runScope.fileRoots += [workspace, snapshot.directory]

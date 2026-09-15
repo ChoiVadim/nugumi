@@ -47,7 +47,7 @@ final class GizmoExecutorTests: XCTestCase {
         try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: input)
         let platform = GizmoPlatform(root: directory.appendingPathComponent("Platform"))
         let manifest = GizmoManifestV2(id: "user.ocr", revision: "1", name: "OCR", origin: .user,
-            operations: [.init(id: "run", inputs: [.init(name: "image", type: .image, acquisition: "screenshot")],
+            operations: [.init(id: "run", inputs: [.init(name: "image", type: .image, acquisition: ["screenshot"])],
                 outputs: [.init(name: "image", type: .image), .init(name: "text", type: .text), .init(name: "annotations", type: .annotations)],
                 execution: .init(runtime: .native, capability: "capture.extract"), capabilities: ["capture.extract"])])
         let draft = try platform.packages.stage(manifest, files: [:])

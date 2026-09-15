@@ -55,7 +55,7 @@ final class GizmoPlatformTests: XCTestCase {
         try Data([1, 2, 3]).write(to: source)
         let platform = GizmoPlatform(root: directory.appendingPathComponent("Platform"))
         var definition = manifest(input: .image, output: .file)
-        definition.operations[0].inputs[0].acquisition = "screenshot"
+        definition.operations[0].inputs[0].acquisition = ["screenshot"]
         let draft = try platform.packages.stage(definition, files: [:])
         _ = try platform.packages.save(draft.id)
         var captureCount = 0
@@ -85,7 +85,7 @@ final class GizmoPlatformTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let platform = GizmoPlatform(root: directory)
         var definition = manifest()
-        definition.operations[0].inputs[0].acquisition = "selection"
+        definition.operations[0].inputs[0].acquisition = ["selection"]
         let draft = try platform.packages.stage(definition, files: [:])
         _ = try platform.packages.save(draft.id)
         var acquired = false
