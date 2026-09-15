@@ -99,12 +99,9 @@ struct GizmoInputForm: View {
                     }
                     let binding = GizmoViewBindingV2(source: .input, operation: operation.id, name: port.name)
                     if [.file, .image, .video, .audio].contains(port.type) {
-                        Button {
-                            let panel = NSOpenPanel()
-                            panel.allowsMultipleSelection = port.multiple
-                            panel.canChooseDirectories = false
-                            if panel.runModal() == .OK { model.chooseFiles(panel.urls, operation: operation.id, port: port) }
-                        } label: {
+                        GizmoFilePickerButton(allowsMultipleSelection: port.multiple, onSelection: {
+                            model.chooseFiles($0, operation: operation.id, port: port)
+                        }) {
                             Text(fileLabel(port)).font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading).padding(10)
                                 .background(FlowTheme.subtleFill, in: RoundedRectangle(cornerRadius: 7))
                         }.buttonStyle(.plain)
@@ -129,6 +126,63 @@ struct GizmoInputForm: View {
     }
 }
 
+/// The reference is weak so a SwiftUI view cannot keep its hosting panel alive.
+@MainActor
+private final class GizmoOwningWindow: ObservableObject {
+    weak var window: NSWindow?
+}
+
+private struct GizmoOwningWindowReader: NSViewRepresentable {
+    let owner: GizmoOwningWindow
+
+    final class ReaderView: NSView {
+        weak var owner: GizmoOwningWindow?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            owner?.window = window
+        }
+    }
+
+    func makeNSView(context: Context) -> ReaderView {
+        let view = ReaderView(frame: .zero)
+        view.owner = owner
+        return view
+    }
+
+    func updateNSView(_ view: ReaderView, context: Context) {
+        view.owner = owner
+        owner.window = view.window
+    }
+}
+
+private struct GizmoFilePickerButton<Label: View>: View {
+    let allowsMultipleSelection: Bool
+    let onSelection: ([URL]) -> Void
+    let label: Label
+    @StateObject private var owner = GizmoOwningWindow()
+
+    init(allowsMultipleSelection: Bool, onSelection: @escaping ([URL]) -> Void, @ViewBuilder label: () -> Label) {
+        self.allowsMultipleSelection = allowsMultipleSelection
+        self.onSelection = onSelection
+        self.label = label()
+    }
+
+    var body: some View {
+        Button {
+            guard let window = owner.window, window.attachedSheet == nil else { return }
+            let panel = NSOpenPanel()
+            panel.allowsMultipleSelection = allowsMultipleSelection
+            panel.canChooseDirectories = false
+            panel.canChooseFiles = true
+            panel.beginSheetModal(for: window) { response in
+                guard response == .OK else { return }
+                onSelection(panel.urls)
+            }
+        } label: { label }
+        .background(GizmoOwningWindowReader(owner: owner).frame(width: 0, height: 0))
+    }
+}
+
 struct GizmoControlView: View {
     @ObservedObject var model: GizmoSurfaceModel
     let control: GizmoControlV2
@@ -149,10 +203,9 @@ struct GizmoControlView: View {
                     }.labelsHidden()
                 case .file, .drop:
                     if let operation = binding.operation, let name = binding.name, let port = model.manifest.operation(id: operation)?.input(named: name) {
-                        Button("Choose files") {
-                            let panel = NSOpenPanel(); panel.allowsMultipleSelection = port.multiple; panel.canChooseDirectories = false
-                            if panel.runModal() == .OK { model.chooseFiles(panel.urls, operation: operation, port: port) }
-                        }
+                        GizmoFilePickerButton(allowsMultipleSelection: port.multiple, onSelection: {
+                            model.chooseFiles($0, operation: operation, port: port)
+                        }) { Text("Choose files") }
                         .dropDestination(for: URL.self) { urls, _ in model.chooseFiles(urls, operation: operation, port: port); return !urls.isEmpty }
                     }
                 case .number, .text, .textarea:
