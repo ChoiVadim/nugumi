@@ -138,6 +138,16 @@ final class GizmoSurfaceModel: ObservableObject {
         self.manifest = manifest
         self.draftID = draftID
         self.instanceID = GizmoPlatform.appInstanceID(sessionID: "home", gizmoID: manifest.id, instanceID: instanceID, draftID: draftID)
+        let snapshot: GizmoPackageSnapshot?
+        if let draftID {
+            if let draft = platform.packages.drafts.first(where: { $0.id == draftID && $0.manifest == manifest }),
+               (try? GizmoPackageStore.fingerprint(draft.directory)) == draft.fingerprint {
+                snapshot = GizmoPackageSnapshot(manifest: draft.manifest, directory: draft.directory)
+            } else { snapshot = nil }
+        } else {
+            snapshot = try? platform.package(manifest.id, revision: manifest.revision)
+        }
+        if let snapshot, snapshot.manifest == manifest { approvedCapabilities = platform.approvedPackageCapabilities(snapshot) }
         let first = manifest.operation(id: "run") ?? manifest.operations.first
         for (name, binding) in inputs { inputBindings[(first?.id ?? "run") + ":" + name] = binding }
         if let definition = manifest.state { state = try? platform.states.state(instanceID: self.instanceID, definition: definition) }
@@ -157,6 +167,23 @@ final class GizmoSurfaceModel: ObservableObject {
 
     var primaryOperation: GizmoOperationV2? {
         manifest.operation(id: manifest.lifecycle?.onMount ?? "run") ?? manifest.operations.first
+    }
+
+    func uncoveredInputs(_ operation: GizmoOperationV2) -> [GizmoPortV2] {
+        var covered: Set<String> = []
+        func visit(_ views: [GizmoViewV2]) {
+            for view in views {
+                if ["stack", "card", "form"].contains(view.component) {
+                    for control in view.controls {
+                        if let binding = control.binding, binding.source == .input,
+                           binding.operation == operation.id, let name = binding.name { covered.insert(name) }
+                    }
+                }
+                visit(view.children)
+            }
+        }
+        visit(manifest.views)
+        return operation.inputs.filter { !covered.contains($0.name) }
     }
 
     func value(_ binding: GizmoViewBindingV2, item: GizmoValueV2? = nil) -> GizmoValueV2? {

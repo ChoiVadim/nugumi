@@ -35,7 +35,7 @@ struct GizmoSurfaceView: View {
                             .disabled(!model.canRun())
                     }
                 }
-                if let operation = model.primaryOperation, !operation.inputs.isEmpty {
+                if let operation = model.primaryOperation, !model.uncoveredInputs(operation).isEmpty {
                     GizmoInputForm(model: model, operation: operation)
                 }
                 if let error = model.error { ChatProblemText(message: error) }
@@ -84,7 +84,7 @@ struct GizmoInputForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(operation.inputs, id: \.name) { port in
+            ForEach(model.uncoveredInputs(operation), id: \.name) { port in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(port.label ?? port.name.capitalized).font(.system(size: 11, weight: .medium)).foregroundStyle(FlowTheme.inkSecondary)
