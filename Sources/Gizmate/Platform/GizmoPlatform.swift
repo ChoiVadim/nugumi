@@ -87,8 +87,11 @@ final class GizmoPlatform: ObservableObject {
         return try packages.package(id, revision: revision)
     }
 
-    static func appInstanceID(sessionID: String, gizmoID: String, instanceID: String = "default") -> String {
-        [sessionID, gizmoID, instanceID].map {
+    static func appInstanceID(sessionID: String, gizmoID: String, instanceID: String = "default", draftID: String? = nil) -> String {
+        // Extra escaped components keep previews disjoint from every installed
+        // instance, including explicit names, and from other staged revisions.
+        let components = [sessionID, gizmoID, instanceID] + (draftID.map { ["draft", $0] } ?? [])
+        return components.map {
             $0.replacingOccurrences(of: "%", with: "%25").replacingOccurrences(of: ":", with: "%3A")
         }.joined(separator: ":")
     }

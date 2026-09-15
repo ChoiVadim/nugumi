@@ -148,6 +148,54 @@ final class GizmoPlatformReviewTests: XCTestCase {
         } catch GizmoPlatformError.execution {} catch { XCTFail("\(error)") }
     }
 
+    @MainActor func testDraftPreviewsNeverReadOrChangeInstalledAppState() async throws {
+        let directory = try root()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        let host = GizmoHostTools(platform: platform)
+        let installed = definition("user.preview", stateful: true)
+        try install(installed, on: platform)
+        var originals: [String: GizmoStateSnapshot] = [:]
+        for instance in ["default", "shared"] {
+            let id = GizmoPlatform.appInstanceID(sessionID: "home", gizmoID: installed.id, instanceID: instance)
+            originals[id] = try platform.states.update(instanceID: id, expectedRevision: 0,
+                value: .object(["text": .string("saved " + instance)]), definition: installed.state)
+        }
+        platform.promptExecutor = { context in
+            .init(outputs: ["answer": context.state?.value["text"] ?? .null],
+                  state: .object(["text": .string("preview changed")]))
+        }
+        for version in [1, 2] {
+            var preview = installed
+            preview.revision = String(version + 1)
+            preview.state = .init(defaultValue: .object(["text": .string("draft default " + String(version))]), version: version)
+            let staged = try await host.handle("gizmos.stage", params: .object(["manifest": try .init(encoding: preview)]), sessionID: "home")
+            let draftID = try XCTUnwrap(staged["draftID"]?.stringValue)
+            for instance in ["default", "shared"] {
+                var params: [String: GizmoValueV2] = ["gizmoID": .string(installed.id), "draftID": .string(draftID),
+                    "inputs": try .init(encoding: ["source": GizmoInputBindingV2.inline(.string("x"))])]
+                if instance != "default" { params["instanceID"] = .string(instance) }
+                let result = try await host.handle("gizmos.run", params: .object(params), sessionID: "home")
+                let run = try XCTUnwrap(result["run"]).decode(GizmoRunV2.self)
+                XCTAssertEqual(try platform.artifacts.value(XCTUnwrap(run.outputs["answer"])), .string("draft default " + String(version)))
+                let previewID = GizmoPlatform.appInstanceID(sessionID: "home", gizmoID: installed.id, instanceID: instance, draftID: draftID)
+                XCTAssertEqual(try platform.states.state(instanceID: previewID, definition: preview.state).value["text"], .string("preview changed"))
+                for (id, original) in originals { XCTAssertEqual(try platform.states.state(instanceID: id, definition: installed.state), original) }
+            }
+        }
+        let newDraft = definition("user.new-preview", stateful: true)
+        let staged = try await host.handle("gizmos.stage", params: .object(["manifest": try .init(encoding: newDraft)]), sessionID: "home")
+        _ = try await host.handle("gizmos.run", params: .object(["gizmoID": .string(newDraft.id), "draftID": try XCTUnwrap(staged["draftID"]),
+            "inputs": try .init(encoding: ["source": GizmoInputBindingV2.inline(.string("x"))])]), sessionID: "home")
+        let installedID = GizmoPlatform.appInstanceID(sessionID: "home", gizmoID: newDraft.id)
+        XCTAssertNil(platform.states.states[installedID])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: platform.states.directory.appendingPathComponent(GizmoDisk.key(installedID) + ".json").path))
+        XCTAssertNotEqual(GizmoPlatform.appInstanceID(sessionID: "home", gizmoID: installed.id, instanceID: "shared:draft:x"),
+                          GizmoPlatform.appInstanceID(sessionID: "home", gizmoID: installed.id, instanceID: "shared", draftID: "x"))
+        XCTAssertNotEqual(GizmoPlatform.appInstanceID(sessionID: "home", gizmoID: installed.id, draftID: "a:b"),
+                          GizmoPlatform.appInstanceID(sessionID: "home", gizmoID: installed.id, draftID: "a%3Ab"))
+    }
+
     @MainActor func testSetupAndWorkspaceFailuresPersistFailedRuns() async throws {
         for failure in ["State", "Workspaces"] {
             let directory = try root()

@@ -93,7 +93,7 @@ final class GizmoHostTools {
                 manifest = draft.manifest
             } else { manifest = try platform.package(gizmoID).manifest }
             let instanceID = manifest.state.map { _ in
-                GizmoPlatform.appInstanceID(sessionID: sessionID, gizmoID: gizmoID, instanceID: params["instanceID"]?.stringValue ?? "default")
+                GizmoPlatform.appInstanceID(sessionID: sessionID, gizmoID: gizmoID, instanceID: params["instanceID"]?.stringValue ?? "default", draftID: draftID)
             }
             let run = try await platform.run(gizmoID: gizmoID, operationID: operationID, inputs: inputs, scope: scope,
                 instanceID: instanceID,

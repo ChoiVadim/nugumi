@@ -61,3 +61,11 @@ All Task 2 findings addressed:
    - A real, immediately exiting local process emits 1 MiB + 1 byte and is rejected with the log-limit error; its run persists as failed.
 
 No AgentCore, generated protocol, TypeScript or new UI files changed by this fix work. Parent owns the scoped re-review and app integration.
+
+## Scoped re-review fix — draft app state isolation
+
+The shared app-instance resolver now accepts `draftID: String? = nil`. Installed IDs remain unchanged; preview IDs append escaped `draft` and draft-ID components, giving each staged draft a disjoint state namespace even when an explicit instance name is supplied. Host preview runs pass the draft ID. Home preview UI can use the same resolver.
+
+Focused command: `swift test --filter 'GizmoPlatformReviewTests/testDraftPreviewsNeverReadOrChangeInstalledAppState|GizmoPlatformReviewTests/testDefaultExplicitAndDraftAppInstancesUseSameResolver'`.
+
+Result: **2 tests passed, 0 failures**. Log: `.build/platform-preview-state-tests.log`. Regression covers an installed app with saved data, same-state-version and increased-state-version draft previews, default and explicit instances, preview state writes preserving installed values/revisions/request maps, a new draft leaving no installed state cache/file, and escaped namespace collision boundaries. `git diff --check` passed for the changed source/tests.
