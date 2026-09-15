@@ -17,7 +17,7 @@ enum GizmatePaths {
         let appSupport = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)
             .first!
-        if let configured = ProcessInfo.processInfo.environment["GIZMATE_DATA_ROOT"] {
+        if let configured = developmentSetting(environmentKey: "GIZMATE_DATA_ROOT", infoKey: "GizmateDevelopmentDataRoot") {
             do {
                 let dir = try developmentRoot(configured)
                 try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -53,7 +53,29 @@ enum GizmatePaths {
         return url
     }
 
-    static var isIsolated: Bool { ProcessInfo.processInfo.environment["GIZMATE_DATA_ROOT"] != nil }
+    /// Preview bundles keep their isolation when Finder launches them without
+    /// an environment. Production builds only honor the explicit environment.
+    static func developmentSetting(
+        environmentKey: String,
+        infoKey: String,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        infoDictionary: [String: Any] = Bundle.main.infoDictionary ?? [:]
+    ) -> String? {
+        if let value = environment[environmentKey] { return value }
+        #if DEBUG
+        guard let value = infoDictionary[infoKey] else { return nil }
+        guard let path = value as? String else {
+            fatalError("Development directory settings must be absolute path strings.")
+        }
+        return path
+        #else
+        return nil
+        #endif
+    }
+
+    static var isIsolated: Bool {
+        developmentSetting(environmentKey: "GIZMATE_DATA_ROOT", infoKey: "GizmateDevelopmentDataRoot") != nil
+    }
 
     /// Regenerable on demand, and large: uv's pinned binary, its managed
     /// interpreters, its package cache, and two run-scratch directories. Together

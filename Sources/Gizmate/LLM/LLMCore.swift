@@ -152,7 +152,9 @@ enum KeychainStore {
         #if DEBUG
         // An isolated acceptance build can use the host credential broker
         // without copying refresh tokens or touching the user's tool data.
-        if GizmatePaths.isIsolated, let path = ProcessInfo.processInfo.environment["GIZMATE_CREDENTIAL_ROOT"] {
+        if GizmatePaths.isIsolated, let path = GizmatePaths.developmentSetting(
+            environmentKey: "GIZMATE_CREDENTIAL_ROOT", infoKey: "GizmateDevelopmentCredentialRoot"
+        ) {
             guard let url = try? GizmatePaths.developmentRoot(path) else {
                 fatalError("GIZMATE_CREDENTIAL_ROOT must be an absolute directory other than the filesystem root.")
             }
