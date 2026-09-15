@@ -183,6 +183,15 @@ export class CoreAgent {
   outputs: Record<string, JSONValue> | undefined;
   private active: Promise<void> | undefined;
   private controller = new AbortController();
+  private maxSteps: number | undefined;
+  private executedSteps = 0;
+  private consumeToolStep() {
+    if (this.maxSteps !== undefined && this.executedSteps >= this.maxSteps)
+      throw Error(
+        `Tool execution limit reached (${this.maxSteps}). Return available outputs with agent_finish; no further tools will execute.`,
+      );
+    this.executedSteps += 1;
+  }
   static async create(options: CoreOptions): Promise<CoreAgent> {
     const key = createHash("sha256").update(options.sessionID).digest("hex");
     const directory = join(options.dataRoot, "sessions", key),
@@ -333,6 +342,8 @@ export class CoreAgent {
         description,
         parameters,
         execute: async (_id, params, signal) => {
+          if (!core) throw Error("Session unavailable");
+          core.consumeToolStep();
           if (method === "artifacts.read") {
             const request = params as Record<string, unknown>;
             if (typeof request["id"] !== "string" && !request["reference"])
@@ -373,6 +384,8 @@ export class CoreAgent {
             oldText: Type.Optional(str),
           }),
           execute: async (_id, params) => {
+            if (!core) throw Error("Session unavailable");
+            core.consumeToolStep();
             const result = await workspaceOperation(workspace, action, params);
             return {
               content: [
@@ -466,11 +479,24 @@ export class CoreAgent {
   async prompt(
     text: string,
     images: { type: "image"; data: string; mimeType: string }[] = [],
+    maxSteps?: number,
   ): Promise<void> {
+    if (
+      maxSteps !== undefined &&
+      (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > 100)
+    )
+      throw Error("Agent maxSteps must be an integer between 1 and 100");
     if (this.active) throw Error("Session already running");
     this.controller = new AbortController();
     this.outputs = undefined;
-    const active = this.session.prompt(text, {
+    this.maxSteps = maxSteps;
+    this.executedSteps = 0;
+    const budgetedText =
+      maxSteps === undefined
+        ? text
+        : text +
+          `\nThis run permits ${maxSteps} non-terminal tool executions. Failures count. agent_finish remains available at the limit to return collected outputs.`;
+    const active = this.session.prompt(budgetedText, {
       images,
       expandPromptTemplates: false,
     });

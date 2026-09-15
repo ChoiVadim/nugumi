@@ -592,3 +592,105 @@ test("artifact reads preserve full selected references and reject missing identi
     assert.equal(calls, 1);
     await agent.dispose();
   }));
+
+test("tool budget blocks side effects at N+1 while allowing typed finish and resets per run", async () =>
+  temporary(async (root) => {
+    let turn = 0,
+      calls = 0;
+    const actions: Action[] = [
+      { name: "gizmos_list", arguments: {} },
+      {
+        name: "workspace_write",
+        arguments: { path: "blocked.txt", text: "must not exist" },
+      },
+      { name: "gizmos_run", arguments: { gizmoID: "side-effect" } },
+      {
+        name: "agent_finish",
+        arguments: { outputs: { report: "Collected results", partial: true } },
+      },
+      "Finished",
+      {
+        name: "workspace_write",
+        arguments: { path: "next-run.txt", text: "allowed" },
+      },
+      { name: "agent_finish", arguments: { outputs: { report: "Next run" } } },
+      "Finished",
+    ];
+    const agent = await CoreAgent.create({
+      dataRoot: root,
+      sessionID: "limited",
+      model: { provider: "controlled", id: "controlled" },
+      provider: controlled(async (context) => {
+        if (turn === 2 || turn === 3)
+          assert.match(
+            JSON.stringify(context.messages.at(-1)),
+            /Tool execution limit reached/,
+          );
+        return actions[turn++]!;
+      }),
+      host: async () => {
+        calls++;
+        return [];
+      },
+      emit: () => {},
+    });
+    await agent.prompt("Bounded run", [], 1);
+    assert.equal(calls, 1);
+    await assert.rejects(readFile(join(agent.workspace, "blocked.txt")), {
+      code: "ENOENT",
+    });
+    assert.deepEqual(agent.outputs, {
+      report: "Collected results",
+      partial: true,
+    });
+    await agent.prompt("New run", [], 1);
+    assert.equal(
+      await readFile(join(agent.workspace, "next-run.txt"), "utf8"),
+      "allowed",
+    );
+    assert.deepEqual(agent.outputs, { report: "Next run" });
+    await agent.dispose();
+  }));
+
+test("tool budgets are session-local; failed attempts count and invalid budgets fail before inference", async () =>
+  temporary(async (root) => {
+    const make = async (sessionID: string) => {
+      let turn = 0;
+      return CoreAgent.create({
+        dataRoot: root,
+        sessionID,
+        model: { provider: "controlled", id: "controlled" },
+        provider: controlled(
+          async () =>
+            [
+              { name: "workspace_read", arguments: { path: "missing.txt" } },
+              {
+                name: "workspace_write",
+                arguments: { path: "result.txt", text: "created" },
+              },
+              { name: "agent_finish", arguments: { outputs: { done: true } } },
+              "Finished",
+            ][turn++] as Action,
+        ),
+        host: noop,
+        emit: () => {},
+      });
+    };
+    const limited = await make("limited"),
+      unlimited = await make("unlimited");
+    for (const value of [0, 101, 1.5, Number.NaN])
+      await assert.rejects(limited.prompt("Invalid", [], value), /maxSteps/);
+    await Promise.all([
+      limited.prompt("Limited", [], 1),
+      unlimited.prompt("Unlimited"),
+    ]);
+    await assert.rejects(readFile(join(limited.workspace, "result.txt")), {
+      code: "ENOENT",
+    });
+    assert.equal(
+      await readFile(join(unlimited.workspace, "result.txt"), "utf8"),
+      "created",
+    );
+    await limited.dispose();
+    await unlimited.dispose();
+  }));

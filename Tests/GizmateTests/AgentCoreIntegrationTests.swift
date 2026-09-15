@@ -31,7 +31,7 @@ final class AgentCoreIntegrationTests: XCTestCase {
             emit({type:'response',requestID:openFrame.requestID,result:{}});
           }
           if(frame.type==='prompt') {
-            const outputs={images:frame.images,prompt:frame.text};
+            const outputs={images:frame.images,prompt:frame.text,maxSteps:frame.maxSteps};
             emit({type:'response',requestID:frame.requestID,result:{outputs}});
           }
         });
@@ -48,8 +48,9 @@ final class AgentCoreIntegrationTests: XCTestCase {
         conversation = service.conversation(id: "custom-image-agent", instruction: "Inspect the attached image")
         let reference = GizmoArtifactReferenceV2(id: "image-artifact", revision: "revision-4", path: ["items", "2"])
         let attachment = AgentCoreAttachment(name: "Selected image", mimeType: "image/png", dataBase64: "aGVsbG8=", artifactReference: reference, gizmoID: "gizmo.inspect-image")
-        let outputs = try await service.runAgent(sessionID: conversation.id, instruction: "Inspect the attached image", input: .string("Describe it"), modelID: "gpt-oss:20b", attachments: [attachment])
+        let outputs = try await service.runAgent(sessionID: conversation.id, instruction: "Inspect the attached image", input: .string("Describe it"), modelID: "gpt-oss:20b", attachments: [attachment], maxSteps: 3)
         XCTAssertTrue(observedImmediateMessage)
+        XCTAssertEqual(outputs["maxSteps"], .number(3))
         XCTAssertEqual(conversation.events.first?.result?["workspace"]?.stringValue, conversation.workspaceURL.path)
         XCTAssertTrue(FileManager.default.fileExists(atPath: conversation.workspaceURL.path))
         XCTAssertEqual(outputs["images"], .array([.object(["type": .string("image"), "data": .string("aGVsbG8="), "mimeType": .string("image/png")])]))
