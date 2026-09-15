@@ -157,15 +157,11 @@ enum DockCatalog {
     /// An edited built-in keeps the placement its original Ring action uses.
     /// New user package IDs receive the same UUID projection as the Ring.
     private static func placementID(for manifest: GizmoManifestV2) -> String {
-        ToolRef(storageID: manifest.id)?.storageID
-            ?? ToolRef.generated(GizmoPresentation.toolID(manifest.id)).storageID
+        GizmoPresentation.placementRef(manifest.id).storageID
     }
 
     private static func isBuiltInAlias(_ id: String) -> Bool {
-        switch ToolRef(storageID: id) {
-        case .builtIn?, .folderHub?: return true
-        default: return false
-        }
+        GizmoPresentation.legacyPlacementRef(id) != nil
     }
 
     private static func nativeItem(manifest: GizmoManifestV2, host: any SettingsHost) -> DockItem {

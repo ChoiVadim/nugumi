@@ -9,6 +9,20 @@ import GizmateToolAgentCore
 /// tool format. Its stable UUID lets existing placement stores remain intact.
 @MainActor
 enum GizmoPresentation {
+    /// Shipped identities are owned by their existing placement controls.
+    /// Installing a replacement must not create another generated tool entry.
+    static func legacyPlacementRef(_ manifestID: String) -> ToolRef? {
+        switch ToolRef(storageID: manifestID) {
+        case .builtIn(let id)?: return .builtIn(id)
+        case .folderHub?: return .folderHub
+        default: return nil
+        }
+    }
+
+    static func placementRef(_ manifestID: String) -> ToolRef {
+        ToolRef(storageID: manifestID) ?? .generated(toolID(manifestID))
+    }
+
     static func toolID(_ manifestID: String) -> UUID {
         if case .generated(let id) = ToolRef(storageID: manifestID) { return id }
         let bytes = Array(SHA256.hash(data: Data(manifestID.utf8)).prefix(16))

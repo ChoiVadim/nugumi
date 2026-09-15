@@ -141,16 +141,56 @@ final class GizmoAppIntegrationTests: XCTestCase {
         XCTAssertNil(inputs["language"])
     }
 
-    func testInstalledBuiltinAliasDoesNotCreateGeneratedRingIdentity() {
-        let aliases = RingActionID.allCases.map { id in
+    func testInstalledShippedAliasesDoNotCreateGeneratedRingIdentity() {
+        var aliases = RingActionID.allCases.map { id in
             GizmoManifestV2(id: ToolRef.builtIn(id).storageID, revision: "2", name: "Edited", origin: .user,
                 operations: [.init(id: "run", execution: .init(runtime: .prompt, instruction: "Edited behavior"))])
         }
+        aliases.append(.init(id: ToolRef.folderHub.storageID, revision: "2", name: "Edited folders", origin: .user,
+            operations: [.init(id: "run", execution: .init(runtime: .prompt, instruction: "Edited folders"))]))
         let ordinary = GizmoManifestV2(id: "user.explain", revision: "1", name: "User tool", origin: .user,
             operations: [.init(id: "run", execution: .init(runtime: .prompt, instruction: "Explain"))])
         let tools = GizmateApp.projectedPackageTools(aliases + [ordinary])
         XCTAssertEqual(tools.count, 1)
         XCTAssertEqual(tools.first?.id, GizmoPresentation.toolID(ordinary.id))
+    }
+
+    func testShippedAndGeneratedPlacementReferencesKeepTheirStoredIdentity() {
+        for ref in RingActionID.allCases.map(ToolRef.builtIn) + [.folderHub] {
+            XCTAssertEqual(GizmoPresentation.legacyPlacementRef(ref.storageID), ref)
+            XCTAssertEqual(GizmoPresentation.placementRef(ref.storageID), ref)
+        }
+        let generated = ToolRef.generated(UUID())
+        XCTAssertNil(GizmoPresentation.legacyPlacementRef(generated.storageID))
+        XCTAssertEqual(GizmoPresentation.placementRef(generated.storageID), generated)
+        XCTAssertNil(GizmoPresentation.legacyPlacementRef("user.new-tool"))
+        XCTAssertEqual(GizmoPresentation.placementRef("user.new-tool"), .generated(GizmoPresentation.toolID("user.new-tool")))
+    }
+
+    func testBuiltinAppGesturePresentsWithoutExecutingAndPreservesInputs() {
+        var manifest = GizmoManifestV2(id: ToolRef.builtIn(.explain).storageID, revision: "2", name: "Explain app",
+            origin: .user, experience: .app,
+            operations: [.init(id: "run", inputs: [.init(name: "source", type: .text, acquisition: ["selection"])],
+                execution: .init(runtime: .prompt, instruction: "Explain"))])
+        let inputs = GizmateApp.gizmoGestureInputs(manifest, selectedText: "Selected code")
+        var presented: [GizmoManifestV2] = []
+        var executed: [GizmoManifestV2] = []
+        let present: (GizmoManifestV2, [String: GizmoInputBindingV2]) -> Void = { value, bound in
+            presented.append(value)
+            XCTAssertEqual(bound, inputs)
+        }
+        let execute: (GizmoManifestV2, [String: GizmoInputBindingV2]) -> Void = { value, bound in
+            executed.append(value)
+            XCTAssertEqual(bound, inputs)
+        }
+        GizmateApp.routeGizmoGesture(manifest, inputs: inputs, present: present, execute: execute)
+        XCTAssertEqual(presented, [manifest])
+        XCTAssertTrue(executed.isEmpty)
+
+        manifest.experience = .tool
+        GizmateApp.routeGizmoGesture(manifest, inputs: inputs, present: present, execute: execute)
+        XCTAssertEqual(presented.count, 1)
+        XCTAssertEqual(executed, [manifest])
     }
 
 }

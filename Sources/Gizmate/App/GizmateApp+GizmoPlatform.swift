@@ -78,9 +78,9 @@ extension GizmateApp {
 
     static func projectedPackageTools(_ manifests: [GizmoManifestV2]) -> [GizmateTool] {
         manifests.compactMap { manifest in
-            // Built-in aliases keep their original Ring/shortcut identity.
+            // Shipped aliases keep their original placement identity.
             // Their installed revision overrides the same registry entry.
-            if case .builtIn = ToolRef(storageID: manifest.id) { return nil }
+            if GizmoPresentation.legacyPlacementRef(manifest.id) != nil { return nil }
             return GizmoPresentation.tool(manifest)
         }
     }

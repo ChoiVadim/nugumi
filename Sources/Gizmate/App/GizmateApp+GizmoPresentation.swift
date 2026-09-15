@@ -29,7 +29,7 @@ extension GizmateApp {
         let surface = GizmoSurfaceView(platform: gizmoPlatform, manifest: manifest, ui: creationUI, inputs: inputs, draftID: draftID, run: run)
         let hosted = NSHostingView(rootView: surface.background(Color(white: 0.11)).preferredColorScheme(.dark))
         hosted.sizingOptions = []
-        let ref = ToolRef(storageID: manifest.id) ?? .generated(GizmoPresentation.toolID(manifest.id))
+        let ref = GizmoPresentation.placementRef(manifest.id)
         if draftID == nil, let resultHost = resultHost(for: ref) {
             gizmoPanels[manifest.id]?.close()
             resultHost.present(hosted)
@@ -48,7 +48,6 @@ extension GizmateApp {
         else { id = ToolRef.generated(tool.id).storageID }
         do {
             let manifest = try gizmoPlatform.package(id).manifest
-            if manifest.experience == .app { presentGizmo(manifest: manifest); return }
             let inputs = Self.gizmoGestureInputs(manifest, selectedText: selection, option: tool.chosenOption)
             runGizmoFromGesture(manifest, inputs: inputs)
         } catch { presentSelectionTranslationError(error.localizedDescription, title: tool.name) }
@@ -92,9 +91,24 @@ extension GizmateApp {
         } catch { presentSelectionTranslationError(error.localizedDescription, title: "Notes") }
     }
 
+    func runGizmoFromGesture(_ manifest: GizmoManifestV2, inputs: [String: GizmoInputBindingV2]) {
+        Self.routeGizmoGesture(manifest, inputs: inputs,
+            present: { self.presentGizmo(manifest: $0, inputs: $1) },
+            execute: { self.executeGizmoFromGesture($0, inputs: $1) })
+    }
+
+    /// All launch paths use the manifest's experience, including replacements
+    /// installed under a shipped built-in's identity.
+    static func routeGizmoGesture(_ manifest: GizmoManifestV2, inputs: [String: GizmoInputBindingV2],
+        present: (GizmoManifestV2, [String: GizmoInputBindingV2]) -> Void,
+        execute: (GizmoManifestV2, [String: GizmoInputBindingV2]) -> Void) {
+        if manifest.experience == .app { present(manifest, inputs) }
+        else { execute(manifest, inputs) }
+    }
+
     /// Gesture context stays with this run even if a prompt temporarily focuses
     /// Gizmate, or another tool starts before a replacement result arrives.
-    func runGizmoFromGesture(_ manifest: GizmoManifestV2, inputs: [String: GizmoInputBindingV2]) {
+    private func executeGizmoFromGesture(_ manifest: GizmoManifestV2, inputs: [String: GizmoInputBindingV2]) {
         let sourcePID = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let sessionID = "gesture:" + UUID().uuidString
         if let sourcePID, sourcePID != ProcessInfo.processInfo.processIdentifier { gizmoReplacementTargets[sessionID] = sourcePID }
