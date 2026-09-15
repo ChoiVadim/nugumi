@@ -95,16 +95,24 @@ enum DockCatalog {
     /// at all. See `DESIGN.md` §11.
     static func builtIns(host: any SettingsHost) -> [DockItem] {
         let overrides = host.builtInOverrides
-        let ringResidents = residentBuiltIns.map { action in
-            DockItem(
-                id: ToolRef.builtIn(action).storageID,
-                title: overrides.displayName(for: action),
-                icon: overrides.icon(for: action)
-            ) { [weak host] in
-                hosted(surface(for: action, host: host))
+        let installed = (host.gizmoPlatformService?.packages.packages ?? [])
+            .filter { isBuiltInAlias($0.manifest.id) }
+        let installedIDs = Set(installed.map { placementID(for: $0.manifest) })
+        let ringResidents = residentBuiltIns
+            .filter { !installedIDs.contains(ToolRef.builtIn($0).storageID) }
+            .map { action in
+                DockItem(
+                    id: ToolRef.builtIn(action).storageID,
+                    title: overrides.displayName(for: action),
+                    icon: overrides.icon(for: action)
+                ) { [weak host] in
+                    hosted(surface(for: action, host: host))
+                }
             }
-        }
-        return ringResidents + [folderHubItem(host: host)]
+        let folderHub = installedIDs.contains(ToolRef.folderHub.storageID) ? [] : [folderHubItem(host: host)]
+        let replacements = installed.filter { $0.manifest.experience == .app }
+            .map { nativeItem(manifest: $0.manifest, host: host) }
+        return ringResidents + folderHub + replacements
     }
 
     private static func folderHubItem(host: any SettingsHost) -> DockItem {
@@ -130,9 +138,9 @@ enum DockCatalog {
     /// this replaced.
     static func gizmos(host: any SettingsHost) -> [DockItem] {
         let packages = host.gizmoPlatformService?.packages.packages ?? []
-        let installedIDs = Set(packages.map { GizmoPresentation.toolID($0.manifest.id) })
+        let installedIDs = Set(packages.map { placementID(for: $0.manifest) })
         let legacy = host.tools.usableTools()
-            .filter { dockableGizmoOutputs.contains($0.output) && !installedIDs.contains($0.id) }
+            .filter { dockableGizmoOutputs.contains($0.output) && !installedIDs.contains(ToolRef.generated($0.id).storageID) }
             .map { tool in
                 DockItem(id: ToolRef.generated(tool.id).storageID, title: tool.name,
                          icon: .symbol(tool.resolvedSymbolName)) { [weak host] in
@@ -140,14 +148,32 @@ enum DockCatalog {
                     return hosted(AnyView(SurfaceHostView(tool: tool, host: host)))
                 }
             }
-        let native = packages.filter { $0.manifest.experience == .app }.map { package in
-            DockItem(id: ToolRef.generated(GizmoPresentation.toolID(package.manifest.id)).storageID,
-                     title: package.manifest.name, icon: .symbol(package.manifest.icon ?? "sparkles")) { [weak host] in
-                guard let platform = host?.gizmoPlatformService, let ui = host?.gizmoUIContext else { return NSView() }
-                return hosted(AnyView(GizmoSurfaceView(platform: platform, manifest: package.manifest, ui: ui)))
-            }
-        }
+        let native = packages
+            .filter { $0.manifest.experience == .app && !isBuiltInAlias($0.manifest.id) }
+            .map { nativeItem(manifest: $0.manifest, host: host) }
         return legacy + native
+    }
+
+    /// An edited built-in keeps the placement its original Ring action uses.
+    /// New user package IDs receive the same UUID projection as the Ring.
+    private static func placementID(for manifest: GizmoManifestV2) -> String {
+        ToolRef(storageID: manifest.id)?.storageID
+            ?? ToolRef.generated(GizmoPresentation.toolID(manifest.id)).storageID
+    }
+
+    private static func isBuiltInAlias(_ id: String) -> Bool {
+        switch ToolRef(storageID: id) {
+        case .builtIn?, .folderHub?: return true
+        default: return false
+        }
+    }
+
+    private static func nativeItem(manifest: GizmoManifestV2, host: any SettingsHost) -> DockItem {
+        DockItem(id: placementID(for: manifest), title: manifest.name,
+                 icon: .symbol(manifest.icon ?? "sparkles")) { [weak host] in
+            guard let platform = host?.gizmoPlatformService, let ui = host?.gizmoUIContext else { return NSView() }
+            return hosted(AnyView(GizmoSurfaceView(platform: platform, manifest: manifest, ui: ui)))
+        }
     }
 
     static func all(host: any SettingsHost) -> [DockItem] {
@@ -170,7 +196,7 @@ enum DockCatalog {
         knownIDs(host: host)
             .union(dockableBuiltIns.map { ToolRef.builtIn($0).storageID })
             .union(host.tools.usableTools().map { ToolRef.generated($0.id).storageID })
-            .union((host.gizmoPlatformService?.packages.packages ?? []).map { ToolRef.generated(GizmoPresentation.toolID($0.manifest.id)).storageID })
+            .union((host.gizmoPlatformService?.packages.packages ?? []).map { placementID(for: $0.manifest) })
     }
 
     // MARK: - Surfaces

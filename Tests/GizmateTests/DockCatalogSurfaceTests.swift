@@ -36,6 +36,42 @@ final class DockCatalogSurfaceTests: XCTestCase {
 
         XCTAssertEqual(DockCatalog.gizmos(host: host).count, 0)
     }
+
+    func testInstalledBuiltInAppReplacesTheResidentWithoutChangingItsPlacementID() throws {
+        let host = StubSettingsHost()
+        let manifest = try host.install(id: ToolRef.builtIn(.ask).storageID, experience: .app)
+        let items = DockCatalog.all(host: host)
+        let replacement = try XCTUnwrap(items.first { $0.id == manifest.id })
+        XCTAssertEqual(items.filter { $0.id == manifest.id }.count, 1)
+        XCTAssertEqual(replacement.title, manifest.name)
+        XCTAssertFalse(DockCatalog.gizmos(host: host).contains { $0.id == manifest.id })
+        XCTAssertFalse(DockCatalog.placeableIDs(host: host).contains(
+            ToolRef.generated(GizmoPresentation.toolID(manifest.id)).storageID))
+        // The legacy Ask transcript is deliberately unavailable on this host:
+        // rendering proves the replacement resolves its package surface.
+        XCTAssertFalse(replacement.makeView().translatesAutoresizingMaskIntoConstraints)
+    }
+
+    func testInstalledToolAliasKeepsPanelPlacementWithoutAWaitingResident() throws {
+        let host = StubSettingsHost()
+        let manifest = try host.install(id: ToolRef.builtIn(.ask).storageID, experience: .tool)
+        XCTAssertFalse(DockCatalog.knownIDs(host: host).contains(manifest.id))
+        XCTAssertTrue(DockCatalog.placeableIDs(host: host).contains(manifest.id))
+        XCTAssertFalse(DockCatalog.placeableIDs(host: host).contains(
+            ToolRef.generated(GizmoPresentation.toolID(manifest.id)).storageID))
+    }
+
+    func testBuiltInCanBecomeAnAppWhileAnOrdinaryPackageUsesItsProjectedID() throws {
+        let host = StubSettingsHost()
+        let builtIn = try host.install(id: ToolRef.builtIn(.explain).storageID, experience: .app)
+        let ordinary = try host.install(id: "user.board", experience: .app)
+        let ordinaryID = ToolRef.generated(GizmoPresentation.toolID(ordinary.id)).storageID
+        let items = DockCatalog.all(host: host)
+        XCTAssertEqual(items.filter { $0.id == builtIn.id }.count, 1)
+        XCTAssertEqual(items.filter { $0.id == ordinaryID }.count, 1)
+        XCTAssertEqual(DockCatalog.gizmos(host: host).map(\.id), [ordinaryID])
+        XCTAssertTrue(DockCatalog.placeableIDs(host: host).isSuperset(of: [builtIn.id, ordinaryID]))
+    }
 }
 
 /// The smallest `SettingsHost` `DockCatalog.gizmos` needs: it only ever
@@ -50,9 +86,25 @@ private final class StubSettingsHost: SettingsHost {
     private let toolsDirectory = FileManager.default.temporaryDirectory
         .appending(path: "gizmate-dock-catalog-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
     lazy var tools = ToolsStore(directoryURL: toolsDirectory, migrateLegacy: false)
+    private let defaultsSuite = "gizmate-dock-catalog-\(UUID().uuidString)"
+    lazy var builtInOverrides = BuiltInOverridesStore(defaults: UserDefaults(suiteName: defaultsSuite)!)
+    lazy var platform = GizmoPlatform(root: toolsDirectory.appendingPathComponent("Platform"))
+    var gizmoPlatformService: GizmoPlatform? { platform }
+    var gizmoUIContext: GizmoUIContext? = GizmoUIContext()
+
+    func install(id: String, experience: GizmoExperienceV2) throws -> GizmoManifestV2 {
+        let manifest = GizmoManifestV2(id: id, revision: "1", name: "Updated \(id)", origin: .user,
+            experience: experience,
+            operations: [.init(id: "run", execution: .init(runtime: .prompt, instruction: "Run"))],
+            views: [.init(id: "main", component: "text")])
+        let draft = try platform.packages.stage(manifest, files: [:])
+        _ = try platform.packages.save(draft.id)
+        return manifest
+    }
 
     deinit {
         try? FileManager.default.removeItem(at: toolsDirectory)
+        UserDefaults.standard.removePersistentDomain(forName: defaultsSuite)
     }
 
     func makeSettingsSnapshot() -> SettingsSnapshot { fatalError("unused by DockCatalogSurfaceTests") }
@@ -61,7 +113,6 @@ private final class StubSettingsHost: SettingsHost {
     var snippets: SnippetsStore { fatalError("unused by DockCatalogSurfaceTests") }
     var notes: NotesStore { fatalError("unused by DockCatalogSurfaceTests") }
     var ringLayout: RingLayoutStore { fatalError("unused by DockCatalogSurfaceTests") }
-    var builtInOverrides: BuiltInOverridesStore { fatalError("unused by DockCatalogSurfaceTests") }
     var dock: DockStore { fatalError("unused by DockCatalogSurfaceTests") }
     var folderHub: FolderHubStore { fatalError("unused by DockCatalogSurfaceTests") }
     var askConversation: AskConversationStore { fatalError("unused by DockCatalogSurfaceTests") }
