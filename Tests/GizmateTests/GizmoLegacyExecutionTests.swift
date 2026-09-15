@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import XCTest
 import GizmateToolAgentCore
 @testable import Gizmate
@@ -58,14 +59,22 @@ final class GizmoLegacyExecutionTests: XCTestCase {
         let root = try directory()
         defer { try? FileManager.default.removeItem(at: root) }
         let source = root.appendingPathComponent("capture.png")
-        let data = Data([1, 2, 3, 4])
+        let image = NSImage(size: NSSize(width: 3200, height: 100))
+        image.lockFocus()
+        NSColor.white.setFill()
+        NSRect(x: 0, y: 0, width: 3200, height: 100).fill()
+        image.unlockFocus()
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(image.tiffRepresentation)))
+        let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
         try data.write(to: source)
         let tool = GizmateTool(name: "Image", input: .screenshot)
         let inputs: [String: GizmoValueV2] = ["source": .object(["path": .string(source.path), "mediaType": .string("image/png")])]
         XCTAssertThrowsError(try GizmateApp.legacyInput(tool: tool, context: context(root, inputs: inputs)))
         let bound = try GizmateApp.legacyInput(tool: tool, context: context(root, inputs: inputs, roots: [root]))
-        XCTAssertEqual(bound.images.first?.data, data)
-        XCTAssertEqual(bound.images.first?.mediaType, "image/png")
+        XCTAssertEqual(bound.images.first?.mediaType, "image/jpeg")
+        let modelPixels = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(bound.images.first?.data)))
+        XCTAssertLessThanOrEqual(modelPixels.pixelsWide, 2048)
+        XCTAssertEqual(try Data(contentsOf: source), data)
         XCTAssertEqual(bound.arguments, [source.resolvingSymlinksInPath().standardizedFileURL.path])
     }
 

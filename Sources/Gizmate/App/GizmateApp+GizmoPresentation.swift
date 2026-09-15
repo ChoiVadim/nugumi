@@ -49,11 +49,7 @@ extension GizmateApp {
         do {
             let manifest = try gizmoPlatform.package(id).manifest
             if manifest.experience == .app { presentGizmo(manifest: manifest); return }
-            var inputs: [String: GizmoInputBindingV2] = [:]
-            if let option = tool.chosenOption, manifest.operations.first?.inputs.contains(where: { $0.name == "option" }) == true { inputs["option"] = .inline(.string(option)) }
-            if !selection.isEmpty, let port = manifest.operations.first?.inputs.first(where: { [.text, .markdown].contains($0.type) && !$0.multiple }) {
-                inputs[port.name] = .inline(.string(selection))
-            }
+            let inputs = Self.gizmoGestureInputs(manifest, selectedText: selection, option: tool.chosenOption)
             runGizmoFromGesture(manifest, inputs: inputs)
         } catch { presentSelectionTranslationError(error.localizedDescription, title: tool.name) }
     }
@@ -61,9 +57,21 @@ extension GizmateApp {
     func runBuiltInGizmo(_ id: RingActionID, selection: String = "") {
         do {
             let manifest = try gizmoPlatform.package(ToolRef.builtIn(id).storageID).manifest
-            let inputs: [String: GizmoInputBindingV2] = selection.isEmpty ? [:] : ["source": .inline(.string(selection))]
+            let inputs = Self.gizmoGestureInputs(manifest, selectedText: selection)
             runGizmoFromGesture(manifest, inputs: inputs)
         } catch { presentSelectionTranslationError(error.localizedDescription, title: id.summary) }
+    }
+
+    static func gizmoGestureInputs(_ manifest: GizmoManifestV2, selectedText: String, option: String? = nil) -> [String: GizmoInputBindingV2] {
+        guard let operation = manifest.operations.first else { return [:] }
+        var inputs: [String: GizmoInputBindingV2] = [:]
+        if let option, operation.inputs.contains(where: { $0.name == "option" }) { inputs["option"] = .inline(.string(option)) }
+        if !selectedText.isEmpty {
+            for port in operation.inputs where port.acquisition.contains("selection") && !port.multiple && [.text, .markdown].contains(port.type) {
+                inputs[port.name] = .inline(.string(selectedText))
+            }
+        }
+        return inputs
     }
 
     func runContextualSummary(_ text: String, kind: String) {
@@ -76,8 +84,10 @@ extension GizmateApp {
     func runNoteGizmo(_ text: String, tag: NoteTag?) {
         do {
             let manifest = try gizmoPlatform.package(ToolRef.builtIn(.saveNote).storageID).manifest
-            var inputs: [String: GizmoInputBindingV2] = text.isEmpty ? [:] : ["source": .inline(.string(text))]
-            if let tag { inputs["noteTag"] = .inline(.string(tag.id.uuidString)) }
+            var inputs = Self.gizmoGestureInputs(manifest, selectedText: text)
+            if let tag, manifest.operations.first?.inputs.contains(where: { $0.name == "noteTag" }) == true {
+                inputs["noteTag"] = .inline(.string(tag.id.uuidString))
+            }
             runGizmoFromGesture(manifest, inputs: inputs)
         } catch { presentSelectionTranslationError(error.localizedDescription, title: "Notes") }
     }

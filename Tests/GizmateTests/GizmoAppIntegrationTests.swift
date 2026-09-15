@@ -126,4 +126,31 @@ final class GizmoAppIntegrationTests: XCTestCase {
         try GizmoValueV2(encoding: marks).validate(as: .annotations)
     }
 
+    func testArmedSelectionOnlyBindsPortsThatDeclareSelectionAcquisition() {
+        let manifest = GizmoManifestV2(id: "test.mixed", revision: "1", name: "Mixed", origin: .user,
+            operations: [.init(id: "run", inputs: [
+                .init(name: "question", type: .text, acquisition: ["ask"]),
+                .init(name: "source", type: .markdown, acquisition: ["selection", "ask"]),
+                .init(name: "language", type: .text, defaultValue: .string("English")),
+                .init(name: "option", type: .text, required: false)
+            ], execution: .init(runtime: .prompt, instruction: "Explain"))])
+        let inputs = GizmateApp.gizmoGestureInputs(manifest, selectedText: "Selected code", option: "Brief")
+        XCTAssertEqual(inputs["source"]?.value, .string("Selected code"))
+        XCTAssertEqual(inputs["option"]?.value, .string("Brief"))
+        XCTAssertNil(inputs["question"])
+        XCTAssertNil(inputs["language"])
+    }
+
+    func testInstalledBuiltinAliasDoesNotCreateGeneratedRingIdentity() {
+        let aliases = RingActionID.allCases.map { id in
+            GizmoManifestV2(id: ToolRef.builtIn(id).storageID, revision: "2", name: "Edited", origin: .user,
+                operations: [.init(id: "run", execution: .init(runtime: .prompt, instruction: "Edited behavior"))])
+        }
+        let ordinary = GizmoManifestV2(id: "user.explain", revision: "1", name: "User tool", origin: .user,
+            operations: [.init(id: "run", execution: .init(runtime: .prompt, instruction: "Explain"))])
+        let tools = GizmateApp.projectedPackageTools(aliases + [ordinary])
+        XCTAssertEqual(tools.count, 1)
+        XCTAssertEqual(tools.first?.id, GizmoPresentation.toolID(ordinary.id))
+    }
+
 }

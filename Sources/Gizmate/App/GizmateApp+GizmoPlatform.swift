@@ -71,9 +71,18 @@ extension GizmateApp {
 
     /// Projections are transient: the package remains the single definition.
     var runnableGizmoTools: [GizmateTool] {
-        let packages = gizmoPlatform.packages.packages.map { GizmoPresentation.tool($0.manifest) }
+        let packages = Self.projectedPackageTools(gizmoPlatform.packages.packages.map(\.manifest))
         let projected = Set(packages.map(\.id))
         return toolsStore.tools.filter { !projected.contains($0.id) && toolsStore.isRunnable($0) } + packages
+    }
+
+    static func projectedPackageTools(_ manifests: [GizmoManifestV2]) -> [GizmateTool] {
+        manifests.compactMap { manifest in
+            // Built-in aliases keep their original Ring/shortcut identity.
+            // Their installed revision overrides the same registry entry.
+            if case .builtIn = ToolRef(storageID: manifest.id) { return nil }
+            return GizmoPresentation.tool(manifest)
+        }
     }
 
     func gizmoPythonRuntime() async throws -> URL {
@@ -247,7 +256,7 @@ extension GizmateApp {
                 group.addTask { @MainActor in
                     try await self.agentCore.runAgent(sessionID: sessionID, instruction: instruction,
                         input: .object(context.inputs), modelID: self.deepModelID, outputs: context.operation.outputs,
-                        attachments: attachments, maxSteps: steps)
+                        attachments: attachments, maxSteps: steps, reasoning: self.deepThinkingLevel.rawValue)
                 }
                 group.addTask {
                     try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))

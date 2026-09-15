@@ -216,11 +216,9 @@ extension GizmateApp {
         let mode: TranslationMode
         var images: [ImageInput] = []
         if action == .capture {
-            guard let image = context.inputs["source"], let path = image["path"]?.stringValue else {
-                throw GizmoPlatformError.missingInput("source")
-            }
-            let file = try GizmoDisk.regularFile(URL(fileURLWithPath: path), within: context.scope.fileRoots)
-            images = [.init(data: try Data(contentsOf: file), mediaType: image["mediaType"]?.stringValue ?? "image/png")]
+            guard context.inputs["source"] != nil else { throw GizmoPlatformError.missingInput("source") }
+            images = try GizmoImageInputs.collect(inputs: context.inputs,
+                ports: [.init(name: "source", type: .image)], roots: context.scope.fileRoots).map(\.input)
             mode = .selection
         } else if action == .summarize {
             guard !source.isEmpty else {
@@ -334,7 +332,8 @@ extension GizmateApp {
             guard let path = source?["path"]?.stringValue else { throw GizmoPlatformError.incompatibleInput("source") }
             let file = try GizmoDisk.regularFile(URL(fileURLWithPath: path), within: context.scope.fileRoots)
             input.screenshot = .init(imageURL: file, text: "")
-            images = [.init(data: try Data(contentsOf: file), mediaType: source?["mediaType"]?.stringValue ?? "image/png")]
+            images = try GizmoImageInputs.collect(inputs: context.inputs,
+                ports: [.init(name: "source", type: .image)], roots: context.scope.fileRoots).map(\.input)
         case .screenshotText:
             input.selection = source?.stringValue ?? ""
             // It is already OCR text. Do not fabricate or capture another image.
