@@ -207,13 +207,16 @@ final class GizmoSurfaceModel: ObservableObject {
         return result.flatMap { GizmoValuePath.read($0, path: binding.path) }
     }
 
+    private func effectiveInputBinding(operation: String, name: String) -> GizmoInputBindingV2? {
+        if let explicit = inputBindings[operation + ":" + name] { return explicit }
+        if let restored = operationRuns[operation]?.inputs[name] { return restored }
+        return manifest.operation(id: operation)?.input(named: name)?.defaultValue.map { .inline($0) }
+    }
+
     func inputValue(operation: String, name: String) -> GizmoValueV2? {
-        if let binding = inputBindings[operation + ":" + name] {
-            if let reference = binding.artifact { return try? platform.artifacts.value(reference) }
-            return binding.value
-        }
-        if let reference = operationRuns[operation]?.inputs[name]?.artifact { return try? platform.artifacts.value(reference) }
-        return manifest.operation(id: operation)?.input(named: name)?.defaultValue
+        guard let binding = effectiveInputBinding(operation: operation, name: name) else { return nil }
+        if let reference = binding.artifact { return try? platform.artifacts.value(reference) }
+        return binding.value
     }
 
     private func editorKey(_ control: GizmoControlV2, item: GizmoValueV2?) -> String {
@@ -310,7 +313,7 @@ final class GizmoSurfaceModel: ObservableObject {
             if let binding = action?.inputs[port.name] {
                 if let reference = reference(binding) { inputs[port.name] = .artifact(reference) }
                 else if let value = value(binding, item: item) { inputs[port.name] = .inline(value) }
-            } else if let value = inputBindings[operation.id + ":" + port.name] { inputs[port.name] = value }
+            } else if let value = effectiveInputBinding(operation: operation.id, name: port.name) { inputs[port.name] = value }
         }
         let taskID = UUID()
         let requestID = UUID().uuidString
@@ -367,10 +370,7 @@ final class GizmoSurfaceModel: ObservableObject {
         guard let operation = binding.operation, let name = binding.name else { return nil }
         let reference: GizmoArtifactReferenceV2?
         if binding.source == .output { reference = operationRuns[operation]?.outputs[name] }
-        else if binding.source == .input {
-            if let explicit = inputBindings[operation + ":" + name] { reference = explicit.artifact }
-            else { reference = operationRuns[operation]?.inputs[name]?.artifact }
-        }
+        else if binding.source == .input { reference = effectiveInputBinding(operation: operation, name: name)?.artifact }
         else { reference = nil }
         return reference.map { .init(id: $0.id, revision: $0.revision, path: $0.path + binding.path) }
     }

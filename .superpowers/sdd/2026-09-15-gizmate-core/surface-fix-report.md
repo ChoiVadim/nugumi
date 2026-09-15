@@ -23,3 +23,11 @@ Owned `Platform/UI/GizmoPresentation.swift`, `Platform/UI/GizmoSurfaceView.swift
 - Geometry tests cover aspect-fit letterboxing, every supported shape, invalid geometry and preserved cross-border coordinates. Native screen/provenance testing belongs to App integration; packaged visual acceptance remains parent-owned.
 
 Prior scoped commits: `f5ef4cd` (surface rendering/forms/history), `7b872b2` (exact approvals and duplicate input suppression).
+
+## Direct rerun consistency follow-up
+
+Re-review caught a mismatch: restored input artifacts were displayed but a header Run still sent only explicit edits. `effectiveInputBinding` now resolves explicit edits, restored run inputs, then defaults for displayed values, artifact references and direct execution alike.
+
+Added a real text/file regression covering a supplied initial run and a reopened indexed surface. The original file is deleted after artifact import; both header reruns preserve displayed text and original artifact references with **zero acquisition calls**.
+
+Parent's combined full Swift run executed **990 tests, 1 skipped, 1 unrelated existing NotesSection focus-guard failure**. All surface tests, including the new direct-rerun regression, passed. Parent owns that separate NotesSection fix and final full-suite rerun.
