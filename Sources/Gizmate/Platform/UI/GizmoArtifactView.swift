@@ -137,7 +137,10 @@ struct GizmoDataView: View {
                         }
                     }.padding(.vertical, 8)
                     Divider()
-                    LazyVStack(alignment: .leading, spacing: 0) {
+                    // The parent scrolls horizontally and the transcript owns
+                    // vertical scrolling. Lazy vertical estimates here feed
+                    // back into the outer lazy list when text wraps/resizes.
+                    VStack(alignment: .leading, spacing: 0) {
                         ForEach(table.rows, id: \.id) { row in
                             HStack(alignment: .top, spacing: 12) {
                                 ForEach(table.columns, id: \.name) { column in
@@ -152,8 +155,9 @@ struct GizmoDataView: View {
                             Divider().opacity(0.5)
                         }
                     }
-                }
+                }.fixedSize(horizontal: false, vertical: true)
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

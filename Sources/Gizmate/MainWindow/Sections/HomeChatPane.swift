@@ -322,7 +322,7 @@ private struct CoreDraftCard: View {
                         SecondaryButton(title: "Save") {
                             do {
                                 let saved = try packages.save(draft.id, requiringPreview: true)
-                                if case .builtIn? = ToolRef(storageID: saved.manifest.id) { placement = nil }
+                                if GizmoPresentation.legacyPlacementRef(saved.manifest.id) != nil { placement = nil }
                                 else { placement = .choosing(GizmoPresentation.tool(saved.manifest)) }
                                 problem = nil
                             } catch { problem = error.localizedDescription }

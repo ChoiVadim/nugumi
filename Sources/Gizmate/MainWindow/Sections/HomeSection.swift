@@ -478,7 +478,7 @@ private struct V2HomeGizmoRows: View {
     @EnvironmentObject private var bridge: GizmateSettingsBridge
     var body: some View {
         ForEach(platform.packages.packages.filter { package in
-            if case .builtIn? = ToolRef(storageID: package.manifest.id) { return false }; return true
+            GizmoPresentation.legacyPlacementRef(package.manifest.id) == nil
         }, id: \.manifest.id) { package in
             let manifest = package.manifest
             Button { ui.open(manifest.id, [:]) } label: {
@@ -500,7 +500,7 @@ private struct V2HomeGizmoRows: View {
                 if manifest.experience == .app {
                     Menu("Place on an edge") {
                         ForEach([DockEdge.left, .right], id: \.self) { edge in
-                            Button(edge.displayName) { bridge.dock.dock(ToolRef.generated(GizmoPresentation.toolID(manifest.id)).storageID, to: edge) }
+                            Button(edge.displayName) { bridge.dock.dock(GizmoPresentation.placementRef(manifest.id).storageID, to: edge) }
                         }
                     }
                 }
