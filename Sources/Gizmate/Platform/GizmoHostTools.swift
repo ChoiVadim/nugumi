@@ -1,0 +1,143 @@
+import Foundation
+import GizmateToolAgentCore
+
+/// Per-conversation grants are separate from provider transcripts. A resumed
+/// session sees the same explicitly attached and produced artifacts.
+@MainActor
+final class GizmoHostTools {
+    private struct Grants: Codable {
+        var artifacts: Set<String> = []
+        var drafts: Set<String> = []
+    }
+    let platform: GizmoPlatform
+    private var grants: [String: Grants] = [:]
+    private var scopes: [String: GizmoRunScope] = [:]
+
+    init(platform: GizmoPlatform) { self.platform = platform }
+
+    func attach(_ references: [GizmoArtifactReferenceV2], to sessionID: String) throws {
+        var value = try permissions(sessionID)
+        for reference in references {
+            _ = try platform.artifacts.artifact(reference)
+            value.artifacts.insert(reference.id)
+        }
+        try save(value, sessionID: sessionID)
+    }
+
+    func setScope(_ scope: GizmoRunScope, for sessionID: String) throws {
+        scopes[sessionID] = scope
+        if let ids = scope.artifactIDs {
+            var value = try permissions(sessionID)
+            value.artifacts.formUnion(ids)
+            try save(value, sessionID: sessionID)
+        }
+    }
+
+    func handle(_ method: String, params: GizmoValueV2, sessionID: String) async throws -> GizmoValueV2 {
+        try Task.checkCancellation()
+        try params.validate()
+        var grant = try permissions(sessionID)
+        switch method {
+        case "gizmos.list":
+            return try .init(encoding: platform.catalog)
+        case "gizmos.inspect":
+            let snapshot = try platform.package(string("gizmoID", in: params))
+            var files: [String: GizmoValueV2] = [:]
+            for operation in snapshot.manifest.operations {
+                if let entry = operation.execution.entry {
+                    let url = try snapshot.file(entry)
+                    _ = try GizmoDisk.regularFile(url, within: [snapshot.directory], maximumBytes: 512 * 1024)
+                    files[entry] = .string(try String(contentsOf: url, encoding: .utf8))
+                }
+            }
+            return .object(["manifest": try .init(encoding: snapshot.manifest), "files": .object(files)])
+        case "components.list":
+            return .object(["components": try .init(encoding: GizmoComponentCatalog.components), "guide": .string(GizmoComponentCatalog.authoringGuide)])
+        case "capabilities.list":
+            return .object(["native": try .init(encoding: GizmoComponentCatalog.nativeCapabilities),
+                            "acquisitions": try .init(encoding: GizmoComponentCatalog.acquisitions),
+                            "runtimes": .array(["prompt", "python", "agent"].map(GizmoValueV2.string)),
+                            "guide": .string(GizmoComponentCatalog.authoringGuide)])
+        case "gizmos.stage":
+            guard let payload = params["manifest"] else { throw GizmoPlatformError.execution("Supply manifest and files.") }
+            let manifest = try payload.decode(GizmoManifestV2.self)
+            try manifest.validate()
+            try GizmoComponentCatalog.validate(manifest)
+            guard manifest.origin == .user else { throw GizmoPlatformError.execution("Created gizmos must have origin user.") }
+            var files: [String: Data] = [:]
+            for (name, value) in params["files"]?.objectValue ?? [:] {
+                guard let text = value.stringValue else { throw GizmoPlatformError.execution("Package files must be UTF-8 text.") }
+                files[name] = Data(text.utf8)
+            }
+            let draft = try platform.packages.stage(manifest, files: files)
+            grant.drafts.insert(draft.id)
+            try save(grant, sessionID: sessionID)
+            return .object(["draftID": .string(draft.id), "manifest": try .init(encoding: draft.manifest),
+                            "fingerprint": .string(draft.fingerprint),
+                            "validation": .object(["schema": .bool(true), "components": .bool(true), "executed": .bool(false)]),
+                            "next": .string("Preview with gizmos.run and draftID. Saving is available on the ready card.")])
+        case "gizmos.run":
+            let gizmoID = try string("gizmoID", in: params)
+            let operationID = params["operationID"]?.stringValue ?? "run"
+            let draftID = params["draftID"]?.stringValue
+            if let draftID, !grant.drafts.contains(draftID) { throw GizmoPlatformError.permissionRequired("this draft") }
+            let inputs = try (params["inputs"] ?? .object([:])).decode([String: GizmoInputBindingV2].self)
+            var scope = scopes[sessionID] ?? GizmoRunScope()
+            scope.sessionID = sessionID
+            scope.artifactIDs = grant.artifacts
+            let run = try await platform.run(gizmoID: gizmoID, operationID: operationID, inputs: inputs, scope: scope,
+                instanceID: params["instanceID"]?.stringValue.map { sessionID + ":" + $0 },
+                itemID: params["itemID"]?.stringValue, draftID: draftID)
+            let produced = try run.outputs.values.map { try platform.artifacts.artifact($0) }
+            // Merge grants again after await: a user's attachment may have
+            // arrived while the executor was running.
+            grant = try permissions(sessionID)
+            grant.artifacts.formUnion(produced.map(\.id))
+            grant.artifacts.formUnion(run.inputs.values.compactMap { $0.artifact?.id })
+            try save(grant, sessionID: sessionID)
+            return .object(["run": try .init(encoding: run), "artifacts": try .init(encoding: produced)])
+        case "artifacts.list":
+            return try .init(encoding: platform.artifacts.artifacts.filter { grant.artifacts.contains($0.id) })
+        case "artifacts.read":
+            let reference: GizmoArtifactReferenceV2
+            if let payload = params["reference"] { reference = try payload.decode(GizmoArtifactReferenceV2.self) }
+            else { reference = .init(id: try string("id", in: params)) }
+            guard grant.artifacts.contains(reference.id) else { throw GizmoPlatformError.permissionRequired("this saved result") }
+            return .object(["artifact": try .init(encoding: platform.artifacts.artifact(reference)), "value": try platform.artifacts.value(reference)])
+        case "state.read", "state.update":
+            let gizmoID = try string("gizmoID", in: params)
+            let package = try platform.package(gizmoID)
+            guard let definition = package.manifest.state else { throw GizmoPlatformError.execution("This gizmo has no state.") }
+            let instanceID = sessionID + ":" + (params["instanceID"]?.stringValue ?? gizmoID)
+            if method == "state.read" { return try .init(encoding: platform.states.state(instanceID: instanceID, definition: definition)) }
+            guard let revision = params["expectedRevision"]?.numberValue,
+                  revision.rounded() == revision, revision >= 0, revision <= Double(Int.max), let value = params["value"] else {
+                throw GizmoPlatformError.execution("State updates require expectedRevision and value.")
+            }
+            return try .init(encoding: platform.states.update(instanceID: instanceID, expectedRevision: Int(revision), value: value, definition: definition))
+        default: throw GizmoPlatformError.unsupportedCapability(method)
+        }
+    }
+
+    private func string(_ name: String, in value: GizmoValueV2) throws -> String {
+        guard let string = value[name]?.stringValue, !string.isEmpty else { throw GizmoPlatformError.execution("Supply \(name).") }
+        return string
+    }
+
+    private func permissions(_ sessionID: String) throws -> Grants {
+        if let value = grants[sessionID] { return value }
+        let path = grantFile(sessionID)
+        let value = FileManager.default.fileExists(atPath: path.path) ? try GizmoDisk.read(Grants.self, from: path) : Grants()
+        grants[sessionID] = value
+        return value
+    }
+
+    private func save(_ value: Grants, sessionID: String) throws {
+        try GizmoDisk.write(value, to: grantFile(sessionID))
+        grants[sessionID] = value
+    }
+
+    private func grantFile(_ sessionID: String) -> URL {
+        platform.root.appendingPathComponent("SessionGrants/" + GizmoDisk.key(sessionID) + ".json")
+    }
+}

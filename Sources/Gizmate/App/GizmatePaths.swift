@@ -17,6 +17,17 @@ enum GizmatePaths {
         let appSupport = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)
             .first!
+        if let configured = ProcessInfo.processInfo.environment["GIZMATE_DATA_ROOT"] {
+            do {
+                let dir = try developmentRoot(configured)
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                return dir
+            } catch {
+                // An invalid isolated launch must never fall through to the
+                // real user's data directory and mutate it during a test.
+                fatalError("GIZMATE_DATA_ROOT must be an absolute, writable directory other than the filesystem root.")
+            }
+        }
         let dir = appSupport.appending(path: "Gizmate", directoryHint: .isDirectory)
         if !FileManager.default.fileExists(atPath: dir.path) {
             seed(dir, from: appSupport.appending(path: "Nugumi", directoryHint: .isDirectory))
@@ -24,6 +35,25 @@ enum GizmatePaths {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
+
+    /// Explicit developer isolation, also used by packaged acceptance runs.
+    /// Does not expand variables, seed legacy data or change user defaults.
+    static func developmentRoot(_ path: String) throws -> URL {
+        guard path.hasPrefix("/"), !path.contains("\0") else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
+        var components: [Substring] = []
+        for component in path.split(separator: "/") {
+            if component == ".." { if !components.isEmpty { components.removeLast() } }
+            else if component != "." { components.append(component) }
+        }
+        guard !components.isEmpty else { throw CocoaError(.fileWriteInvalidFileName) }
+        let url = URL(fileURLWithPath: "/" + components.joined(separator: "/"), isDirectory: true).standardizedFileURL
+        guard url.path != "/" else { throw CocoaError(.fileWriteInvalidFileName) }
+        return url
+    }
+
+    static var isIsolated: Bool { ProcessInfo.processInfo.environment["GIZMATE_DATA_ROOT"] != nil }
 
     /// Regenerable on demand, and large: uv's pinned binary, its managed
     /// interpreters, its package cache, and two run-scratch directories. Together

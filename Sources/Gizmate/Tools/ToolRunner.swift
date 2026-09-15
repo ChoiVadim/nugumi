@@ -265,7 +265,7 @@ enum ToolRunner {
     /// keeps working. A yt-dlp pointed at a YouTube radio mix will download
     /// gigabytes that way. The descendant list is therefore collected *before* any
     /// signal is sent, and killed leaves-first.
-    private static func killTree(_ process: Process) async {
+    static func killTree(_ process: Process) async {
         let root = process.processIdentifier
         let tree = descendants(of: root) + [root]
 

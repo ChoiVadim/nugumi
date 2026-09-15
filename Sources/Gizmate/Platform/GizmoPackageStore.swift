@@ -1,0 +1,215 @@
+import Combine
+import Foundation
+import GizmateToolAgentCore
+
+struct GizmoPackageSnapshot: Sendable {
+    let manifest: GizmoManifestV2
+    let directory: URL
+
+    func file(_ path: String) throws -> URL { try GizmoDisk.packageFile(path, under: directory) }
+}
+
+struct GizmoStagedPackage: Identifiable {
+    let id: String
+    let manifest: GizmoManifestV2
+    let directory: URL
+    let fingerprint: String
+    var previewRunID: String? = nil
+    var previewSucceeded: Bool = false
+}
+
+/// Publishes a new active pointer only after the complete immutable revision
+/// exists. A failed write never changes the previously runnable package.
+@MainActor
+final class GizmoPackageStore: ObservableObject {
+    @Published private(set) var packages: [GizmoPackageSnapshot] = []
+    @Published private(set) var drafts: [GizmoStagedPackage] = []
+    @Published private(set) var loadErrors: [String] = []
+    let root: URL
+
+    private struct Active: Codable { let id: String; let revision: String; let fingerprint: String }
+    private struct Revision: Codable { let fingerprint: String }
+    private struct Draft: Codable { let id: String; let fingerprint: String; var previewRunID: String? = nil; var previewSucceeded: Bool? = nil }
+    private var packagesRoot: URL { root.appendingPathComponent("Packages", isDirectory: true) }
+    private var draftsRoot: URL { root.appendingPathComponent("Drafts", isDirectory: true) }
+    private var seedRecord: URL { root.appendingPathComponent("seeded.json") }
+
+    init(root: URL) {
+        self.root = root
+        reload()
+    }
+
+    func package(_ id: String, revision: String? = nil) throws -> GizmoPackageSnapshot {
+        if let revision {
+            let directory = revisionDirectory(id: id, revision: revision)
+            let manifest = try GizmoDisk.read(GizmoManifestV2.self, from: directory.appendingPathComponent("manifest.json"))
+            try manifest.validate()
+            guard manifest.id == id, manifest.revision == revision else { throw GizmoPlatformError.immutableRevision }
+            let metadata = try GizmoDisk.read(Revision.self, from: directory.appendingPathComponent(".revision.json"))
+            guard try Self.fingerprint(directory) == metadata.fingerprint else { throw GizmoPlatformError.immutableRevision }
+            return GizmoPackageSnapshot(manifest: manifest, directory: directory)
+        }
+        guard let package = packages.first(where: { $0.manifest.id == id }) else { throw GizmoPlatformError.missingPackage(id) }
+        return try self.package(id, revision: package.manifest.revision)
+    }
+
+    @discardableResult
+    func stage(_ manifest: GizmoManifestV2, files: [String: Data]) throws -> GizmoStagedPackage {
+        try manifest.validate()
+        guard files.count <= 128, files.values.reduce(0, { $0 + $1.count }) <= 16 * 1024 * 1024 else {
+            throw GizmoPlatformError.execution("The package exceeds the file limit.")
+        }
+        let id = UUID().uuidString
+        let directory = try GizmoDisk.ensure(draftsRoot.appendingPathComponent(id, isDirectory: true))
+        do {
+            for (path, data) in files {
+                guard !["manifest.json", ".revision.json", ".draft.json"].contains(path) else { throw GizmoPlatformError.invalidPackagePath(path) }
+                let destination = try GizmoDisk.packageFile(path, under: directory)
+                try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try data.write(to: destination, options: .atomic)
+            }
+            for operation in manifest.operations {
+                if let entry = operation.execution.entry {
+                    let file = try GizmoDisk.packageFile(entry, under: directory)
+                    _ = try GizmoDisk.regularFile(file, within: [directory], maximumBytes: 4 * 1024 * 1024)
+                }
+            }
+            try GizmoDisk.write(manifest, to: directory.appendingPathComponent("manifest.json"))
+            let fingerprint = try Self.fingerprint(directory)
+            try GizmoDisk.write(Draft(id: id, fingerprint: fingerprint), to: directory.appendingPathComponent(".draft.json"))
+            let draft = GizmoStagedPackage(id: id, manifest: manifest, directory: directory, fingerprint: fingerprint)
+            drafts.append(draft)
+            return draft
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
+    }
+
+    @discardableResult
+    func save(_ draftID: String, requiringPreview: Bool = false) throws -> GizmoPackageSnapshot {
+        guard let draft = drafts.first(where: { $0.id == draftID }) else { throw GizmoPlatformError.missingPackage(draftID) }
+        guard try Self.fingerprint(draft.directory) == draft.fingerprint else { throw GizmoPlatformError.immutableRevision }
+        guard !requiringPreview || draft.previewSucceeded else { throw GizmoPlatformError.execution("Run a successful preview before saving this revision.") }
+        let manifest = draft.manifest
+        let target = revisionDirectory(id: manifest.id, revision: manifest.revision)
+        if FileManager.default.fileExists(atPath: target.path) {
+            let revision = try GizmoDisk.read(Revision.self, from: target.appendingPathComponent(".revision.json"))
+            guard revision.fingerprint == draft.fingerprint,
+                  try Self.fingerprint(target) == draft.fingerprint else { throw GizmoPlatformError.immutableRevision }
+        } else {
+            try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let pending = target.deletingLastPathComponent().appendingPathComponent(".pending-\(UUID().uuidString)")
+            do {
+                try FileManager.default.copyItem(at: draft.directory, to: pending)
+                try FileManager.default.removeItem(at: pending.appendingPathComponent(".draft.json"))
+                try GizmoDisk.write(Revision(fingerprint: draft.fingerprint), to: pending.appendingPathComponent(".revision.json"))
+                try FileManager.default.moveItem(at: pending, to: target)
+            } catch {
+                try? FileManager.default.removeItem(at: pending)
+                throw error
+            }
+        }
+        try GizmoDisk.write(Active(id: manifest.id, revision: manifest.revision, fingerprint: draft.fingerprint),
+                            to: packageDirectory(manifest.id).appendingPathComponent("active.json"))
+        discardDraft(draftID)
+        reload()
+        return try package(manifest.id)
+    }
+
+    /// A bundled package is ordinary editable content once installed. Deleted
+    /// or changed packages are never silently restored by a later launch.
+    @discardableResult
+    func seed(_ manifest: GizmoManifestV2, files: [String: Data]) throws -> Bool {
+        var seeded = (try? GizmoDisk.read(Set<String>.self, from: seedRecord)) ?? []
+        guard !seeded.contains(manifest.id), !packages.contains(where: { $0.manifest.id == manifest.id }) else { return false }
+        let draft = try stage(manifest, files: files)
+        _ = try save(draft.id)
+        seeded.insert(manifest.id)
+        try GizmoDisk.write(seeded, to: seedRecord)
+        return true
+    }
+
+    func delete(_ id: String) throws {
+        // Keep revisions because existing run/artifact references still name
+        // them. Removing the active pointer is a recoverable catalog removal.
+        let pointer = packageDirectory(id).appendingPathComponent("active.json")
+        if FileManager.default.fileExists(atPath: pointer.path) { try FileManager.default.removeItem(at: pointer) }
+        var seeded = (try? GizmoDisk.read(Set<String>.self, from: seedRecord)) ?? []
+        seeded.insert(id)
+        try GizmoDisk.write(seeded, to: seedRecord)
+        reload()
+    }
+
+    func discardDraft(_ id: String) {
+        guard let draft = drafts.first(where: { $0.id == id }) else { return }
+        try? FileManager.default.removeItem(at: draft.directory)
+        drafts.removeAll { $0.id == id }
+    }
+
+    func recordPreview(_ draftID: String, runID: String, succeeded: Bool) throws {
+        guard let index = drafts.firstIndex(where: { $0.id == draftID }) else { throw GizmoPlatformError.missingPackage(draftID) }
+        let draft = drafts[index]
+        guard try Self.fingerprint(draft.directory) == draft.fingerprint else { throw GizmoPlatformError.immutableRevision }
+        try GizmoDisk.write(Draft(id: draft.id, fingerprint: draft.fingerprint, previewRunID: runID, previewSucceeded: succeeded),
+                            to: draft.directory.appendingPathComponent(".draft.json"))
+        drafts[index].previewRunID = runID
+        drafts[index].previewSucceeded = succeeded
+    }
+
+    func reload() {
+        var next: [GizmoPackageSnapshot] = []
+        var errors: [String] = []
+        let directories = (try? FileManager.default.contentsOfDirectory(at: packagesRoot, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []
+        for directory in directories {
+            let pointer = directory.appendingPathComponent("active.json")
+            guard FileManager.default.fileExists(atPath: pointer.path) else { continue }
+            do {
+                let active = try GizmoDisk.read(Active.self, from: pointer)
+                let snapshot = try package(active.id, revision: active.revision)
+                let metadata = try GizmoDisk.read(Revision.self, from: snapshot.directory.appendingPathComponent(".revision.json"))
+                guard metadata.fingerprint == active.fingerprint,
+                      try Self.fingerprint(snapshot.directory) == active.fingerprint else { throw GizmoPlatformError.immutableRevision }
+                next.append(snapshot)
+            } catch { errors.append(error.localizedDescription) }
+        }
+        packages = next.sorted { $0.manifest.name.localizedStandardCompare($1.manifest.name) == .orderedAscending }
+        let draftDirectories = (try? FileManager.default.contentsOfDirectory(at: draftsRoot, includingPropertiesForKeys: nil)) ?? []
+        drafts = draftDirectories.compactMap { directory in
+            do {
+                let metadata = try GizmoDisk.read(Draft.self, from: directory.appendingPathComponent(".draft.json"))
+                let manifest = try GizmoDisk.read(GizmoManifestV2.self, from: directory.appendingPathComponent("manifest.json"))
+                try manifest.validate()
+                guard directory.lastPathComponent == metadata.id,
+                      try Self.fingerprint(directory) == metadata.fingerprint else { throw GizmoPlatformError.immutableRevision }
+                return GizmoStagedPackage(id: metadata.id, manifest: manifest, directory: directory, fingerprint: metadata.fingerprint,
+                                          previewRunID: metadata.previewRunID, previewSucceeded: metadata.previewSucceeded ?? false)
+            } catch { errors.append(error.localizedDescription); return nil }
+        }
+        loadErrors = errors
+    }
+
+    private func packageDirectory(_ id: String) -> URL { packagesRoot.appendingPathComponent(GizmoDisk.key(id), isDirectory: true) }
+    private func revisionDirectory(id: String, revision: String) -> URL {
+        packageDirectory(id).appendingPathComponent("revisions", isDirectory: true).appendingPathComponent(GizmoDisk.key(revision), isDirectory: true)
+    }
+
+    static func fingerprint(_ directory: URL) throws -> String {
+        let canonical = directory.resolvingSymlinksInPath().standardizedFileURL
+        let prefix = canonical.path.hasSuffix("/") ? canonical.path : canonical.path + "/"
+        let enumerator = FileManager.default.enumerator(at: canonical, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        var contents: [String: String] = [:]
+        while let url = enumerator?.nextObject() as? URL {
+            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard values.isSymbolicLink != true else { throw GizmoPlatformError.invalidPackagePath(url.lastPathComponent) }
+            guard values.isRegularFile == true else { continue }
+            let resolvedPath = url.resolvingSymlinksInPath().standardizedFileURL.path
+            guard resolvedPath.hasPrefix(prefix) else { throw GizmoPlatformError.invalidPackagePath(url.lastPathComponent) }
+            let name = String(resolvedPath.dropFirst(prefix.count))
+            if [".revision.json", ".draft.json"].contains(name) { continue }
+            let data = try Data(contentsOf: url)
+            contents[name] = data.base64EncodedString()
+        }
+        return GizmoDisk.key(String(decoding: try GizmoDisk.encode(contents), as: UTF8.self))
+    }
+}
