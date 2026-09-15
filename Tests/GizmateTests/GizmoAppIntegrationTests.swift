@@ -65,4 +65,65 @@ final class GizmoAppIntegrationTests: XCTestCase {
         let decoded = try XCTUnwrap(NSBitmapImageRep(data: encoded))
         XCTAssertLessThanOrEqual(decoded.pixelsWide, 2048)
     }
+    func testAgentWorkspaceFileCanFeedChildWithoutOpeningSiblingWorkspace() async throws {
+        let root = try temporary()
+        let platform = GizmoPlatform(root: root.appendingPathComponent("platform"))
+        let workspace = try GizmoDisk.ensure(root.appendingPathComponent("agent-one"))
+        let sibling = try GizmoDisk.ensure(root.appendingPathComponent("agent-two"))
+        let produced = workspace.appendingPathComponent("report.txt")
+        let secret = sibling.appendingPathComponent("private.txt")
+        try Data("owned".utf8).write(to: produced)
+        try Data("private".utf8).write(to: secret)
+        let manifest = GizmoManifestV2(id: "test.child", revision: "1", name: "Read file", origin: .user,
+            operations: [.init(id: "run", inputs: [.init(name: "file", type: .file)], outputs: [.init(name: "text", type: .text)],
+                execution: .init(runtime: .native, capability: "capture.extract"), capabilities: ["capture.extract"])])
+        try platform.packages.seed(manifest, files: [:])
+        platform.nativeExecutors["capture.extract"] = { context in
+            let path = try XCTUnwrap(context.inputs["file"]?["path"]?.stringValue)
+            return .init(outputs: ["text": .string(try String(contentsOfFile: path))])
+        }
+        let scope = GizmateApp.agentScope(.init(capabilities: ["capture.extract"], artifactIDs: [], mayRequestPermission: false),
+            inputArtifactIDs: [], workspace: workspace)
+        let run = try await platform.run(gizmoID: manifest.id, inputs: ["file": .inline(.object(["path": .string(produced.path)]))], scope: scope)
+        XCTAssertEqual(try platform.artifacts.value(XCTUnwrap(run.outputs["text"])), .string("owned"))
+        do {
+            _ = try await platform.run(gizmoID: manifest.id, inputs: ["file": .inline(.object(["path": .string(secret.path)]))], scope: scope)
+            XCTFail("A sibling agent workspace must not be accessible")
+        } catch { XCTAssertEqual(error as? GizmoPlatformError, .fileOutsideRun) }
+    }
+
+    func testCaptureProvenanceKeepsOriginalDisplayAfterManagedImport() throws {
+        let root = try temporary()
+        let captured = root.appendingPathComponent("capture.png")
+        let bytes = Data("test pixels on a secondary display".utf8)
+        try bytes.write(to: captured)
+        let provenance = GizmoCaptureProvenance()
+        let secondary = CGRect(x: -1920, y: 240, width: 1920, height: 1080)
+        provenance.remember(image: bytes, screenFrame: secondary)
+        let store = GizmoArtifactStore(directory: root.appendingPathComponent("artifacts"))
+        let artifact = try store.publish(type: .image, value: .object(["path": .string(captured.path)]),
+            producer: .init(runID: "r", gizmoID: "g", gizmoRevision: "1", outputName: "image"), fileRoots: [captured])
+        let managed = URL(fileURLWithPath: try XCTUnwrap(artifact.value["path"]?.stringValue))
+        XCTAssertNotEqual(managed.path, captured.path)
+        XCTAssertEqual(provenance.screenFrame(for: try Data(contentsOf: managed)), secondary)
+        XCTAssertNil(provenance.screenFrame(for: Data("another file with no capture origin".utf8)))
+    }
+
+    func testLegacyAnnotationsBecomeTypedImageLocalShapes() throws {
+        let response = AskGizmateResponse.parse("""
+        {"message":"Look here","annotations":[
+          {"type":"ellipse","cx":0.1,"cy":0.3,"w":0.4,"h":0.2},
+          {"type":"arrow","fromX":0.1,"fromY":0.2,"toX":0.8,"toY":0.9},
+          {"type":"label","x":0.5,"y":0.4,"text":"Here","color":"red"}
+        ]}
+        """)
+        let marks = GizmateApp.legacyTypedAnnotations(response.annotations)
+        XCTAssertEqual(marks.map(\.kind), ["ellipse", "arrow", "label"])
+        XCTAssertEqual(marks[0].geometry["x"]?.numberValue, -0.1)
+        XCTAssertEqual(marks[1].geometry["toY"]?.numberValue, 0.9)
+        XCTAssertEqual(marks[2].label, "Here")
+        XCTAssertEqual(marks[2].data?["color"]?.stringValue, "red")
+        try GizmoValueV2(encoding: marks).validate(as: .annotations)
+    }
+
 }

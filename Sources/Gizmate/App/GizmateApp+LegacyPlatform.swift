@@ -9,6 +9,20 @@ import UniformTypeIdentifiers
 extension GizmateApp {
     @MainActor
     func executeLegacyGizmo(_ context: GizmoExecutionContext) async throws -> GizmoExecutionResult {
+        var result = try await executeLegacyGizmoBody(context)
+        if let encoded = context.operation.execution.config["definition"],
+           let tool = try? encoded.decode(GizmateTool.self), tool.output == .annotate,
+           let text = result.outputs["result"]?.stringValue {
+            let response = AskGizmateResponse.parse(text)
+            result.outputs["message"] = .string(response.message)
+            result.outputs["annotations"] = try .init(encoding: Self.legacyTypedAnnotations(response.annotations))
+            if tool.input.isImage, let source = context.inputs["source"] { result.outputs["image"] = source }
+        }
+        return result
+    }
+
+    @MainActor
+    private func executeLegacyGizmoBody(_ context: GizmoExecutionContext) async throws -> GizmoExecutionResult {
         try Task.checkCancellation()
         let configuration = context.operation.execution.config
         if let raw = configuration["builtIn"]?.stringValue,
@@ -147,8 +161,14 @@ extension GizmateApp {
             guard !text.isEmpty else { throw GizmoPlatformError.execution("The tool produced no text to read.") }
             SpeechOut.speak(text)
         case .annotate:
-            let point = point ?? NSEvent.mouseLocation
-            let frame = NSScreen.screens.first { $0.frame.contains(point) }?.frame ?? NSScreen.main?.frame ?? .zero
+            guard let input = run.inputs["source"]?.artifact,
+                  let imagePath = try gizmoPlatform.artifacts.value(input)["path"]?.stringValue else { return false }
+            let imageFile = try GizmoDisk.regularFile(URL(fileURLWithPath: imagePath), within: [gizmoPlatform.artifacts.managedDirectory(input)])
+            guard let frame = gizmoCaptureProvenance.screenFrame(for: try Data(contentsOf: imageFile, options: .mappedIfSafe)) else {
+                // Imported pictures carry image-local annotations. A screen under
+                // today's mouse cursor cannot stand in for their capture origin.
+                return false
+            }
             presentGizmoAnnotations(text, screenFrame: frame, toolName: tool.name)
         case .notify:
             ToastHUD.shared.show(text: text.isEmpty ? "\(tool.name) — done" : "\(tool.name) — \(text.prefix(100))")
@@ -335,6 +355,27 @@ extension GizmateApp {
             })])])
         }
         return .init(outputs: ["result": .string(text)])
+    }
+
+    static func legacyTypedAnnotations(_ annotations: [AskGizmateAnnotation]) -> [GizmoAnnotationV2] {
+        annotations.filter(\.isValid).enumerated().map { index, mark in
+            var geometry: [String: GizmoValueV2] = [:]
+            let kind: String
+            switch mark.type {
+            case .rect, .ellipse:
+                kind = mark.type == .rect ? "rectangle" : "ellipse"
+                geometry = ["x": .number((mark.cx ?? 0) - (mark.w ?? 0) / 2), "y": .number((mark.cy ?? 0) - (mark.h ?? 0) / 2),
+                    "width": .number(mark.w ?? 0), "height": .number(mark.h ?? 0)]
+            case .arrow:
+                kind = "arrow"
+                geometry = ["fromX": .number(mark.fromX ?? 0), "fromY": .number(mark.fromY ?? 0), "toX": .number(mark.toX ?? 0), "toY": .number(mark.toY ?? 0)]
+            case .label:
+                kind = "label"
+                geometry = ["x": .number(mark.x ?? 0), "y": .number(mark.y ?? 0)]
+            }
+            return .init(id: "mark-" + String(index), kind: kind, geometry: .object(geometry), label: mark.text,
+                data: mark.color.map { .object(["color": .string($0)]) })
+        }
     }
 
     static func legacyScratchRoot(_ file: URL) throws -> URL {

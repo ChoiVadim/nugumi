@@ -153,6 +153,7 @@ extension GizmateApp {
         case "drawnScreen":
             guard let capture = try await captureDrawnScreen() else { throw CancellationError() }
             let shot = try Self.writeDrawnScreenFile(capture)
+            gizmoCaptureProvenance.remember(image: capture.image.data, screenFrame: capture.screenFrame)
             return .init(value: GizmoPresentation.fileValue(shot.imageURL).1, fileRoots: [shot.imageURL])
         default: throw GizmoPlatformError.missingInput(port.name)
         }
@@ -178,8 +179,8 @@ extension GizmateApp {
         let sessionID = "gizmo:" + context.package.manifest.id + ":" + context.package.manifest.revision + ":" + context.runID
         let conversation = agentCore.conversation(id: sessionID, instruction: instruction)
         let workspace = conversation.workspaceURL
-        var scope = context.scope
-        scope.artifactIDs = Set(gizmoPlatform.runs.runs.first(where: { $0.id == context.runID })?.inputs.values.compactMap { $0.artifact?.id } ?? [])
+        let inputIDs = Set(gizmoPlatform.runs.runs.first(where: { $0.id == context.runID })?.inputs.values.compactMap { $0.artifact?.id } ?? [])
+        let scope = Self.agentScope(context.scope, inputArtifactIDs: inputIDs, workspace: workspace)
         try gizmoHostTools.setScope(scope, for: sessionID)
         let attachments = try Self.agentImageAttachments(context.inputs, operations: context.operation.inputs, roots: context.scope.fileRoots)
         var answered: Set<String> = []
@@ -195,7 +196,15 @@ extension GizmateApp {
                 return
             }
             guard answered.insert(question.id).inserted else { return }
-            guard context.scope.mayRequestPermission else { conversation.cancel(); return }
+            guard context.scope.mayRequestPermission else {
+                // @Published emits before assigning. Cancel after the setter so
+                // it cannot restore a stale pending question over cancel().
+                Task { @MainActor in
+                    guard conversation.pendingQuestion?.id == question.id else { return }
+                    conversation.cancel()
+                }
+                return
+            }
             Task { @MainActor in
                 var answers: [String] = []
                 for text in question.questions {
@@ -274,6 +283,15 @@ extension GizmateApp {
             }
         }
         return .init(outputs: imported)
+    }
+
+    static func agentScope(_ parent: GizmoRunScope, inputArtifactIDs: Set<String>, workspace: URL) -> GizmoRunScope {
+        var scope = parent
+        scope.artifactIDs = inputArtifactIDs
+        // Files authored by this exact conversation can be supplied to its
+        // child tools; sibling sessions and the AgentCore root stay private.
+        scope.fileRoots.append(workspace)
+        return scope
     }
 
     static func agentImageAttachments(_ values: [String: GizmoValueV2], operations: [GizmoPortV2], roots: [URL]) throws -> [AgentCoreAttachment] {

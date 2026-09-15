@@ -135,6 +135,7 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     }
     lazy var homeChat = agentCore.conversation(id: "home")
     lazy var creationUI = makeGizmoUIContext()
+    let gizmoCaptureProvenance = GizmoCaptureProvenance()
     var gizmoPanels: [String: NSPanel] = [:]
     var gizmoReplacementTargets: [String: pid_t] = [:]
     var gizmoSubscriptions: Set<AnyCancellable> = []

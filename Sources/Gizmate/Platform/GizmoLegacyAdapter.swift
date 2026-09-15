@@ -14,8 +14,20 @@ enum GizmoLegacyAdapter {
         ]
         if !tool.options.isEmpty { inputs.append(.init(name: "option", type: .text, required: false)) }
         let outputType: GizmoDataTypeV2 = tool.output == .files ? .file : tool.output == .surface ? .record : .text
+        var outputs: [GizmoPortV2] = [.init(name: "result", type: outputType, required: false, multiple: tool.output == .files)]
+        var views: [GizmoViewV2] = [.init(id: "result", component: tool.output == .files ? "gallery" : "text",
+            bindings: [tool.output == .files ? "items" : "content": .init(source: .output, operation: "run", name: "result")])]
+        if tool.output == .annotate {
+            outputs += [.init(name: "image", type: .image, required: false), .init(name: "annotations", type: .annotations, required: false), .init(name: "message", type: .markdown, required: false)]
+            views = [
+                .init(id: "annotated-image", component: "annotations", bindings: [
+                    "image": .init(source: .output, operation: "run", name: "image"),
+                    "content": .init(source: .output, operation: "run", name: "annotations")]),
+                .init(id: "message", component: "markdown", bindings: ["content": .init(source: .output, operation: "run", name: "message")])
+            ]
+        }
         let operation = GizmoOperationV2(id: "run", inputs: inputs,
-            outputs: [.init(name: "result", type: outputType, required: false, multiple: tool.output == .files)],
+            outputs: outputs,
             execution: .init(runtime: .native, capability: "legacy.execute", config: ["definition": definition, "script": .string(script), "delivery": .string(tool.output.rawValue)]),
             capabilities: ["legacy.execute"])
         let revisionData = (try? GizmoDisk.encode(tool)) ?? Data()
@@ -23,8 +35,7 @@ enum GizmoLegacyAdapter {
         let manifest = GizmoManifestV2(id: ToolRef.generated(tool.id).storageID, revision: revision,
             name: tool.name, summary: tool.brief, icon: tool.symbolName, origin: .user,
             experience: tool.output == .surface ? .app : .tool, operations: [operation],
-            views: [.init(id: "result", component: tool.output == .files ? "gallery" : "text",
-                           bindings: [tool.output == .files ? "items" : "content": .init(source: .output, operation: "run", name: "result")])])
+            views: views)
         return .init(manifest: manifest, directory: store.directory(for: tool.id))
     }
 
