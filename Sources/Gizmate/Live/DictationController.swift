@@ -25,72 +25,145 @@ final class DictationController: NSObject {
     /// collected instead of typed, and handed over when the run ends.
     private var collect: ((String?) -> Void)?
     private var heard: [String] = []
-
-    func toggle(apiKey: String?) {
-        if isRunning { stop() } else { start(apiKey: apiKey) }
+    // Cancellation may arrive off the main actor while permission completes.
+    // Mark it immediately, before the main-actor cleanup task can run.
+    private final class CancellationFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        func cancel() { lock.lock(); defer { lock.unlock() }; value = true }
+        var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return value }
     }
 
-    /// Records into a string rather than into whatever app holds the caret, and
-    /// returns everything heard once the user clicks the pill. This is the
-    /// `.dictation` tool input: from here down a spoken gizmo looks exactly like
-    /// an `.ask` one, and nil means the same thing a dismissed capsule does —
-    /// a cancelled tool, not an error.
+    private var generation: UUID?
+    private var permissionTask: Task<Void, Never>?
+    private var recordingCleanup: (@MainActor () -> Void)?
+
+    typealias RecordingStarter = @MainActor (
+        String, @escaping @MainActor (String) -> Void, @escaping @MainActor () -> Void
+    ) -> (@MainActor () -> Void)
+
+    private let requestAuthorization: @MainActor () async -> Bool
+    private let recordingStarter: RecordingStarter?
+
+    init(requestAuthorization: @escaping @MainActor () async -> Bool = { await MicrophoneCapture.requestAuthorization() },
+         recordingStarter: RecordingStarter? = nil) {
+        self.requestAuthorization = requestAuthorization
+        self.recordingStarter = recordingStarter
+        super.init()
+    }
+
+    func toggle(apiKey: String?) {
+        if generation != nil { stop() } else { start(apiKey: apiKey) }
+    }
+
+    /// Collects phrases until the user stops. Cancellation also covers a pending
+    /// permission prompt, and belongs only to this invocation's generation.
     func dictate(apiKey: String?) async -> String? {
-        guard !isRunning, collect == nil else { return nil }
-        return await withCheckedContinuation { (cont: CheckedContinuation<String?, Never>) in
-            heard = []
-            collect = { cont.resume(returning: $0) }
-            start(apiKey: apiKey)
+        guard !Task.isCancelled, generation == nil, collect == nil else { return nil }
+        let requestID = UUID()
+        let cancellation = CancellationFlag()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (cont: CheckedContinuation<String?, Never>) in
+                guard !Task.isCancelled else { cont.resume(returning: nil); return }
+                heard = []
+                collect = { cont.resume(returning: $0) }
+                start(apiKey: apiKey, requestID: requestID, cancellation: cancellation)
+            }
+        } onCancel: {
+            cancellation.cancel()
+            Task { @MainActor [weak self] in
+                self?.finish(requestID: requestID, cancelled: true)
+            }
         }
     }
 
     func start(apiKey: String?) {
+        guard generation == nil else { return }
+        start(apiKey: apiKey, requestID: UUID())
+    }
+
+    private func start(apiKey: String?, requestID: UUID, cancellation: CancellationFlag? = nil) {
+        generation = requestID
         guard let apiKey, !apiKey.isEmpty else {
             onMissingAPIKey?()
-            finishCollecting()
+            finish(requestID: requestID, cancelled: true)
             return
         }
-        guard !isRunning else { finishCollecting(); return }
-        Task { @MainActor in
-            guard await MicrophoneCapture.requestAuthorization() else {
-                onMicrophonePermissionDenied?()
-                self.finishCollecting()
+        permissionTask = Task { @MainActor [weak self, requestAuthorization] in
+            let authorized = await requestAuthorization()
+            guard !Task.isCancelled, cancellation?.isCancelled != true, let self, self.generation == requestID else { return }
+            self.permissionTask = nil
+            guard authorized else {
+                self.onMicrophonePermissionDenied?()
+                self.finish(requestID: requestID, cancelled: true)
                 return
             }
-            guard !self.isRunning else { self.finishCollecting(); return }
             self.isRunning = true
-            // Nothing is pasted while collecting, so there is nothing to put back.
-            self.clipboardSnapshot = self.collect == nil
-                ? PasteboardSnapshot.capture(from: .general)
-                : nil
+            self.clipboardSnapshot = self.collect == nil ? PasteboardSnapshot.capture(from: .general) : nil
             self.lastPasteChangeCount = nil
+            let onPhrase: @MainActor (String) -> Void = { [weak self] phrase in
+                guard let self, self.generation == requestID else { return }
+                self.insert(phrase)
+            }
+            let onFailure: @MainActor () -> Void = { [weak self] in
+                self?.finish(requestID: requestID, cancelled: true)
+            }
+            if let recordingStarter = self.recordingStarter {
+                let cleanup = recordingStarter(apiKey, onPhrase, onFailure)
+                // A starter may synchronously fail before returning its cleanup.
+                if self.generation == requestID { self.recordingCleanup = cleanup }
+                else { cleanup() }
+            } else {
+                self.startNativeRecording(apiKey: apiKey, requestID: requestID, cancellation: cancellation, onPhrase: onPhrase, onFailure: onFailure)
+            }
+        }
+    }
 
-            let session = RealtimeTranscriptionSession(
-                apiKey: apiKey,
-                safetyIdentifier: Self.safetyIdentifier()
-            )
-            session.onPhrase = { [weak self] phrase in self?.insert(phrase) }
-            session.onFailed = { [weak self] _ in self?.stop() }
-            self.session = session
-            session.connect()
-
-            let mic = MicrophoneCapture()
-            mic.onPCM = { [weak session] pcm in session?.append(pcm: pcm) }
-            mic.onError = { [weak self] _ in Task { @MainActor in self?.stop() } }
-            self.mic = mic
-            mic.start()
-
-            self.showPill()
-            self.startedAt = Date()
-            self.elapsedTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.tickElapsed() }
+    private func startNativeRecording(apiKey: String, requestID: UUID, cancellation: CancellationFlag?,
+                                      onPhrase: @escaping @MainActor (String) -> Void,
+                                      onFailure: @escaping @MainActor () -> Void) {
+        let session = RealtimeTranscriptionSession(apiKey: apiKey, safetyIdentifier: Self.safetyIdentifier())
+        session.onPhrase = { phrase in Task { @MainActor in onPhrase(phrase) } }
+        session.onFailed = { _ in Task { @MainActor in onFailure() } }
+        self.session = session
+        session.connect()
+        guard generation == requestID, cancellation?.isCancelled != true else { return }
+        let mic = MicrophoneCapture()
+        mic.onPCM = { [weak session] pcm in session?.append(pcm: pcm) }
+        mic.onError = { _ in Task { @MainActor in onFailure() } }
+        self.mic = mic
+        mic.start()
+        guard generation == requestID, cancellation?.isCancelled != true else { return }
+        showPill()
+        startedAt = Date()
+        elapsedTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.generation == requestID else { return }
+                self.tickElapsed()
             }
         }
     }
 
     func stop() {
-        guard isRunning else { return }
+        guard let generation else { return }
+        finish(requestID: generation, cancelled: false)
+    }
+
+    /// Unlike user stop, cancellation discards any partial transcript.
+    func cancel() {
+        guard let generation else { return }
+        finish(requestID: generation, cancelled: true)
+    }
+
+    private func finish(requestID: UUID, cancelled: Bool) {
+        guard generation == requestID else { return }
+        generation = nil
+        permissionTask?.cancel()
+        permissionTask = nil
         isRunning = false
+        let cleanup = recordingCleanup
+        recordingCleanup = nil
+        cleanup?()
         mic?.stop()
         mic = nil
         session?.close()
@@ -113,18 +186,18 @@ final class DictationController: NSObject {
         }
         clipboardSnapshot = nil
         lastPasteChangeCount = nil
-        finishCollecting()
+        finishCollecting(cancelled: cancelled)
     }
 
     /// Hands the transcript to whoever called `dictate`. Called from every exit
     /// `start` has as well as from `stop`, because a continuation nobody resumes
     /// is a gizmo that never runs and a ring that never comes back.
-    private func finishCollecting() {
+    private func finishCollecting(cancelled: Bool) {
         guard let collect else { return }
         self.collect = nil
         let text = heard.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         heard = []
-        collect(text.isEmpty ? nil : text)
+        collect(cancelled || text.isEmpty ? nil : text)
     }
 
     private func insert(_ phrase: String) {
