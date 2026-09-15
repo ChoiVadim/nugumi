@@ -23,10 +23,14 @@ final class AgentCoreTransportTests: XCTestCase {
           }
           if(frame.type==='host_response' && frame.requestID==='catalog') {
             emit({type:'tool',id:'catalog',name:'gizmos_list',status:'completed',result:frame.result});
+            emit({type:'tool',id:'question',name:'ask_user',status:'running'});
             emit({type:'host_request',requestID:'question',method:'ask_user',params:{questions:['Which source?']}});
           }
           if(frame.type==='host_response' && frame.requestID==='question') {
-            if(frame.error) emit({type:'response',requestID:prompt,error:'Cancelled'});
+            if(frame.error) {
+              emit({type:'tool',id:'question',name:'ask_user',status:'failed',result:{content:[{type:'text',text:frame.error}]}});
+              emit({type:'response',requestID:prompt,error:frame.error});
+            }
             else {
               const outputs={report:frame.result.answers[0],count:2};
               emit({type:'text',delta:'Complete'});
@@ -64,7 +68,10 @@ final class AgentCoreTransportTests: XCTestCase {
         await cancelled.value
         XCTAssertNil(conversation.pendingQuestion)
         XCTAssertFalse(conversation.isRunning)
-        XCTAssertNotNil(conversation.error)
+        XCTAssertEqual(conversation.error, "Cancelled")
+        for _ in 0..<200 where conversation.events.first(where: { $0.id == "question" })?.status != "failed" { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(conversation.events.first(where: { $0.id == "question" })?.result?["content"]?.arrayValue?.first?["text"], .string("Cancelled"))
+        XCTAssertEqual(AgentCoreConversation.errorMessage(AgentCoreError.failure("Specific host failure")), "Specific host failure")
         let interrupted = Task { await conversation.send("Clear while running", modelID: "gpt-oss:20b") }
         for _ in 0..<200 where conversation.pendingQuestion == nil { try await Task.sleep(for: .milliseconds(10)) }
         await conversation.clear()

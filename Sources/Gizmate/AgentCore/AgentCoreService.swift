@@ -106,7 +106,7 @@ public final class AgentCoreConversation: ObservableObject {
     }
     public func send(_ text: String, modelID: String, attachments: [AgentCoreAttachment] = [], reasoning: String = "medium") async {
         do { try await performSend(text, modelID: modelID, attachments: attachments, reasoning: reasoning) }
-        catch { self.error = error.localizedDescription }
+        catch { self.error = Self.errorMessage(error) }
     }
     func performSend(_ text: String, modelID: String, attachments: [AgentCoreAttachment], maxSteps: Int? = nil, reasoning: String = "medium") async throws {
         guard ["off", "low", "medium", "high"].contains(reasoning) else { throw AgentCoreError.failure("Unsupported agent reasoning level") }
@@ -141,14 +141,14 @@ public final class AgentCoreConversation: ObservableObject {
             if let maxSteps { frame["maxSteps"] = .number(Double(maxSteps)) }
             let result = try await request(frame)
             outputs = result["outputs"]?.objectValue
-        } catch { self.error = error.localizedDescription; throw error }
+        } catch { self.error = Self.errorMessage(error); throw error }
     }
     public func steer(_ text: String) async {
         guard isRunning else { return }
         do {
             _ = try await request(["type": .string("steer"), "text": .string(text)])
             appendMessage(.init(role: "user", text: text)); persist()
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = Self.errorMessage(error) }
     }
     public func cancel() {
         turnCancelled = true
@@ -174,7 +174,7 @@ public final class AgentCoreConversation: ObservableObject {
         guard !isRunning, let modelID else { return }
         isRunning = true
         defer { markIdle() }
-        do { try await ensureOpen(modelID: modelID) } catch { self.error = error.localizedDescription }
+        do { try await ensureOpen(modelID: modelID) } catch { self.error = Self.errorMessage(error) }
     }
     public func answer(_ answers: [String]) async {
         guard let question = pendingQuestion, answers.count == question.questions.count else { return }
@@ -293,7 +293,7 @@ public final class AgentCoreConversation: ObservableObject {
                 try self.write(["type": .string("host_response"), "requestID": .string(requestID), "result": result])
             } catch {
                 guard self.processGeneration == generation else { return }
-                try? self.write(["type": .string("host_response"), "requestID": .string(requestID), "error": .string(error.localizedDescription)])
+                try? self.write(["type": .string("host_response"), "requestID": .string(requestID), "error": .string(Self.errorMessage(error))])
             }
         }
     }
@@ -308,6 +308,9 @@ public final class AgentCoreConversation: ObservableObject {
             token = key
         }
         return .object(["accessTokenOrKey": .string(token)])
+    }
+    static func errorMessage(_ error: Error) -> String {
+        error is CancellationError ? "Cancelled" : error.localizedDescription
     }
     private func appendMessage(_ message: AgentCoreMessage) {
         messages.append(message)

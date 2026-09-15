@@ -274,7 +274,7 @@ test("cancellation rejects a pending question after an earlier tool and session 
     const running = agent.prompt("Start");
     await ready;
     await agent.cancel();
-    await assert.rejects(running, /Cancelled/);
+    await assert.rejects(running, { message: "Cancelled" });
     await agent.dispose();
     const resumed = await CoreAgent.create({
       dataRoot: root,
