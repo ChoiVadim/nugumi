@@ -98,7 +98,7 @@ def generate(schema):
             swift += [f"        self.{key} = {expression}"]
         swift += ["    }", "}", ""]
     ts += ["// Embedded source drives strict wire-shape checking; cross references remain semantic checks below.",
-           "const gizmoWireSchemaV2 = " + json.dumps(schema, ensure_ascii=False, separators=(",", ":")) + ";", END]
+           "export const gizmoWireSchemaV2 = " + json.dumps(schema, ensure_ascii=False, separators=(",", ":")) + ";", END]
     return "\n".join(swift), "\n".join(ts) + "\n"
 
 
