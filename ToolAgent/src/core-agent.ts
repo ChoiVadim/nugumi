@@ -23,6 +23,7 @@ import {
   readdir,
   realpath,
   stat,
+  lstat,
   rename,
 } from "node:fs/promises";
 import { resolve, dirname, relative, isAbsolute, join } from "node:path";
@@ -518,19 +519,18 @@ export async function workspaceOperation(
     throw Error("Workspace path must be relative without traversal");
   const canonicalRoot = await realpath(root);
   const target = resolve(canonicalRoot, params.path);
-  let parent = target;
-  for (;;) {
+  // lstat distinguishes a dangling symlink from a missing ordinary path.
+  // Reject links at every segment: checking realpath and falling back to an
+  // existing ancestor would otherwise allow writeFile to follow a dangling leaf.
+  let segmentPath = canonicalRoot;
+  for (const segment of relative(canonicalRoot, target).split("/")) {
+    if (!segment) continue;
+    segmentPath = join(segmentPath, segment);
     try {
-      const actual = await realpath(parent);
-      const rel = relative(canonicalRoot, actual);
-      if (rel.startsWith("..") || isAbsolute(rel))
-        throw Error("Workspace symlink escapes scope");
-      break;
+      if ((await lstat(segmentPath)).isSymbolicLink())
+        throw Error("Workspace symlink paths are not allowed");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      const next = dirname(parent);
-      if (next === parent) throw error;
-      parent = next;
     }
   }
   if (action === "list")
@@ -552,10 +552,14 @@ export async function workspaceOperation(
   if (action === "edit") {
     const old = params.oldText;
     if (!old) throw Error("Edit requires oldText");
+    if ((await stat(target)).size > 2000000)
+      throw Error("Workspace file exceeds 2 MB");
     const current = await readFile(target, "utf8");
     if (current.split(old).length !== 2)
       throw Error("oldText must match exactly once");
-    contents = current.replace(old, contents);
+    contents = current.replace(old, () => contents);
+    if (Buffer.byteLength(contents) > 2000000)
+      throw Error("Edited workspace file exceeds 2 MB");
   }
   await mkdir(dirname(target), { recursive: true });
   await writeFile(target, contents);

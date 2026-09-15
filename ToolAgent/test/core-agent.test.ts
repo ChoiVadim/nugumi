@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   mkdtemp,
   readFile,
+  writeFile,
   readdir,
   rm,
   mkdir,
@@ -308,7 +309,7 @@ test("workspace traversal and symlink escapes are rejected; exact edits preserve
         path: "escape/outside",
         text: "bad",
       }),
-      /escapes/,
+      /symlink/,
     );
   }));
 
@@ -470,4 +471,87 @@ test("steering joins native session context while a tool is running", async () =
         .some((message) => message.text === "Use the newer instruction"),
     );
     await agent.dispose();
+  }));
+
+test("workspace rejects dangling symlink leaves and ancestors without creating external targets", async () =>
+  temporary(async (root) => {
+    const workspace = join(root, "workspace");
+    await mkdir(workspace);
+    const outsideFile = join(root, "outside-missing.txt");
+    await symlink(outsideFile, join(workspace, "dangling-leaf"));
+    await assert.rejects(
+      workspaceOperation(workspace, "write", {
+        path: "dangling-leaf",
+        text: "escaped",
+      }),
+      /symlink/,
+    );
+    await assert.rejects(readFile(outsideFile), { code: "ENOENT" });
+    const outsideDirectory = join(root, "outside-missing-directory");
+    await symlink(outsideDirectory, join(workspace, "dangling-parent"));
+    await assert.rejects(
+      workspaceOperation(workspace, "write", {
+        path: "dangling-parent/file.txt",
+        text: "escaped",
+      }),
+      /symlink/,
+    );
+    await assert.rejects(readdir(outsideDirectory), { code: "ENOENT" });
+    await workspaceOperation(workspace, "write", {
+      path: "normal/new/file.txt",
+      text: "within workspace",
+    });
+    assert.equal(
+      await readFile(join(workspace, "normal/new/file.txt"), "utf8"),
+      "within workspace",
+    );
+  }));
+
+test("workspace edits insert replacement metacharacters literally and enforce the final size bound", async () =>
+  temporary(async (root) => {
+    const workspace = join(root, "workspace");
+    await mkdir(workspace);
+    for (const text of ["$&", "$$", "$`", "$'"]) {
+      await workspaceOperation(workspace, "write", {
+        path: "literal.txt",
+        text: "left OLD right",
+      });
+      await workspaceOperation(workspace, "edit", {
+        path: "literal.txt",
+        oldText: "OLD",
+        text,
+      });
+      assert.equal(
+        await workspaceOperation(workspace, "read", { path: "literal.txt" }),
+        "left " + text + " right",
+      );
+    }
+    await workspaceOperation(workspace, "write", {
+      path: "limit.txt",
+      text: "a".repeat(1999999) + "X",
+    });
+    await assert.rejects(
+      workspaceOperation(workspace, "edit", {
+        path: "limit.txt",
+        oldText: "X",
+        text: "YZ",
+      }),
+      /2 MB/,
+    );
+    assert.equal(
+      (await readFile(join(workspace, "limit.txt"), "utf8")).length,
+      2000000,
+    );
+    await writeFile(
+      join(workspace, "oversized.txt"),
+      "a".repeat(2000000) + "X",
+    );
+    await assert.rejects(
+      workspaceOperation(workspace, "edit", {
+        path: "oversized.txt",
+        oldText: "X",
+        text: "",
+      }),
+      /2 MB/,
+    );
   }));
