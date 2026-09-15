@@ -15,8 +15,13 @@ final class AgentCoreConversationTests: XCTestCase {
         conversation.handle(.object(["type": .string("tool"), "id": .string("call"), "name": .string("gizmos_list"), "status": .string("completed"), "result": result]))
         let draft = GizmoValueV2.object(["draftID": .string("immutable-draft"), "fingerprint": .string("exact"), "manifest": .object(["name": .string("Example")])])
         conversation.handle(.object(["type": .string("draft"), "value": draft]))
+        conversation.handle(.object(["type": .string("text"), "delta": .string("After tool")]))
+        conversation.handle(.object(["type": .string("tool"), "id": .string("call"), "name": .string("gizmos_list"), "status": .string("completed"), "result": result]))
+        conversation.handle(.object(["type": .string("draft"), "value": draft]))
+        XCTAssertEqual(conversation.timeline.map(\.kind), [.message, .tool, .draft, .message])
         let reloaded = AgentCoreService(dataRoot: root) { _, _, _ in .null }.conversation()
-        XCTAssertEqual(reloaded.messages.map(\.text), ["Hello world"])
+        XCTAssertEqual(reloaded.messages.map(\.text), ["Hello world", "After tool"])
+        XCTAssertEqual(reloaded.timeline, conversation.timeline)
         XCTAssertEqual(reloaded.events.first?.result, result)
         XCTAssertEqual(reloaded.drafts.first?.value, draft)
         XCTAssertTrue(service.conversation() === conversation)
@@ -53,4 +58,26 @@ final class AgentCoreConversationTests: XCTestCase {
         XCTAssertTrue(reloaded.conversation().messages.isEmpty)
         XCTAssertEqual(reloaded.conversation(id: "custom").messages.first?.text, "Custom")
     }
+    func testLegacySnapshotReconstructsTimelineAndClearChangesOnlyCurrentWorkspace() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let service = AgentCoreService(dataRoot: root) { _, _, _ in .null }
+        let conversation = service.conversation()
+        conversation.handle(.object(["type": .string("text"), "delta": .string("Legacy message")]))
+        conversation.handle(.object(["type": .string("tool"), "id": .string("legacy-call"), "name": .string("gizmos_list"), "status": .string("completed")]))
+        let display = conversation.workspaceURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("display.json")
+        var snapshot = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: display)) as? [String: Any])
+        snapshot.removeValue(forKey: "timeline")
+        try JSONSerialization.data(withJSONObject: snapshot).write(to: display)
+        let reopened = AgentCoreService(dataRoot: root) { _, _, _ in .null }.conversation()
+        XCTAssertEqual(reopened.timeline.map(\.kind), [.message, .tool])
+        XCTAssertEqual(reopened.workspaceURL, conversation.workspaceURL)
+        let oldWorkspace = reopened.workspaceURL
+        let otherWorkspace = service.conversation(id: "other").workspaceURL
+        await reopened.clear()
+        XCTAssertNotEqual(reopened.workspaceURL, oldWorkspace)
+        XCTAssertTrue(reopened.timeline.isEmpty)
+        XCTAssertEqual(service.conversation(id: "other").workspaceURL, otherWorkspace)
+    }
+
 }

@@ -5,10 +5,12 @@ public struct AgentCoreAttachment: Codable, Equatable, Identifiable {
     public var id: String
     public var name: String
     public var artifactID: String?
+    public var artifactReference: GizmoArtifactReferenceV2?
+    public var gizmoID: String?
     public var mimeType: String?
     public var dataBase64: String?
-    public init(id: String = UUID().uuidString, name: String, artifactID: String? = nil, mimeType: String? = nil, dataBase64: String? = nil) {
-        self.id = id; self.name = name; self.artifactID = artifactID; self.mimeType = mimeType; self.dataBase64 = dataBase64
+    public init(id: String = UUID().uuidString, name: String, artifactID: String? = nil, mimeType: String? = nil, dataBase64: String? = nil, artifactReference: GizmoArtifactReferenceV2? = nil, gizmoID: String? = nil) {
+        self.id = id; self.name = name; self.artifactID = artifactID; self.mimeType = mimeType; self.dataBase64 = dataBase64; self.artifactReference = artifactReference; self.gizmoID = gizmoID
     }
 }
 public struct AgentCoreMessage: Codable, Equatable, Identifiable {
@@ -34,4 +36,17 @@ public struct AgentCoreDraft: Codable, Equatable, Identifiable {
 public enum AgentCoreError: LocalizedError {
     case failure(String)
     public var errorDescription: String? { if case .failure(let text) = self { return text }; return nil }
+}
+
+/// Stable chronological references; the referenced model carries its latest content.
+public struct AgentCoreTimelineItem: Codable, Equatable, Identifiable {
+    public enum Kind: String, Codable { case message, tool, draft }
+    public var id: String
+    public var kind: Kind
+    public var referenceID: String
+    public init(kind: Kind, referenceID: String) {
+        self.id = kind.rawValue + ":" + referenceID
+        self.kind = kind
+        self.referenceID = referenceID
+    }
 }

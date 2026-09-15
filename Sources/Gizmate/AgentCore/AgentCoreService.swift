@@ -8,20 +8,22 @@ public final class AgentCoreService: ObservableObject {
     public typealias Host = (String, GizmoValueV2, String) async throws -> GizmoValueV2
     private let dataRoot: URL
     private let host: Host
+    private let runtimeOverride: ToolAgentRuntimeLocation?
     private var conversations: [String: AgentCoreConversation] = [:]
-    public init(dataRoot: URL, host: @escaping Host) { self.dataRoot = dataRoot; self.host = host }
+    public init(dataRoot: URL, host: @escaping Host) { self.dataRoot = dataRoot; self.host = host; self.runtimeOverride = nil }
+    init(dataRoot: URL, host: @escaping Host, runtime: ToolAgentRuntimeLocation) { self.dataRoot = dataRoot; self.host = host; self.runtimeOverride = runtime }
     public func conversation(id: String = "home", instruction: String? = nil) -> AgentCoreConversation {
         if let existing = conversations[id] { return existing }
-        let value = AgentCoreConversation(id: id, instruction: instruction, dataRoot: dataRoot, host: host)
+        let value = AgentCoreConversation(id: id, instruction: instruction, dataRoot: dataRoot, host: host, runtime: runtimeOverride)
         conversations[id] = value
         return value
     }
-    public func runAgent(sessionID: String, instruction: String, input: GizmoValueV2, modelID: String, outputs: [GizmoPortV2] = []) async throws -> [String: GizmoValueV2] {
+    public func runAgent(sessionID: String, instruction: String, input: GizmoValueV2, modelID: String, outputs: [GizmoPortV2] = [], attachments: [AgentCoreAttachment] = []) async throws -> [String: GizmoValueV2] {
         let conversation = conversation(id: sessionID, instruction: instruction)
         let payload = GizmoValueV2.object(["input": input, "requiredOutputs": try GizmoValueV2(encoding: outputs)])
         let text = String(decoding: try JSONEncoder().encode(payload), as: UTF8.self)
         return try await withTaskCancellationHandler {
-            try await conversation.performSend("Run your agent profile. Return all required named outputs with agent_finish.\n" + text, modelID: modelID, attachments: [])
+            try await conversation.performSend("Run your agent profile. Return all required named outputs with agent_finish.\n" + text, modelID: modelID, attachments: attachments)
             guard let result = conversation.outputs else { throw AgentCoreError.failure("Agent ended without returning its named outputs") }
             return result
         } onCancel: { Task { @MainActor in conversation.cancel() } }
@@ -32,6 +34,7 @@ public final class AgentCoreService: ObservableObject {
 public final class AgentCoreConversation: ObservableObject {
     public let id: String
     @Published public private(set) var messages: [AgentCoreMessage] = []
+    @Published public private(set) var timeline: [AgentCoreTimelineItem] = []
     @Published public private(set) var events: [AgentCoreToolEvent] = []
     @Published public private(set) var pendingQuestion: AgentCoreQuestion?
     @Published public private(set) var drafts: [AgentCoreDraft] = []
@@ -40,6 +43,15 @@ public final class AgentCoreConversation: ObservableObject {
     public private(set) var outputs: [String: GizmoValueV2]?
     private let instruction: String?
     private let root: URL
+    private let sessionKey: String
+    /// Exact private workspace used by CoreAgent for the current conversation epoch.
+    /// Callers must validate/import files within this directory, not its parents.
+    public var workspaceURL: URL {
+        root.appendingPathComponent(epoch, isDirectory: true)
+            .appendingPathComponent("sessions", isDirectory: true)
+            .appendingPathComponent(sessionKey, isDirectory: true)
+            .appendingPathComponent("workspace", isDirectory: true)
+    }
     private let host: AgentCoreService.Host
     private let runtimeOverride: ToolAgentRuntimeLocation?
     private var currentTurnID: UUID?
@@ -55,17 +67,24 @@ public final class AgentCoreConversation: ObservableObject {
     private var hostTasks: [String: Task<Void, Never>] = [:]
     private var questionContinuation: CheckedContinuation<GizmoValueV2, Error>?
     private var assistantID: String?
+    private var restoreTranscriptBeforePendingMessage = false
     private var processGeneration = UUID()
     private var opened = false
     private struct Snapshot: Codable {
-        var epoch: String; var modelID: String?; var messages: [AgentCoreMessage]; var events: [AgentCoreToolEvent]; var drafts: [AgentCoreDraft]
+        var epoch: String; var modelID: String?; var messages: [AgentCoreMessage]; var events: [AgentCoreToolEvent]; var drafts: [AgentCoreDraft]; var timeline: [AgentCoreTimelineItem]?
     }
     init(id: String, instruction: String?, dataRoot: URL, host: @escaping AgentCoreService.Host, runtime: ToolAgentRuntimeLocation? = nil) {
         self.id = id; self.instruction = instruction; self.host = host; self.runtimeOverride = runtime
         let hash = SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined()
+        self.sessionKey = hash
         self.root = dataRoot.appendingPathComponent("conversations").appendingPathComponent(hash)
         if let data = try? Data(contentsOf: root.appendingPathComponent("display.json")), let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) {
             epoch = snapshot.epoch; modelID = snapshot.modelID; messages = snapshot.messages; events = snapshot.events; drafts = snapshot.drafts
+            // Older snapshots did not record cross-kind ordering. Preserve every
+            // item deterministically; all new events use the persisted timeline.
+            timeline = snapshot.timeline ?? messages.map { .init(kind: .message, referenceID: $0.id) }
+                + events.map { .init(kind: .tool, referenceID: $0.id) }
+                + drafts.map { .init(kind: .draft, referenceID: $0.id) }
         }
     }
     public func send(_ text: String, modelID: String, attachments: [AgentCoreAttachment] = []) async {
@@ -77,12 +96,21 @@ public final class AgentCoreConversation: ObservableObject {
         isRunning = true; error = nil; outputs = nil; currentTurnID = UUID(); turnCancelled = false
         defer { assistantID = nil; currentTurnID = nil; persist(); markIdle() }
         try Task.checkCancellation()
+        restoreTranscriptBeforePendingMessage = messages.isEmpty
+        appendMessage(.init(role: "user", text: text, attachments: attachments.map { var value = $0; value.dataBase64 = nil; return value }))
+        assistantID = nil; persist()
         try await ensureOpen(modelID: modelID)
         try Task.checkCancellation()
         if turnCancelled { throw CancellationError() }
-        messages.append(.init(role: "user", text: text, attachments: attachments.map { var value = $0; value.dataBase64 = nil; return value }))
-        assistantID = nil; persist()
-        let references = attachments.map { GizmoValueV2.object(["name": .string($0.name), "artifactID": $0.artifactID.map(GizmoValueV2.string) ?? .null]) }
+        let references = try attachments.map { attachment -> GizmoValueV2 in
+            var metadata: [String: GizmoValueV2] = ["name": .string(attachment.name)]
+            if let reference = attachment.artifactReference {
+                metadata["artifactReference"] = try .init(encoding: reference)
+                metadata["artifactID"] = .string(reference.id)
+            } else if let id = attachment.artifactID { metadata["artifactID"] = .string(id) }
+            if let gizmoID = attachment.gizmoID { metadata["gizmoID"] = .string(gizmoID) }
+            return .object(metadata)
+        }
         var prompt = text
         if !references.isEmpty { prompt += "\nAttached artifacts: " + String(decoding: try JSONEncoder().encode(references), as: UTF8.self) }
         let images: [GizmoValueV2] = attachments.compactMap {
@@ -98,7 +126,7 @@ public final class AgentCoreConversation: ObservableObject {
         guard isRunning else { return }
         do {
             _ = try await request(["type": .string("steer"), "text": .string(text)])
-            messages.append(.init(role: "user", text: text)); persist()
+            appendMessage(.init(role: "user", text: text)); persist()
         } catch { self.error = error.localizedDescription }
     }
     public func cancel() {
@@ -119,7 +147,7 @@ public final class AgentCoreConversation: ObservableObject {
             cancel()
             await withCheckedContinuation { idleWaiters.append($0) }
         }
-        stopProcess(); epoch = UUID().uuidString; messages = []; events = []; drafts = []; outputs = nil; error = nil; persist()
+        stopProcess(); epoch = UUID().uuidString; messages = []; events = []; drafts = []; timeline = []; outputs = nil; error = nil; persist()
     }
     public func resume() async {
         guard !isRunning, let modelID else { return }
@@ -132,7 +160,7 @@ public final class AgentCoreConversation: ObservableObject {
         pendingQuestion = nil
         questionContinuation?.resume(returning: .object(["answers": .array(answers.map(GizmoValueV2.string))]))
         questionContinuation = nil
-        messages.append(.init(role: "user", text: answers.joined(separator: "\n"))); persist()
+        appendMessage(.init(role: "user", text: answers.joined(separator: "\n"))); persist()
     }
     private func ensureOpen(modelID: String) async throws {
         if self.modelID != modelID { stopProcess() }
@@ -195,22 +223,27 @@ public final class AgentCoreConversation: ObservableObject {
             if let error = value["error"]?.stringValue { continuation.resume(throwing: AgentCoreError.failure(error)) }
             else { continuation.resume(returning: value["result"] ?? .null) }
         case "transcript":
-            if let rows = value["messages"]?.arrayValue, messages.isEmpty {
+            if let rows = value["messages"]?.arrayValue, messages.isEmpty || restoreTranscriptBeforePendingMessage {
+                let pendingMessages = restoreTranscriptBeforePendingMessage ? messages : []
+                let pendingTimeline = restoreTranscriptBeforePendingMessage ? timeline : []
                 messages = rows.compactMap { row in guard let role = row["role"]?.stringValue, let text = row["text"]?.stringValue, !text.isEmpty else { return nil }; return .init(role: role, text: text) }
+                timeline = messages.map { .init(kind: .message, referenceID: $0.id) } + pendingTimeline
+                messages += pendingMessages
+                restoreTranscriptBeforePendingMessage = false
             }
         case "text":
             guard let delta = value["delta"]?.stringValue else { return }
             if let assistantID, let index = messages.firstIndex(where: { $0.id == assistantID }) { messages[index].text += delta }
-            else { let message = AgentCoreMessage(role: "assistant", text: delta); assistantID = message.id; messages.append(message) }
+            else { let message = AgentCoreMessage(role: "assistant", text: delta); assistantID = message.id; appendMessage(message) }
             persist()
         case "tool":
             guard let eventID = value["id"]?.stringValue, let name = value["name"]?.stringValue, let status = value["status"]?.stringValue else { return }
             let event = AgentCoreToolEvent(id: eventID, name: name, status: status, result: value["result"])
-            if let index = events.firstIndex(where: { $0.id == eventID }) { events[index] = event } else { events.append(event) }
+            if let index = events.firstIndex(where: { $0.id == eventID }) { events[index] = event } else { events.append(event); recordTimeline(.tool, referenceID: eventID) }
             assistantID = nil; persist()
         case "draft":
             guard let draft = value["value"], let draftID = draft["draftID"]?.stringValue ?? draft["id"]?.stringValue else { return }
-            drafts.removeAll { $0.id == draftID }; drafts.append(.init(id: draftID, value: draft)); persist()
+            drafts.removeAll { $0.id == draftID }; drafts.append(.init(id: draftID, value: draft)); recordTimeline(.draft, referenceID: draftID); persist()
         case "outputs": outputs = value["value"]?.objectValue
         case "host_request": handleHost(value)
         default: break
@@ -255,6 +288,14 @@ public final class AgentCoreConversation: ObservableObject {
         }
         return .object(["accessTokenOrKey": .string(token)])
     }
+    private func appendMessage(_ message: AgentCoreMessage) {
+        messages.append(message)
+        recordTimeline(.message, referenceID: message.id)
+    }
+    private func recordTimeline(_ kind: AgentCoreTimelineItem.Kind, referenceID: String) {
+        let item = AgentCoreTimelineItem(kind: kind, referenceID: referenceID)
+        if !timeline.contains(where: { $0.id == item.id }) { timeline.append(item) }
+    }
     private func markIdle() {
         isRunning = false
         let waiters = idleWaiters; idleWaiters.removeAll()
@@ -263,7 +304,7 @@ public final class AgentCoreConversation: ObservableObject {
     private func persist() {
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            let snapshot = Snapshot(epoch: epoch, modelID: modelID, messages: messages, events: events, drafts: drafts)
+            let snapshot = Snapshot(epoch: epoch, modelID: modelID, messages: messages, events: events, drafts: drafts, timeline: timeline)
             try JSONEncoder().encode(snapshot).write(to: root.appendingPathComponent("display.json"), options: .atomic)
         } catch { self.error = "Could not save this conversation: " + error.localizedDescription }
     }

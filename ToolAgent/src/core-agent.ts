@@ -290,8 +290,17 @@ export class CoreAgent {
       ],
       [
         "artifacts.read",
-        "Read an artifact and its managed content.",
-        Type.Object({ id: str }),
+        "Read an artifact and its managed content. Supply id or the full reference to preserve revision and selected item path.",
+        Type.Object({
+          id: Type.Optional(str),
+          reference: Type.Optional(
+            Type.Object({
+              id: str,
+              revision: Type.Optional(str),
+              path: Type.Optional(Type.Array(str)),
+            }),
+          ),
+        }),
       ],
       [
         "state.read",
@@ -324,6 +333,11 @@ export class CoreAgent {
         description,
         parameters,
         execute: async (_id, params, signal) => {
+          if (method === "artifacts.read") {
+            const request = params as Record<string, unknown>;
+            if (typeof request["id"] !== "string" && !request["reference"])
+              throw Error("Supply an artifact id or reference");
+          }
           const hostResult = await host(
             method,
             params as JSONValue,

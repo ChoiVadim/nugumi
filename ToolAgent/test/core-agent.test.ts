@@ -555,3 +555,40 @@ test("workspace edits insert replacement metacharacters literally and enforce th
       /2 MB/,
     );
   }));
+
+test("artifact reads preserve full selected references and reject missing identity", async () =>
+  temporary(async (root) => {
+    const reference = {
+      id: "table",
+      revision: "revision-3",
+      path: ["rows", "2"],
+    };
+    let turn = 0;
+    let calls = 0;
+    const agent = await CoreAgent.create({
+      dataRoot: root,
+      sessionID: "reference",
+      model: { provider: "controlled", id: "controlled" },
+      provider: controlled(async (context) => {
+        if (turn++ === 0) return { name: "artifacts_read", arguments: {} };
+        if (turn === 2) {
+          assert.match(
+            JSON.stringify(context.messages.at(-1)),
+            /Supply an artifact/,
+          );
+          return { name: "artifacts_read", arguments: { reference } };
+        }
+        return "Read selected row";
+      }),
+      host: async (method, params) => {
+        assert.equal(method, "artifacts.read");
+        assert.deepEqual(params, { reference });
+        calls++;
+        return { value: { selected: true } };
+      },
+      emit: () => {},
+    });
+    await agent.prompt("Read this row");
+    assert.equal(calls, 1);
+    await agent.dispose();
+  }));
