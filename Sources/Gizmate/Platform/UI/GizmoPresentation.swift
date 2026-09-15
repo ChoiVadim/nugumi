@@ -1,0 +1,345 @@
+import AppKit
+import Combine
+import CryptoKit
+import Foundation
+import UniformTypeIdentifiers
+import GizmateToolAgentCore
+
+/// A projection for the existing Ring/shortcut controls, never another saved
+/// tool format. Its stable UUID lets existing placement stores remain intact.
+@MainActor
+enum GizmoPresentation {
+    static func toolID(_ manifestID: String) -> UUID {
+        if case .generated(let id) = ToolRef(storageID: manifestID) { return id }
+        let bytes = Array(SHA256.hash(data: Data(manifestID.utf8)).prefix(16))
+        return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                           bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
+    }
+
+    static func tool(_ manifest: GizmoManifestV2) -> GizmateTool {
+        GizmateTool(id: toolID(manifest.id), name: manifest.name, symbolName: manifest.icon ?? "sparkles",
+            kind: .native, input: .none, output: manifest.experience == .app ? .surface : .panel,
+            nativeAction: .openApp, target: "gizmo:" + manifest.id, brief: manifest.summary)
+    }
+
+    static func fileValue(_ url: URL) -> (GizmoDataTypeV2, GizmoValueV2) {
+        let type = UTType(filenameExtension: url.pathExtension)
+        let kind: GizmoDataTypeV2 = type?.conforms(to: .image) == true ? .image :
+            type?.conforms(to: .audio) == true ? .audio : type?.conforms(to: .movie) == true ? .video : .file
+        return (kind, .object(["path": .string(url.path), "name": .string(url.lastPathComponent),
+                              "mediaType": .string(type?.preferredMIMEType ?? "application/octet-stream")]))
+    }
+}
+
+@MainActor
+final class GizmoUIContext: ObservableObject {
+    @Published var attachments: [GizmoArtifactReferenceV2] = []
+    @Published var mentions: [String] = []
+    var open: (String, [String: GizmoInputBindingV2]) -> Void = { _, _ in }
+    var showHome: () -> Void = {}
+    var preview: (String) -> Void = { _ in }
+    var grantAttachments: ([GizmoArtifactReferenceV2]) throws -> Void = { _ in }
+
+    func attach(_ reference: GizmoArtifactReferenceV2) {
+        if !attachments.contains(reference) { attachments.append(reference) }
+        showHome()
+    }
+}
+
+enum GizmoValuePath {
+    static func read(_ value: GizmoValueV2, path: [String]) -> GizmoValueV2? {
+        guard let first = path.first else { return value }
+        if let object = value.objectValue, let child = object[first] { return read(child, path: Array(path.dropFirst())) }
+        if let array = value.arrayValue {
+            let index = array.firstIndex { $0["id"]?.stringValue == first } ?? Int(first)
+            if let index, array.indices.contains(index) { return read(array[index], path: Array(path.dropFirst())) }
+        }
+        return nil
+    }
+
+    static func setting(_ value: GizmoValueV2, path: [String], to newValue: GizmoValueV2) throws -> GizmoValueV2 {
+        guard let first = path.first else { return newValue }
+        if var object = value.objectValue {
+            object[first] = try setting(object[first] ?? .object([:]), path: Array(path.dropFirst()), to: newValue)
+            return .object(object)
+        }
+        if var array = value.arrayValue {
+            let index = array.firstIndex { $0["id"]?.stringValue == first } ?? Int(first)
+            guard let index, array.indices.contains(index) else { throw GizmoPlatformError.staleState }
+            array[index] = try setting(array[index], path: Array(path.dropFirst()), to: newValue)
+            return .array(array)
+        }
+        throw GizmoPlatformError.incompatibleInput(path.joined(separator: "."))
+    }
+}
+
+struct GizmoSurfaceItem: Identifiable {
+    let id: String
+    let value: GizmoValueV2
+
+    static func identify(_ values: [GizmoValueV2]) -> [Self] {
+        var occurrences: [String: Int] = [:]
+        return values.map { value in
+            let identity = value["id"]?.stringValue.map { "id:" + $0 } ?? "value:" + GizmoDisk.key((try? String(decoding: GizmoDisk.encode(value), as: UTF8.self)) ?? "")
+            let ordinal = occurrences[identity, default: 0]
+            occurrences[identity] = ordinal + 1
+            return Self(id: identity + ":" + String(ordinal), value: value)
+        }
+    }
+}
+
+enum GizmoSurfaceActions {
+    static func perItem(_ view: GizmoViewV2) -> [GizmoActionV2] {
+        switch view.component {
+        case "list", "grid": return view.actions.filter { $0.event == "select" || $0.event == "click" }
+        case "table", "gallery": return view.actions.filter { $0.event == "select" }
+        default: return []
+        }
+    }
+    static func global(_ view: GizmoViewV2) -> [GizmoActionV2] {
+        switch view.component {
+        case "card", "button": return view.actions.filter { $0.event == "click" }
+        case "form": return view.actions.filter { $0.event == "submit" }
+        default: return []
+        }
+    }
+}
+
+@MainActor
+final class GizmoSurfaceModel: ObservableObject {
+    let platform: GizmoPlatform
+    let manifest: GizmoManifestV2
+    let instanceID: String
+    let draftID: String?
+    @Published private(set) var state: GizmoStateSnapshot?
+    @Published private(set) var operationRuns: [String: GizmoRunV2] = [:]
+    @Published private(set) var isRunning = false
+    @Published var error: String?
+    @Published var inputBindings: [String: GizmoInputBindingV2] = [:]
+    private var allowedFiles: [URL] = []
+    private var runningTasks: [UUID: Task<Void, Never>] = [:]
+    private var approvedCapabilities: Set<String> = []
+    private var latestRequests: [String: String] = [:]
+    private struct Editor {
+        var text: String
+        var error: String?
+        var acceptedValue: GizmoValueV2?
+        let binding: GizmoViewBindingV2
+    }
+    @Published private var editors: [String: Editor] = [:]
+    private struct RunIndex: Codable {
+        let revision: String
+        let operations: [String: String]
+    }
+    private var runIndexFile: URL { platform.root.appendingPathComponent("ViewRuns/" + GizmoDisk.key(instanceID) + ".json") }
+
+    init(platform: GizmoPlatform, manifest: GizmoManifestV2, inputs: [String: GizmoInputBindingV2] = [:], draftID: String? = nil, instanceID: String = "default", initialRun: GizmoRunV2? = nil) {
+        self.platform = platform
+        self.manifest = manifest
+        self.draftID = draftID
+        self.instanceID = GizmoPlatform.appInstanceID(sessionID: "home", gizmoID: manifest.id, instanceID: instanceID, draftID: draftID)
+        let first = manifest.operation(id: "run") ?? manifest.operations.first
+        for (name, binding) in inputs { inputBindings[(first?.id ?? "run") + ":" + name] = binding }
+        if let definition = manifest.state { state = try? platform.states.state(instanceID: self.instanceID, definition: definition) }
+        if let index = try? GizmoDisk.read(RunIndex.self, from: runIndexFile), index.revision == manifest.revision {
+            for operation in manifest.operations {
+                operationRuns[operation.id] = platform.runs.runs.first {
+                    $0.id == index.operations[operation.id] && $0.status == .succeeded && $0.gizmoID == manifest.id &&
+                    $0.gizmoRevision == manifest.revision && $0.operationID == operation.id && $0.sessionID == "home"
+                }
+            }
+        }
+        if let initialRun, initialRun.gizmoID == manifest.id, initialRun.gizmoRevision == manifest.revision,
+           manifest.operation(id: initialRun.operationID) != nil {
+            operationRuns[initialRun.operationID] = initialRun
+        }
+    }
+
+    var primaryOperation: GizmoOperationV2? {
+        manifest.operation(id: manifest.lifecycle?.onMount ?? "run") ?? manifest.operations.first
+    }
+
+    func value(_ binding: GizmoViewBindingV2, item: GizmoValueV2? = nil) -> GizmoValueV2? {
+        var result: GizmoValueV2?
+        switch binding.source {
+        case .constant: result = binding.value
+        case .item: result = item
+        case .state: result = state?.value
+        case .input:
+            if let operation = binding.operation, let name = binding.name {
+                result = inputValue(operation: operation, name: name)
+            }
+        case .output:
+            if let operation = binding.operation, let name = binding.name,
+               let reference = operationRuns[operation]?.outputs[name] { result = try? platform.artifacts.value(reference) }
+        case .run:
+            let run = binding.operation.flatMap { operationRuns[$0] } ?? operationRuns.values.max { ($0.createdAt ?? "") < ($1.createdAt ?? "") }
+            result = run.flatMap { try? GizmoValueV2(encoding: $0) }
+            if let name = binding.name { result = result?[name] }
+        }
+        return result.flatMap { GizmoValuePath.read($0, path: binding.path) }
+    }
+
+    func inputValue(operation: String, name: String) -> GizmoValueV2? {
+        if let binding = inputBindings[operation + ":" + name] {
+            if let reference = binding.artifact { return try? platform.artifacts.value(reference) }
+            return binding.value
+        }
+        return manifest.operation(id: operation)?.input(named: name)?.defaultValue
+    }
+
+    private func editorKey(_ control: GizmoControlV2, item: GizmoValueV2?) -> String {
+        let binding = control.binding.flatMap { try? GizmoDisk.encode($0).base64EncodedString() } ?? control.id
+        return binding + ":" + (item?["id"]?.stringValue ?? "")
+    }
+
+    func editorText(_ control: GizmoControlV2, item: GizmoValueV2? = nil) -> String {
+        if let editor = editors[editorKey(control, item: item)],
+           editor.error != nil || value(editor.binding, item: item) == editor.acceptedValue { return editor.text }
+        guard let binding = control.binding, let value = value(binding, item: item) else { return "" }
+        if control.config["typedJSON"]?.boolValue == true { return (try? String(decoding: GizmoDisk.encode(value), as: UTF8.self)) ?? "" }
+        return value.platformText
+    }
+
+    func editorError(_ control: GizmoControlV2, item: GizmoValueV2? = nil) -> String? {
+        editors[editorKey(control, item: item)]?.error
+    }
+
+    func edit(_ control: GizmoControlV2, text: String, item: GizmoValueV2? = nil) {
+        guard let binding = control.binding else { return }
+        let key = editorKey(control, item: item)
+        var editor = Editor(text: text, error: nil, acceptedValue: nil, binding: binding)
+        do {
+            let value: GizmoValueV2
+            if control.config["typedJSON"]?.boolValue == true {
+                guard let parsed = try? JSONDecoder().decode(GizmoValueV2.self, from: Data(text.utf8)) else {
+                    throw GizmoPlatformError.execution("Enter valid JSON, for example [\"first\", \"second\"].")
+                }
+                value = parsed
+            } else if control.kind == .number {
+                guard let number = Double(text), number.isFinite else { throw GizmoPlatformError.execution("Enter a valid number.") }
+                value = .number(number)
+            } else { value = .string(text) }
+            if binding.source == .input, let operation = binding.operation, let name = binding.name,
+               let port = manifest.operation(id: operation)?.input(named: name) {
+                let full = try GizmoValuePath.setting(inputValue(operation: operation, name: name) ?? .object([:]), path: binding.path, to: value)
+                try full.validate(as: port.type, multiple: port.multiple, schema: port.schema)
+            }
+            try apply(binding, to: value)
+            editor.acceptedValue = self.value(binding, item: item)
+        } catch { editor.error = error.localizedDescription }
+        editors[key] = editor
+    }
+
+    func canRun(_ operationID: String? = nil) -> Bool {
+        let operation = operationID ?? primaryOperation?.id ?? "run"
+        return !editors.values.contains { $0.error != nil && ($0.binding.source == .state || $0.binding.operation == operation) }
+    }
+
+    private func clearEditors(operation: String, port: String) {
+        editors = editors.filter { $0.value.binding.source != .input || $0.value.binding.operation != operation || $0.value.binding.name != port }
+    }
+
+    func set(_ binding: GizmoViewBindingV2, to value: GizmoValueV2) {
+        do {
+            try apply(binding, to: value)
+            editors = editors.filter { $0.value.binding != binding }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func apply(_ binding: GizmoViewBindingV2, to value: GizmoValueV2) throws {
+        switch binding.source {
+        case .input:
+            guard let operation = binding.operation, let name = binding.name else { return }
+            let current = inputValue(operation: operation, name: name) ?? .object([:])
+            inputBindings[operation + ":" + name] = .inline(try GizmoValuePath.setting(current, path: binding.path, to: value))
+        case .state:
+            guard let state else { return }
+            let next = try GizmoValuePath.setting(state.value, path: binding.path, to: value)
+            self.state = try platform.states.update(instanceID: instanceID, expectedRevision: state.revision, value: next, definition: manifest.state)
+        default: throw GizmoPlatformError.execution("Editable controls must bind to an input or app state.")
+        }
+    }
+
+    func chooseFiles(_ urls: [URL], operation: String, port: GizmoPortV2) {
+        allowedFiles += urls
+        let values = urls.map { GizmoPresentation.fileValue($0).1 }
+        guard let first = values.first else { return }
+        inputBindings[operation + ":" + port.name] = .inline(port.multiple ? .array(values) : first)
+        clearEditors(operation: operation, port: port.name)
+    }
+
+    func use(_ reference: GizmoArtifactReferenceV2, operation: String, port: String) {
+        inputBindings[operation + ":" + port] = .artifact(reference)
+        clearEditors(operation: operation, port: port)
+    }
+
+    func run(_ operationID: String? = nil, action: GizmoActionV2? = nil, item: GizmoValueV2? = nil, mayRequestPermission: Bool = true) {
+        guard let operation = manifest.operation(id: operationID ?? action?.operation ?? primaryOperation?.id ?? "run") else { return }
+        guard canRun(operation.id) else { error = "Correct the highlighted fields before running."; return }
+        var inputs: [String: GizmoInputBindingV2] = [:]
+        for port in operation.inputs {
+            if let binding = action?.inputs[port.name] {
+                if let value = value(binding, item: item) { inputs[port.name] = .inline(value) }
+            } else if let value = inputBindings[operation.id + ":" + port.name] { inputs[port.name] = value }
+        }
+        let taskID = UUID()
+        let requestID = UUID().uuidString
+        latestRequests[operation.id] = requestID
+        let initiatingState = state
+        error = nil
+        isRunning = true
+        let task = Task { @MainActor [self] in
+            defer { runningTasks[taskID] = nil; isRunning = !runningTasks.isEmpty }
+            do {
+                // File values read from immutable results are explicitly
+                // granted by the currently displayed instance's bindings.
+                var fileRoots = allowedFiles
+                for run in operationRuns.values {
+                    fileRoots += run.outputs.values.compactMap { try? platform.artifacts.managedDirectory($0) }
+                }
+                let run = try await platform.run(gizmoID: manifest.id, operationID: operation.id, inputs: inputs,
+                    scope: .init(capabilities: approvedCapabilities, fileRoots: fileRoots, sessionID: "home", mayRequestPermission: mayRequestPermission),
+                    instanceID: manifest.state == nil ? nil : instanceID,
+                    itemID: item?["id"]?.stringValue, requestID: requestID,
+                    revision: draftID == nil ? manifest.revision : nil, draftID: draftID)
+                guard latestRequests[operation.id] == requestID else { return }
+                if let target = action?.stateTarget, let initiatingState {
+                    guard run.outputs.count == 1, let reference = run.outputs.values.first else {
+                        throw GizmoPlatformError.execution("A state action must select one output. Return a single value or update state in the operation.")
+                    }
+                    let value = try platform.artifacts.value(reference)
+                    let next = try GizmoValuePath.setting(initiatingState.value, path: target, to: value)
+                    _ = try platform.states.update(instanceID: instanceID, expectedRevision: initiatingState.revision, value: next,
+                        itemID: item?["id"]?.stringValue ?? "$app", requestID: requestID, definition: manifest.state)
+                }
+                operationRuns[operation.id] = run
+                try GizmoDisk.write(RunIndex(revision: manifest.revision, operations: operationRuns.mapValues(\.id)), to: runIndexFile)
+                approvedCapabilities.formUnion(manifest.capabilities + operation.capabilities)
+                if operation.execution.runtime == .python { approvedCapabilities.insert("execution.trusted-local") }
+                if let capability = operation.execution.capability { approvedCapabilities.insert(capability) }
+                if manifest.state != nil { state = try platform.states.state(instanceID: instanceID, definition: manifest.state) }
+            } catch {
+                guard latestRequests[operation.id] == requestID else { return }
+                self.error = error is CancellationError ? "Stopped." : error.localizedDescription
+                if manifest.state != nil { state = try? platform.states.state(instanceID: instanceID, definition: manifest.state) }
+            }
+        }
+        runningTasks[taskID] = task
+    }
+
+    func cancel() { runningTasks.values.forEach { $0.cancel() } }
+
+    func waitForIdle() async {
+        while let task = runningTasks.values.first { await task.value }
+    }
+
+    func reference(_ binding: GizmoViewBindingV2) -> GizmoArtifactReferenceV2? {
+        guard let operation = binding.operation, let name = binding.name else { return nil }
+        let reference: GizmoArtifactReferenceV2?
+        if binding.source == .output { reference = operationRuns[operation]?.outputs[name] }
+        else if binding.source == .input { reference = inputBindings[operation + ":" + name]?.artifact ?? operationRuns[operation]?.inputs[name]?.artifact }
+        else { reference = nil }
+        return reference.map { .init(id: $0.id, revision: $0.revision, path: $0.path + binding.path) }
+    }
+}
