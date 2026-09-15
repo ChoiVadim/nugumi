@@ -5,6 +5,38 @@ import Foundation
 import UniformTypeIdentifiers
 import GizmateToolAgentCore
 
+/// Actor-isolated window access is safe to carry through a task-local context;
+/// the weak reference never keeps a dismissed surface alive.
+@MainActor
+final class GizmoOwningWindow: ObservableObject {
+    weak var window: NSWindow?
+}
+
+enum GizmoPermissionPresentation {
+    @TaskLocal static var owner: GizmoOwningWindow?
+
+    @MainActor static func presentingWindow(fallback: () -> NSWindow?) -> NSWindow? {
+        // A surface whose window disappeared must not restore another surface.
+        if let owner { return owner.window }
+        return fallback()
+    }
+}
+
+/// AgentCore host callbacks arrive through RPC in a new task. Keep only the
+/// weak-window owner for the lifetime of each saved-agent run, then rebind it.
+@MainActor
+final class GizmoAgentPermissionOwners {
+    private var owners: [String: GizmoOwningWindow] = [:]
+
+    func register(_ owner: GizmoOwningWindow?, for sessionID: String) { owners[sessionID] = owner }
+    func remove(_ sessionID: String) { owners[sessionID] = nil }
+
+    func withOwner<Result: Sendable>(for sessionID: String,
+        operation: @MainActor () async throws -> Result) async rethrows -> Result {
+        try await GizmoPermissionPresentation.$owner.withValue(owners[sessionID], operation: operation)
+    }
+}
+
 /// A projection for the existing Ring/shortcut controls, never another saved
 /// tool format. Its stable UUID lets existing placement stores remain intact.
 @MainActor
@@ -123,6 +155,7 @@ enum GizmoSurfaceActions {
 final class GizmoSurfaceModel: ObservableObject {
     let platform: GizmoPlatform
     let manifest: GizmoManifestV2
+    let permissionOwner = GizmoOwningWindow()
     let instanceID: String
     let draftID: String?
     @Published private(set) var state: GizmoStateSnapshot?
@@ -344,11 +377,13 @@ final class GizmoSurfaceModel: ObservableObject {
                 for run in operationRuns.values {
                     fileRoots += run.outputs.values.compactMap { try? platform.artifacts.managedDirectory($0) }
                 }
-                let run = try await platform.run(gizmoID: manifest.id, operationID: operation.id, inputs: inputs,
-                    scope: .init(capabilities: approvedCapabilities, fileRoots: fileRoots, sessionID: "home", mayRequestPermission: mayRequestPermission),
-                    instanceID: manifest.state == nil ? nil : instanceID,
-                    itemID: item?["id"]?.stringValue, requestID: requestID,
-                    revision: draftID == nil ? manifest.revision : nil, draftID: draftID)
+                let run = try await GizmoPermissionPresentation.$owner.withValue(permissionOwner) {
+                    try await platform.run(gizmoID: manifest.id, operationID: operation.id, inputs: inputs,
+                        scope: .init(capabilities: approvedCapabilities, fileRoots: fileRoots, sessionID: "home", mayRequestPermission: mayRequestPermission),
+                        instanceID: manifest.state == nil ? nil : instanceID,
+                        itemID: item?["id"]?.stringValue, requestID: requestID,
+                        revision: draftID == nil ? manifest.revision : nil, draftID: draftID)
+                }
                 guard latestRequests[operation.id] == requestID else { return }
                 if let target = action?.stateTarget, let initiatingState {
                     guard run.outputs.count == 1, let reference = run.outputs.values.first else {

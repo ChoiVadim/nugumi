@@ -131,11 +131,14 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     lazy var gizmoHostTools = GizmoHostTools(platform: gizmoPlatform)
     lazy var agentCore = AgentCoreService(dataRoot: GizmatePaths.root.appendingPathComponent("AgentCore")) { [weak self] method, params, sessionID in
         guard let self else { throw CancellationError() }
-        return try await self.gizmoHostTools.handle(method, params: params, sessionID: sessionID)
+        return try await self.gizmoAgentPermissionOwners.withOwner(for: sessionID) {
+            try await self.gizmoHostTools.handle(method, params: params, sessionID: sessionID)
+        }
     }
     lazy var homeChat = agentCore.conversation(id: "home")
     lazy var creationUI = makeGizmoUIContext()
     let gizmoCaptureProvenance = GizmoCaptureProvenance()
+    let gizmoAgentPermissionOwners = GizmoAgentPermissionOwners()
     var gizmoPanels: [String: NSPanel] = [:]
     var gizmoReplacementTargets: [String: pid_t] = [:]
     var gizmoSubscriptions: Set<AnyCancellable> = []

@@ -117,8 +117,16 @@ extension GizmateApp {
             default: return GizmoComponentCatalog.nativeCapabilities[capability] ?? capability
             }
         }.joined(separator: "\n\n")
+        let presentingWindow = GizmoPermissionPresentation.presentingWindow { NSApp.keyWindow }
         let answer = GizmateAlertController(title: "Allow \(manifest.name)?", message: descriptions,
             primaryButtonTitle: "Allow", secondaryButtonTitle: "Cancel").showModal()
+        // AppKit finishes restoring its key window after runModal returns.
+        // Reassert the originating surface on the next main-queue turn.
+        DispatchQueue.main.async { [weak presentingWindow] in
+            if let presentingWindow, presentingWindow.isVisible, !presentingWindow.isMiniaturized {
+                presentingWindow.makeKeyAndOrderFront(nil)
+            }
+        }
         guard answer == .alertFirstButtonReturn else { return false }
         try GizmoDisk.write(approved.union(missing), to: file)
         return true
@@ -178,6 +186,7 @@ extension GizmateApp {
     }
 
     func executeAgentGizmo(_ context: GizmoExecutionContext) async throws -> GizmoExecutionResult {
+        let presentationOwner = GizmoPermissionPresentation.owner
         let execution = context.operation.execution
         let instruction: String
         if let inline = execution.instruction { instruction = inline }
@@ -186,6 +195,8 @@ extension GizmateApp {
         // Each operation has its own durable conversation, including overlapping
         // calls. A cancelled/failed run can be inspected independently in history.
         let sessionID = "gizmo:" + context.package.manifest.id + ":" + context.package.manifest.revision + ":" + context.runID
+        gizmoAgentPermissionOwners.register(presentationOwner, for: sessionID)
+        defer { gizmoAgentPermissionOwners.remove(sessionID) }
         let conversation = agentCore.conversation(id: sessionID, instruction: instruction)
         let workspace = conversation.workspaceURL
         let inputIDs = Set(gizmoPlatform.runs.runs.first(where: { $0.id == context.runID })?.inputs.values.compactMap { $0.artifact?.id } ?? [])
@@ -194,7 +205,7 @@ extension GizmateApp {
         let attachments = try Self.agentImageAttachments(context.inputs, operations: context.operation.inputs, roots: context.scope.fileRoots)
         var answered: Set<String> = []
         var activeSheet: NSAlert?
-        let questionSubscription = conversation.$pendingQuestion.sink { [weak self, weak conversation] question in
+        let questionSubscription = conversation.$pendingQuestion.sink { [weak self, weak conversation, presentationOwner] question in
             guard let self, let conversation else { return }
             guard let question else {
                 if let sheet = activeSheet, let parent = sheet.window.sheetParent {
@@ -218,8 +229,18 @@ extension GizmateApp {
                 var answers: [String] = []
                 for text in question.questions {
                     guard conversation.pendingQuestion?.id == question.id else { return }
-                    if NSApp.keyWindow == nil { self.presentMainWindow(section: .home) }
-                    guard let parent = NSApp.keyWindow ?? NSApp.mainWindow else { conversation.cancel(); return }
+                    let parent: NSWindow
+                    if let presentationOwner {
+                        guard let window = presentationOwner.window, window.isVisible, !window.isMiniaturized else {
+                            conversation.cancel()
+                            return
+                        }
+                        parent = window
+                    } else {
+                        if NSApp.keyWindow == nil { self.presentMainWindow(section: .home) }
+                        guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { conversation.cancel(); return }
+                        parent = window
+                    }
                     let alert = NSAlert()
                     alert.messageText = context.package.manifest.name
                     alert.informativeText = text

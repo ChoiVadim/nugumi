@@ -1,4 +1,5 @@
 import Combine
+import AppKit
 import Foundation
 import XCTest
 import GizmateToolAgentCore
@@ -311,6 +312,104 @@ final class GizmoSurfaceTests: XCTestCase {
         try Data("tampered".utf8).write(to: draft.directory.appendingPathComponent("extra.txt"))
         _ = GizmoSurfaceModel(platform: platform, manifest: definition, draftID: draft.id)
         XCTAssertEqual(snapshots.count, 2)
+    }
+
+    @MainActor func testConcurrentSurfacePermissionsKeepTheirOwningWindowsAcrossSuspension() async throws {
+        let directory = try root()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        var firstDefinition = manifest()
+        firstDefinition.capabilities = ["network"]
+        var secondDefinition = firstDefinition
+        secondDefinition.id = "user.second-surface"
+        try install(firstDefinition, platform: platform)
+        try install(secondDefinition, platform: platform)
+        let first = GizmoSurfaceModel(platform: platform, manifest: firstDefinition)
+        let second = GizmoSurfaceModel(platform: platform, manifest: secondDefinition)
+        let firstWindow = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        let secondWindow = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        first.permissionOwner.window = firstWindow
+        second.permissionOwner.window = secondWindow
+        let expected = [firstDefinition.id: firstWindow, secondDefinition.id: secondWindow]
+        var authorized: Set<String> = []
+        platform.authorizePackage = { package, _ in
+            let owner = GizmoPermissionPresentation.owner
+            XCTAssertTrue(owner?.window === expected[package.manifest.id])
+            await Task.yield()
+            XCTAssertTrue(GizmoPermissionPresentation.owner === owner)
+            XCTAssertTrue(GizmoPermissionPresentation.presentingWindow {
+                XCTFail("A surface run must not guess the key window")
+                return nil
+            } === expected[package.manifest.id])
+            authorized.insert(package.manifest.id)
+            return true
+        }
+        platform.promptExecutor = { _ in .init(outputs: ["answer": .string("done")]) }
+        first.run()
+        second.run()
+        await first.waitForIdle()
+        await second.waitForIdle()
+        XCTAssertEqual(authorized, Set(expected.keys))
+        XCTAssertEqual(first.operationRuns["run"]?.status, .succeeded)
+        XCTAssertEqual(second.operationRuns["run"]?.status, .succeeded)
+        XCTAssertNil(GizmoPermissionPresentation.owner)
+    }
+
+    @MainActor func testMissingSurfaceWindowNeverFallsBackToAnotherWindow() {
+        let owner = GizmoOwningWindow()
+        var fallbackCalls = 0
+        GizmoPermissionPresentation.$owner.withValue(owner) {
+            XCTAssertNil(GizmoPermissionPresentation.presentingWindow {
+                fallbackCalls += 1
+                return nil
+            })
+        }
+        XCTAssertEqual(fallbackCalls, 0)
+        XCTAssertNil(GizmoPermissionPresentation.presentingWindow {
+            fallbackCalls += 1
+            return nil
+        })
+        XCTAssertEqual(fallbackCalls, 1)
+    }
+
+    @MainActor func testAgentRPCReentryRestoresOnlyItsSessionOwnerAndCleansUp() async {
+        let owners = GizmoAgentPermissionOwners()
+        let first = GizmoOwningWindow()
+        let second = GizmoOwningWindow()
+        owners.register(first, for: "first")
+        owners.register(second, for: "second")
+        XCTAssertNil(GizmoPermissionPresentation.owner)
+        let firstCallback = Task { @MainActor in
+            await owners.withOwner(for: "first") {
+                XCTAssertTrue(GizmoPermissionPresentation.owner === first)
+                await Task.yield()
+                XCTAssertTrue(GizmoPermissionPresentation.owner === first)
+                owners.register(GizmoPermissionPresentation.owner, for: "nested-agent")
+            }
+        }
+        let secondCallback = Task { @MainActor in
+            await owners.withOwner(for: "second") {
+                await Task.yield()
+                XCTAssertTrue(GizmoPermissionPresentation.owner === second)
+            }
+        }
+        await firstCallback.value
+        await secondCallback.value
+        XCTAssertNil(GizmoPermissionPresentation.owner)
+        await owners.withOwner(for: "nested-agent") {
+            XCTAssertTrue(GizmoPermissionPresentation.owner === first)
+        }
+        owners.remove("first")
+        owners.remove("second")
+        owners.remove("nested-agent")
+        await GizmoPermissionPresentation.$owner.withValue(second) {
+            for sessionID in ["first", "second", "nested-agent", "unknown"] {
+                await owners.withOwner(for: sessionID) {
+                    XCTAssertNil(GizmoPermissionPresentation.owner, "A missing session must not inherit another caller's owner")
+                }
+            }
+        }
+        XCTAssertNil(GizmoPermissionPresentation.owner)
     }
 
     func testCollectionIdentitySurvivesReorderingAndClickActionsRenderOnlyPerItem() throws {

@@ -63,6 +63,7 @@ struct GizmoSurfaceView: View {
             }.padding(20)
         }
         .foregroundStyle(FlowTheme.ink)
+        .background(GizmoOwningWindowReader(owner: model.permissionOwner).frame(width: 0, height: 0))
         .task {
             if let operation = model.manifest.lifecycle?.onMount, operation != initialRun?.operationID { model.run(operation, mayRequestPermission: false) }
             if let interval = model.manifest.lifecycle?.refreshIntervalSeconds, let operation = model.manifest.lifecycle?.onRefresh {
@@ -124,12 +125,6 @@ struct GizmoInputForm: View {
         }
         return port.acquisition.isEmpty ? "Choose or drop files" : "Choose files, or capture when running"
     }
-}
-
-/// The reference is weak so a SwiftUI view cannot keep its hosting panel alive.
-@MainActor
-private final class GizmoOwningWindow: ObservableObject {
-    weak var window: NSWindow?
 }
 
 private struct GizmoOwningWindowReader: NSViewRepresentable {
