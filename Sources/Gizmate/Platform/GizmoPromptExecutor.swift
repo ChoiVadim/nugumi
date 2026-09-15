@@ -14,15 +14,8 @@ enum GizmoPromptExecutor {
         let plainText = outputs.count == 1 && !outputs[0].multiple && [.text, .markdown].contains(outputs[0].type)
         let contract = plainText ? "Return only the requested text." :
             "Return one JSON object keyed by output name, with no surrounding prose. Output contract:\n" + (try GizmoValueV2(encoding: outputs)).platformText
-        var images: [ImageInput] = []
-        for port in context.operation.inputs where port.type == .image {
-            guard let value = context.inputs[port.name] else { continue }
-            for image in port.multiple ? value.arrayValue ?? [] : [value] {
-                guard let path = image["path"]?.stringValue else { continue }
-                let file = try GizmoDisk.regularFile(URL(fileURLWithPath: path), within: context.scope.fileRoots, maximumBytes: 32 * 1024 * 1024)
-                images.append(ImageInput(data: try Data(contentsOf: file), mediaType: image["mediaType"]?.stringValue ?? "image/png"))
-            }
-        }
+        let images = try GizmoImageInputs.collect(inputs: context.inputs, ports: context.operation.inputs,
+            roots: context.scope.fileRoots).map(\.input)
         let userPrompt = try GizmoValueV2(encoding: context.inputs).platformText
         let response = try await backend.complete(systemPrompt: instruction + "\n\n" + contract,
             userPrompt: userPrompt, images: images, thinkingLevel: thinking, onPartial: onPartial)
