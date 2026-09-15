@@ -32,6 +32,8 @@ struct EdgesSection: View {
 /// publishers, the same reason `NotesGrid` and `DockPlacementPicker` take
 /// their store as a parameter instead of reading it off the bridge.
 struct EdgesSectionContent: View {
+    // Package changes are forwarded through the bridge, separately from ToolsStore.
+    @EnvironmentObject private var bridge: GizmateSettingsBridge
     @ObservedObject var dock: DockStore
     // Neither is read by name below — `DockCatalog.all(host:)` reaches into
     // both through `host` itself. They're still held as `@ObservedObject`

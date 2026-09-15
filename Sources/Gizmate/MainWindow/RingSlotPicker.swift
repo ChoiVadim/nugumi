@@ -38,10 +38,10 @@ struct RingSheetOverlay: View {
             case .slot(let address):
                 RingSlotPickerPanel(toolsStore: bridge.tools, address: address)
             case .toolEditor(let id):
-                // The draft comes from the builder, not from the id, so this
-                // modal and the chat are editing one object rather than two
-                // copies that would overwrite each other on save.
-                if let builder = bridge.host?.gizmoBuilder {
+                if let manifest = bridge.placementManifest(for: id) {
+                    GizmoPlacementPanel(manifest: manifest)
+                } else if let builder = bridge.host?.gizmoBuilder {
+                    // Legacy edits share the builder's draft with Home.
                     ToolEditorPanel(gizmo: builder.draft(for: .existing(id)), builder: builder)
                 }
             case .folderEditor(let id, let assignTo):
@@ -85,7 +85,7 @@ private struct RingSlotPickerPanel: View {
     private var builtIns: [RingActionID] { RingActionID.allCases }
 
     private var tools: [GizmateTool] {
-        toolsStore.tools.sorted { $0.createdAt < $1.createdAt }
+        bridge.placementTools
     }
 
     var body: some View {
@@ -259,9 +259,7 @@ private struct RingSlotPickerPanel: View {
                             content: .tool(tool.id),
                             symbolImage: AnyView(Image(systemName: tool.resolvedSymbolName)),
                             title: tool.name.isEmpty ? "Untitled gizmo" : tool.name,
-                            detail: tool.isUsable
-                                ? tool.output.explanation
-                                : "Unfinished — this gizmo still needs a prompt.",
+                            detail: detail(for: tool),
                             // Managing tools lives here: the Ring tab itself shows
                             // only the ring.
                             onEdit: {
@@ -342,13 +340,25 @@ private struct RingSlotPickerPanel: View {
         closePanel()
     }
 
-    /// Deleting a tool removes its folder and its script for good, so it asks
-    /// first — there's no undo behind this.
+    private func detail(for tool: GizmateTool) -> String {
+        if let manifest = bridge.placementManifest(for: tool.id) {
+            if !manifest.summary.isEmpty { return manifest.summary }
+            return manifest.experience == .app
+                ? "Opens an interactive gizmo that can live on a screen edge."
+                : "Opens the gizmo and its saved results."
+        }
+        return tool.isUsable ? tool.output.explanation : "Unfinished — this gizmo still needs a prompt."
+    }
+
+    /// Deletion removes the active package or the legacy tool it names.
     private func delete(_ tool: GizmateTool) {
+        let manifest = bridge.placementManifest(for: tool.id)
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Delete “\(tool.name)”?"
-        alert.informativeText = tool.kind == .python
+        alert.informativeText = manifest != nil
+            ? "It will be removed from your gizmos and placements. Saved results are kept."
+            : tool.kind == .python
             ? "Its script is deleted too. This can't be undone."
             : "This can't be undone."
         alert.addButton(withTitle: "Delete")
@@ -356,9 +366,24 @@ private struct RingSlotPickerPanel: View {
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
+        if let manifest, let platform = bridge.host?.gizmoPlatformService {
+            do { try platform.packages.delete(manifest.id) }
+            catch {
+                ToastHUD.shared.show(text: "Couldn't remove \(tool.name): \(error.localizedDescription)")
+                return
+            }
+            // A published replacement can share an old tool's UUID. Delete
+            // that original only on this explicit action, or it reappears as
+            // soon as the package stops shadowing it.
+            if bridge.tools.tool(id: tool.id) != nil {
+                bridge.tools.delete(tool.id)
+                ToolApprovals.revoke(tool.id)
+            }
+        } else {
+            bridge.tools.delete(tool.id)
+            ToolApprovals.revoke(tool.id)
+        }
         bridge.ringLayout.removeTool(tool.id)
-        bridge.tools.delete(tool.id)
-        ToolApprovals.revoke(tool.id)
         if pending == .tool(tool.id) { pending = nil }
     }
 
@@ -373,7 +398,7 @@ private struct RingSlotPickerPanel: View {
         case .builtIn(let id):
             return id.displayName
         case .tool(let id):
-            return bridge.tools.tool(id: id)?.name ?? "a deleted gizmo"
+            return bridge.placementTools.first { $0.id == id }?.name ?? "a deleted gizmo"
         case .folder(let id):
             return bridge.ringLayout.folder(id).map { "“\($0.name)” sub-ring" } ?? "a deleted sub-ring"
         }

@@ -26,7 +26,7 @@ private struct RingSectionContent: View {
                 // open, so the fitting has to happen inside it.
                 RingDiagram(
                     layout: layoutStore.layout,
-                    tools: toolsStore.tools,
+                    tools: bridge.placementTools,
                     folders: layoutStore.folders,
                     onPick: { bridge.ringSheet = .slot($0) },
                     onEditFolder: { bridge.ringSheet = .folderEditor(id: $0, assignTo: nil) },

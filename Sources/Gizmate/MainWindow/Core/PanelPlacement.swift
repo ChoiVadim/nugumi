@@ -52,7 +52,7 @@ enum PanelPlacement {
         let builtIns = DockCatalog.dockableBuiltIns
             .filter(offersPicker(for:))
             .map { ToolRef.builtIn($0).storageID }
-        let gizmos = host.tools.usableTools()
+        let gizmos = host.placementTools
             .filter { offersPicker(for: $0.output) }
             .map { ToolRef.generated($0.id).storageID }
         return Set(builtIns).union(gizmos)

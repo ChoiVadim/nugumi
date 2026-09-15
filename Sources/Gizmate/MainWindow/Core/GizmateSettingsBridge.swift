@@ -52,6 +52,19 @@ final class GizmateSettingsBridge: ObservableObject {
     let ollamaModels: [OllamaModelOption]
 
     private var modelListObservers: [NSObjectProtocol] = []
+    private var packageObserver: AnyCancellable?
+
+    /// Includes unfinished legacy entries so their existing slots stay editable.
+    /// Package projections replace matching legacy IDs without writing the tools store.
+    var placementTools: [GizmateTool] {
+        GizmoPlacementCatalog.tools(legacy: tools.tools, projected: host?.placementTools ?? [])
+    }
+
+    func placementManifest(for id: UUID) -> GizmoManifestV2? {
+        host?.gizmoPlatformService?.packages.packages.first {
+            GizmoPresentation.toolID($0.manifest.id) == id
+        }?.manifest
+    }
 
     init(host: any SettingsHost) {
         self.host = host
@@ -66,6 +79,13 @@ final class GizmateSettingsBridge: ObservableObject {
         self.bootstrap = host.bootstrapState
         self.ollamaModels = host.ollamaModels
         self.updateAvailable = host.availableUpdateVersion != nil
+
+        // The legacy tools are observed by each section. Packages have their
+        // own publisher; changes must also reach an already-open Ring or Edges.
+        packageObserver = host.gizmoPlatformService?.packages.$packages
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refreshFromHost() }
 
         // Re-render the model picker when live discovery updates either catalog.
         for name in [Notification.Name.ollamaModelsUpdated, .codexModelsUpdated, .cloudModelsUpdated] {
