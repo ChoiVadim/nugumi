@@ -21,6 +21,20 @@ final class GizmoExamplesTests: XCTestCase {
         XCTAssertEqual(capture.operation(id: "run")?.input(named: "image")?.acquisition, ["screenshot"])
     }
 
+    func testBundledViewActionsUseEventsSupportedByTheirComponents() throws {
+        let catalog = Dictionary(uniqueKeysWithValues: GizmoComponentCatalog.components.map { ($0.id, Set($0.events)) })
+        func verify(_ views: [GizmoViewV2], packageID: String) throws {
+            for view in views {
+                let events = try XCTUnwrap(catalog[view.component], "Unknown component in " + packageID)
+                for action in view.actions {
+                    XCTAssertTrue(events.contains(action.event), "\(packageID) / \(view.id): \(view.component) does not support \(action.event)")
+                }
+                try verify(view.children, packageID: packageID)
+            }
+        }
+        for package in try GizmoExamples.packages() { try verify(package.manifest.views, packageID: package.manifest.id) }
+    }
+
     @MainActor func testSeedOncePreservesEditedAndDeletedPackagesAcrossRestart() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

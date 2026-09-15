@@ -42,3 +42,11 @@ The first contract run caught a missing declared native capability; it was corre
 - The common input renderer needs typed editing for `text[]` and collection values. Root confirmed it is adding that support; the artifact selector already supports collection reuse.
 - `workspace_write` currently returns a relative path. Research returns that exact path for `reportFile`; root must resolve it against the private agent workspace, grant/import it safely, and return a managed absolute artifact. This was explicitly reported during implementation. Never invent an absolute path in the model profile.
 - Source-only packages do not prove live provider tool use, native OCR accuracy, rendered layout, or cross-tool UI chains. Those remain part of the final combined acceptance pass.
+
+## Review follow-up — component event contracts
+
+The Task 5 reviewer identified four actions that the renderer happened to invoke as buttons but whose declared events were outside their component contracts: Add, Search, and Save changes used `click` on forms; Save summary used `click` directly on markdown.
+
+All three form actions now declare `submit`. Summary review is a native stack containing the markdown preview and a separate button with the supported `click` event. No tool-specific renderer logic was added. A recursive bundled-package regression compares every nested action event with the component catalog, preventing hidden invalid actions in cards or containers. A source-level comparison reproduced four violations in the prior committed manifest and none in the corrected packages. The root integration owner is strengthening generic catalog validation separately.
+
+Post-fix focused Swift test invocation is temporarily blocked by concurrent App integration compilation (`GizmateApp+Summaries.swift` calls missing `runContextualSummary` at lines 176 and 211). The earlier five execution tests passed before these App edits; the final integrated suite must run the now-six `GizmoExamplesTests`, including the new event regression. Package source-level validation and scoped `git diff --check` pass.
