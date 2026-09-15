@@ -109,6 +109,30 @@ final class GizmoProtocolTests: XCTestCase {
         XCTAssertThrowsError(try GizmoInputBindingV2(kind: .artifact, value: .bool(true), artifact: reference).validate())
     }
 
+    func testTypedInputBindingRejectsMismatchedInlineDataAndDefersArtifactResolution() throws {
+        let port = GizmoPortV2(name: "count", type: .number)
+        try GizmoInputBindingV2.inline(.number(12)).validate(for: port)
+        XCTAssertThrowsError(try GizmoInputBindingV2.inline(.string("twelve")).validate(for: port))
+        let multiple = GizmoPortV2(name: "counts", type: .number, multiple: true, schema: .object(["minimum": .number(0)]))
+        try GizmoInputBindingV2.inline(.array([.number(0), .number(12)])).validate(for: multiple)
+        XCTAssertThrowsError(try GizmoInputBindingV2.inline(.number(12)).validate(for: multiple))
+        XCTAssertThrowsError(try GizmoInputBindingV2.inline(.array([.number(-1)])).validate(for: multiple))
+        try GizmoInputBindingV2.artifact(.init(id: "artifact-1", revision: "r1")).validate(for: port)
+    }
+
+    func testAcquisitionProvidersPreserveFallbackOrderAndRejectDuplicates() throws {
+        let data = Data(#"{"name":"text","type":"text","acquisition":["selection","ask"]}"#.utf8)
+        var port = try JSONDecoder().decode(GizmoPortV2.self, from: data)
+        try port.validate()
+        XCTAssertEqual(port.acquisition, ["selection", "ask"])
+        XCTAssertEqual(try JSONDecoder().decode(GizmoPortV2.self, from: JSONEncoder().encode(port)).acquisition, ["selection", "ask"])
+        XCTAssertEqual(GizmoPortV2(name: "text", type: .text).acquisition, [])
+        port.acquisition = ["selection", "selection"]
+        XCTAssertThrowsError(try port.validate())
+        port.acquisition = ["selection", " "]
+        XCTAssertThrowsError(try port.validate())
+    }
+
     func testRejectsNonfiniteOversizedAndDeepValues() throws {
         XCTAssertThrowsError(try GizmoValueV2.number(.infinity).validate(as: .number))
         XCTAssertThrowsError(try GizmoValueV2.string(String(repeating: "a", count: 1_048_577)).validate(as: .text))

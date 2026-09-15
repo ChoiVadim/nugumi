@@ -81,6 +81,29 @@ test("bindings distinguish explicit null from missing data and cannot mix varian
   assert.throws(() => validateGizmoInputBindingV2({ kind: "artifact", value: 1, artifact: { id: "a1" } }));
 });
 
+test("typed input bindings reject incompatible inline values and leave artifact resolution to the host", () => {
+  const port = { name: "count", type: "number" as const };
+  validateGizmoInputBindingV2({ kind: "inline", value: 12 }, port);
+  assert.throws(() => validateGizmoInputBindingV2({ kind: "inline", value: "twelve" }, port));
+  const multiple = { name: "counts", type: "number" as const, multiple: true, schema: { minimum: 0 } };
+  validateGizmoInputBindingV2({ kind: "inline", value: [0, 12] }, multiple);
+  assert.throws(() => validateGizmoInputBindingV2({ kind: "inline", value: 12 }, multiple));
+  assert.throws(() => validateGizmoInputBindingV2({ kind: "inline", value: [-1] }, multiple));
+  validateGizmoInputBindingV2({ kind: "artifact", artifact: { id: "artifact-1", revision: "r1" } }, port);
+});
+
+test("acquisition providers preserve fallback order and reject duplicate or empty names", () => {
+  const source = fixture();
+  const manifest = { ...source, operations: [{ ...source.operations[0], inputs: [{ name: "text", type: "text", acquisition: ["selection", "ask"] }] }] };
+  const parsed = parseGizmoManifestV2(manifest);
+  assert.deepEqual(parsed.operations[0]?.inputs?.[0]?.acquisition, ["selection", "ask"]);
+  assert.deepEqual(parseGizmoManifestV2(JSON.parse(JSON.stringify(parsed))).operations[0]?.inputs?.[0]?.acquisition, ["selection", "ask"]);
+  assert.deepEqual(parseGizmoManifestV2(source).operations[0]?.inputs?.[0]?.acquisition, []);
+  for (const providers of [["selection", "selection"], ["selection", " "]]) {
+    assert.throws(() => validateGizmoManifestV2({ ...manifest, operations: [{ ...source.operations[0], inputs: [{ name: "text", type: "text", acquisition: providers }] }] }));
+  }
+});
+
 test("artifacts validate producer and typed payload", () => {
   const artifact = { id: "a1", type: "number", value: 12, producer: { runID: "run1", gizmoID: "g1", gizmoRevision: "r1", outputName: "size" } };
   validateGizmoArtifactV2(artifact);

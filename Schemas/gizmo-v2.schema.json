@@ -253,7 +253,11 @@
           "$ref": "#/$defs/GizmoValueV2"
         },
         "acquisition": {
-          "type": "string"
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
         }
       },
       "required": [

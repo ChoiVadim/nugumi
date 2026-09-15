@@ -171,7 +171,7 @@ public struct GizmoPortV2: Codable, Equatable, Sendable {
     public var multiple: Bool
     public var schema: GizmoValueV2?
     public var defaultValue: GizmoValueV2?
-    public var acquisition: String?
+    public var acquisition: [String]
 
     public init(
         name: String,
@@ -181,7 +181,7 @@ public struct GizmoPortV2: Codable, Equatable, Sendable {
         multiple: Bool = false,
         schema: GizmoValueV2? = nil,
         defaultValue: GizmoValueV2? = nil,
-        acquisition: String? = nil
+        acquisition: [String] = []
     ) {
         self.name = name
         self.type = type
@@ -207,7 +207,7 @@ public struct GizmoPortV2: Codable, Equatable, Sendable {
         self.multiple = container.contains(.multiple) ? try container.decode(Bool.self, forKey: .multiple) : false
         self.schema = container.contains(.schema) ? try container.decode(GizmoValueV2.self, forKey: .schema) : nil
         self.defaultValue = container.contains(.defaultValue) ? try container.decode(GizmoValueV2.self, forKey: .defaultValue) : nil
-        self.acquisition = container.contains(.acquisition) ? try container.decode(String.self, forKey: .acquisition) : nil
+        self.acquisition = container.contains(.acquisition) ? try container.decode([String].self, forKey: .acquisition) : []
     }
 }
 

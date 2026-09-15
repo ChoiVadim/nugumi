@@ -128,7 +128,7 @@ extension GizmoPortV2 {
         try gizmoIdentifierV2(name, path: "$.port.name")
         if let schema { try schema.validate(); try GizmoDataSchemaV2.validateSchema(schema, path: "$.port.schema") }
         if let defaultValue { try defaultValue.validate(for: self) }
-        if let acquisition { try gizmoNonemptyV2(acquisition, path: "$.port.acquisition") }
+        try gizmoUniqueV2(acquisition, path: "$.port.acquisition")
     }
 }
 
@@ -162,6 +162,12 @@ extension GizmoExecutionV2 {
 extension GizmoInputBindingV2 {
     public static func inline(_ value: GizmoValueV2) -> Self { .init(kind: .inline, value: value) }
     public static func artifact(_ reference: GizmoArtifactReferenceV2) -> Self { .init(kind: .artifact, artifact: reference) }
+    /// Artifact payload types are checked by the host after resolving the immutable reference.
+    public func validate(for port: GizmoPortV2) throws {
+        try validate()
+        try port.validate()
+        if let value { try value.validate(for: port) }
+    }
     public func validate() throws {
         switch kind {
         case .inline:
