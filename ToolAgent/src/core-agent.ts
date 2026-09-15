@@ -1,0 +1,563 @@
+import {
+  createProvider,
+  InMemoryCredentialStore,
+  type Model,
+  type Provider,
+} from "@earendil-works/pi-ai";
+import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+import {
+  createAgentSession,
+  DefaultResourceLoader,
+  ModelRuntime,
+  SessionManager,
+  SettingsManager,
+  defineTool,
+  type AgentSession,
+} from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { gizmoWireSchemaV2 } from "./gizmo-protocol.js";
+import {
+  mkdir,
+  readFile,
+  writeFile,
+  readdir,
+  realpath,
+  stat,
+  rename,
+} from "node:fs/promises";
+import { resolve, dirname, relative, isAbsolute, join } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+
+export type JSONValue =
+  | null
+  | boolean
+  | number
+  | string
+  | JSONValue[]
+  | { [key: string]: JSONValue };
+export type Host = (
+  method: string,
+  params: JSONValue,
+  sessionID: string,
+  signal?: AbortSignal,
+) => Promise<JSONValue>;
+export interface CoreModel {
+  provider: string;
+  id: string;
+  supportsImages?: boolean;
+}
+export interface CoreOptions {
+  dataRoot: string;
+  sessionID: string;
+  model: CoreModel;
+  instruction?: string;
+  host: Host;
+  emit: (event: Record<string, unknown>) => void;
+  provider?: Provider;
+}
+const systemPrompt = `You are Gizmate, a conversational assistant that creates, inspects, repairs and runs gizmos. Discover the real gizmo, component and capability schemas using the catalog tools. Use the same manifest contract for prompt, Python script, agent and interactive app tools. Keep outputs typed and reusable. Workspace tools operate only inside your private session workspace. gizmos_stage validates and stages an exact package; report repairable errors and fix them. A staged draft is shown as a ready card; only the user's Save action installs it. Never claim that staging installed a gizmo. Preview a draft with gizmos_run using its draftID. Never invent missing capabilities. Ask short questions using ask_user whenever information is needed, including after running tools. Artifact references describe reusable inputs. A custom agent must return its named typed outputs using agent_finish. Ordinary conversation may end with natural language. Do not expose hidden reasoning or credentials.`;
+const providers: Record<string, { id: string; api: string; baseUrl: string }> =
+  {
+    openAICodex: {
+      id: "openai-codex",
+      api: "openai-codex-responses",
+      baseUrl: "https://chatgpt.com/backend-api",
+    },
+    anthropic: {
+      id: "anthropic",
+      api: "anthropic-messages",
+      baseUrl: "https://api.anthropic.com",
+    },
+    anthropicClaudeCode: {
+      id: "anthropic",
+      api: "anthropic-messages",
+      baseUrl: "https://api.anthropic.com",
+    },
+    openAI: {
+      id: "openai",
+      api: "openai-responses",
+      baseUrl: "https://api.openai.com/v1",
+    },
+    gemini: {
+      id: "google",
+      api: "google-generative-ai",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+    },
+    openRouter: {
+      id: "openrouter",
+      api: "openai-completions",
+      baseUrl: "https://openrouter.ai/api/v1",
+    },
+    ollama: {
+      id: "ollama",
+      api: "openai-completions",
+      baseUrl: "http://127.0.0.1:11434/v1",
+    },
+  };
+export async function nativeRuntime(
+  selection: CoreModel,
+  host: Host,
+  sessionID: string,
+  signal?: AbortSignal,
+) {
+  const runtime = await ModelRuntime.create({
+    credentials: new InMemoryCredentialStore(),
+    modelsPath: null,
+    allowModelNetwork: false,
+  });
+  const mapping = providers[selection.provider];
+  if (!mapping) throw Error("Unsupported model provider");
+  const fallback: Model<string> = {
+    id: selection.id,
+    name: selection.id,
+    provider: mapping.id,
+    api: mapping.api,
+    baseUrl: mapping.baseUrl,
+    reasoning: false,
+    input: selection.supportsImages ? ["text", "image"] : ["text"],
+    contextWindow: 128000,
+    maxTokens: 8192,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  };
+  const base =
+    runtime.getProvider(mapping.id) ??
+    (mapping.id === "ollama"
+      ? createProvider({
+          id: "ollama",
+          name: "Ollama",
+          models: [fallback],
+          api: openAICompletionsApi(),
+          auth: {
+            apiKey: {
+              name: "Local",
+              resolve: async () => ({ auth: {}, source: "Gizmate" }),
+            },
+          },
+        })
+      : undefined);
+  if (!base) throw Error("Model provider unavailable");
+  const model = runtime.getModel(mapping.id, selection.id) ?? fallback;
+  // Keep the native provider API, but replace ALL auth choices with the private host broker.
+  // No environment/key file fallback; resolve on every inference, never persist credentials.
+  runtime.registerNativeProvider({
+    ...base,
+    getModels: () => [
+      ...base.getModels().filter((m) => m.id !== model.id),
+      model,
+    ],
+    auth: {
+      apiKey: {
+        name: "Gizmate account",
+        check: async () => ({ type: "api_key", source: "Gizmate" }),
+        resolve: async () => {
+          if (selection.provider === "ollama")
+            return { auth: {}, source: "Gizmate" };
+          const result = await host(
+            "model_auth",
+            { provider: selection.provider },
+            sessionID,
+            signal,
+          );
+          const token =
+            result && typeof result === "object" && !Array.isArray(result)
+              ? result["accessTokenOrKey"]
+              : null;
+          if (typeof token !== "string" || !token)
+            throw Error("Sign in to the selected model provider in Gizmate");
+          return { auth: { apiKey: token }, source: "Gizmate" };
+        },
+      },
+    },
+  });
+  return { runtime, model };
+}
+
+export class CoreAgent {
+  private constructor(
+    readonly options: CoreOptions,
+    readonly session: AgentSession,
+    readonly workspace: string,
+    readonly directory: string,
+  ) {}
+  outputs: Record<string, JSONValue> | undefined;
+  private active: Promise<void> | undefined;
+  private controller = new AbortController();
+  static async create(options: CoreOptions): Promise<CoreAgent> {
+    const key = createHash("sha256").update(options.sessionID).digest("hex");
+    const directory = join(options.dataRoot, "sessions", key),
+      workspace = join(directory, "workspace"),
+      agentDir = join(directory, "config");
+    await mkdir(workspace, { recursive: true });
+    await mkdir(agentDir, { recursive: true });
+    let core: CoreAgent | undefined;
+    const host: Host = (method, params, id, signal) =>
+      options.host(method, params, id, signal ?? core?.controller.signal);
+    const bundle = options.provider
+      ? {
+          runtime: await ModelRuntime.create({
+            credentials: new InMemoryCredentialStore(),
+            modelsPath: null,
+            allowModelNetwork: false,
+          }),
+          model: options.provider.getModels()[0]!,
+        }
+      : await nativeRuntime(options.model, host, options.sessionID);
+    if (options.provider)
+      bundle.runtime.registerNativeProvider(options.provider);
+    const settingsManager = SettingsManager.inMemory({
+      compaction: { enabled: true },
+      retry: { enabled: false },
+    });
+    const resourceLoader = new DefaultResourceLoader({
+      cwd: workspace,
+      agentDir,
+      settingsManager,
+      systemPrompt:
+        systemPrompt +
+        (options.instruction
+          ? "\n\nAgent profile:\n" + options.instruction
+          : ""),
+      noExtensions: true,
+      noSkills: true,
+      noPromptTemplates: true,
+      noThemes: true,
+      noContextFiles: true,
+    });
+    await resourceLoader.reload();
+    let sessionManager: SessionManager;
+    try {
+      const saved = JSON.parse(
+        await readFile(join(directory, "session.json"), "utf8"),
+      ) as { file: string };
+      if (!saved.file.startsWith(directory + "/"))
+        throw Error("Invalid persisted session");
+      sessionManager = SessionManager.open(saved.file, directory, workspace);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      // Opening a real empty file makes Pi flush every user message immediately.
+      // SessionManager.create defers the first write until an assistant arrives.
+      const file = join(directory, "conversation.jsonl");
+      try {
+        await writeFile(file, "", { flag: "wx" });
+      } catch (creationError) {
+        if ((creationError as NodeJS.ErrnoException).code !== "EEXIST")
+          throw creationError;
+      }
+      sessionManager = SessionManager.open(file, directory, workspace);
+    }
+    const empty = Type.Object({});
+    const str = Type.String();
+    const any = Type.Unknown();
+    const specs: [string, string, ReturnType<typeof Type.Object>][] = [
+      ["gizmos.list", "List available gizmos and operations.", empty],
+      [
+        "gizmos.inspect",
+        "Get exact manifest and editable package files by id.",
+        Type.Object({ gizmoID: str }),
+      ],
+      [
+        "components.list",
+        "Discover native component schemas, supported bindings and events.",
+        empty,
+      ],
+      [
+        "capabilities.list",
+        "Discover executor capabilities, manifest schema and permissions.",
+        empty,
+      ],
+      [
+        "gizmos.stage",
+        "Validate an immutable draft package. Does not install. Supply manifest object and files mapping relative paths to text.",
+        Type.Object({ manifest: any, files: Type.Record(str, str) }),
+      ],
+      [
+        "gizmos.run",
+        "Run a saved gizmo by gizmoID or preview draftID with the draft manifest gizmoID. Inputs map names to inline bindings (kind=inline, value=JSON) or artifact bindings (kind=artifact, artifact={id:ID}). Returns run and typed artifacts.",
+        Type.Object({
+          gizmoID: str,
+          draftID: Type.Optional(str),
+          operationID: Type.Optional(str),
+          inputs: Type.Optional(Type.Record(str, any)),
+          instanceID: Type.Optional(str),
+          itemID: Type.Optional(str),
+        }),
+      ],
+      [
+        "artifacts.list",
+        "List reusable artifacts visible in this session.",
+        empty,
+      ],
+      [
+        "artifacts.read",
+        "Read an artifact and its managed content.",
+        Type.Object({ id: str }),
+      ],
+      [
+        "state.read",
+        "Read an app instance state and revision.",
+        Type.Object({ gizmoID: str, instanceID: Type.Optional(str) }),
+      ],
+      [
+        "state.update",
+        "Update state with expectedRevision and requestID; stale writes are rejected.",
+        Type.Object({
+          gizmoID: str,
+          instanceID: Type.Optional(str),
+          expectedRevision: Type.Integer(),
+          requestID: Type.Optional(str),
+          value: any,
+        }),
+      ],
+      [
+        "ask_user",
+        "Ask one or more short questions, at any point during work. Wait for answers.",
+        Type.Object({
+          questions: Type.Array(str, { minItems: 1, maxItems: 6 }),
+        }),
+      ],
+    ];
+    const customTools = specs.map(([method, description, parameters]) =>
+      defineTool({
+        name: method.replaceAll(".", "_"),
+        label: method,
+        description,
+        parameters,
+        execute: async (_id, params, signal) => {
+          const hostResult = await host(
+            method,
+            params as JSONValue,
+            options.sessionID,
+            signal,
+          );
+          const result: JSONValue =
+            method === "capabilities.list"
+              ? {
+                  catalog: hostResult,
+                  manifestSchema: gizmoWireSchemaV2 as unknown as JSONValue,
+                }
+              : hostResult;
+          if (method === "gizmos.stage")
+            options.emit({ type: "draft", value: result });
+          return {
+            content: [{ type: "text" as const, text: JSON.stringify(result) }],
+            details: result,
+          };
+        },
+      }),
+    );
+    for (const action of ["list", "read", "write", "edit"] as const)
+      customTools.push(
+        defineTool({
+          name: "workspace_" + action,
+          label: "workspace." + action,
+          description:
+            "Operate only within this session workspace. Paths are relative. Edit replaces one exact occurrence.",
+          parameters: Type.Object({
+            path: str,
+            text: Type.Optional(str),
+            oldText: Type.Optional(str),
+          }),
+          execute: async (_id, params) => {
+            const result = await workspaceOperation(workspace, action, params);
+            return {
+              content: [
+                { type: "text" as const, text: JSON.stringify(result) },
+              ],
+              details: result,
+            };
+          },
+        }),
+      );
+    customTools.push(
+      defineTool({
+        name: "agent_finish",
+        label: "Return outputs",
+        description:
+          "Return all named outputs with their native JSON values, matching the output ports in the agent request.",
+        parameters: Type.Object({ outputs: Type.Record(str, any) }),
+        execute: async (_id, params) => {
+          if (!core) throw Error("Session unavailable");
+          core.outputs = params.outputs as Record<string, JSONValue>;
+          options.emit({ type: "outputs", value: core.outputs });
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: "Outputs recorded. End your response now.",
+              },
+            ],
+            details: core.outputs,
+          };
+        },
+      }),
+    );
+    const { session } = await createAgentSession({
+      cwd: workspace,
+      agentDir,
+      modelRuntime: bundle.runtime,
+      model: bundle.model,
+      thinkingLevel: "off",
+      noTools: "builtin",
+      tools: customTools.map((t) => t.name),
+      customTools,
+      resourceLoader,
+      settingsManager,
+      sessionManager,
+    });
+    core = new CoreAgent(options, session, workspace, directory);
+    session.subscribe((event) => {
+      if (
+        event.type === "message_update" &&
+        event.assistantMessageEvent.type === "text_delta"
+      )
+        options.emit({
+          type: "text",
+          delta: event.assistantMessageEvent.delta,
+        });
+      if (event.type === "tool_execution_start")
+        options.emit({
+          type: "tool",
+          id: event.toolCallId,
+          name: event.toolName,
+          status: "running",
+        });
+      if (event.type === "tool_execution_end")
+        options.emit({
+          type: "tool",
+          id: event.toolCallId,
+          name: event.toolName,
+          status: event.isError ? "failed" : "completed",
+          result: event.result,
+        });
+      if (event.type === "compaction_start" || event.type === "compaction_end")
+        options.emit({ type: "compaction", status: event.type });
+    });
+    await core.persist();
+    return core;
+  }
+  private async persist() {
+    if (this.session.sessionFile) {
+      const temporary = join(
+        this.directory,
+        ".session-" + randomUUID() + ".tmp",
+      );
+      await writeFile(
+        temporary,
+        JSON.stringify({ file: this.session.sessionFile }),
+      );
+      await rename(temporary, join(this.directory, "session.json"));
+    }
+  }
+  async prompt(
+    text: string,
+    images: { type: "image"; data: string; mimeType: string }[] = [],
+  ): Promise<void> {
+    if (this.active) throw Error("Session already running");
+    this.controller = new AbortController();
+    this.outputs = undefined;
+    const active = this.session.prompt(text, {
+      images,
+      expandPromptTemplates: false,
+    });
+    this.active = active;
+    try {
+      await active;
+      if (this.controller.signal.aborted) throw Error("Cancelled");
+      const last = this.session.messages.at(-1);
+      if (
+        last?.role === "assistant" &&
+        (last.stopReason === "error" || last.stopReason === "aborted")
+      )
+        throw Error(
+          last.stopReason === "aborted"
+            ? "Cancelled"
+            : (last.errorMessage ?? "Model request failed"),
+        );
+    } finally {
+      this.active = undefined;
+      await this.persist();
+    }
+  }
+  async steer(text: string) {
+    await this.session.steer(text);
+  }
+  async cancel() {
+    this.controller.abort();
+    await this.session.abort();
+  }
+  async dispose() {
+    await this.cancel();
+    this.session.dispose();
+  }
+  transcript(): { role: string; text: string }[] {
+    return this.session.messages.flatMap((message) => {
+      if (message.role !== "user" && message.role !== "assistant") return [];
+      const content = message.content;
+      const text =
+        typeof content === "string"
+          ? content
+          : content
+              .filter((c) => c.type === "text")
+              .map((c) => c.text)
+              .join("");
+      return [{ role: message.role, text }];
+    });
+  }
+}
+
+export async function workspaceOperation(
+  root: string,
+  action: "read" | "write" | "edit" | "list",
+  params: { path: string; text?: string; oldText?: string },
+): Promise<JSONValue> {
+  if (
+    isAbsolute(params.path) ||
+    params.path.split(/[\\/]/).includes("..") ||
+    params.path.includes("\\")
+  )
+    throw Error("Workspace path must be relative without traversal");
+  const canonicalRoot = await realpath(root);
+  const target = resolve(canonicalRoot, params.path);
+  let parent = target;
+  for (;;) {
+    try {
+      const actual = await realpath(parent);
+      const rel = relative(canonicalRoot, actual);
+      if (rel.startsWith("..") || isAbsolute(rel))
+        throw Error("Workspace symlink escapes scope");
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      const next = dirname(parent);
+      if (next === parent) throw error;
+      parent = next;
+    }
+  }
+  if (action === "list")
+    return (await readdir(target, { withFileTypes: true })).map((e) => ({
+      name: e.name,
+      directory: e.isDirectory(),
+    }));
+  if (action === "read") {
+    if ((await stat(target)).size > 2000000)
+      throw Error("Workspace file exceeds 2 MB");
+    return await readFile(target, "utf8");
+  }
+  if (
+    typeof params.text !== "string" ||
+    Buffer.byteLength(params.text) > 2000000
+  )
+    throw Error("Write requires text up to 2 MB");
+  let contents = params.text;
+  if (action === "edit") {
+    const old = params.oldText;
+    if (!old) throw Error("Edit requires oldText");
+    const current = await readFile(target, "utf8");
+    if (current.split(old).length !== 2)
+      throw Error("oldText must match exactly once");
+    contents = current.replace(old, contents);
+  }
+  await mkdir(dirname(target), { recursive: true });
+  await writeFile(target, contents);
+  return { path: params.path, bytes: Buffer.byteLength(contents) };
+}

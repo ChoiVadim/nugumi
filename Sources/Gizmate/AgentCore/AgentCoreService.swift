@@ -1,0 +1,280 @@
+import Foundation
+import Combine
+import CryptoKit
+import GizmateToolAgentCore
+
+@MainActor
+public final class AgentCoreService: ObservableObject {
+    public typealias Host = (String, GizmoValueV2, String) async throws -> GizmoValueV2
+    private let dataRoot: URL
+    private let host: Host
+    private var conversations: [String: AgentCoreConversation] = [:]
+    public init(dataRoot: URL, host: @escaping Host) { self.dataRoot = dataRoot; self.host = host }
+    public func conversation(id: String = "home", instruction: String? = nil) -> AgentCoreConversation {
+        if let existing = conversations[id] { return existing }
+        let value = AgentCoreConversation(id: id, instruction: instruction, dataRoot: dataRoot, host: host)
+        conversations[id] = value
+        return value
+    }
+    public func runAgent(sessionID: String, instruction: String, input: GizmoValueV2, modelID: String, outputs: [GizmoPortV2] = []) async throws -> [String: GizmoValueV2] {
+        let conversation = conversation(id: sessionID, instruction: instruction)
+        let payload = GizmoValueV2.object(["input": input, "requiredOutputs": try GizmoValueV2(encoding: outputs)])
+        let text = String(decoding: try JSONEncoder().encode(payload), as: UTF8.self)
+        return try await withTaskCancellationHandler {
+            try await conversation.performSend("Run your agent profile. Return all required named outputs with agent_finish.\n" + text, modelID: modelID, attachments: [])
+            guard let result = conversation.outputs else { throw AgentCoreError.failure("Agent ended without returning its named outputs") }
+            return result
+        } onCancel: { Task { @MainActor in conversation.cancel() } }
+    }
+}
+
+@MainActor
+public final class AgentCoreConversation: ObservableObject {
+    public let id: String
+    @Published public private(set) var messages: [AgentCoreMessage] = []
+    @Published public private(set) var events: [AgentCoreToolEvent] = []
+    @Published public private(set) var pendingQuestion: AgentCoreQuestion?
+    @Published public private(set) var drafts: [AgentCoreDraft] = []
+    @Published public private(set) var isRunning = false
+    @Published public private(set) var error: String?
+    public private(set) var outputs: [String: GizmoValueV2]?
+    private let instruction: String?
+    private let root: URL
+    private let host: AgentCoreService.Host
+    private let runtimeOverride: ToolAgentRuntimeLocation?
+    private var currentTurnID: UUID?
+    private var turnCancelled = false
+    private var idleWaiters: [CheckedContinuation<Void, Never>] = []
+    private var epoch = UUID().uuidString
+    private var modelID: String?
+    private var process: Process?
+    private var input: FileHandle?
+    private var output: FileHandle?
+    private var buffer = Data()
+    private var requests: [String: CheckedContinuation<GizmoValueV2, Error>] = [:]
+    private var hostTasks: [String: Task<Void, Never>] = [:]
+    private var questionContinuation: CheckedContinuation<GizmoValueV2, Error>?
+    private var assistantID: String?
+    private var processGeneration = UUID()
+    private var opened = false
+    private struct Snapshot: Codable {
+        var epoch: String; var modelID: String?; var messages: [AgentCoreMessage]; var events: [AgentCoreToolEvent]; var drafts: [AgentCoreDraft]
+    }
+    init(id: String, instruction: String?, dataRoot: URL, host: @escaping AgentCoreService.Host, runtime: ToolAgentRuntimeLocation? = nil) {
+        self.id = id; self.instruction = instruction; self.host = host; self.runtimeOverride = runtime
+        let hash = SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined()
+        self.root = dataRoot.appendingPathComponent("conversations").appendingPathComponent(hash)
+        if let data = try? Data(contentsOf: root.appendingPathComponent("display.json")), let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) {
+            epoch = snapshot.epoch; modelID = snapshot.modelID; messages = snapshot.messages; events = snapshot.events; drafts = snapshot.drafts
+        }
+    }
+    public func send(_ text: String, modelID: String, attachments: [AgentCoreAttachment] = []) async {
+        do { try await performSend(text, modelID: modelID, attachments: attachments) }
+        catch { self.error = error.localizedDescription }
+    }
+    func performSend(_ text: String, modelID: String, attachments: [AgentCoreAttachment]) async throws {
+        guard !isRunning else { throw AgentCoreError.failure("This conversation is already running") }
+        isRunning = true; error = nil; outputs = nil; currentTurnID = UUID(); turnCancelled = false
+        defer { assistantID = nil; currentTurnID = nil; persist(); markIdle() }
+        try Task.checkCancellation()
+        try await ensureOpen(modelID: modelID)
+        try Task.checkCancellation()
+        if turnCancelled { throw CancellationError() }
+        messages.append(.init(role: "user", text: text, attachments: attachments.map { var value = $0; value.dataBase64 = nil; return value }))
+        assistantID = nil; persist()
+        let references = attachments.map { GizmoValueV2.object(["name": .string($0.name), "artifactID": $0.artifactID.map(GizmoValueV2.string) ?? .null]) }
+        var prompt = text
+        if !references.isEmpty { prompt += "\nAttached artifacts: " + String(decoding: try JSONEncoder().encode(references), as: UTF8.self) }
+        let images: [GizmoValueV2] = attachments.compactMap {
+            guard let mime = $0.mimeType, mime.hasPrefix("image/"), let data = $0.dataBase64 else { return nil }
+            return .object(["type": .string("image"), "mimeType": .string(mime), "data": .string(data)])
+        }
+        do {
+            let result = try await request(["type": .string("prompt"), "text": .string(prompt), "images": .array(images)])
+            outputs = result["outputs"]?.objectValue
+        } catch { self.error = error.localizedDescription; throw error }
+    }
+    public func steer(_ text: String) async {
+        guard isRunning else { return }
+        do {
+            _ = try await request(["type": .string("steer"), "text": .string(text)])
+            messages.append(.init(role: "user", text: text)); persist()
+        } catch { self.error = error.localizedDescription }
+    }
+    public func cancel() {
+        turnCancelled = true
+        questionContinuation?.resume(throwing: CancellationError()); questionContinuation = nil; pendingQuestion = nil
+        for task in hostTasks.values { task.cancel() }
+        hostTasks.removeAll()
+        Task { _ = try? await request(["type": .string("cancel")]) }
+        let turn = currentTurnID
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self, let turn, self.currentTurnID == turn else { return }
+            self.stopProcess()
+        }
+    }
+    public func clear() async {
+        if isRunning {
+            cancel()
+            await withCheckedContinuation { idleWaiters.append($0) }
+        }
+        stopProcess(); epoch = UUID().uuidString; messages = []; events = []; drafts = []; outputs = nil; error = nil; persist()
+    }
+    public func resume() async {
+        guard !isRunning, let modelID else { return }
+        isRunning = true
+        defer { markIdle() }
+        do { try await ensureOpen(modelID: modelID) } catch { self.error = error.localizedDescription }
+    }
+    public func answer(_ answers: [String]) async {
+        guard let question = pendingQuestion, answers.count == question.questions.count else { return }
+        pendingQuestion = nil
+        questionContinuation?.resume(returning: .object(["answers": .array(answers.map(GizmoValueV2.string))]))
+        questionContinuation = nil
+        messages.append(.init(role: "user", text: answers.joined(separator: "\n"))); persist()
+    }
+    private func ensureOpen(modelID: String) async throws {
+        if self.modelID != modelID { stopProcess() }
+        self.modelID = modelID
+        if opened { return }
+        try launch()
+        let model = LLMModel.option(id: modelID)
+        let provider: String
+        switch model.backend { case .ollama: provider = "ollama"; case .cloud(let value): provider = value.rawValue }
+        var frame: [String: GizmoValueV2] = ["type": .string("open"), "sessionID": .string(id), "dataRoot": .string(root.appendingPathComponent(epoch).path), "model": .object(["provider": .string(provider), "id": .string(model.apiModelID), "supportsImages": .bool(model.supportsImages)])]
+        if let instruction { frame["instruction"] = .string(instruction) }
+        _ = try await request(frame); opened = true; persist()
+    }
+    private func launch() throws {
+        if process?.isRunning == true { return }
+        let runtime = try runtimeOverride ?? ToolAgentRuntimeLocation.resolve(entry: "core-agent-service.mjs")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let child = Process(), stdin = Pipe(), stdout = Pipe()
+        child.executableURL = runtime.node; child.arguments = [runtime.agent.path]
+        child.currentDirectoryURL = root
+        child.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": root.path, "TMPDIR": NSTemporaryDirectory()]
+        child.standardInput = stdin; child.standardOutput = stdout; child.standardError = FileHandle.nullDevice
+        let generation = UUID(); processGeneration = generation
+        stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            Task { @MainActor [weak self] in guard let self, self.processGeneration == generation else { return }; self.receive(data) }
+        }
+        child.terminationHandler = { [weak self] _ in Task { @MainActor [weak self] in
+            guard let self, self.processGeneration == generation else { return }
+            self.failPending("Agent process stopped"); self.opened = false
+        } }
+        try child.run(); process = child; input = stdin.fileHandleForWriting; output = stdout.fileHandleForReading
+    }
+    private func request(_ frame: [String: GizmoValueV2]) async throws -> GizmoValueV2 {
+        guard process?.isRunning == true else { throw AgentCoreError.failure("Agent process is unavailable") }
+        let requestID = UUID().uuidString
+        return try await withCheckedThrowingContinuation { continuation in
+            requests[requestID] = continuation
+            do { var value = frame; value["requestID"] = .string(requestID); try write(value) }
+            catch { requests.removeValue(forKey: requestID)?.resume(throwing: error) }
+        }
+    }
+    private func write(_ frame: [String: GizmoValueV2]) throws {
+        guard let input else { throw AgentCoreError.failure("Agent input is closed") }
+        var data = try JSONEncoder().encode(frame); data.append(10); try input.write(contentsOf: data)
+    }
+    private func receive(_ data: Data) {
+        if data.isEmpty { output?.readabilityHandler = nil; return }
+        buffer.append(data)
+        while let newline = buffer.firstIndex(of: 10) {
+            let line = buffer[..<newline]; buffer.removeSubrange(...newline)
+            guard let value = try? JSONDecoder().decode(GizmoValueV2.self, from: line) else { continue }
+            handle(value)
+        }
+    }
+    func handle(_ value: GizmoValueV2) {
+        switch value["type"]?.stringValue {
+        case "response":
+            guard let requestID = value["requestID"]?.stringValue, let continuation = requests.removeValue(forKey: requestID) else { return }
+            if let error = value["error"]?.stringValue { continuation.resume(throwing: AgentCoreError.failure(error)) }
+            else { continuation.resume(returning: value["result"] ?? .null) }
+        case "transcript":
+            if let rows = value["messages"]?.arrayValue, messages.isEmpty {
+                messages = rows.compactMap { row in guard let role = row["role"]?.stringValue, let text = row["text"]?.stringValue, !text.isEmpty else { return nil }; return .init(role: role, text: text) }
+            }
+        case "text":
+            guard let delta = value["delta"]?.stringValue else { return }
+            if let assistantID, let index = messages.firstIndex(where: { $0.id == assistantID }) { messages[index].text += delta }
+            else { let message = AgentCoreMessage(role: "assistant", text: delta); assistantID = message.id; messages.append(message) }
+            persist()
+        case "tool":
+            guard let eventID = value["id"]?.stringValue, let name = value["name"]?.stringValue, let status = value["status"]?.stringValue else { return }
+            let event = AgentCoreToolEvent(id: eventID, name: name, status: status, result: value["result"])
+            if let index = events.firstIndex(where: { $0.id == eventID }) { events[index] = event } else { events.append(event) }
+            assistantID = nil; persist()
+        case "draft":
+            guard let draft = value["value"], let draftID = draft["draftID"]?.stringValue ?? draft["id"]?.stringValue else { return }
+            drafts.removeAll { $0.id == draftID }; drafts.append(.init(id: draftID, value: draft)); persist()
+        case "outputs": outputs = value["value"]?.objectValue
+        case "host_request": handleHost(value)
+        default: break
+        }
+    }
+    private func handleHost(_ value: GizmoValueV2) {
+        guard let requestID = value["requestID"]?.stringValue, let method = value["method"]?.stringValue else { return }
+        let params = value["params"] ?? .null
+        let generation = processGeneration
+        hostTasks[requestID] = Task { [weak self] in
+            guard let self else { return }
+            defer { self.hostTasks.removeValue(forKey: requestID) }
+            do {
+                let result: GizmoValueV2
+                if method == "model_auth" { result = try await self.resolveAuth(params) }
+                else if method == "ask_user" {
+                    let questions = params["questions"]?.arrayValue?.compactMap(\.stringValue) ?? []
+                    guard !questions.isEmpty else { throw AgentCoreError.failure("No questions supplied") }
+                    result = try await withCheckedThrowingContinuation { continuation in
+                        self.questionContinuation?.resume(throwing: AgentCoreError.failure("Question superseded"))
+                        self.questionContinuation = continuation; self.pendingQuestion = .init(id: requestID, questions: questions)
+                    }
+                } else { result = try await self.host(method, params, self.id) }
+                try Task.checkCancellation()
+                guard self.processGeneration == generation else { return }
+                try self.write(["type": .string("host_response"), "requestID": .string(requestID), "result": result])
+            } catch {
+                guard self.processGeneration == generation else { return }
+                try? self.write(["type": .string("host_response"), "requestID": .string(requestID), "error": .string(error.localizedDescription)])
+            }
+        }
+    }
+    private func resolveAuth(_ params: GizmoValueV2) async throws -> GizmoValueV2 {
+        guard let name = params["provider"]?.stringValue, let provider = CloudProvider(rawValue: name) else { throw AgentCoreError.failure("Unknown model account") }
+        let token: String
+        switch provider {
+        case .openAICodex: token = try await CodexCredentialBroker.resolveAccessToken().token
+        case .anthropicClaudeCode: token = try await ClaudeCodeCredentialBroker.resolveAccessToken()
+        default:
+            guard let key = KeychainStore.apiKey(for: provider), !key.isEmpty else { throw AgentCoreError.failure("Add an API key for the selected model in Settings") }
+            token = key
+        }
+        return .object(["accessTokenOrKey": .string(token)])
+    }
+    private func markIdle() {
+        isRunning = false
+        let waiters = idleWaiters; idleWaiters.removeAll()
+        for waiter in waiters { waiter.resume() }
+    }
+    private func persist() {
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let snapshot = Snapshot(epoch: epoch, modelID: modelID, messages: messages, events: events, drafts: drafts)
+            try JSONEncoder().encode(snapshot).write(to: root.appendingPathComponent("display.json"), options: .atomic)
+        } catch { self.error = "Could not save this conversation: " + error.localizedDescription }
+    }
+    private func failPending(_ message: String) {
+        let pending = requests; requests.removeAll(); for value in pending.values { value.resume(throwing: AgentCoreError.failure(message)) }
+        questionContinuation?.resume(throwing: AgentCoreError.failure(message)); questionContinuation = nil; pendingQuestion = nil
+        for task in hostTasks.values { task.cancel() }; hostTasks.removeAll()
+    }
+    private func stopProcess() {
+        processGeneration = UUID(); opened = false; output?.readabilityHandler = nil; try? input?.close()
+        process?.terminate(); process = nil; input = nil; output = nil; buffer = Data(); failPending("Agent session closed")
+    }
+    deinit { output?.readabilityHandler = nil; try? input?.close(); process?.terminate() }
+}

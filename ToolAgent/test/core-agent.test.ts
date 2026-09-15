@@ -1,0 +1,473 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  mkdir,
+  symlink,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  createProvider,
+  createAssistantMessageEventStream,
+  type AssistantMessage,
+  type Context,
+  type Model,
+  type SimpleStreamOptions,
+} from "@earendil-works/pi-ai";
+import {
+  CoreAgent,
+  nativeRuntime,
+  workspaceOperation,
+  type JSONValue,
+  type Host,
+} from "../dist/core-agent.js";
+
+type Action = { name: string; arguments: Record<string, unknown> } | string;
+function controlled(
+  next: (context: Context, signal?: AbortSignal) => Promise<Action>,
+) {
+  const model: Model<string> = {
+    id: "controlled",
+    name: "Controlled",
+    provider: "controlled",
+    api: "controlled",
+    baseUrl: "memory://controlled",
+    reasoning: false,
+    input: ["text", "image"],
+    contextWindow: 100000,
+    maxTokens: 4096,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  };
+  const stream = (
+    m: Model<string>,
+    context: Context,
+    options?: SimpleStreamOptions,
+  ) => {
+    const events = createAssistantMessageEventStream();
+    const base: AssistantMessage = {
+      role: "assistant",
+      content: [],
+      api: m.api,
+      provider: m.provider,
+      model: m.id,
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "stop",
+      timestamp: Date.now(),
+    };
+    events.push({ type: "start", partial: base });
+    void Promise.resolve()
+      .then(() => {
+        if (options?.signal?.aborted) throw Error("Cancelled");
+        return next(context, options?.signal);
+      })
+      .then((action) => {
+        const message: AssistantMessage = {
+          ...base,
+          content:
+            typeof action === "string"
+              ? [{ type: "text", text: action }]
+              : [
+                  {
+                    type: "toolCall",
+                    id: crypto.randomUUID(),
+                    name: action.name,
+                    arguments: action.arguments,
+                  },
+                ],
+          stopReason: typeof action === "string" ? "stop" : "toolUse",
+        };
+        if (typeof action === "string")
+          events.push({
+            type: "text_delta",
+            contentIndex: 0,
+            delta: action,
+            partial: message,
+          });
+        events.push({
+          type: "done",
+          reason: message.stopReason as "stop" | "toolUse",
+          message,
+        });
+        events.end();
+      })
+      .catch(() => {
+        events.push({
+          type: "error",
+          reason: "aborted",
+          error: { ...base, stopReason: "aborted", errorMessage: "Cancelled" },
+        });
+        events.end();
+      });
+    return events;
+  };
+  return createProvider({
+    id: "controlled",
+    name: "Controlled",
+    models: [model],
+    auth: {
+      apiKey: {
+        name: "Test",
+        resolve: async () => ({ auth: {}, source: "Test" }),
+      },
+    },
+    api: { stream, streamSimple: stream },
+  });
+}
+async function temporary(run: (root: string) => Promise<void>) {
+  const root = await mkdtemp(join(tmpdir(), "gizmate-core-"));
+  try {
+    await run(root);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+const noop: Host = async () => ({});
+
+test("native Pi persists and resumes structured tools, late clarification and multiple outputs", async () =>
+  temporary(async (root) => {
+    const seen: string[] = [];
+    const events: Record<string, unknown>[] = [];
+    let turn = 0;
+    const actions: Action[] = [
+      { name: "gizmos_list", arguments: {} },
+      { name: "ask_user", arguments: { questions: ["Which source?"] } },
+      {
+        name: "agent_finish",
+        arguments: {
+          outputs: {
+            report: "Done",
+            sources: [{ title: "Source", count: 2 }],
+            complete: true,
+          },
+        },
+      },
+      "Finished",
+    ];
+    const provider = controlled(async (context) => {
+      if (turn === 1) {
+        const result = context.messages.at(-1);
+        assert.equal(result?.role, "toolResult");
+        assert.match(JSON.stringify(result), /catalog/);
+      }
+      if (turn === 2)
+        assert.match(JSON.stringify(context.messages), /Local notes/);
+      return actions[turn++]!;
+    });
+    const agent = await CoreAgent.create({
+      dataRoot: root,
+      sessionID: "home",
+      model: { provider: "controlled", id: "controlled" },
+      provider,
+      emit: (event) => events.push(event),
+      host: async (method) => {
+        seen.push(method);
+        return method === "ask_user"
+          ? { answers: ["Local notes"] }
+          : { catalog: [{ id: "explain" }] };
+      },
+    });
+    await agent.prompt("Research this");
+    assert.deepEqual(seen, ["gizmos.list", "ask_user"]);
+    assert.deepEqual(agent.outputs, {
+      report: "Done",
+      sources: [{ title: "Source", count: 2 }],
+      complete: true,
+    });
+    assert.ok(events.some((e) => e["type"] === "tool"));
+    assert.ok(events.some((e) => e["type"] === "text"));
+    const file = agent.session.sessionFile!;
+    await agent.dispose();
+    assert.match(await readFile(file, "utf8"), /Research this/);
+    const reopened = await CoreAgent.create({
+      dataRoot: root,
+      sessionID: "home",
+      model: { provider: "controlled", id: "controlled" },
+      provider: controlled(async (context) => {
+        assert.match(JSON.stringify(context.messages), /Research this/);
+        assert.match(JSON.stringify(context.messages), /Local notes/);
+        return "Resumed";
+      }),
+      host: noop,
+      emit: () => {},
+    });
+    assert.ok(reopened.transcript().some((m) => m.text === "Research this"));
+    await reopened.prompt("Continue");
+    await reopened.dispose();
+  }));
+
+test("sessions are independent and preserve native image blocks", async () =>
+  temporary(async (root) => {
+    for (const id of ["first", "second"]) {
+      const agent = await CoreAgent.create({
+        dataRoot: root,
+        sessionID: id,
+        model: { provider: "controlled", id: "controlled" },
+        provider: controlled(async (context) => {
+          assert.doesNotMatch(
+            JSON.stringify(context),
+            id === "first" ? /secret-second/ : /secret-first/,
+          );
+          if (id === "first")
+            assert.match(JSON.stringify(context), /image\/png/);
+          return id;
+        }),
+        host: noop,
+        emit: () => {},
+      });
+      await agent.prompt(
+        "secret-" + id,
+        id === "first"
+          ? [{ type: "image", data: "aGVsbG8=", mimeType: "image/png" }]
+          : [],
+      );
+      await agent.dispose();
+    }
+    assert.equal((await readdir(join(root, "sessions"))).length, 2);
+  }));
+
+test("cancellation rejects a pending question after an earlier tool and session remains resumable", async () =>
+  temporary(async (root) => {
+    let turn = 0;
+    let questionReady: () => void = () => {};
+    const ready = new Promise<void>((resolve) => {
+      questionReady = resolve;
+    });
+    const provider = controlled(async () =>
+      turn++ === 0
+        ? { name: "gizmos_list", arguments: {} }
+        : { name: "ask_user", arguments: { questions: ["Continue?"] } },
+    );
+    const agent = await CoreAgent.create({
+      dataRoot: root,
+      sessionID: "cancel",
+      model: { provider: "controlled", id: "controlled" },
+      provider,
+      emit: () => {},
+      host: async (method, _params, _id, signal) => {
+        if (method !== "ask_user") return [];
+        questionReady();
+        return new Promise<JSONValue>((_resolve, reject) => {
+          signal?.addEventListener("abort", () => reject(Error("Cancelled")), {
+            once: true,
+          });
+        });
+      },
+    });
+    const running = agent.prompt("Start");
+    await ready;
+    await agent.cancel();
+    await assert.rejects(running, /Cancelled/);
+    await agent.dispose();
+    const resumed = await CoreAgent.create({
+      dataRoot: root,
+      sessionID: "cancel",
+      model: { provider: "controlled", id: "controlled" },
+      provider: controlled(async () => "Recovered"),
+      host: noop,
+      emit: () => {},
+    });
+    await resumed.prompt("Continue");
+    await resumed.dispose();
+  }));
+
+test("workspace traversal and symlink escapes are rejected; exact edits preserve content", async () =>
+  temporary(async (root) => {
+    const workspace = join(root, "workspace");
+    await mkdir(workspace);
+    await workspaceOperation(workspace, "write", {
+      path: "nested/file.txt",
+      text: "Hello World",
+    });
+    await workspaceOperation(workspace, "edit", {
+      path: "nested/file.txt",
+      oldText: "World",
+      text: "Gizmate",
+    });
+    assert.equal(
+      await workspaceOperation(workspace, "read", { path: "nested/file.txt" }),
+      "Hello Gizmate",
+    );
+    await assert.rejects(
+      workspaceOperation(workspace, "read", { path: "../outside" }),
+      /relative/,
+    );
+    await symlink(root, join(workspace, "escape"));
+    await assert.rejects(
+      workspaceOperation(workspace, "write", {
+        path: "escape/outside",
+        text: "bad",
+      }),
+      /escapes/,
+    );
+  }));
+
+test("native provider preserves selected model and privately resolves fresh host auth", async () => {
+  for (const provider of [
+    "openAICodex",
+    "anthropicClaudeCode",
+    "openAI",
+    "gemini",
+    "openRouter",
+  ]) {
+    let calls = 0;
+    const { runtime, model } = await nativeRuntime(
+      { provider, id: "exact-selected-model" },
+      async (method, params) => {
+        assert.equal(method, "model_auth");
+        assert.deepEqual(params, { provider });
+        calls++;
+        return { accessTokenOrKey: "test-key-" + calls };
+      },
+      "auth",
+    );
+    assert.equal(model.id, "exact-selected-model");
+    assert.ok(runtime.getModel(model.provider, model.id));
+    const first = await runtime.getAuth(model);
+    const second = await runtime.getAuth(model);
+    assert.notDeepEqual(first, second);
+    assert.ok(calls >= 2);
+  }
+});
+
+test("catalog exposes authoritative manifest schema and staging errors are repairable without install", async () =>
+  temporary(async (root) => {
+    let turn = 0,
+      stages = 0;
+    const emitted: Record<string, unknown>[] = [];
+    const draft = {
+      draftID: "exact-revision",
+      manifest: { id: "created" },
+      fingerprint: "unchanged",
+    };
+    const provider = controlled(async (context) => {
+      assert.ok(context.tools?.every((tool) => tool.name !== "model_auth"));
+      if (turn++ === 0) return { name: "capabilities_list", arguments: {} };
+      if (turn === 2) {
+        assert.match(
+          JSON.stringify(context.messages.at(-1)),
+          /GizmoManifestV2/,
+        );
+        return {
+          name: "gizmos_stage",
+          arguments: { manifest: { id: "invalid" }, files: {} },
+        };
+      }
+      if (turn === 3) {
+        assert.match(
+          JSON.stringify(context.messages.at(-1)),
+          /Missing operations/,
+        );
+        return {
+          name: "gizmos_stage",
+          arguments: { manifest: { id: "created" }, files: {} },
+        };
+      }
+      return "The draft is ready to save";
+    });
+    const agent = await CoreAgent.create({
+      dataRoot: root,
+      sessionID: "draft",
+      model: { provider: "controlled", id: "controlled" },
+      provider,
+      emit: (event) => emitted.push(event),
+      host: async (method) => {
+        if (method === "capabilities.list")
+          return { runtimes: ["prompt", "python", "agent"] };
+        assert.equal(method, "gizmos.stage");
+        if (++stages === 1) throw Error("Missing operations");
+        return draft;
+      },
+    });
+    await agent.prompt("Create a gizmo");
+    assert.equal(stages, 2);
+    assert.deepEqual(
+      emitted.find((event) => event["type"] === "draft")?.["value"],
+      draft,
+    );
+    await agent.dispose();
+  }));
+
+test("first user message is durable before any model response arrives", async () =>
+  temporary(async (root) => {
+    let started: () => void = () => {};
+    const ready = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const provider = controlled(async (_context, signal) => {
+      started();
+      return new Promise<Action>((_resolve, reject) =>
+        signal?.addEventListener("abort", () => reject(Error("Cancelled")), {
+          once: true,
+        }),
+      );
+    });
+    const agent = await CoreAgent.create({
+      dataRoot: root,
+      sessionID: "first-message",
+      model: { provider: "controlled", id: "controlled" },
+      provider,
+      host: noop,
+      emit: () => {},
+    });
+    const running = agent.prompt("Persist this before inference completes");
+    await ready;
+    assert.match(
+      await readFile(agent.session.sessionFile!, "utf8"),
+      /Persist this before inference completes/,
+    );
+    await agent.cancel();
+    await assert.rejects(running, /Cancelled/);
+    await agent.dispose();
+  }));
+
+test("steering joins native session context while a tool is running", async () =>
+  temporary(async (root) => {
+    let release: (value: JSONValue) => void = () => {};
+    let ready: () => void = () => {};
+    const started = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    let turn = 0;
+    const agent = await CoreAgent.create({
+      dataRoot: root,
+      sessionID: "steering",
+      model: { provider: "controlled", id: "controlled" },
+      provider: controlled(async (context) => {
+        if (turn++ === 0) return { name: "gizmos_list", arguments: {} };
+        assert.match(
+          JSON.stringify(context.messages),
+          /Use the newer instruction/,
+        );
+        return "Updated";
+      }),
+      host: async () => {
+        ready();
+        return new Promise<JSONValue>((resolve) => {
+          release = resolve;
+        });
+      },
+      emit: () => {},
+    });
+    const running = agent.prompt("Original instruction");
+    await started;
+    await agent.steer("Use the newer instruction");
+    release([]);
+    await running;
+    assert.ok(
+      agent
+        .transcript()
+        .some((message) => message.text === "Use the newer instruction"),
+    );
+    await agent.dispose();
+  }));

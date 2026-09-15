@@ -177,6 +177,8 @@ PNPM_VERSION="$(
 # someone presses an agent tool, which then reports the runtime as missing.
 [ -f "$BUILD_SOURCE/dist/run.mjs" ] ||
     fail "ToolAgent build did not emit dist/run.mjs"
+[ -f "$BUILD_SOURCE/dist/core-agent-service.mjs" ] ||
+    fail "ToolAgent build did not emit dist/core-agent-service.mjs"
 [ -d "$DEPLOY_ROOT/node_modules" ] ||
     fail "pnpm deploy did not emit production node_modules"
 

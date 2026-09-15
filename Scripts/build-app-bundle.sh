@@ -160,6 +160,10 @@ cp "$TOOL_AGENT_RUNTIME/node" "$PACKAGED_NODE"
 cp "$TOOL_AGENT_RUNTIME/package.json" "$TOOL_AGENT_RESOURCES/package.json"
 cp "$TOOL_AGENT_RUNTIME/runtime.json" "$TOOL_AGENT_RESOURCES/runtime.json"
 cp -R "$TOOL_AGENT_RUNTIME/dist" "$TOOL_AGENT_RESOURCES/dist"
+[ -f "$TOOL_AGENT_RESOURCES/dist/core-agent-service.mjs" ] || {
+    echo "Packaged AgentCore entry point is missing." >&2
+    exit 1
+}
 cp -R "$TOOL_AGENT_RUNTIME/node_modules" "$TOOL_AGENT_RESOURCES/node_modules"
 
 # SwiftPM-built binaries don't auto-embed @executable_path/../Frameworks in

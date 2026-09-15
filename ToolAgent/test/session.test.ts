@@ -1101,7 +1101,7 @@ test("same live Pi edit session receives exact clarification answer before writi
           action: "toolCall",
           name: "ask_user",
           arguments: {
-            question: "Which app should receive the selected text?",
+            questions: [{ question: "Which app should receive the selected text?" }],
           },
         },
         {
@@ -1139,12 +1139,12 @@ test("same live Pi edit session receives exact clarification answer before writi
     const callID = text(payload["callID"]);
     if (name === "ask_user") {
       assert.equal(
-        object(request["payload"])["question"],
+        object((object(request["payload"])["questions"] as unknown[])[0])["question"],
         "Which app should receive the selected text?",
       );
       send(child, "toolResponse", {
         callID,
-        result: { name, payload: { answer: exactAnswer } },
+        result: { name, payload: { answers: [exactAnswer] } },
       });
     } else {
       assert.equal(name, "write_candidate");
