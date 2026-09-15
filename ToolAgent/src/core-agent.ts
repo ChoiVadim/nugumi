@@ -424,7 +424,7 @@ export class CoreAgent {
       agentDir,
       modelRuntime: bundle.runtime,
       model: bundle.model,
-      thinkingLevel: "off",
+      thinkingLevel: "medium",
       noTools: "builtin",
       tools: customTools.map((t) => t.name),
       customTools,
@@ -480,13 +480,22 @@ export class CoreAgent {
     text: string,
     images: { type: "image"; data: string; mimeType: string }[] = [],
     maxSteps?: number,
+    reasoning: string = "medium",
   ): Promise<void> {
+    if (
+      reasoning !== "off" &&
+      reasoning !== "low" &&
+      reasoning !== "medium" &&
+      reasoning !== "high"
+    )
+      throw Error("Unsupported agent reasoning level");
     if (
       maxSteps !== undefined &&
       (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > 100)
     )
       throw Error("Agent maxSteps must be an integer between 1 and 100");
     if (this.active) throw Error("Session already running");
+    this.session.setThinkingLevel(reasoning);
     this.controller = new AbortController();
     this.outputs = undefined;
     this.maxSteps = maxSteps;

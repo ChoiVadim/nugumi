@@ -77,6 +77,7 @@ async function command(frame: Record<string, unknown>) {
             mimeType: string;
           }[]) ?? [],
           frame["maxSteps"] as number | undefined,
+          frame["reasoning"] as string | undefined,
         );
         break;
       }

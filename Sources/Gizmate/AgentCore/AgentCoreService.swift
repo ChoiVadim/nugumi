@@ -18,12 +18,12 @@ public final class AgentCoreService: ObservableObject {
         conversations[id] = value
         return value
     }
-    public func runAgent(sessionID: String, instruction: String, input: GizmoValueV2, modelID: String, outputs: [GizmoPortV2] = [], attachments: [AgentCoreAttachment] = [], maxSteps: Int? = nil) async throws -> [String: GizmoValueV2] {
+    public func runAgent(sessionID: String, instruction: String, input: GizmoValueV2, modelID: String, outputs: [GizmoPortV2] = [], attachments: [AgentCoreAttachment] = [], maxSteps: Int? = nil, reasoning: String = "medium") async throws -> [String: GizmoValueV2] {
         let conversation = conversation(id: sessionID, instruction: instruction)
         let payload = GizmoValueV2.object(["input": input, "requiredOutputs": try GizmoValueV2(encoding: outputs)])
         let text = String(decoding: try JSONEncoder().encode(payload), as: UTF8.self)
         return try await withTaskCancellationHandler {
-            try await conversation.performSend("Run your agent profile. Return all required named outputs with agent_finish.\n" + text, modelID: modelID, attachments: attachments, maxSteps: maxSteps)
+            try await conversation.performSend("Run your agent profile. Return all required named outputs with agent_finish.\n" + text, modelID: modelID, attachments: attachments, maxSteps: maxSteps, reasoning: reasoning)
             guard let result = conversation.outputs else { throw AgentCoreError.failure("Agent ended without returning its named outputs") }
             return result
         } onCancel: { Task { @MainActor in conversation.cancel() } }
@@ -87,11 +87,12 @@ public final class AgentCoreConversation: ObservableObject {
                 + drafts.map { .init(kind: .draft, referenceID: $0.id) }
         }
     }
-    public func send(_ text: String, modelID: String, attachments: [AgentCoreAttachment] = []) async {
-        do { try await performSend(text, modelID: modelID, attachments: attachments) }
+    public func send(_ text: String, modelID: String, attachments: [AgentCoreAttachment] = [], reasoning: String = "medium") async {
+        do { try await performSend(text, modelID: modelID, attachments: attachments, reasoning: reasoning) }
         catch { self.error = error.localizedDescription }
     }
-    func performSend(_ text: String, modelID: String, attachments: [AgentCoreAttachment], maxSteps: Int? = nil) async throws {
+    func performSend(_ text: String, modelID: String, attachments: [AgentCoreAttachment], maxSteps: Int? = nil, reasoning: String = "medium") async throws {
+        guard ["off", "low", "medium", "high"].contains(reasoning) else { throw AgentCoreError.failure("Unsupported agent reasoning level") }
         if let maxSteps, !(1...100).contains(maxSteps) { throw AgentCoreError.failure("Agent maxSteps must be between 1 and 100") }
         guard !isRunning else { throw AgentCoreError.failure("This conversation is already running") }
         isRunning = true; error = nil; outputs = nil; currentTurnID = UUID(); turnCancelled = false
@@ -119,7 +120,7 @@ public final class AgentCoreConversation: ObservableObject {
             return .object(["type": .string("image"), "mimeType": .string(mime), "data": .string(data)])
         }
         do {
-            var frame: [String: GizmoValueV2] = ["type": .string("prompt"), "text": .string(prompt), "images": .array(images)]
+            var frame: [String: GizmoValueV2] = ["type": .string("prompt"), "text": .string(prompt), "images": .array(images), "reasoning": .string(reasoning)]
             if let maxSteps { frame["maxSteps"] = .number(Double(maxSteps)) }
             let result = try await request(frame)
             outputs = result["outputs"]?.objectValue

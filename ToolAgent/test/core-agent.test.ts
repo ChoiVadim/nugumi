@@ -30,6 +30,10 @@ import {
 type Action = { name: string; arguments: Record<string, unknown> } | string;
 function controlled(
   next: (context: Context, signal?: AbortSignal) => Promise<Action>,
+  configuration: {
+    supportsReasoning?: boolean;
+    observeOptions?: (options: SimpleStreamOptions | undefined) => void;
+  } = {},
 ) {
   const model: Model<string> = {
     id: "controlled",
@@ -37,7 +41,7 @@ function controlled(
     provider: "controlled",
     api: "controlled",
     baseUrl: "memory://controlled",
-    reasoning: false,
+    reasoning: configuration.supportsReasoning ?? false,
     input: ["text", "image"],
     contextWindow: 100000,
     maxTokens: 4096,
@@ -48,6 +52,7 @@ function controlled(
     context: Context,
     options?: SimpleStreamOptions,
   ) => {
+    configuration.observeOptions?.(options);
     const events = createAssistantMessageEventStream();
     const base: AssistantMessage = {
       role: "assistant",
@@ -693,4 +698,67 @@ test("tool budgets are session-local; failed attempts count and invalid budgets 
     );
     await limited.dispose();
     await unlimited.dispose();
+  }));
+
+test("selected reasoning reaches native provider options and changes without resetting history", async () =>
+  temporary(async (root) => {
+    const levels: (string | undefined)[] = [];
+    let turn = 0;
+    const options = {
+      dataRoot: root,
+      sessionID: "reasoning",
+      model: { provider: "controlled", id: "controlled" },
+      host: noop,
+      emit: () => {},
+    };
+    const agent = await CoreAgent.create({
+      ...options,
+      provider: controlled(
+        async (context) => {
+          if (turn++ > 0)
+            assert.match(
+              JSON.stringify(context.messages),
+              /First reasoning request/,
+            );
+          return "Done";
+        },
+        {
+          supportsReasoning: true,
+          observeOptions: (options) => levels.push(options?.reasoning),
+        },
+      ),
+    });
+    const sessionFile = agent.session.sessionFile,
+      sessionID = agent.session.sessionId;
+    await assert.rejects(
+      agent.prompt("Invalid", [], undefined, "unsupported"),
+      /reasoning/,
+    );
+    await agent.prompt("First reasoning request", [], undefined, "low");
+    await agent.prompt("Second reasoning request", [], undefined, "high");
+    await agent.prompt("Disabled reasoning request", [], undefined, "off");
+    await agent.prompt("Default reasoning request");
+    assert.deepEqual(levels, ["low", "high", undefined, "medium"]);
+    assert.equal(agent.session.sessionFile, sessionFile);
+    assert.equal(agent.session.sessionId, sessionID);
+    await agent.dispose();
+    const reopened = await CoreAgent.create({
+      ...options,
+      provider: controlled(
+        async (context) => {
+          assert.match(
+            JSON.stringify(context.messages),
+            /First reasoning request/,
+          );
+          return "Resumed";
+        },
+        {
+          supportsReasoning: true,
+          observeOptions: (options) => assert.equal(options?.reasoning, "low"),
+        },
+      ),
+    });
+    await reopened.prompt("Resume with lower reasoning", [], undefined, "low");
+    assert.equal(reopened.session.sessionFile, sessionFile);
+    await reopened.dispose();
   }));
