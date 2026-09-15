@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 2,
+  "id": "bundled.capture-extract-v2",
+  "revision": "1",
+  "name": "Capture & Extract",
+  "summary": "Capture a region or supply an image, then reuse its text and annotations.",
+  "icon": "viewfinder",
+  "origin": "bundled",
+  "operations": [
+    {
+      "id": "run",
+      "inputs": [
+        {
+          "name": "image",
+          "type": "image",
+          "label": "Image",
+          "acquisition": [
+            "screenshot"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "image",
+          "type": "image"
+        },
+        {
+          "name": "text",
+          "type": "text"
+        },
+        {
+          "name": "annotations",
+          "type": "annotations"
+        }
+      ],
+      "execution": {
+        "runtime": "native",
+        "capability": "capture.extract"
+      },
+      "capabilities": [
+        "capture.extract"
+      ]
+    }
+  ],
+  "views": [
+    {
+      "id": "capture",
+      "component": "annotations",
+      "bindings": {
+        "image": {
+          "source": "output",
+          "operation": "run",
+          "name": "image"
+        },
+        "content": {
+          "source": "output",
+          "operation": "run",
+          "name": "annotations"
+        }
+      }
+    },
+    {
+      "id": "extracted-text",
+      "component": "text",
+      "bindings": {
+        "content": {
+          "source": "output",
+          "operation": "run",
+          "name": "text"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 2,
+  "id": "bundled.image-batch-v2",
+  "revision": "1",
+  "name": "Image Batch",
+  "summary": "Resize images together and keep a result for every input.",
+  "icon": "photo.stack",
+  "origin": "bundled",
+  "operations": [
+    {
+      "id": "run",
+      "inputs": [
+        {
+          "name": "files",
+          "type": "file",
+          "label": "Images and files",
+          "multiple": true,
+          "acquisition": [
+            "files"
+          ]
+        },
+        {
+          "name": "size",
+          "type": "number",
+          "label": "Longest edge (pixels)",
+          "defaultValue": 1200,
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12000
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "gallery",
+          "type": "collection"
+        },
+        {
+          "name": "summary",
+          "type": "table"
+        },
+        {
+          "name": "files",
+          "type": "file",
+          "multiple": true
+        }
+      ],
+      "execution": {
+        "runtime": "python",
+        "entry": "image-batch.py",
+        "config": {
+          "timeoutSeconds": 120
+        }
+      }
+    }
+  ],
+  "views": [
+    {
+      "id": "gallery",
+      "component": "gallery",
+      "bindings": {
+        "items": {
+          "source": "output",
+          "operation": "run",
+          "name": "gallery"
+        }
+      }
+    },
+    {
+      "id": "summary",
+      "component": "table",
+      "bindings": {
+        "content": {
+          "source": "output",
+          "operation": "run",
+          "name": "summary"
+        }
+      }
+    }
+  ]
+}
