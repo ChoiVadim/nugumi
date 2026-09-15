@@ -73,8 +73,12 @@ final class MainWindowInputControlTests: XCTestCase {
             // The bridge is where the sanctioned implementation lives.
             guard file.lastPathComponent != "GizmateSettingsBridge.swift" else { return false }
             let source = try String(contentsOf: file, encoding: .utf8)
+            // Notes ends an editor's focus when a reorder drag begins. That
+            // does not dismiss a Ring panel, so this guard must only police
+            // key-window handoffs in sources that actually own Ring sheets.
             return source.contains("ringSheet = nil")
-                || source.contains("NSApp.keyWindow?.makeFirstResponder")
+                || (source.contains("ringSheet")
+                    && source.contains("NSApp.keyWindow?.makeFirstResponder"))
         }
 
         // Then

@@ -42,11 +42,11 @@ struct GizmoReuseMenu: View {
                 }
             }
             Divider()
-            ForEach(platform.catalog, id: \.id) { manifest in
-                if let operation = manifest.operation(id: "run") ?? manifest.operations.first,
-                   let port = operation.inputs.first(where: { GizmoPlatform.compatible(selected?.type ?? type, with: $0.type) && $0.multiple == (selected?.multiple ?? multiple) }) {
-                    Button(manifest.name) { ui.open(manifest.id, [port.name: .artifact(reference)]) }
-                }
+            Section("Your gizmos") {
+                destinations(platform.catalog.filter { !$0.id.hasPrefix("builtin.") }, selected: selected)
+            }
+            Section("Built-in actions") {
+                destinations(platform.catalog.filter { $0.id.hasPrefix("builtin.") }, selected: selected)
             }
         } label: {
             Label("Use in…", systemImage: "arrow.up.forward")
@@ -54,6 +54,15 @@ struct GizmoReuseMenu: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
+    }
+
+    @ViewBuilder private func destinations(_ manifests: [GizmoManifestV2], selected: (type: GizmoDataTypeV2, multiple: Bool)?) -> some View {
+        ForEach(manifests, id: \.id) { manifest in
+            if let operation = manifest.operation(id: "run") ?? manifest.operations.first,
+               let port = operation.inputs.first(where: { GizmoPlatform.compatible(selected?.type ?? type, with: $0.type) && $0.multiple == (selected?.multiple ?? multiple) }) {
+                Button(manifest.name) { ui.open(manifest.id, [port.name: .artifact(reference)]) }
+            }
+        }
     }
 }
 

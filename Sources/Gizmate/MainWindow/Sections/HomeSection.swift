@@ -477,7 +477,9 @@ private struct V2HomeGizmoRows: View {
     @ObservedObject var ui: GizmoUIContext
     @EnvironmentObject private var bridge: GizmateSettingsBridge
     var body: some View {
-        ForEach(platform.packages.packages, id: \.manifest.id) { package in
+        ForEach(platform.packages.packages.filter { package in
+            if case .builtIn? = ToolRef(storageID: package.manifest.id) { return false }; return true
+        }, id: \.manifest.id) { package in
             let manifest = package.manifest
             Button { ui.open(manifest.id, [:]) } label: {
                 HStack(alignment: .top, spacing: 10) {

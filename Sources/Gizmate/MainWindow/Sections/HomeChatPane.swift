@@ -76,8 +76,10 @@ struct HomeChatPane: View {
                 }.padding(20)
             }
             .scrollIndicators(.never)
-            .onChange(of: conversation.timeline.count) { _, _ in proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) }
+            .onAppear { Task { @MainActor in await Task.yield(); proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) } }
+            .onChange(of: conversation.timeline.count) { _, _ in Task { @MainActor in await Task.yield(); proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) } }
             .onChange(of: conversation.messages.last?.text) { _, _ in proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) }
+            .onChange(of: conversation.events.last) { _, _ in Task { @MainActor in await Task.yield(); proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) } }
             .onChange(of: conversation.pendingQuestion?.id) { _, _ in proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) }
         }
     }
@@ -231,7 +233,7 @@ struct HomeChatPane: View {
             draft = ""; ui.attachments = []; ui.mentions = []; problem = nil
             Task {
                 if conversation.isRunning { await conversation.steer(text) }
-                else { await conversation.send(text.isEmpty ? "Use the attached context." : text, modelID: bridge.settings.askGizmateModelID, attachments: attachments) }
+                else { await conversation.send(text.isEmpty ? "Use the attached context." : text, modelID: bridge.settings.askGizmateModelID, attachments: attachments, reasoning: bridge.settings.askGizmateThinkingLevel.rawValue) }
             }
         } catch { problem = error.localizedDescription }
     }
@@ -304,7 +306,7 @@ private struct CoreDraftCard: View {
     @State private var placement: ToolPlacementStage?
     private var manifest: GizmoManifestV2? { try? draft.value["manifest"]?.decode(GizmoManifestV2.self) }
     private var staged: GizmoStagedPackage? { packages.drafts.first { $0.id == draft.id } }
-    private var installed: Bool { manifest.map { m in packages.packages.contains { $0.manifest.id == m.id && $0.manifest.revision == m.revision } } ?? false }
+    private var installed: Bool { GizmoDraftPresentation.isInstalled(draft, in: packages) }
     var body: some View {
         if let manifest {
             VStack(alignment: .leading, spacing: 10) {
@@ -320,7 +322,9 @@ private struct CoreDraftCard: View {
                         SecondaryButton(title: "Save") {
                             do {
                                 let saved = try packages.save(draft.id, requiringPreview: true)
-                                placement = .choosing(GizmoPresentation.tool(saved.manifest)); problem = nil
+                                if case .builtIn? = ToolRef(storageID: saved.manifest.id) { placement = nil }
+                                else { placement = .choosing(GizmoPresentation.tool(saved.manifest)) }
+                                problem = nil
                             } catch { problem = error.localizedDescription }
                         }.disabled(!staged.previewSucceeded)
                         Text(staged.previewSucceeded ? "Preview passed" : "Run a preview to save").font(.system(size: 11)).foregroundStyle(FlowTheme.inkTertiary)
@@ -346,5 +350,17 @@ private struct CoreDraftCard: View {
         case .nowhere: break
         }
         placement = nil
+    }
+}
+
+/// A version label is not a proof that these exact draft bytes were installed.
+enum GizmoDraftPresentation {
+    @MainActor static func isInstalled(_ draft: AgentCoreDraft, in packages: GizmoPackageStore) -> Bool {
+        guard !packages.drafts.contains(where: { $0.id == draft.id }),
+              let manifest = try? draft.value["manifest"]?.decode(GizmoManifestV2.self),
+              let expected = draft.value["fingerprint"]?.stringValue,
+              let snapshot = packages.packages.first(where: { $0.manifest.id == manifest.id && $0.manifest.revision == manifest.revision }),
+              let metadata = try? GizmoDisk.read(GizmoValueV2.self, from: snapshot.directory.appendingPathComponent(".revision.json")) else { return false }
+        return metadata["fingerprint"]?.stringValue == expected
     }
 }

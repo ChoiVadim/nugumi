@@ -48,6 +48,9 @@ enum GizmoComponentCatalog {
                     guard let binding = control.binding, binding.source == .input || binding.source == .state else {
                         throw GizmoPlatformError.unsupportedCapability("editable control binding on " + control.id)
                     }
+                    if (control.kind == .file || control.kind == .drop), binding.source != .input {
+                        throw GizmoPlatformError.unsupportedCapability("File controls must bind to a named file/image input; an operation can then update app state.")
+                    }
                 }
                 try visit(view.children)
             }
@@ -72,7 +75,7 @@ enum GizmoComponentCatalog {
     experience app: declare state.defaultValue, state.version and persistent/session; use native view controls/actions and operation results. Python receives the current state and can return a replacement state. Edits use revision/request checks. No arbitrary webview JavaScript or generated SwiftUI is needed.
     Files/images/audio/video values: {path,mediaType?,name?,byteCount?}. Multiple ports take arrays. Collections: [{id,type,value,label?}]. Tables: {columns:[{name,type,label?}],rows:[{id,values:{column:value}}]}. IDs must be stable; values retain their types.
     Bindings use source input/output/state/item/constant/run. Output bindings include operation and name; input bindings name the operation's port. path selects object keys or stable item IDs. Never assume the latest unrelated run. Constants use value.
-    Controls: {id,kind:text|textarea|number|toggle|select|file|drop,label?,binding,options?,config?}. Views: {id,component,bindings,actions,controls,children,config}. Actions: {id,event,operation,inputs:{port:binding},stateTarget?}. Use config.label for visible button labels. Use only the events listed by components_list. Forms submit explicitly; file/drop controls select or accept dropped files. List/grid/table/gallery selection supplies the selected item. Unsupported automatic change/drop view actions are rejected. For item actions bind the item ID into a named operation input.
+    Controls: {id,kind:text|textarea|number|toggle|select|file|drop,label?,binding,options?,config?}. Views: {id,component,bindings,actions,controls,children,config}. Actions: {id,event,operation,inputs:{port:binding},stateTarget?}. Use config.label for visible button labels. Use only the events listed by components_list. Forms submit explicitly; file/drop controls bind to named input ports and select or accept dropped files; they cannot bind directly to state. List/grid/table/gallery selection supplies the selected item. Unsupported automatic change/drop view actions are rejected. For item actions bind the item ID into a named operation input.
     Draft validation does not install or approve a tool. Stage, preview via gizmos_run with draftID and explicit sample inputs, inspect errors/results, repair with a new draft, then present the ready card so the user can save the exact revision.
     """
 }
