@@ -80,4 +80,33 @@ final class AgentCoreConversationTests: XCTestCase {
         XCTAssertEqual(service.conversation(id: "other").workspaceURL, otherWorkspace)
     }
 
+    func testRestoredRunningToolsBecomePersistedInterruptedFailuresWithoutChangingTimeline() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let conversation = AgentCoreService(dataRoot: root) { _, _, _ in .null }.conversation()
+        let partial = GizmoValueV2.object(["details": .object(["runID": .string("retained-run")])])
+        conversation.handle(.object(["type": .string("tool"), "id": .string("in-flight"), "name": .string("gizmos_run"), "status": .string("running"), "result": partial]))
+        conversation.handle(.object(["type": .string("tool"), "id": .string("done"), "name": .string("gizmos_list"), "status": .string("completed"), "result": .array([])]))
+        conversation.handle(.object(["type": .string("tool"), "id": .string("already-failed"), "name": .string("gizmos_run"), "status": .string("failed"), "result": .string("Earlier failure")]))
+        let originalTimeline = conversation.timeline
+        let reopened = AgentCoreService(dataRoot: root) { _, _, _ in .null }.conversation()
+        XCTAssertFalse(reopened.isRunning)
+        XCTAssertNil(reopened.pendingQuestion)
+        XCTAssertEqual(reopened.timeline, originalTimeline)
+        XCTAssertEqual(reopened.events.map(\.status), ["failed", "completed", "failed"])
+        XCTAssertEqual(reopened.events[0].result?["details"], partial["details"])
+        let interruption = try XCTUnwrap(reopened.events[0].result?["content"]?.arrayValue?.last?["text"]?.stringValue)
+        XCTAssertTrue(interruption.contains("Interrupted"))
+        XCTAssertTrue(interruption.contains("outcome is unknown"))
+        XCTAssertEqual(reopened.events[1], conversation.events[1])
+        XCTAssertEqual(reopened.events[2], conversation.events[2])
+        let display = reopened.workspaceURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("display.json")
+        let persisted = try Data(contentsOf: display)
+        let saved = try JSONDecoder().decode(GizmoValueV2.self, from: persisted)
+        XCTAssertEqual(saved["events"]?.arrayValue?.first?["status"], .string("failed"))
+        let again = AgentCoreService(dataRoot: root) { _, _, _ in .null }.conversation()
+        XCTAssertEqual(again.events, reopened.events)
+        XCTAssertEqual(try Data(contentsOf: display), persisted)
+    }
+
 }

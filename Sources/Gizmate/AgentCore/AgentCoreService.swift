@@ -85,7 +85,24 @@ public final class AgentCoreConversation: ObservableObject {
             timeline = snapshot.timeline ?? messages.map { .init(kind: .message, referenceID: $0.id) }
                 + events.map { .init(kind: .tool, referenceID: $0.id) }
                 + drafts.map { .init(kind: .draft, referenceID: $0.id) }
+            if normalizeInterruptedTools() { persist() }
         }
+    }
+    /// A new client has no live child process for cached running tool events.
+    /// Keep their identity/results, but make the interrupted outcome explicit.
+    private func normalizeInterruptedTools() -> Bool {
+        var changed = false
+        for index in events.indices where events[index].status == "running" {
+            var result = events[index].result?.objectValue ?? [:]
+            if let prior = events[index].result, prior.objectValue == nil { result["details"] = prior }
+            var content = result["content"]?.arrayValue ?? []
+            content.append(.object(["type": .string("text"), "text": .string("Interrupted when Gizmate closed. This tool's outcome is unknown; inspect its saved results before running it again.")]))
+            result["content"] = .array(content)
+            events[index].status = "failed"
+            events[index].result = .object(result)
+            changed = true
+        }
+        return changed
     }
     public func send(_ text: String, modelID: String, attachments: [AgentCoreAttachment] = [], reasoning: String = "medium") async {
         do { try await performSend(text, modelID: modelID, attachments: attachments, reasoning: reasoning) }

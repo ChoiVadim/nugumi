@@ -10,6 +10,7 @@ import {
   symlink,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { transformMessages } from "@earendil-works/pi-ai/api/transform-messages";
 import { join } from "node:path";
 import {
   createProvider,
@@ -760,5 +761,62 @@ test("selected reasoning reaches native provider options and changes without res
     });
     await reopened.prompt("Resume with lower reasoning", [], undefined, "low");
     assert.equal(reopened.session.sessionFile, sessionFile);
+    await reopened.dispose();
+  }));
+
+test("reopening an interrupted native tool call does not replay its side effect", async () =>
+  temporary(async (root) => {
+    let hostCalls = 0;
+    const options = {
+      dataRoot: root,
+      sessionID: "interrupted-tool",
+      model: { provider: "controlled", id: "controlled" },
+      host: async () => {
+        hostCalls++;
+        return {};
+      },
+      emit: () => {},
+    };
+    const original = await CoreAgent.create({
+      ...options,
+      provider: controlled(async () => "Ready"),
+    });
+    await original.prompt("Before interruption");
+    const previous = original.session.messages.find(
+      (message) => message.role === "assistant",
+    ) as AssistantMessage;
+    original.session.sessionManager.appendMessage({
+      ...previous,
+      content: [
+        {
+          type: "toolCall",
+          id: "unfinished-call",
+          name: "gizmos_run",
+          arguments: { gizmoID: "side-effect" },
+        },
+      ],
+      stopReason: "toolUse",
+      timestamp: Date.now(),
+    });
+    await original.dispose();
+    const provider = controlled(async (context) => {
+      const normalized = transformMessages(
+        context.messages,
+        provider.getModels()[0]!,
+      );
+      const result = normalized.find(
+        (message) =>
+          message.role === "toolResult" &&
+          message.toolCallId === "unfinished-call",
+      );
+      assert.equal(result?.role, "toolResult");
+      assert.equal(result?.role === "toolResult" && result.isError, true);
+      assert.match(JSON.stringify(result), /No result provided/);
+      return "The previous call was interrupted";
+    });
+    const reopened = await CoreAgent.create({ ...options, provider });
+    assert.equal(hostCalls, 0);
+    await reopened.prompt("Inspect what happened");
+    assert.equal(hostCalls, 0);
     await reopened.dispose();
   }));
