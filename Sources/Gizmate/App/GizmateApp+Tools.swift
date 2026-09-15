@@ -9,6 +9,12 @@ extension GizmateApp {
     /// actions use.
     @MainActor
     func runTool(_ tool: GizmateTool, selection: String) {
+        runRegisteredGizmo(tool, selection: selection)
+    }
+
+    /// Kept for the legacy editor's isolated test controls.
+    @MainActor
+    func runUnregisteredTool(_ tool: GizmateTool, selection: String) {
         guard tool.isUsable else { return }
         if tool.input.needsPrompt {
             askForToolInput(tool)

@@ -40,60 +40,31 @@ extension GizmateApp {
             selectedText: selectedText,
             initialMode: primaryMode,
             onTranslate: { [weak self] text in
-                self?.translateButtonController?.close()
-                self?.translateButtonController = nil
-                self?.translate(
-                    text,
-                    near: screenPoint,
-                    selectionRect: selectionRect,
-                    panelSide: panelSide,
-                    restoresReadyOnUserDismiss: true
-                )
+                self?.runBuiltInGizmo(.explain, selection: text)
             },
             onRewrite: { [weak self] text in
-                self?.rewriteSelectedDraftText(
-                    text,
-                    near: screenPoint,
-                    selectionRect: selectionRect,
-                    panelSide: panelSide,
-                    restoresReadyOnUserDismiss: true
-                )
+                self?.runBuiltInGizmo(.rewrite, selection: text)
             },
             onSmartReply: { [weak self] text in
-                self?.translateButtonController?.close()
-                self?.translateButtonController = nil
-                self?.replyToSelection(
-                    text,
-                    near: screenPoint,
-                    selectionRect: selectionRect,
-                    panelSide: panelSide,
-                    restoresReadyOnUserDismiss: true
-                )
+                self?.runBuiltInGizmo(.reply, selection: text)
             },
             onAsk: { [weak self] in
-                self?.startAskGizmatePrompt()
+                self?.performBuiltIn(.ask)
             },
             onGenZ: { [weak self] text in
-                self?.rewriteSelectedDraftText(
-                    text,
-                    near: screenPoint,
-                    mode: .genZ,
-                    selectionRect: selectionRect,
-                    panelSide: panelSide,
-                    restoresReadyOnUserDismiss: true
-                )
+                self?.runBuiltInGizmo(.genZ, selection: text)
             },
             onScreenshot: { [weak self] in
-                self?.startScreenshotTranslation()
+                self?.performBuiltIn(.capture)
             },
             onLive: { [weak self] in
-                self?.toggleLiveTranslation()
+                self?.performBuiltIn(.live)
             },
             onDictate: { [weak self] in
-                self?.toggleDictation()
+                self?.performBuiltIn(.dictate)
             },
             onSaveNote: { [weak self] text, tag in
-                self?.saveSelectionToNote(text, tag: tag)
+                self?.runNoteGizmo(text, tag: tag)
             },
             noteTags: { [weak self] in self?.notesStore.tags ?? [] },
             summarizeOption: summarizeOption,

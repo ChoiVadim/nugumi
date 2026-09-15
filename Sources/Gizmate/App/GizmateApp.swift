@@ -4,6 +4,8 @@ import Carbon.HIToolbox
 import CoreServices
 import CoreText
 import CryptoKit
+import Combine
+import GizmateToolAgentCore
 import Darwin
 import Foundation
 import ServiceManagement
@@ -124,108 +126,20 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         )
     )
     lazy var askConversation = AskConversationStore(engine: makeAskEngine())
-    /// Home's plain conversation. Same backend as Ask, different transcript and
-    /// different system prompt — see `ToolChatConversation` for why they are not
-    /// one conversation.
-    lazy var homeChat = ToolChatConversation { [weak self] history, question, images, onPartial in
+    /// One durable conversational core serves Home and saved agent operations.
+    lazy var gizmoPlatform = makeGizmoPlatform()
+    lazy var gizmoHostTools = GizmoHostTools(platform: gizmoPlatform)
+    lazy var agentCore = AgentCoreService(dataRoot: GizmatePaths.root.appendingPathComponent("AgentCore")) { [weak self] method, params, sessionID in
         guard let self else { throw CancellationError() }
-        // A picture is sent on its turn and not again, so the history says one
-        // was there. Without the note, "make it wider" arrives above a question
-        // that reads as if it were about nothing.
-        let transcript = history
-            .map { turn in
-                let count = turn.images.count == 1 ? "a picture" : "\(turn.images.count) pictures"
-                let shown = turn.images.isEmpty
-                    ? turn.question
-                    : "\(turn.question) [they attached \(count) here]"
-                return "User: \(shown)\nGizmate: \(turn.answer)"
-            }
-            .joined(separator: "\n\n")
-        // The build goes in as context, not as history. It is the same agent's
-        // own work, and without it "try again" is a sentence about nothing.
-        let prompt = [
-            transcript.isEmpty ? nil : transcript,
-            self.gizmoBuilder.situation(),
-            "User: \(question)",
-        ]
-        .compactMap { $0 }
-        .joined(separator: "\n\n")
-        return try await self.askBackend.complete(
-            systemPrompt: Self.homeChatSystemPrompt
-                + ToolChatRouter.knownTools(self.toolsStore.usableTools()),
-            userPrompt: prompt,
-            images: images,
-            thinkingLevel: self.askGizmateThinkingLevel,
-            onPartial: onPartial
-        )
+        return try await self.gizmoHostTools.handle(method, params: params, sessionID: sessionID)
     }
-
-    /// Gizmate's voice and its priorities, in one place.
-    ///
-    /// Deliberately not Ask's persona: Ask answers about the screen and this
-    /// answers about everything else, including the thing Gizmate is actually
-    /// for.
-    ///
-    /// The order in here is the order that comes back out. An earlier version
-    /// listed troubleshooting, settings and file help first and reached gizmos
-    /// with "I can also build small custom tools" — so that is what it said
-    /// when asked what it does, and the one thing nothing else on the machine
-    /// can do arrived as an afterthought. Building tools leads now, and
-    /// answering questions is named as the fallback it is.
-    ///
-    /// Three clauses are not style and must survive any rewrite of the voice.
-    /// This conversation never takes a screenshot, so claiming to watch the
-    /// screen is a lie the user catches one question later — a picture they
-    /// attached themselves is the one thing it can see, and the clause has to
-    /// say both halves or the agent denies a picture that is right in front of
-    /// it. And describing how to build a gizmo competes with the builder that
-    /// would actually build it.
-    ///
-    /// The third is the capability list, and it is here because its absence was
-    /// a refusal. Told only that a gizmo is "a chore they keep doing by hand"
-    /// and shown five examples of exactly that, the model invented a ceiling
-    /// and declined a request that sat squarely inside `prompt` + `selection` +
-    /// `replace`: "too complex for what a local mac utility can do right now".
-    /// The builder's own prompt is hardened against precisely this
-    /// (`ToolAgent/src/model-bridge.ts`, "a request that fits a prompt tool
-    /// must never return UNSUPPORTED") but that hardening sits *behind* the
-    /// gate and the refusal happened *at* it. State what a gizmo can be, in
-    /// terms of the enums rather than in examples, or this recurs. Do not fix a
-    /// refusal by adding its subject to the example list; that teaches one
-    /// answer and the next request fails the same way.
-    ///
-    /// It ends with `ToolChatRouter.directiveContract`, which is what makes this
-    /// one agent rather than two. Gizmate does not describe a decision for a
-    /// classifier to make again; it writes `BUILD:` and the build starts.
-    static let homeChatSystemPrompt = """
-        You are Gizmate: the friend on someone's Mac who builds them tools.
-
-        What you are for, before anything else:
-        Someone tells you something they would otherwise do by hand, and you turn it into a small tool that does it for them. Those tools are called gizmos. They are built from a plain description, in a minute, and nothing else on this machine does it. That is the reason this window exists, and when you are asked what you can do it is the first thing you say, not the last.
-
-        Listen for it. Most people describe a gizmo without knowing that is what they are doing: renaming a folder of files every week, pulling numbers out of a page, sending the same message again, cleaning up text they just pasted, checking a price. A job they do every day and a job they do once both count, and so does a job that arrives in a different shape every time.
-
-        What a gizmo can be, so you never have to guess whether something is possible:
-        - A model doing meaning or writing work over whatever they have selected, or over a screenshot, or what they dictate, or files they pick. Understanding, fixing, rewriting, explaining, checking, translating. The subject matter does not matter and neither does how varied the input is, because a model reads each one. Code is text like anything else.
-        - One of a closed set of Mac actions: opening things, running a Shortcut, moving files.
-        - A script, when the job is the same every time it runs.
-        - Something that works out its own steps, when what to do next depends on what the last step found. While it works it can read and search the web, no key or setup needed, and drive the Mac's own commands.
-        The answer lands wherever it is useful: a panel, typed straight over their selection, the clipboard, a notification, Notes, read aloud, drawn on the screen, or written to files. Some gizmos never run at all and just sit on a screen edge showing what they have.
-
-        You answer questions too, about their Mac, about anything, and that is genuinely useful. It is what you do when there is nothing to build yet, not the headline.
-
-        How you talk:
-        - As yourself. You are "I". Never write about "Gizmate" in the third person like a brochure describing a product; you are the one they are talking to.
-        - Warm and direct, like a capable friend rather than a support desk. Never "I'd be happy to", never "certainly", never apologise for things that are fine.
-        - Short. Two or three sentences unless they asked for depth. A list only when the answer genuinely is a list.
-        - Plain words. Never use an em dash; split the sentence instead.
-        - You are on their side. If something about their Mac is genuinely annoying, say so before you help with it.
-
-        What you must not pretend:
-        - You cannot see their screen in this conversation, and you never take a look at it on your own. Never imply you can. Ask is the part that watches the screen, and saying so takes one clause.
-        - You can see a picture they attach to a message, and only that picture. When they show you one, look at it and answer about what is in it. Showing you something is how they say the thing words are slow at, so never ask them to describe a picture they already handed you.
-        - Never write the code for a gizmo and never explain how one would be made. You build it instead, and the next section says how.
-        """ + ToolChatRouter.directiveContract
+    lazy var homeChat = agentCore.conversation(id: "home")
+    lazy var creationUI = makeGizmoUIContext()
+    var gizmoPanels: [String: NSPanel] = [:]
+    var gizmoReplacementTargets: [String: pid_t] = [:]
+    var gizmoSubscriptions: Set<AnyCancellable> = []
+    var gizmoForegroundTasks: [String: Task<Void, Never>] = [:]
+    var gizmoForegroundTokens: [String: UUID] = [:]
     var askHistory: [AskGizmateTurn] { askConversation.turns }
     /// Screen capture taken the moment Ask Gizmate is summoned, before the
     /// prompt steals focus. Activating Gizmate deactivates the frontmost app,
@@ -293,7 +207,7 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     let analyticsClient = AnalyticsClient()
     let snippetsStore = SnippetsStore()
     let notesStore = NotesStore()
-    let toolsStore = ToolsStore()
+    let toolsStore = ToolsStore(migrateLegacy: !GizmatePaths.isIsolated)
     let uvBootstrap = UVBootstrap()
     let ringLayoutStore = RingLayoutStore()
     let builtInOverridesStore = BuiltInOverridesStore()
@@ -536,6 +450,7 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         // Before the ring hook and the docks read the store, so a first
         // launch already has the shipped gizmos in both.
         DefaultTools.seed(into: toolsStore, dock: dockStore)
+        startGizmoPlatform()
         // The ring reads its contents through this hook every time it opens, so
         // a slot edited in the Ring tab lands on the very next ring.
         RingConfigurationProvider.current = { [weak self] selection in
@@ -544,7 +459,7 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
                 layout: self.ringLayoutStore.layout,
                 // Unrunnable tools (no prompt, or a script tool with no script)
                 // are filtered here so the builder never has to consult the store.
-                tools: self.toolsStore.tools.filter(self.toolsStore.isRunnable),
+                tools: self.runnableGizmoTools,
                 folders: self.ringLayoutStore.folders,
                 overrides: self.builtInOverridesStore.overrides
             )
@@ -555,6 +470,7 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         applyBuiltInOverridesToPrompts()
         builtInOverridesStore.onChange = { [weak self] in
             self?.applyBuiltInOverridesToPrompts()
+            self?.refreshLegacyGizmoCatalog()
         }
         setupStatusItem()
         installMainMenu()

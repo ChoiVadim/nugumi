@@ -38,31 +38,31 @@ extension GizmateApp {
             selectedText: "",
             initialMode: .selection,
             onTranslate: { [weak self] _ in
-                self?.startSelectionTranslateOrReply(forcing: .translate)
+                self?.performBuiltIn(.explain)
             },
             onRewrite: { [weak self] _ in
-                self?.startSelectedTextTranslationForReplacement()
+                self?.performBuiltIn(.rewrite)
             },
             onSmartReply: { [weak self] _ in
-                self?.startSelectionTranslateOrReply(forcing: .smartReply)
+                self?.performBuiltIn(.reply)
             },
             onAsk: { [weak self] in
-                self?.startAskGizmatePrompt()
+                self?.performBuiltIn(.ask)
             },
             onGenZ: { [weak self] _ in
-                self?.startSelectedTextTranslationForReplacement(mode: .genZ)
+                self?.performBuiltIn(.genZ)
             },
             onScreenshot: { [weak self] in
-                self?.startScreenshotTranslation()
+                self?.performBuiltIn(.capture)
             },
             onLive: { [weak self] in
-                self?.toggleLiveTranslation()
+                self?.performBuiltIn(.live)
             },
             onDictate: { [weak self] in
-                self?.toggleDictation()
+                self?.performBuiltIn(.dictate)
             },
             onSaveNote: { [weak self] text, tag in
-                self?.saveSelectionToNote(text, tag: tag)
+                self?.runNoteGizmo(text, tag: tag)
             },
             noteTags: { [weak self] in self?.notesStore.tags ?? [] },
             summarizeOption: makeSummarizeOption(near: cursor, selectionRect: nil, panelSide: .right),

@@ -28,7 +28,7 @@ extension GizmateApp {
         switch tool.kind {
         case .prompt:
             let mode = TranslationMode.custom(tool)
-            let language = targetLanguage
+            let language = tool.output == .replace ? draftTargetLanguage : targetLanguage
             let composition = compositionSettings(for: mode, appCategory: AppCategoryClassifier.frontmostCategory())
             let answer = try await currentBackend.translate(
                 input.arguments.joined(separator: "\n"), images: input.images,
@@ -112,6 +112,7 @@ extension GizmateApp {
             case .rewrite, .genZ:
                 try deliverLegacyReplacement(value.platformText, sourcePID: sourcePID)
                 return true
+            case .ask, .dictate, .live: return true
             case .saveNote:
                 ToastHUD.shared.show(text: "Saved to notes")
                 return true
@@ -164,7 +165,7 @@ extension GizmateApp {
     @MainActor
     private func deliverLegacyReplacement(_ text: String, sourcePID: pid_t?) throws {
         guard !text.isEmpty else { throw GizmoPlatformError.execution("The tool produced no text to replace.") }
-        guard let sourcePID, NSRunningApplication(processIdentifier: sourcePID) != nil else {
+        guard let sourcePID, sourcePID != ProcessInfo.processInfo.processIdentifier, NSRunningApplication(processIdentifier: sourcePID) != nil else {
             throw GizmoPlatformError.execution("The original application is unavailable. Copy the saved result instead.")
         }
         lastReplacementSourcePID = sourcePID
@@ -173,6 +174,18 @@ extension GizmateApp {
 
     @MainActor
     private func executeLegacyBuiltIn(_ action: RingActionID, context: GizmoExecutionContext) async throws -> GizmoExecutionResult {
+        switch action {
+        case .ask:
+            startAskGizmatePrompt()
+            return .init(outputs: ["result": .string("Opened Ask Gizmate.")])
+        case .dictate:
+            toggleDictation()
+            return .init(outputs: ["result": .string("Toggled the dictation control.")])
+        case .live:
+            toggleLiveTranslation()
+            return .init(outputs: ["result": .string("Toggled the live translation control.")])
+        default: break
+        }
         let source = context.inputs["source"]?.stringValue ?? ""
         if action == .saveNote {
             guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw GizmoPlatformError.missingInput("source") }

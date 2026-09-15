@@ -125,7 +125,10 @@ protocol SettingsHost: AnyObject {
     var gizmoBuilder: GizmoBuilder { get }
     /// The plain half of Home's chat. Owned here rather than by the section so
     /// leaving Home and coming back does not wipe what was said.
-    var homeChat: ToolChatConversation { get }
+    var homeChat: AgentCoreConversation { get }
+    var gizmoPlatformService: GizmoPlatform? { get }
+    var gizmoUIContext: GizmoUIContext? { get }
+    var placementTools: [GizmateTool] { get }
     /// The one Ask conversation, shared by the capsule at the cursor and the
     /// docked chat. On `SettingsHost` rather than reached for through
     /// `GizmateSettingsBridge` for the reason every store here is: a dock
@@ -210,4 +213,11 @@ protocol SettingsHost: AnyObject {
     var availableUpdateVersion: String? { get }
     /// Bring up the install dialog for the pending update.
     func installAvailableUpdate()
+}
+
+// Hosts that only exercise legacy settings need not initialize the platform.
+extension SettingsHost {
+    var gizmoPlatformService: GizmoPlatform? { nil }
+    var gizmoUIContext: GizmoUIContext? { nil }
+    var placementTools: [GizmateTool] { tools.usableTools() }
 }

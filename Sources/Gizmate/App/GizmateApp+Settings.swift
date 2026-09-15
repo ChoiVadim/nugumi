@@ -117,13 +117,14 @@ extension GizmateApp {
         toolsStore.onChange = { [weak self] in
             previousToolsChange?()
             guard let self else { return }
+            self.refreshLegacyGizmoCatalog()
             self.dockStore.prune(keeping: DockCatalog.placeableIDs(host: self))
             // Its shortcut goes dead with it too, and a newly installed tool
             // with a stored binding starts answering its key without a
             // relaunch. Registration is a full teardown/rebuild and idempotent;
             // if churn during a build ever shows a cost, debounce here rather
             // than making registration incremental.
-            ToolShortcutStore.prune(keeping: Set(self.toolsStore.tools.map(\.id)))
+            ToolShortcutStore.prune(keeping: Set(self.runnableGizmoTools.map(\.id)))
             self.setupGlobalHotKeys()
         }
         DockHoverMonitor.shared.onMove = { [weak self] point in
@@ -160,6 +161,9 @@ extension GizmateApp: SettingsHost {
     var snippets: SnippetsStore { snippetsStore }
     var notes: NotesStore { notesStore }
     var tools: ToolsStore { toolsStore }
+    var gizmoPlatformService: GizmoPlatform? { gizmoPlatform }
+    var gizmoUIContext: GizmoUIContext? { creationUI }
+    var placementTools: [GizmateTool] { runnableGizmoTools }
     var ringLayout: RingLayoutStore { ringLayoutStore }
     var builtInOverrides: BuiltInOverridesStore { builtInOverridesStore }
     var isAppBundle: Bool { isRunningFromAppBundle }
@@ -205,7 +209,7 @@ extension GizmateApp: SettingsHost {
             askGizmateThinkingLevel: askGizmateThinkingLevel,
             deepThinkingLevel: deepThinkingLevel,
             shortcuts: shortcuts,
-            toolShortcuts: ToolShortcutStore.assignments(ids: toolsStore.tools.map(\.id)),
+            toolShortcuts: ToolShortcutStore.assignments(ids: runnableGizmoTools.map(\.id)),
             appsByCategory: appsByCategory()
         )
     }

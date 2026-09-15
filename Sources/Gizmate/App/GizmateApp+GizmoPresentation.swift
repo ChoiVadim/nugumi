@@ -1,0 +1,189 @@
+import AppKit
+import Foundation
+import SwiftUI
+import GizmateToolAgentCore
+
+extension GizmateApp {
+    func makeGizmoUIContext() -> GizmoUIContext {
+        let ui = GizmoUIContext()
+        ui.open = { [weak self] id, inputs in self?.presentGizmo(id: id, inputs: inputs) }
+        ui.preview = { [weak self] draftID in
+            guard let self, let draft = self.gizmoPlatform.packages.drafts.first(where: { $0.id == draftID }) else { return }
+            self.presentGizmo(manifest: draft.manifest, draftID: draftID)
+        }
+        ui.showHome = { [weak self] in self?.presentMainWindow(section: .home) }
+        ui.grantAttachments = { [weak self] references in
+            guard let self else { throw CancellationError() }
+            try self.gizmoHostTools.attach(references, to: "home")
+        }
+        return ui
+    }
+
+    func presentGizmo(id: String, inputs: [String: GizmoInputBindingV2] = [:]) {
+        do { presentGizmo(manifest: try gizmoPlatform.package(id).manifest, inputs: inputs) }
+        catch { presentSelectionTranslationError(error.localizedDescription, title: "Gizmo") }
+    }
+
+    func presentGizmo(manifest: GizmoManifestV2, inputs: [String: GizmoInputBindingV2] = [:],
+                      draftID: String? = nil, run: GizmoRunV2? = nil) {
+        let surface = GizmoSurfaceView(platform: gizmoPlatform, manifest: manifest, ui: creationUI, inputs: inputs, draftID: draftID, run: run)
+        let hosted = NSHostingView(rootView: surface.background(Color(white: 0.11)).preferredColorScheme(.dark))
+        hosted.sizingOptions = []
+        let ref = ToolRef(storageID: manifest.id) ?? .generated(GizmoPresentation.toolID(manifest.id))
+        if draftID == nil, let resultHost = resultHost(for: ref) {
+            gizmoPanels[manifest.id]?.close()
+            resultHost.present(hosted)
+            return
+        }
+        let key = draftID.map { "draft:" + $0 } ?? manifest.id
+        let panel = gizmoPanel(key: key, title: manifest.name)
+        panel.contentView = hosted
+        panel.makeKeyAndOrderFront(nil)
+        SelfActivationGuard.activate()
+    }
+
+    func runRegisteredGizmo(_ tool: GizmateTool, selection: String) {
+        let id: String
+        if tool.target.hasPrefix("gizmo:") { id = String(tool.target.dropFirst(6)) }
+        else { id = ToolRef.generated(tool.id).storageID }
+        do {
+            let manifest = try gizmoPlatform.package(id).manifest
+            if manifest.experience == .app { presentGizmo(manifest: manifest); return }
+            var inputs: [String: GizmoInputBindingV2] = [:]
+            if let option = tool.chosenOption, manifest.operations.first?.inputs.contains(where: { $0.name == "option" }) == true { inputs["option"] = .inline(.string(option)) }
+            if !selection.isEmpty, let port = manifest.operations.first?.inputs.first(where: { [.text, .markdown].contains($0.type) && !$0.multiple }) {
+                inputs[port.name] = .inline(.string(selection))
+            }
+            runGizmoFromGesture(manifest, inputs: inputs)
+        } catch { presentSelectionTranslationError(error.localizedDescription, title: tool.name) }
+    }
+
+    func runBuiltInGizmo(_ id: RingActionID, selection: String = "") {
+        do {
+            let manifest = try gizmoPlatform.package(ToolRef.builtIn(id).storageID).manifest
+            let inputs: [String: GizmoInputBindingV2] = selection.isEmpty ? [:] : ["source": .inline(.string(selection))]
+            runGizmoFromGesture(manifest, inputs: inputs)
+        } catch { presentSelectionTranslationError(error.localizedDescription, title: id.summary) }
+    }
+
+    func runContextualSummary(_ text: String, kind: String) {
+        do {
+            let manifest = try gizmoPlatform.package(ToolRef.builtIn(.summarize).storageID).manifest
+            runGizmoFromGesture(manifest, inputs: ["source": .inline(.string(text)), "sourceKind": .inline(.string(kind))])
+        } catch { presentSelectionTranslationError(error.localizedDescription, title: "Summarize") }
+    }
+
+    func runNoteGizmo(_ text: String, tag: NoteTag?) {
+        do {
+            let manifest = try gizmoPlatform.package(ToolRef.builtIn(.saveNote).storageID).manifest
+            var inputs: [String: GizmoInputBindingV2] = text.isEmpty ? [:] : ["source": .inline(.string(text))]
+            if let tag { inputs["noteTag"] = .inline(.string(tag.id.uuidString)) }
+            runGizmoFromGesture(manifest, inputs: inputs)
+        } catch { presentSelectionTranslationError(error.localizedDescription, title: "Notes") }
+    }
+
+    /// Gesture context stays with this run even if a prompt temporarily focuses
+    /// Gizmate, or another tool starts before a replacement result arrives.
+    func runGizmoFromGesture(_ manifest: GizmoManifestV2, inputs: [String: GizmoInputBindingV2]) {
+        let sourcePID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let sessionID = "gesture:" + UUID().uuidString
+        if let sourcePID, sourcePID != ProcessInfo.processInfo.processIdentifier { gizmoReplacementTargets[sessionID] = sourcePID }
+        translateButtonController?.close()
+        translateButtonController = nil
+        usageStatsStore.recordGizmoRun(name: manifest.name)
+        let key = manifest.id
+        gizmoForegroundTasks[key]?.cancel()
+        let token = UUID()
+        gizmoForegroundTokens[key] = token
+        let panel = gizmoPanel(key: key, title: manifest.name)
+        let progress = GizmoInvocationProgress(store: gizmoPlatform.runs, sessionID: sessionID, title: manifest.name) { [weak self] in
+            self?.gizmoForegroundTasks[key]?.cancel()
+            self?.toolPromptController?.close()
+        }
+        panel.contentView = NSHostingView(rootView: progress)
+        panel.orderFront(nil)
+        // Selection must be acquired before showing a panel that takes focus.
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if self.gizmoForegroundTokens[key] == token {
+                    self.gizmoForegroundTasks[key] = nil
+                    self.gizmoForegroundTokens[key] = nil
+                }
+                self.gizmoReplacementTargets[sessionID] = nil
+            }
+            do {
+                let snapshot = try self.gizmoPlatform.package(manifest.id, revision: manifest.revision)
+                var scope = GizmoRunScope(capabilities: self.gizmoPlatform.approvedPackageCapabilities(snapshot), sessionID: sessionID)
+                // Choosing a built-in/legacy tool is consent to its visible Mac
+                // action. Script execution still has its separate exact hash gate.
+                if manifest.operations.first?.execution.capability == "legacy.execute" {
+                    scope.capabilities.formUnion(["legacy.execute", "input.selection"])
+                }
+                let operationID = manifest.operations.first?.id ?? "run"
+                let run = try await self.gizmoPlatform.run(gizmoID: manifest.id, operationID: operationID,
+                    inputs: inputs, scope: scope, revision: manifest.revision)
+                guard self.gizmoForegroundTokens[key] == token else { return }
+                if try !self.deliverLegacyGizmo(run: run, manifest: manifest, sourcePID: sourcePID, near: NSEvent.mouseLocation) {
+                    self.presentGizmo(manifest: manifest, inputs: run.inputs, run: run)
+                } else { panel.close() }
+            } catch {
+                guard self.gizmoForegroundTokens[key] == token else { return }
+                panel.close()
+                guard !(error is CancellationError), error as? GizmoPlatformError != .cancelled else { return }
+                self.presentSelectionTranslationError(error.localizedDescription, title: manifest.name)
+            }
+        }
+        gizmoForegroundTasks[key] = task
+    }
+
+    private func gizmoPanel(key: String, title: String) -> NSPanel {
+        if let panel = gizmoPanels[key] { panel.title = title; return panel }
+        let panel = GizmoRunPanel(contentRect: NSRect(x: 0, y: 0, width: 620, height: 650),
+            styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        panel.title = title
+        panel.titlebarAppearsTransparent = true
+        panel.isReleasedWhenClosed = false
+        panel.isFloatingPanel = true
+        panel.level = .floating
+        panel.minSize = NSSize(width: 420, height: 300)
+        panel.backgroundColor = NSColor(Color(white: 0.11))
+        panel.center()
+        gizmoPanels[key] = panel
+        return panel
+    }
+}
+
+private final class GizmoRunPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+    override func cancelOperation(_ sender: Any?) { close() }
+    override func close() {
+        // Remove the host so SwiftUI cancels lifecycle tasks for a hidden app.
+        contentView = nil
+        super.close()
+    }
+}
+
+private struct GizmoInvocationProgress: View {
+    @ObservedObject var store: GizmoRunStore
+    let sessionID: String
+    let title: String
+    let cancel: () -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                Text(title).font(.system(size: 15, weight: .semibold))
+                Spacer()
+                Button("Stop", action: cancel).buttonStyle(.plain)
+            }
+            HStack(spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text(store.runs.last(where: { $0.sessionID == sessionID })?.status == .awaitingInput ? "Waiting for input…" : "Working…")
+                    .font(.system(size: 13)).foregroundStyle(FlowTheme.inkSecondary)
+            }
+            Spacer()
+        }.padding(20).foregroundStyle(FlowTheme.ink).frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(white: 0.11)).preferredColorScheme(.dark)
+    }
+}

@@ -31,8 +31,11 @@ enum GizmoLegacyAdapter {
     static func builtIn(_ id: RingActionID, overrides: BuiltInOverridesStore, root: URL) -> GizmoPackageSnapshot {
         var config: [String: GizmoValueV2] = ["builtIn": .string(id.rawValue)]
         if let prompt = overrides.prompt(for: id) { config["prompt"] = .string(prompt) }
-        let inputs: [GizmoPortV2] = [.explain, .rewrite, .genZ, .reply, .saveNote].contains(id)
+        var inputs: [GizmoPortV2] = [.explain, .rewrite, .genZ, .reply, .saveNote].contains(id)
             ? [.init(name: "source", type: .text, acquisition: ["selection"])] : []
+        if id == .capture { inputs = [.init(name: "source", type: .image, acquisition: ["screenshot"])] }
+        if id == .summarize { inputs = [.init(name: "source", type: .text, required: false), .init(name: "sourceKind", type: .text, required: false, defaultValue: .string("page"))] }
+        if id == .saveNote { inputs.append(.init(name: "noteTag", type: .text, required: false)) }
         let definition = (try? GizmoValueV2(encoding: overrides.overrides[id] ?? BuiltInOverride())) ?? .null
         config["override"] = definition
         let revision = GizmoDisk.key(definition.platformText)

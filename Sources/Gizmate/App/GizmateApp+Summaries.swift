@@ -173,15 +173,7 @@ extension GizmateApp {
                 // instead of keeping it "ready" behind the Summary window.
                 self.translateButtonController?.close()
                 self.translateButtonController = nil
-                self.translate(
-                    transcript,
-                    near: screenPoint,
-                    mode: .summarizeChat,
-                    useCache: false,
-                    selectionRect: selectionRect,
-                    panelSide: panelSide,
-                    restoresReadyOnUserDismiss: false
-                )
+                self.runContextualSummary(transcript, kind: "chat")
             } catch {
                 self.presentChatSummaryError(error)
             }
@@ -216,15 +208,7 @@ extension GizmateApp {
 
                 self.translateButtonController?.close()
                 self.translateButtonController = nil
-                self.translate(
-                    page,
-                    near: screenPoint,
-                    mode: .summarizePage,
-                    useCache: false,
-                    selectionRect: selectionRect,
-                    panelSide: panelSide,
-                    restoresReadyOnUserDismiss: false
-                )
+                self.runContextualSummary(page, kind: "page")
             } catch {
                 self.presentChatSummaryError(error, title: "Couldn't summarize the page")
             }

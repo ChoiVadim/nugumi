@@ -16,17 +16,17 @@ extension GizmateApp {
     @MainActor
     func performBuiltIn(_ id: RingActionID) {
         switch id {
-        case .explain: startSelectionTranslateOrReply(forcing: .translate)
-        case .rewrite: startSelectedTextTranslationForReplacement()
-        case .genZ: startSelectedTextTranslationForReplacement(mode: .genZ)
-        case .reply: startSelectionTranslateOrReply(forcing: .smartReply)
-        case .ask: startAskGizmatePrompt()
-        case .capture: startScreenshotTranslation()
-        case .dictate: toggleDictation()
-        case .live: toggleLiveTranslation()
+        case .explain: runBuiltInGizmo(.explain)
+        case .rewrite: runBuiltInGizmo(.rewrite)
+        case .genZ: runBuiltInGizmo(.genZ)
+        case .reply: runBuiltInGizmo(.reply)
+        case .ask: runBuiltInGizmo(.ask)
+        case .capture: runBuiltInGizmo(.capture)
+        case .dictate: runBuiltInGizmo(.dictate)
+        case .live: runBuiltInGizmo(.live)
         // The empty string routes through the read-the-selection-now branch in
         // `saveSelectionToNote`, the same way the quick menu does.
-        case .saveNote: saveSelectionToNote("")
+        case .saveNote: runBuiltInGizmo(.saveNote)
         case .summarize: break
         }
     }

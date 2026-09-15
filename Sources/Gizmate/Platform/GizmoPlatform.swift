@@ -51,6 +51,11 @@ final class GizmoPlatform: ObservableObject {
     @Published private(set) var activeRunIDs: Set<String> = []
     @Published private(set) var logs: [String: String] = [:]
     var authorize: Permission = { _, _ in false }
+    /// The concrete bytes distinguish two previews with the same draft revision.
+    var authorizePackage: (@MainActor (GizmoPackageSnapshot, Set<String>) async throws -> Bool)?
+    /// Only direct UI callers consult saved grants when constructing a scope.
+    /// Restricted child scopes never widen themselves from this callback.
+    var approvedPackageCapabilities: @MainActor (GizmoPackageSnapshot) -> Set<String> = { _ in [] }
     var acquire: Acquisition = { throw GizmoPlatformError.missingInput($0.name) }
     var promptExecutor: Executor?
     var agentExecutor: Executor?
@@ -175,7 +180,7 @@ final class GizmoPlatform: ObservableObject {
                     } else if let value = port.defaultValue { values[port.name] = value }
                     else {
                         for provider in port.acquisition {
-                            try await permit(["input." + provider], manifest: snapshot.manifest, scope: &runScope)
+                            try await permit(["input." + provider], package: snapshot, scope: &runScope)
                             try Task.checkCancellation()
                             run.status = .awaitingInput
                             try runs.put(run)
@@ -215,7 +220,7 @@ final class GizmoPlatform: ObservableObject {
                 var required = Set(snapshot.manifest.capabilities + operation.capabilities)
                 if operation.execution.runtime == .python { required.insert("execution.trusted-local") }
                 if let capability = operation.execution.capability { required.insert(capability) }
-                try await permit(required, manifest: snapshot.manifest, scope: &runScope)
+                try await permit(required, package: snapshot, scope: &runScope)
                 try Task.checkCancellation()
                 run.status = .running
                 try runs.put(run)
@@ -278,12 +283,14 @@ final class GizmoPlatform: ObservableObject {
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
 
-    private func permit(_ requested: Set<String>, manifest: GizmoManifestV2, scope: inout GizmoRunScope) async throws {
+    private func permit(_ requested: Set<String>, package: GizmoPackageSnapshot, scope: inout GizmoRunScope) async throws {
         let missing = requested.subtracting(scope.capabilities)
         guard !missing.isEmpty else { return }
-        guard scope.mayRequestPermission, try await authorize(manifest, missing) else {
-            throw GizmoPlatformError.permissionRequired(missing.sorted().joined(separator: ", "))
-        }
+        guard scope.mayRequestPermission else { throw GizmoPlatformError.permissionRequired(missing.sorted().joined(separator: ", ")) }
+        let allowed: Bool
+        if let authorizePackage { allowed = try await authorizePackage(package, missing) }
+        else { allowed = try await authorize(package.manifest, missing) }
+        guard allowed else { throw GizmoPlatformError.permissionRequired(missing.sorted().joined(separator: ", ")) }
         scope.capabilities.formUnion(missing)
     }
 

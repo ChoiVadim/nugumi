@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import GizmateToolAgentCore
 
 /// One thing a dock can hold.
 ///
@@ -128,20 +129,25 @@ enum DockCatalog {
     /// happened. A run button on an edge is a second launcher, which is what
     /// this replaced.
     static func gizmos(host: any SettingsHost) -> [DockItem] {
-        host.tools.usableTools()
-            .filter { dockableGizmoOutputs.contains($0.output) }
+        let packages = host.gizmoPlatformService?.packages.packages ?? []
+        let installedIDs = Set(packages.map { GizmoPresentation.toolID($0.manifest.id) })
+        let legacy = host.tools.usableTools()
+            .filter { dockableGizmoOutputs.contains($0.output) && !installedIDs.contains($0.id) }
             .map { tool in
-                DockItem(
-                    id: ToolRef.generated(tool.id).storageID,
-                    title: tool.name,
-                    // User tools draw from SF Symbols, never the bundled
-                    // Phosphor set built-ins use — see `resolvedSymbolName`.
-                    icon: .symbol(tool.resolvedSymbolName)
-                ) { [weak host] in
+                DockItem(id: ToolRef.generated(tool.id).storageID, title: tool.name,
+                         icon: .symbol(tool.resolvedSymbolName)) { [weak host] in
                     guard let host else { return NSView() }
                     return hosted(AnyView(SurfaceHostView(tool: tool, host: host)))
                 }
             }
+        let native = packages.filter { $0.manifest.experience == .app }.map { package in
+            DockItem(id: ToolRef.generated(GizmoPresentation.toolID(package.manifest.id)).storageID,
+                     title: package.manifest.name, icon: .symbol(package.manifest.icon ?? "sparkles")) { [weak host] in
+                guard let platform = host?.gizmoPlatformService, let ui = host?.gizmoUIContext else { return NSView() }
+                return hosted(AnyView(GizmoSurfaceView(platform: platform, manifest: package.manifest, ui: ui)))
+            }
+        }
+        return legacy + native
     }
 
     static func all(host: any SettingsHost) -> [DockItem] {
@@ -164,6 +170,7 @@ enum DockCatalog {
         knownIDs(host: host)
             .union(dockableBuiltIns.map { ToolRef.builtIn($0).storageID })
             .union(host.tools.usableTools().map { ToolRef.generated($0.id).storageID })
+            .union((host.gizmoPlatformService?.packages.packages ?? []).map { ToolRef.generated(GizmoPresentation.toolID($0.manifest.id)).storageID })
     }
 
     // MARK: - Surfaces

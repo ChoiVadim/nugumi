@@ -29,27 +29,27 @@ extension GizmateApp {
         trackpadTapMonitors.removeAll()
 
         let bindings: [(GlobalShortcutAction, @MainActor () -> Void)] = [
-            (.screenshotArea, { [weak self] in self?.startScreenshotTranslation() }),
-            (.translateSelection, { [weak self] in self?.startSelectedTextTranslationForReplacement() }),
+            (.screenshotArea, { [weak self] in self?.performBuiltIn(.capture) }),
+            (.translateSelection, { [weak self] in self?.performBuiltIn(.rewrite) }),
             (.toggleInvisibility, { [weak self] in self?.toggleInvisibilityMode() }),
-            (.askGizmate, { [weak self] in self?.startAskGizmatePrompt() }),
+            (.askGizmate, { [weak self] in self?.performBuiltIn(.ask) }),
             (.toggleWritingLanguage, { [weak self] in self?.toggleWritingLanguageAction() }),
-            (.liveTranslation, { [weak self] in self?.toggleLiveTranslation() }),
+            (.liveTranslation, { [weak self] in self?.performBuiltIn(.live) }),
             (.quickMenu, { [weak self] in self?.toggleQuickMenuRing() }),
             // Each built-in owns a key of its own. These two replaced the single
             // mode-following `translateOrReply`, which could not honestly be
             // presented as belonging to either of them.
             (.explainSelection, { [weak self] in
-                self?.startSelectionTranslateOrReply(forcing: .translate)
+                self?.performBuiltIn(.explain)
             }),
             (.replyToSelection, { [weak self] in
-                self?.startSelectionTranslateOrReply(forcing: .smartReply)
+                self?.performBuiltIn(.reply)
             }),
             (.genZSelection, { [weak self] in self?.performBuiltIn(.genZ) }),
-            (.dictate, { [weak self] in self?.toggleDictation() }),
+            (.dictate, { [weak self] in self?.performBuiltIn(.dictate) }),
             // The empty string routes through the read-the-selection-now branch
             // in `saveSelectionToNote`, the same way the quick menu does.
-            (.saveNote, { [weak self] in self?.saveSelectionToNote("") })
+            (.saveNote, { [weak self] in self?.performBuiltIn(.saveNote) })
         ]
 
         for (action, handler) in bindings {
@@ -61,7 +61,7 @@ extension GizmateApp {
         // the action ids 1...7.
         let askGizmateAlias = GlobalHotKey(
             definition: GlobalHotKeyDefinition(id: 100, shortcut: GlobalShortcutAction.askGizmateAlias),
-            onPressed: { [weak self] in self?.startAskGizmatePrompt() }
+            onPressed: { [weak self] in self?.performBuiltIn(.ask) }
         )
         globalHotKeys.append(askGizmateAlias)
         askGizmateAlias.register()
@@ -72,8 +72,8 @@ extension GizmateApp {
         // handler captures the id and resolves at press time: a tool edited
         // since registration runs as it now is, and a deleted one does nothing
         // until the store change rebuilds us.
-        let bound = ToolShortcutStore.assignments(ids: toolsStore.tools.map(\.id))
-        let ordered = toolsStore.tools.sorted { $0.id.uuidString < $1.id.uuidString }
+        let bound = ToolShortcutStore.assignments(ids: runnableGizmoTools.map(\.id))
+        let ordered = runnableGizmoTools.sorted { $0.id.uuidString < $1.id.uuidString }
         for (index, tool) in ordered.enumerated() {
             guard let shortcut = bound[tool.id] else { continue }
             let id = tool.id
@@ -131,10 +131,13 @@ extension GizmateApp {
     /// the moment supplies, exactly as the quick menu's ring does.
     @MainActor
     func runToolFromShortcut(_ id: UUID) {
-        guard let tool = toolsStore.tools.first(where: { $0.id == id }) else { return }
+        guard let tool = runnableGizmoTools.first(where: { $0.id == id }) else { return }
         if tool.output == .surface {
             let storageID = ToolRef.generated(id).storageID
-            guard let edge = dockStore.edge(of: storageID) else { return }
+            guard let edge = dockStore.edge(of: storageID) else {
+                runRegisteredGizmo(tool, selection: "")
+                return
+            }
             _ = dockControllers.first { $0.edge == edge }?.reveal(itemID: storageID)
             return
         }
@@ -469,7 +472,7 @@ extension GizmateApp {
     /// listener stops while the panel is up.
     @MainActor
     func presentShortcutRecorder(forTool id: UUID) {
-        guard let tool = toolsStore.tools.first(where: { $0.id == id }) else { return }
+        guard let tool = runnableGizmoTools.first(where: { $0.id == id }) else { return }
         globalHotKeys.forEach { $0.unregister() }
         modifierDetectors.forEach { $0.isEnabled = false }
         mouseButtonMonitors.forEach { $0.stop() }
@@ -505,7 +508,7 @@ extension GizmateApp {
         for action in GlobalShortcutAction.allCases where action != excludingAction {
             if self.shortcut(for: action) == shortcut { return true }
         }
-        let bound = ToolShortcutStore.assignments(ids: toolsStore.tools.map(\.id))
+        let bound = ToolShortcutStore.assignments(ids: runnableGizmoTools.map(\.id))
         for (id, taken) in bound where id != excludingTool {
             if taken == shortcut { return true }
         }
