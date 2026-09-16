@@ -20,7 +20,7 @@ public enum GizmoExperienceV2: String, Codable, Equatable, Sendable, CaseIterabl
 }
 
 public enum GizmoRuntimeV2: String, Codable, Equatable, Sendable, CaseIterable {
-    case prompt, python, agent, native
+    case prompt, python, native
 }
 
 public enum GizmoDataTypeV2: String, Codable, Equatable, Sendable, CaseIterable {

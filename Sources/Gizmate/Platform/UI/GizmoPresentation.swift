@@ -22,21 +22,6 @@ enum GizmoPermissionPresentation {
     }
 }
 
-/// AgentCore host callbacks arrive through RPC in a new task. Keep only the
-/// weak-window owner for the lifetime of each saved-agent run, then rebind it.
-@MainActor
-final class GizmoAgentPermissionOwners {
-    private var owners: [String: GizmoOwningWindow] = [:]
-
-    func register(_ owner: GizmoOwningWindow?, for sessionID: String) { owners[sessionID] = owner }
-    func remove(_ sessionID: String) { owners[sessionID] = nil }
-
-    func withOwner<Result: Sendable>(for sessionID: String,
-        operation: @MainActor () async throws -> Result) async rethrows -> Result {
-        try await GizmoPermissionPresentation.$owner.withValue(owners[sessionID], operation: operation)
-    }
-}
-
 /// A projection for the existing Ring/shortcut controls, never another saved
 /// tool format. Its stable UUID lets existing placement stores remain intact.
 @MainActor

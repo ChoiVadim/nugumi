@@ -12,8 +12,6 @@ final class GizmoHostTools {
     let platform: GizmoPlatform
     let library: GizmoLibraryService
     private var grants: [String: Grants] = [:]
-    private var scopes: [String: GizmoRunScope] = [:]
-    private var scopeVersions: [String: UUID] = [:]
 
     init(platform: GizmoPlatform, library: GizmoLibraryService? = nil) {
         self.platform = platform
@@ -31,16 +29,6 @@ final class GizmoHostTools {
             value.artifacts.insert(reference.id)
         }
         try save(value, sessionID: sessionID)
-        scopes[sessionID]?.artifactIDs?.formUnion(references.map(\.id))
-    }
-
-    func setScope(_ scope: GizmoRunScope, for sessionID: String) throws {
-        scopes[sessionID] = scope
-        scopeVersions[sessionID] = UUID()
-    }
-
-    private func effectiveArtifacts(_ grant: Grants, sessionID: String) -> Set<String> {
-        scopes[sessionID]?.artifactIDs ?? grant.artifacts
     }
 
     func handle(_ method: String, params: GizmoValueV2, sessionID: String) async throws -> GizmoValueV2 {
@@ -78,7 +66,7 @@ final class GizmoHostTools {
         case "capabilities.list":
             return .object(["native": try .init(encoding: GizmoComponentCatalog.nativeCapabilities),
                             "acquisitions": try .init(encoding: GizmoComponentCatalog.acquisitions),
-                            "runtimes": .array(["prompt", "python", "agent"].map(GizmoValueV2.string)),
+                            "runtimes": .array(["prompt", "python"].map(GizmoValueV2.string)),
                             "guide": .string(GizmoComponentCatalog.authoringGuide)])
         case "gizmos.stage":
             guard let payload = params["manifest"] else { throw GizmoPlatformError.execution("Supply manifest and files.") }
@@ -107,7 +95,6 @@ final class GizmoHostTools {
                             "validation": .object(["schema": .bool(true), "components": .bool(true), "executed": .bool(false)]),
                             "next": .string("Preview with gizmos.run and draftID. Saving is available on the ready card.")])
         case "gizmos.activate":
-            try requireLibraryManagement(sessionID)
             let expected = params["expectedActiveRevision"]?.stringValue
             let result = try library.activate(.init(
                 draftID: try string("draftID", in: params),
@@ -116,7 +103,6 @@ final class GizmoHostTools {
             ))
             return try .init(encoding: result)
         case "gizmos.delete":
-            try requireLibraryManagement(sessionID)
             let result = try library.delete(.init(
                 gizmoID: try string("gizmoID", in: params),
                 expectedActiveRevision: try string("expectedActiveRevision", in: params),
@@ -124,7 +110,6 @@ final class GizmoHostTools {
             ))
             return try .init(encoding: result)
         case "gizmos.restore":
-            try requireLibraryManagement(sessionID)
             let result = try library.restore(.init(
                 gizmoID: try string("gizmoID", in: params),
                 revision: params["revision"]?.stringValue,
@@ -137,7 +122,6 @@ final class GizmoHostTools {
         case "workspace.inspect":
             return try .init(encoding: library.workspace.snapshot())
         case "workspace.apply":
-            try requireLibraryManagement(sessionID)
             guard let raw = params["operations"]?.arrayValue else {
                 throw GizmoPlatformError.execution("Supply operations.")
             }
@@ -153,10 +137,9 @@ final class GizmoHostTools {
             let draftID = params["draftID"]?.stringValue
             if let draftID, !grant.drafts.contains(draftID) { throw GizmoPlatformError.permissionRequired("this draft") }
             let inputs = try (params["inputs"] ?? .object([:])).decode([String: GizmoInputBindingV2].self)
-            var scope = scopes[sessionID] ?? GizmoRunScope()
+            var scope = GizmoRunScope()
             scope.sessionID = sessionID
-            scope.artifactIDs = effectiveArtifacts(grant, sessionID: sessionID)
-            let scopeVersion = scopeVersions[sessionID]
+            scope.artifactIDs = grant.artifacts
             let manifest: GizmoManifestV2
             if let draftID, let draft = platform.packages.drafts.first(where: { $0.id == draftID && $0.manifest.id == gizmoID }) {
                 manifest = draft.manifest
@@ -173,20 +156,15 @@ final class GizmoHostTools {
             grant = try permissions(sessionID)
             let created = Set(produced.map(\.id)).union(run.inputs.values.compactMap { $0.artifact?.id })
             grant.artifacts.formUnion(created)
-            // A completed call may extend the scope it started in, never a
-            // newer, narrower scope installed while it was suspended.
-            if scopeVersions[sessionID] == scopeVersion {
-                scopes[sessionID]?.artifactIDs?.formUnion(created)
-            }
             try save(grant, sessionID: sessionID)
             return .object(["run": try .init(encoding: run), "artifacts": try .init(encoding: produced)])
         case "artifacts.list":
-            return try .init(encoding: platform.artifacts.artifacts.filter { effectiveArtifacts(grant, sessionID: sessionID).contains($0.id) })
+            return try .init(encoding: platform.artifacts.artifacts.filter { grant.artifacts.contains($0.id) })
         case "artifacts.read":
             let reference: GizmoArtifactReferenceV2
             if let payload = params["reference"] { reference = try payload.decode(GizmoArtifactReferenceV2.self) }
             else { reference = .init(id: try string("id", in: params)) }
-            guard effectiveArtifacts(grant, sessionID: sessionID).contains(reference.id) else { throw GizmoPlatformError.permissionRequired("this saved result") }
+            guard grant.artifacts.contains(reference.id) else { throw GizmoPlatformError.permissionRequired("this saved result") }
             return .object(["artifact": try .init(encoding: platform.artifacts.artifact(reference)), "value": try platform.artifacts.value(reference)])
         case "state.read", "state.update":
             let gizmoID = try string("gizmoID", in: params)
@@ -214,18 +192,6 @@ final class GizmoHostTools {
               let integer = Int(exactly: number)
         else { throw GizmoPlatformError.execution("Supply integer \(name).") }
         return integer
-    }
-
-    /// Sessions that may install, delete, restore, and place gizmos: the Home
-    /// chat and the shared MCP session external agents use. Both are the user
-    /// speaking for themselves; a saved agent gizmo (`gizmo:<id>:<revision>:<run>`)
-    /// is code the user is running and may only stage and preview.
-    static let libraryManagementSessions: Set<String> = ["home", "mcp"]
-
-    private func requireLibraryManagement(_ sessionID: String) throws {
-        guard Self.libraryManagementSessions.contains(sessionID) else {
-            throw GizmoPlatformError.permissionRequired("the global gizmo library")
-        }
     }
 
     private func requiredLibraryItem(_ snapshot: GizmoLibrarySnapshot) throws -> GizmoLibraryItemSnapshot {

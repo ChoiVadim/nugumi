@@ -5,11 +5,11 @@ import GizmateToolAgentCore
 @testable import Gizmate
 
 final class GizmoExamplesTests: XCTestCase {
-    func testAllFivePackagesUseCommonContractAndRegisteredComponents() throws {
+    func testAllFourPackagesUseCommonContractAndRegisteredComponents() throws {
         let packages = try GizmoExamples.packages()
-        XCTAssertEqual(packages.count, 5)
-        XCTAssertEqual(Set(packages.map(\.manifest.id)).count, 5)
-        XCTAssertEqual(Set(packages.flatMap { $0.manifest.operations.map(\.execution.runtime) }), [.prompt, .python, .agent, .native])
+        XCTAssertEqual(packages.count, 4)
+        XCTAssertEqual(Set(packages.map(\.manifest.id)).count, 4)
+        XCTAssertEqual(Set(packages.flatMap { $0.manifest.operations.map(\.execution.runtime) }), [.prompt, .python, .native])
         for package in packages {
             try package.manifest.validate()
             try GizmoComponentCatalog.validate(package.manifest)
@@ -39,7 +39,7 @@ final class GizmoExamplesTests: XCTestCase {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = GizmoPackageStore(root: directory)
-        XCTAssertEqual(try GizmoExamples.seed(into: store).count, 5)
+        XCTAssertEqual(try GizmoExamples.seed(into: store).count, 4)
         var manifest = try store.package("bundled.explain-v2").manifest
         manifest.name = "My explanation"
         manifest.revision = "user-edit-2"
@@ -48,7 +48,7 @@ final class GizmoExamplesTests: XCTestCase {
         try store.delete("bundled.image-batch-v2")
         let restarted = GizmoPackageStore(root: directory)
         XCTAssertEqual(try GizmoExamples.seed(into: restarted), [])
-        XCTAssertEqual(restarted.packages.count, 4)
+        XCTAssertEqual(restarted.packages.count, 3)
         XCTAssertEqual(try restarted.package(manifest.id).manifest.name, "My explanation")
         XCTAssertThrowsError(try restarted.package("bundled.image-batch-v2"))
     }
@@ -138,56 +138,6 @@ final class GizmoExamplesTests: XCTestCase {
         XCTAssertEqual(persisted["items"]?.arrayValue?.count, 1)
         XCTAssertEqual(persisted["items"]?.arrayValue?.first?["id"], .string(articleID))
         XCTAssertEqual(persisted["items"]?.arrayValue?.first?["summary"], .string("Current summary fixture"))
-    }
-
-    @MainActor func testResearchFetchUsesRealFixtureHTTPAndReportsPartialFailure() async throws {
-        let directory = try temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let platform = try pythonPlatform(directory)
-        let portFile = directory.appendingPathComponent("server-port.txt")
-        let server = Process()
-        server.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/python3")
-        server.arguments = ["-u", "-c", """
-        from http.server import HTTPServer, BaseHTTPRequestHandler
-        from pathlib import Path
-        from socketserver import TCPServer
-        class Server(HTTPServer):
-            def server_bind(self):
-                TCPServer.server_bind(self)
-                self.server_name = 'localhost'
-                self.server_port = self.server_address[1]
-        class Handler(BaseHTTPRequestHandler):
-            def do_GET(self):
-                self.send_response(200)
-                self.send_header('Content-Type', 'text/html; charset=utf-8')
-                self.end_headers()
-                self.wfile.write(b'<html><head><title>Fixture source</title><script>secret junk</script></head><body><h1>Evidence</h1><p>The fixture contains a verified sentence.</p></body></html>')
-            def log_message(self, *args): pass
-        server = Server(('127.0.0.1', 0), Handler)
-        Path('server-port.txt').write_text(str(server.server_port))
-        server.serve_forever()
-        """]
-        server.currentDirectoryURL = directory
-        server.environment = ["PATH": "/opt/homebrew/bin:/usr/bin:/bin", "HOME": directory.path]
-        server.standardOutput = FileHandle.nullDevice
-        server.standardError = FileHandle.nullDevice
-        try server.run()
-        defer { if server.isRunning { server.terminate(); server.waitUntilExit() } }
-        for _ in 0..<100 where !FileManager.default.fileExists(atPath: portFile.path) { try await Task.sleep(nanoseconds: 20_000_000) }
-        let port = try String(contentsOf: portFile, encoding: .utf8)
-        let url = "http://127.0.0.1:" + port + "/source"
-        let run = try await platform.run(gizmoID: "bundled.research-assistant-v2", operationID: "fetch", inputs: [
-            "urls": .inline(.array([.string(url), .string("file:///etc/passwd")]))
-        ])
-        let content = try platform.artifacts.value(XCTUnwrap(run.outputs["content"])).decode([GizmoCollectionItemV2].self)
-        XCTAssertEqual(content.count, 1)
-        XCTAssertEqual(content[0].value["url"], .string(url))
-        XCTAssertEqual(content[0].value["title"], .string("Fixture source"))
-        let body = try XCTUnwrap(content[0].value["text"]?.stringValue)
-        XCTAssertTrue(body.contains("verified sentence"))
-        XCTAssertFalse(body.contains("secret junk"))
-        let sources = try platform.artifacts.value(XCTUnwrap(run.outputs["sources"])).decode(GizmoTableValueV2.self)
-        XCTAssertEqual(sources.rows.map { $0.values["status"] }, [.string("retrieved"), .string("error")])
     }
 
     private func temporaryDirectory() throws -> URL {

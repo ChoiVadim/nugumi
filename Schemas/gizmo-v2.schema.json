@@ -37,7 +37,6 @@
       "enum": [
         "prompt",
         "python",
-        "agent",
         "native"
       ]
     },

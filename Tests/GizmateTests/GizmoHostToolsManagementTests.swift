@@ -67,9 +67,7 @@ final class GizmoHostToolsManagementTests: XCTestCase {
         XCTAssertEqual(workspace.snapshot().edges.dismissalByGizmo["user.managed"], .pinned)
     }
 
-    /// External agents over MCP share one session and manage the library the
-    /// way Home does; the gate is a named set so a third such session is a
-    /// one-line, reviewed change rather than a string comparison nobody finds.
+    /// External agents over MCP share one session and manage the library.
     @MainActor
     func testMCPSessionManagesLibraryAndWorkspace() async throws {
         let directory = try root()
@@ -100,37 +98,6 @@ final class GizmoHostToolsManagementTests: XCTestCase {
 
         XCTAssertEqual(applied["revision"], .number(1))
         XCTAssertEqual(workspace.snapshot().edges.right, ["user.managed"])
-        XCTAssertEqual(GizmoHostTools.libraryManagementSessions, ["home", "mcp"])
-    }
-
-    @MainActor
-    func testSavedAgentCannotMutateLibraryOrWorkspace() async throws {
-        let directory = try root()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let platform = GizmoPlatform(root: directory)
-        let host = GizmoHostTools(platform: platform)
-
-        do {
-            _ = try await host.handle(
-                "workspace.apply",
-                params: .object(["expectedRevision": .number(0), "operations": .array([])]),
-                sessionID: "saved-agent"
-            )
-            XCTFail("saved agents must not manage the global workspace")
-        } catch GizmoPlatformError.permissionRequired {}
-
-        do {
-            _ = try await host.handle(
-                "gizmos.delete",
-                params: .object([
-                    "gizmoID": .string("user.managed"),
-                    "expectedActiveRevision": .string("1"),
-                    "expectedWorkspaceRevision": .number(0),
-                ]),
-                sessionID: "saved-agent"
-            )
-            XCTFail("saved agents must not manage the global library")
-        } catch GizmoPlatformError.permissionRequired {}
     }
 
     @MainActor

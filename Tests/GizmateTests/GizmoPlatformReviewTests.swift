@@ -75,47 +75,6 @@ final class GizmoPlatformReviewTests: XCTestCase {
         XCTAssertEqual(platform.runs.runs.first(where: { $0.requestID == "old" })?.status, .failed)
     }
 
-    @MainActor func testScopeNarrowingBlocksHistoricalArtifactsAndLateResults() async throws {
-        let directory = try root()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let platform = GizmoPlatform(root: directory)
-        try install(definition(), on: platform)
-        platform.promptExecutor = { .init(outputs: ["answer": try XCTUnwrap($0.inputs["source"])]) }
-        let a = try await platform.run(gizmoID: "user.review", inputs: ["source": .inline(.string("A"))])
-        let b = try await platform.run(gizmoID: "user.review", inputs: ["source": .inline(.string("B"))])
-        let refA = try XCTUnwrap(a.outputs["answer"])
-        let refB = try XCTUnwrap(b.outputs["answer"])
-        let host = GizmoHostTools(platform: platform)
-        try host.attach([refA, refB], to: "session")
-        try host.setScope(.init(artifactIDs: [refA.id]), for: "session")
-        let started = expectation(description: "scoped execution suspended")
-        var resume: CheckedContinuation<Void, Never>?
-        platform.promptExecutor = { context in
-            await withCheckedContinuation { continuation in resume = continuation; started.fulfill() }
-            return .init(outputs: ["answer": try XCTUnwrap(context.inputs["source"])])
-        }
-        let request: GizmoValueV2 = .object(["gizmoID": .string("user.review"), "inputs": try .init(encoding: ["source": GizmoInputBindingV2.artifact(refA)])])
-        let pending = Task { try await host.handle("gizmos.run", params: request, sessionID: "session") }
-        await fulfillment(of: [started], timeout: 2)
-        try host.setScope(.init(artifactIDs: [refB.id]), for: "session")
-        resume?.resume()
-        let result = try await pending.value
-        let lateRun = try XCTUnwrap(result["run"]).decode(GizmoRunV2.self)
-        let lateRef = try XCTUnwrap(lateRun.outputs["answer"])
-        let listed = try await host.handle("artifacts.list", params: .object([:]), sessionID: "session")
-        XCTAssertEqual(try listed.decode([GizmoArtifactV2].self).map(\.id), [refB.id])
-        for ref in [refA, lateRef] {
-            do { _ = try await host.handle("artifacts.read", params: .object(["id": .string(ref.id)]), sessionID: "session"); XCTFail("outside ceiling") } catch GizmoPlatformError.permissionRequired {} catch { XCTFail("\(error)") }
-        }
-        do { _ = try await host.handle("gizmos.run", params: request, sessionID: "session"); XCTFail("outside run ceiling") } catch GizmoPlatformError.permissionRequired {} catch { XCTFail("\(error)") }
-        try host.attach([refA], to: "session")
-        _ = try await host.handle("artifacts.read", params: .object(["id": .string(refA.id)]), sessionID: "session")
-        platform.promptExecutor = { .init(outputs: ["answer": try XCTUnwrap($0.inputs["source"])]) }
-        let created = try await host.handle("gizmos.run", params: request, sessionID: "session")
-        let createdRun = try XCTUnwrap(created["run"]).decode(GizmoRunV2.self)
-        _ = try await host.handle("artifacts.read", params: .object(["id": .string(try XCTUnwrap(createdRun.outputs["answer"]).id)]), sessionID: "session")
-    }
-
     @MainActor func testDefaultExplicitAndDraftAppInstancesUseSameResolver() async throws {
         let directory = try root()
         defer { try? FileManager.default.removeItem(at: directory) }

@@ -30,7 +30,7 @@ struct MCPToolDefinition: Equatable, Sendable {
 /// `specs` table so a model switching harnesses sees the same tools. Left out
 /// on purpose: `ask_user` (the harness asks its own way), the sidecar-private
 /// `workspace_*` file tools (a harness has real file tools and `gizmos_stage`
-/// takes file contents inline), and `agent_finish` (agent runtime only).
+/// takes file contents inline).
 /// `MCPToolCatalogTests` keeps this list in parity with the dispatch switch.
 enum MCPToolCatalog {
     static let tools: [MCPToolDefinition] = [

@@ -140,8 +140,8 @@ extension GizmoExecutionV2 {
         switch runtime {
         case .python:
             guard entry != nil, instruction == nil, capability == nil else { throw GizmoProtocolErrorV2("$.execution", "Python requires only an entry path") }
-        case .prompt, .agent:
-            guard (entry != nil) != (instruction != nil), capability == nil else { throw GizmoProtocolErrorV2("$.execution", "Prompt/agent requires exactly one entry or instruction") }
+        case .prompt:
+            guard (entry != nil) != (instruction != nil), capability == nil else { throw GizmoProtocolErrorV2("$.execution", "Prompt requires exactly one entry or instruction") }
         case .native:
             guard capability != nil, entry == nil, instruction == nil else { throw GizmoProtocolErrorV2("$.execution", "Native execution requires only a capability") }
         }

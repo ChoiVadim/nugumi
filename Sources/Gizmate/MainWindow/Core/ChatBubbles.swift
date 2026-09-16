@@ -112,32 +112,6 @@ struct ChatAnswerText: View {
     }
 }
 
-/// An answer, held clear of the right edge.
-///
-/// It used to carry Gizmate's mark down the left, on the argument that a mark is
-/// what makes a transcript read as two people. It is not: the question is a
-/// filled pill pushed to the right edge and the answer is bare text on the left,
-/// which separates them at a glance and keeps doing so with the mark gone. What
-/// the mark did instead was indent every answer by 29pt while Home's own turns
-/// stayed flush left, so one transcript had two left margins — and it repeated
-/// the same logo down the page for a conversation with one participant on each
-/// side. Decoration paying no rent.
-struct ChatAssistantTurn<Content: View>: View {
-    /// How much room is kept clear on the right. The builder's chat is a narrow
-    /// panel and wants a wide gutter so an answer never runs to its own edge;
-    /// a capped column has that already.
-    var trailingGutter: CGFloat = 60
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            content()
-            Spacer(minLength: trailingGutter)
-        }
-        .frame(maxWidth: .infinity)
-    }
-}
-
 /// One line that breathes while work is in flight.
 ///
 /// Scoped to the opacity with `value:` rather than driven by `withAnimation` at

@@ -40,7 +40,7 @@ final class GizmoProtocolTests: XCTestCase {
             manifest.operations[0].execution = .init(runtime: .python, entry: entry)
             XCTAssertThrowsError(try manifest.validate(), entry)
         }
-        for execution in [GizmoExecutionV2(runtime: .python), .init(runtime: .prompt), .init(runtime: .agent), .init(runtime: .native), .init(runtime: .prompt, instruction: "Explain", capability: "capture")] {
+        for execution in [GizmoExecutionV2(runtime: .python), .init(runtime: .prompt), .init(runtime: .native), .init(runtime: .prompt, instruction: "Explain", capability: "capture")] {
             var manifest = try fixture()
             manifest.operations[0].execution = execution
             XCTAssertThrowsError(try manifest.validate())

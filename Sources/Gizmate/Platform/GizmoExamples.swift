@@ -9,7 +9,7 @@ enum GizmoExamples {
         let files: [String: Data]
     }
 
-    static let resourceNames = ["explain", "image-batch", "research-assistant", "reading-inbox", "capture-extract"]
+    static let resourceNames = ["explain", "image-batch", "reading-inbox", "capture-extract"]
 
     static func packages() throws -> [Package] {
         try resourceNames.map { name in

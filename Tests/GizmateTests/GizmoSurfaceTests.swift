@@ -372,46 +372,6 @@ final class GizmoSurfaceTests: XCTestCase {
         XCTAssertEqual(fallbackCalls, 1)
     }
 
-    @MainActor func testAgentRPCReentryRestoresOnlyItsSessionOwnerAndCleansUp() async {
-        let owners = GizmoAgentPermissionOwners()
-        let first = GizmoOwningWindow()
-        let second = GizmoOwningWindow()
-        owners.register(first, for: "first")
-        owners.register(second, for: "second")
-        XCTAssertNil(GizmoPermissionPresentation.owner)
-        let firstCallback = Task { @MainActor in
-            await owners.withOwner(for: "first") {
-                XCTAssertTrue(GizmoPermissionPresentation.owner === first)
-                await Task.yield()
-                XCTAssertTrue(GizmoPermissionPresentation.owner === first)
-                owners.register(GizmoPermissionPresentation.owner, for: "nested-agent")
-            }
-        }
-        let secondCallback = Task { @MainActor in
-            await owners.withOwner(for: "second") {
-                await Task.yield()
-                XCTAssertTrue(GizmoPermissionPresentation.owner === second)
-            }
-        }
-        await firstCallback.value
-        await secondCallback.value
-        XCTAssertNil(GizmoPermissionPresentation.owner)
-        await owners.withOwner(for: "nested-agent") {
-            XCTAssertTrue(GizmoPermissionPresentation.owner === first)
-        }
-        owners.remove("first")
-        owners.remove("second")
-        owners.remove("nested-agent")
-        await GizmoPermissionPresentation.$owner.withValue(second) {
-            for sessionID in ["first", "second", "nested-agent", "unknown"] {
-                await owners.withOwner(for: sessionID) {
-                    XCTAssertNil(GizmoPermissionPresentation.owner, "A missing session must not inherit another caller's owner")
-                }
-            }
-        }
-        XCTAssertNil(GizmoPermissionPresentation.owner)
-    }
-
     func testCollectionIdentitySurvivesReorderingAndClickActionsRenderOnlyPerItem() throws {
         let first: GizmoValueV2 = .object(["id": .string("first"), "title": .string("One")])
         let second: GizmoValueV2 = .object(["id": .string("second"), "title": .string("Two")])

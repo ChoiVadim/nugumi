@@ -100,26 +100,17 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         }
     )
     lazy var gizmoHostTools = GizmoHostTools(platform: gizmoPlatform, library: gizmoLibrary)
-    lazy var agentCore = AgentCoreService(dataRoot: GizmatePaths.root.appendingPathComponent("AgentCore")) { [weak self] method, params, sessionID in
-        guard let self else { throw CancellationError() }
-        return try await self.gizmoAgentPermissionOwners.withOwner(for: sessionID) {
-            try await self.gizmoHostTools.handle(method, params: params, sessionID: sessionID)
-        }
-    }
     /// External agents (Claude Code, Codex, any MCP client) reach the same
     /// host tools as the Home chat, under the shared "mcp" session. Lifecycle
     /// and the settings-page accessors live in GizmateApp+MCP.swift.
     lazy var mcpServer = MCPServer(socketURL: GizmatePaths.mcpSocket) { [weak self] in
         MCPSession(serverInfo: .init(name: "gizmate", version: self?.appVersionString ?? "0.0")) { [weak self] method, params in
             guard let self else { throw CancellationError() }
-            return try await self.gizmoAgentPermissionOwners.withOwner(for: MCPSession.sessionID) {
-                try await self.gizmoHostTools.handle(method, params: params, sessionID: MCPSession.sessionID)
-            }
+            return try await self.gizmoHostTools.handle(method, params: params, sessionID: MCPSession.sessionID)
         }
     }
     lazy var creationUI = makeGizmoUIContext()
     let gizmoCaptureProvenance = GizmoCaptureProvenance()
-    let gizmoAgentPermissionOwners = GizmoAgentPermissionOwners()
     var gizmoPanels: [String: NSPanel] = [:]
     var gizmoReplacementTargets: [String: pid_t] = [:]
     var gizmoSubscriptions: Set<AnyCancellable> = []

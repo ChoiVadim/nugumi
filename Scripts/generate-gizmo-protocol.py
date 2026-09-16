@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate V2 Swift models and the marked TypeScript contract from one JSON schema.
+"""Generate the V2 Swift models and the embedded wire schema from one JSON schema.
 
 No third-party modules. Semantic validation lives outside the generated region.
 --check is read-only and exits nonzero if schema and checked-in models differ.
@@ -13,9 +13,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = ROOT / "Schemas/gizmo-v2.schema.json"
 SWIFT_PATH = ROOT / "Sources/GizmateToolAgentCore/GizmoProtocol/GizmoModelsV2.generated.swift"
 SCHEMA_SWIFT_PATH = ROOT / "Sources/GizmateToolAgentCore/GizmoProtocol/GizmoWireSchemaV2.generated.swift"
-TS_PATH = ROOT / "ToolAgent/src/gizmo-protocol.ts"
-START = "// BEGIN GENERATED GIZMO V2 CONTRACT — DO NOT EDIT"
-END = "// END GENERATED GIZMO V2 CONTRACT"
 
 
 def swift_type(prop):
@@ -27,19 +24,6 @@ def swift_type(prop):
     if kind == "object":
         return f'[String: {swift_type(prop["additionalProperties"])}]'
     return {"string": "String", "number": "Double", "integer": "Int", "boolean": "Bool"}[kind]
-
-
-def ts_type(prop):
-    if "const" in prop:
-        return json.dumps(prop["const"])
-    if "$ref" in prop:
-        return prop["$ref"].split("/")[-1]
-    kind = prop["type"]
-    if kind == "array":
-        return f'Array<{ts_type(prop["items"])}>'
-    if kind == "object":
-        return f'Record<string, {ts_type(prop["additionalProperties"])}>'
-    return {"string": "string", "number": "number", "integer": "number", "boolean": "boolean"}[kind]
 
 
 def swift_default(prop):
@@ -58,26 +42,19 @@ def generate(schema):
              "public enum GizmoProtocolLimitsV2 {"]
     swift += [f"    public static let {key} = {value}" for key, value in schema["x-limits"].items()]
     swift += ["}", ""]
-    ts = [START, "// Source: Schemas/gizmo-v2.schema.json; regenerate with python3 Scripts/generate-gizmo-protocol.py.",
-          "export type GizmoValueV2 = string | number | boolean | null | GizmoValueV2[] | { [key: string]: GizmoValueV2 };",
-          "export const gizmoProtocolLimitsV2 = " + json.dumps(schema["x-limits"], separators=(",", ":")) + " as const;"]
     for name, definition in schema["$defs"].items():
         if definition.get("x-json-value"):
             continue
         if "enum" in definition:
             swift += [f"public enum {name}: String, Codable, Equatable, Sendable, CaseIterable {{",
                       "    case " + ", ".join(definition["enum"]), "}", ""]
-            ts += [f'export type {name} = ' + " | ".join(json.dumps(v) for v in definition["enum"]) + ";"]
             continue
         props = definition["properties"]
         required = set(definition["required"])
         swift += [f"public struct {name}: Codable, Equatable, Sendable {{"]
-        ts += [f"export interface {name} {{"]
         for key, prop in props.items():
             optional = key not in required and "default" not in prop
             swift += [f'    public var {key}: {swift_type(prop)}' + ("?" if optional else "")]
-            ts += [f'  {key}' + ("?" if key not in required else "") + f': {ts_type(prop)};']
-        ts += ["}"]
         swift += ["", "    public init("]
         params = []
         for key, prop in props.items():
@@ -98,9 +75,7 @@ def generate(schema):
                 expression = f"container.contains(.{key}) ? {expression} : {fallback}"
             swift += [f"        self.{key} = {expression}"]
         swift += ["    }", "}", ""]
-    ts += ["// Embedded source drives strict wire-shape checking; cross references remain semantic checks below.",
-           "export const gizmoWireSchemaV2 = " + json.dumps(schema, ensure_ascii=False, separators=(",", ":")) + ";", END]
-    return "\n".join(swift), "\n".join(ts) + "\n"
+    return "\n".join(swift)
 
 
 def generate_schema_swift(schema):
@@ -133,13 +108,8 @@ def main():
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     schema = json.loads(SCHEMA_PATH.read_text())
-    swift, ts = generate(schema)
-    old_ts = TS_PATH.read_text() if TS_PATH.exists() else ""
-    if old_ts and (not old_ts.startswith(START) or old_ts.count(END) != 1):
-        raise SystemExit("TypeScript file has missing or ambiguous generated region markers")
-    manual_ts = old_ts.split(END, 1)[1].lstrip("\n") if old_ts else ""
-    outputs = {SWIFT_PATH: swift, SCHEMA_SWIFT_PATH: generate_schema_swift(schema),
-               TS_PATH: ts + ("\n" + manual_ts if manual_ts else "")}
+    swift = generate(schema)
+    outputs = {SWIFT_PATH: swift, SCHEMA_SWIFT_PATH: generate_schema_swift(schema)}
     stale = []
     for path, content in outputs.items():
         if path.exists() and path.read_text() == content:
@@ -151,7 +121,7 @@ def main():
     if args.check and stale:
         print("Generated files differ: " + ", ".join(stale), file=sys.stderr)
         return 1
-    print("V2 generated contract is current." if args.check else "Generated V2 Swift and TypeScript contracts.")
+    print("V2 generated contract is current." if args.check else "Generated the V2 Swift contract.")
     return 0
 
 

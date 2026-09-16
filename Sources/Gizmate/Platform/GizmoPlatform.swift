@@ -8,9 +8,12 @@ struct GizmoRunScope: Sendable {
     /// attached to their conversation or produced by their own calls.
     var artifactIDs: Set<String>? = nil
     var fileRoots: [URL] = []
+    /// Which invocation this run belongs to — the MCP session, a ring or
+    /// shortcut invocation, a surface panel. `delivery.replace` uses it to
+    /// find the application whose selection that invocation captured.
     var sessionID: String? = nil
-    var parentRunID: String? = nil
-    var ancestry: [String] = []
+    /// False for a run nobody is watching (a surface's lifecycle refresh): a
+    /// capability it lacks is a failure, never an alert.
     var mayRequestPermission = true
 }
 
@@ -58,7 +61,6 @@ final class GizmoPlatform: ObservableObject {
     var approvedPackageCapabilities: @MainActor (GizmoPackageSnapshot) -> Set<String> = { _ in [] }
     var acquire: Acquisition = { throw GizmoPlatformError.missingInput($0.name) }
     var promptExecutor: Executor?
-    var agentExecutor: Executor?
     var pythonExecutor: Executor?
     var nativeExecutors: [String: Executor] = [:]
     /// Read-only compatibility snapshots. Original ToolRef identities stay
@@ -103,7 +105,6 @@ final class GizmoPlatform: ObservableObject {
 
     func cancel(_ runID: String) {
         tasks[runID]?.cancel()
-        for run in runs.runs where run.parentRunID == runID { cancel(run.id) }
     }
 
     @discardableResult
@@ -119,16 +120,12 @@ final class GizmoPlatform: ObservableObject {
             snapshot = GizmoPackageSnapshot(manifest: draft.manifest, directory: draft.directory)
         } else { snapshot = try package(gizmoID, revision: revision) }
         guard let operation = snapshot.manifest.operations.first(where: { $0.id == operationID }) else { throw GizmoPlatformError.missingOperation(operationID) }
-        guard scope.ancestry.count < 8, !scope.ancestry.contains(gizmoID + ":" + operationID) else {
-            throw GizmoPlatformError.execution("This call would recursively run the same gizmo. Choose another operation.")
-        }
         guard Set(inputs.keys).isSubset(of: Set(operation.inputs.map(\.name))) else {
             throw GizmoPlatformError.incompatibleInput("unknown input")
         }
         let runID = UUID().uuidString
         var run = GizmoRunV2(id: runID, gizmoID: gizmoID, gizmoRevision: snapshot.manifest.revision,
-                             operationID: operationID, inputs: inputs, parentRunID: scope.parentRunID,
-                             sessionID: scope.sessionID, requestID: requestID,
+                             operationID: operationID, inputs: inputs, sessionID: scope.sessionID, requestID: requestID,
                              createdAt: ISO8601DateFormatter().string(from: Date()))
         try runs.put(run)
         // Register intent synchronously before acquisition, permission or task
@@ -224,8 +221,6 @@ final class GizmoPlatform: ObservableObject {
                 try Task.checkCancellation()
                 run.status = .running
                 try runs.put(run)
-                runScope.parentRunID = runID
-                runScope.ancestry.append(gizmoID + ":" + operationID)
                 runScope.fileRoots += [workspace, snapshot.directory]
                 let context = GizmoExecutionContext(package: snapshot, operation: operation, runID: runID,
                                                      inputs: values, workspace: workspace, scope: runScope, state: state)
@@ -236,7 +231,6 @@ final class GizmoPlatform: ObservableObject {
                     switch operation.execution.runtime {
                     case .prompt: executor = promptExecutor
                     case .python: executor = pythonExecutor
-                    case .agent: executor = agentExecutor
                     case .native: executor = nativeExecutors[operation.execution.capability ?? ""]
                     }
                 }
