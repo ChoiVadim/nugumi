@@ -479,7 +479,11 @@ stopped answering) or skipped. A case is skipped, and no harness runs, when
 every capability (or every acquisition, or every delivery) its shape names is
 unavailable on this copy, as `capabilities_list` reports; that grades the copy,
 not the model. A case whose `skip` names a reason is never run: the Wi-Fi name
-is out of the catalog on purpose, and no copy serves it. One
+is out of the catalog on purpose, and no copy serves it. A case built only on
+`window.place` or `system.appearance` is skipped while the screen is locked,
+read as the case comes up: both refuse then, so no preview can pass and nothing
+can be activated, and that grades the lock. `python3 -m unittest discover -s
+Scripts/stranger-eval` tests those skips with the lock stubbed. One
 line per case goes to stdout; the exit is 0 only when every case that ran is
 built. `.build/stranger-eval/report.json` holds each verdict with
 every difference, what the server held (`observed`), the harness's claim, every

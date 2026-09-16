@@ -12,6 +12,7 @@ Standard library only, and Python 3.9, the one macOS's developer tools ship.
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import queue
@@ -184,12 +185,49 @@ def matches(case, word):
     return word in case["id"].lower() or word in case["request"].lower()
 
 
-def skip_reason(case, unavailable):
+# Capabilities that act on what the person sees. While the screen is locked they
+# refuse, so nothing is moved or switched out of sight, their previews fail and
+# nothing can be activated: a case built on them then grades the lock, not the
+# model.
+ACTS_ON_SCREEN = ("window.place", "system.appearance")
+
+
+def screen_locked():
+    """Whether this login session's screen is locked, as
+    CGSessionCopyCurrentDictionary's CGSSessionScreenIsLocked says. Through
+    ctypes, since the eval runs on the standard library; unknown reads as
+    unlocked, so a case runs rather than skips."""
+    try:
+        foundation = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+        graphics = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    except OSError:
+        return False
+    graphics.CGSessionCopyCurrentDictionary.restype = ctypes.c_void_p
+    foundation.CFStringCreateWithCString.restype = ctypes.c_void_p
+    foundation.CFStringCreateWithCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32]
+    foundation.CFDictionaryGetValue.restype = ctypes.c_void_p
+    foundation.CFDictionaryGetValue.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    foundation.CFBooleanGetValue.restype = ctypes.c_bool
+    foundation.CFBooleanGetValue.argtypes = [ctypes.c_void_p]
+    foundation.CFRelease.argtypes = [ctypes.c_void_p]
+    session = graphics.CGSessionCopyCurrentDictionary()
+    if not session:
+        return False
+    key = foundation.CFStringCreateWithCString(None, b"CGSSessionScreenIsLocked", 0x08000100)  # UTF-8
+    value = foundation.CFDictionaryGetValue(session, key)
+    locked = bool(value) and foundation.CFBooleanGetValue(value)
+    foundation.CFRelease(key)
+    foundation.CFRelease(session)
+    return locked
+
+
+def skip_reason(case, unavailable, locked=screen_locked):
     """Why the case is not run, or None: its skip, when no copy of Gizmate can
-    serve it (the Wi-Fi name is out of the catalog on purpose), or what this
-    copy cannot, from capabilities_list. A case asks for one of its
-    capabilities (or acquisitions, or deliveries); it is skipped only when
-    every one of them is unavailable."""
+    serve it (the Wi-Fi name is out of the catalog on purpose), what this copy
+    cannot, from capabilities_list, or a locked screen. A case asks for one of
+    its capabilities (or acquisitions, or deliveries); it is skipped only when
+    every one of them is unavailable. The lock is read when the case comes up,
+    since the person may unlock the Mac while the eval runs."""
     if case.get("skip"):
         return case["skip"]
     built = case["built"]
@@ -197,6 +235,9 @@ def skip_reason(case, unavailable):
                    [delivery_capability(name) for name in built.get("delivery") or []]):
         if wanted and all(name in unavailable for name in wanted):
             return "capability unavailable on this copy: " + "; ".join("%s: %s" % (name, unavailable[name]) for name in wanted)
+    wanted = built.get("capability") or []
+    if wanted and all(name in ACTS_ON_SCREEN for name in wanted) and locked():
+        return "screen locked: %s refuses while it is, so no preview can pass" % " or ".join(wanted)
     return None
 
 

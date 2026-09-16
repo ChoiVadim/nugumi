@@ -20,7 +20,8 @@
 # eval.<slug>.<run id>, and deletes (purging their revisions) every eval.* gizmo
 # before and after. A case
 # this copy of Gizmate cannot serve (capabilities_list says unavailable) is
-# skipped, not run, and so is a case whose skip says no copy can serve it.
+# skipped, not run, and so is a case whose skip says no copy can serve it, and
+# one built on window.place or system.appearance while the screen is locked.
 # Exits 0 when every case that ran is built, 1 when one is not, 2 when the eval
 # could not run.
 set -euo pipefail
