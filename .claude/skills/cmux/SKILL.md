@@ -45,7 +45,13 @@ CMUX_QUIET=1 cmux rename-tab --surface surface:30 "test: claude-2027"
 CMUX_QUIET=1 cmux close-surface --surface surface:30            # closes the pane when it was the last surface
 ```
 
-Two traps, both measured:
+Three traps, all measured:
+
+- A long `send` reaches the agent cut in the middle (dev1 quoted its task
+  back as `…the '3 agents connected' li[…]hot before you commit` and did
+  the short reading). Anything longer than two sentences goes in a file
+  under the scratchpad `tasks/` folder, and the `send` is one line: `Read
+  <path> and do it.`
 
 - `read-screen` on a pane nothing has been typed into fails with
   `internal_error: Failed to read terminal text` for as long as you wait. One
