@@ -268,12 +268,24 @@ final class GizmoPlatform: ObservableObject {
                 let result = try await executor(context)
                 try Task.checkCancellation()
                 let declaredOutputs = operation.outputs.map(\.name)
-                if let undeclared = result.outputs.keys.sorted().first(where: { !declaredOutputs.contains($0) }) {
+                // A native capability's executor is host code and emits the
+                // capability's whole port set; the manifest chose a subset of
+                // it at stage time ("declare any subset of its outputs, none
+                // is fine"), so the selection is applied here rather than asked
+                // of every executor — an OCR gizmo declaring `text` alone
+                // failed every run before this (tester1 N1). A prompt or
+                // python tool's outputs are its own, and one it did not declare
+                // is its bug, named below.
+                var produced = result.outputs
+                if operation.execution.runtime == .native {
+                    produced = produced.filter { declaredOutputs.contains($0.key) }
+                }
+                if let undeclared = produced.keys.sorted().first(where: { !declaredOutputs.contains($0) }) {
                     throw GizmoPlatformError.execution("The tool returned an output \"\(undeclared)\" that operation \"\(operationID)\" does not declare; its outputs are \(declaredOutputs.joined(separator: ", ")).")
                 }
                 // Validate every output before publishing any complete result.
                 for port in operation.outputs {
-                    guard let value = result.outputs[port.name] else {
+                    guard let value = produced[port.name] else {
                         if port.required { throw GizmoPlatformError.execution("The tool did not produce \(port.name).") }
                         continue
                     }
@@ -285,7 +297,7 @@ final class GizmoPlatform: ObservableObject {
                     }
                 }
                 for port in operation.outputs {
-                    guard let value = result.outputs[port.name] else { continue }
+                    guard let value = produced[port.name] else { continue }
                     let artifact = try artifacts.publish(type: port.type, value: value, multiple: port.multiple, schema: port.schema,
                         producer: .init(runID: runID, gizmoID: gizmoID, gizmoRevision: snapshot.manifest.revision, outputName: port.name),
                         derivedFrom: references, fileRoots: runScope.fileRoots)
