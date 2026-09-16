@@ -41,6 +41,7 @@ extension GizmateSettingsBridge {
                     models.append(.object([
                         "id": .string(model.id), "name": .string(model.displayName), "provider": .string(group.title),
                         "ready": .bool(modelIsUsable(model)), "vision": .bool(model.supportsImages),
+                        "contextTokens": .number(Double(model.contextWindow)),
                         "scopes": .array(scopes.map { .string(Self.agentName(of: $0)) }),
                     ]))
                 }

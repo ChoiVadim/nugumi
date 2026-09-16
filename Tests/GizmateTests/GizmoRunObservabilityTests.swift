@@ -68,9 +68,9 @@ final class GizmoRunObservabilityTests: XCTestCase {
     func testAPromptRunsReplyNamesTheSlotAndModelItRanOn() async throws {
         platform.promptModel = { tier in
             switch tier {
-            case .fast: .init(id: "gemma4", name: "Gemma 4 (gemma4)", seesImages: true, thinking: .low)
+            case .fast: .init(id: "gemma4", name: "Gemma 4 (gemma4)", seesImages: true, thinking: .low, contextTokens: 32_768)
             case .standard: nil
-            case .deep: .init(id: "gpt-oss:20b", name: "gpt-oss:20b", seesImages: false, thinking: .high)
+            case .deep: .init(id: "gpt-oss:20b", name: "gpt-oss:20b", seesImages: false, thinking: .high, contextTokens: 32_768)
             }
         }
         platform.promptExecutor = { _ in .init(outputs: ["result": .string("ok")]) }
@@ -81,15 +81,16 @@ final class GizmoRunObservabilityTests: XCTestCase {
             ])
         }
         let deep = try await preview(prompt("stranger.deep", model: "deep"), inputs: [:])
-        XCTAssertEqual(deep["model"], .object(["slot": .string("deep"), "id": .string("gpt-oss:20b"), "thinking": .string("high")]))
+        XCTAssertEqual(deep["model"], .object(["slot": .string("deep"), "id": .string("gpt-oss:20b"), "thinking": .string("high"), "contextTokens": .number(32_768)]))
+        XCTAssertNil(deep["warnings"], "nothing was cut")
         let fast = try await preview(prompt("stranger.fast", model: nil), inputs: [:])
-        XCTAssertEqual(fast["model"], .object(["slot": .string("fast"), "id": .string("gemma4"), "thinking": .string("low")]), "fast when none is named")
+        XCTAssertEqual(fast["model"], .object(["slot": .string("fast"), "id": .string("gemma4"), "thinking": .string("low"), "contextTokens": .number(32_768)]), "fast when none is named")
         let unset = try await preview(prompt("stranger.unset", model: "standard"), inputs: [:])
         XCTAssertEqual(unset["model"], .object(["slot": .string("standard")]), "the slot alone where no model is configured")
         platform.pythonExecutor = { _ in .init(outputs: ["result": .string("hi")]) }
         let python = try await preview(script("stranger.py"), inputs: [:])
         XCTAssertNil(python["model"], "a script runs on no model")
-        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("gizmos_run's reply names what a prompt ran on, model {slot, id, thinking}"))
+        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("gizmos_run's reply names what a prompt ran on, model {slot, id, thinking, contextTokens}"))
     }
 
     /// tester1 round 17 N9: a system.open tool that declares no outputs, as

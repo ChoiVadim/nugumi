@@ -359,6 +359,9 @@ final class GizmoHostTools {
             // Which slot and model a prompt ran on, so an agent comparing
             // slots reads it here and not off Ollama (tester1 round 16 N11).
             if let model = platform.promptModels[run.id] { reply["model"] = model.value }
+            // An input cut to that model's context, never sent whole and
+            // never silently answered from a fragment (tester1 round 19 N1).
+            if let warnings = platform.warnings[run.id] { reply["warnings"] = .array(warnings.map(GizmoValueV2.string)) }
             // What a native action with no outputs did, as the Ring confirms
             // it: a preview answered artifacts: [] and nothing else (tester1
             // round 17 N9).

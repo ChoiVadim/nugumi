@@ -44,14 +44,17 @@ extension GizmateApp {
         platform.promptExecutor = { [weak self] context in
             guard let self else { throw CancellationError() }
             let scope = GizmoPromptModelTier.tier(of: context.operation).scope
-            return try await GizmoPromptExecutor.execute(context, backend: LLMBackendFactory.backend(for: self.modelID(for: scope)),
-                                                         thinking: self.thinkingLevel(for: scope))
+            let modelID = self.modelID(for: scope)
+            return try await GizmoPromptExecutor.execute(context, backend: LLMBackendFactory.backend(for: modelID),
+                                                         thinking: self.thinkingLevel(for: scope),
+                                                         contextTokens: LLMModel.option(id: modelID).contextWindow)
         }
         platform.promptModel = { [weak self] tier in
             guard let self else { return nil }
             let model = LLMModel.option(id: self.modelID(for: tier.scope))
             return GizmoPromptModel(id: model.id, name: model.displayName == model.id ? model.id : "\(model.displayName) (\(model.id))",
-                                    seesImages: model.supportsImages, thinking: self.thinkingLevel(for: tier.scope))
+                                    seesImages: model.supportsImages, thinking: self.thinkingLevel(for: tier.scope),
+                                    contextTokens: model.contextWindow)
         }
         platform.pythonRuntimeReady = { [weak self] in
             guard let self else { return false }

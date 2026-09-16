@@ -70,6 +70,19 @@ enum InvisibilityState {
 enum BackendKind: Equatable {
     case ollama(requiresAccount: Bool)
     case cloud(CloudProvider)
+
+    /// The context, in tokens, a request to a model of this backend can
+    /// fill when the catalog does not say. Ollama loads a model with its own
+    /// default context, 32K on a current install (`ollama ps` shows it),
+    /// whatever the model's trained maximum; every cloud model on offer
+    /// takes 128K or more. A prompt's input is cut to this before it is
+    /// sent (`GizmoPromptExecutor.fit`), so the number errs low.
+    var defaultContextTokens: Int {
+        switch self {
+        case .ollama: 32_768
+        case .cloud: 128_000
+        }
+    }
 }
 
 struct LLMModel: Equatable {
@@ -79,6 +92,9 @@ struct LLMModel: Equatable {
     let displayName: String
     let backend: BackendKind
     let supportsImages: Bool
+    /// The model's context window, in tokens, when the catalog knows it;
+    /// nil for the backend's default.
+    let contextTokens: Int?
 
     init(
         id: String,
@@ -86,7 +102,8 @@ struct LLMModel: Equatable {
         shortName: String,
         displayName: String,
         backend: BackendKind,
-        supportsImages: Bool
+        supportsImages: Bool,
+        contextTokens: Int? = nil
     ) {
         self.id = id
         self.apiModelID = apiModelID ?? id
@@ -94,7 +111,15 @@ struct LLMModel: Equatable {
         self.displayName = displayName
         self.backend = backend
         self.supportsImages = supportsImages
+        self.contextTokens = contextTokens
     }
+
+    /// The context a request to this model is budgeted on, in tokens: the
+    /// catalog's number or the backend's default. tester1 round 19 N1: a
+    /// 151,037-character page went whole to a 32K slot, and one slot failed
+    /// with the model's raw text while the other answered from the fragment
+    /// Ollama kept, the instruction gone.
+    var contextWindow: Int { contextTokens ?? backend.defaultContextTokens }
 
     var isCloud: Bool {
         if case .ollama(let requiresAccount) = backend { return requiresAccount }
@@ -135,9 +160,9 @@ struct LLMModel: Equatable {
         // Distinct ids (mirrors the codex/ prefix) so these never collide with
         // the .anthropic API-key Claude entries above — same model, different
         // backend. apiModelID keeps the real name sent to /v1/messages.
-        .init(id: "claude-code/claude-haiku-4-5-20251001", apiModelID: "claude-haiku-4-5-20251001", shortName: "Claude Haiku 4.5",  displayName: "Claude Haiku 4.5 (fast)", backend: .cloud(.anthropicClaudeCode), supportsImages: true),
-        .init(id: "claude-code/claude-sonnet-4-6",         apiModelID: "claude-sonnet-4-6",         shortName: "Claude Sonnet 4.6", displayName: "Claude Sonnet 4.6",       backend: .cloud(.anthropicClaudeCode), supportsImages: true),
-        .init(id: "claude-code/claude-opus-4-8",           apiModelID: "claude-opus-4-8",           shortName: "Claude Opus 4.8",   displayName: "Claude Opus 4.8 (top)",   backend: .cloud(.anthropicClaudeCode), supportsImages: true),
+        .init(id: "claude-code/claude-haiku-4-5-20251001", apiModelID: "claude-haiku-4-5-20251001", shortName: "Claude Haiku 4.5",  displayName: "Claude Haiku 4.5 (fast)", backend: .cloud(.anthropicClaudeCode), supportsImages: true, contextTokens: 200_000),
+        .init(id: "claude-code/claude-sonnet-4-6",         apiModelID: "claude-sonnet-4-6",         shortName: "Claude Sonnet 4.6", displayName: "Claude Sonnet 4.6",       backend: .cloud(.anthropicClaudeCode), supportsImages: true, contextTokens: 200_000),
+        .init(id: "claude-code/claude-opus-4-8",           apiModelID: "claude-opus-4-8",           shortName: "Claude Opus 4.8",   displayName: "Claude Opus 4.8 (top)",   backend: .cloud(.anthropicClaudeCode), supportsImages: true, contextTokens: 200_000),
     ]
 
     /// Curated Ollama defaults (gpt-oss cloud + local). Always shown, even

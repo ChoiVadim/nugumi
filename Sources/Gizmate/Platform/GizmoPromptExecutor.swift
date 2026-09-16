@@ -43,6 +43,8 @@ struct GizmoPromptModel: Equatable, Sendable {
     let name: String
     let seesImages: Bool
     let thinking: ThinkingLevel
+    /// The context its requests are budgeted on, in tokens (`LLMModel.contextWindow`).
+    var contextTokens: Int = GizmoPromptExecutor.defaultContextTokens
 }
 
 /// What a prompt run ran on, for its reply: the slot the operation named
@@ -54,20 +56,74 @@ struct GizmoPromptRunModel: Equatable, Sendable {
     let slot: GizmoPromptModelTier
     let model: GizmoPromptModel?
 
-    /// {slot, id, thinking}; the slot alone where no model is configured.
+    /// {slot, id, thinking, contextTokens}; the slot alone where no model is
+    /// configured. contextTokens is what an input was cut to fit, so an agent
+    /// can see why a page came back summarized from its start.
     var value: GizmoValueV2 {
         var record: [String: GizmoValueV2] = ["slot": .string(slot.rawValue)]
         if let model {
             record["id"] = .string(model.id)
             record["thinking"] = .string(model.thinking.rawValue)
+            record["contextTokens"] = .number(Double(model.contextTokens))
         }
         return .object(record)
     }
 }
 
+/// An input cut to the model's context: how much was sent of how much, for
+/// the prompt (where the cut is) and for the reply (that there was one).
+struct GizmoPromptTruncation: Equatable, Sendable {
+    let sent: Int
+    let total: Int
+    let contextTokens: Int
+
+    private static func count(_ n: Int) -> String { n.formatted(.number.locale(Locale(identifier: "en_US"))) }
+
+    /// The line the prompt ends with, so the model reads a text that stops
+    /// short, not one that ends there, and can say so.
+    var marker: String {
+        "[Gizmate cut the input here: the first \(Self.count(sent)) characters of \(Self.count(total)) were sent; the rest did not fit the model's context.]"
+    }
+
+    /// The reply's warning.
+    var warning: String {
+        "input truncated to \(Self.count(sent)) characters of \(Self.count(total)): the rest did not fit the model's context of \(Self.count(contextTokens)) tokens (\(GizmoPromptExecutor.charactersPerToken) characters a token, a quarter kept for the answer); the prompt ends with a line saying where the cut is."
+    }
+}
+
 @MainActor
 enum GizmoPromptExecutor {
+    /// The budget for a model whose context nobody stated: Ollama's default.
+    nonisolated static let defaultContextTokens = 32_768
+    /// Characters a token, for the budget: under the four of English prose,
+    /// since Korean and code run denser, and a cut too short costs a tail
+    /// while one too long costs the instruction (Ollama drops the start of
+    /// an over-long prompt, the system prompt first).
+    nonisolated static let charactersPerToken = 3
+    /// The share of the context kept for the answer and the model's own
+    /// scaffolding; the rest is for the prompt.
+    nonisolated static let answerShare = 0.25
+
+    /// The input, cut to what the model's context holds beside the system
+    /// prompt and room for its answer; whole when it fits. tester1 round 19
+    /// N1: a 151,037-character page sent whole to a 32K slot failed with
+    /// the model's raw tool-call text on one slot and, on the other, came
+    /// back as an essay with no heading and no link, the instruction gone
+    /// with the start of the prompt. A cut ends at a word or a line when one
+    /// is near, and the prompt says where the cut is.
+    nonisolated static func fit(_ input: String, systemPrompt: String, contextTokens: Int) -> (prompt: String, truncation: GizmoPromptTruncation?) {
+        let budget = Int(Double(contextTokens) * (1 - answerShare)) * charactersPerToken - systemPrompt.count
+        guard input.count > budget else { return (input, nil) }
+        var kept = String(input.prefix(max(budget - 200, 0)))
+        if let boundary = kept.lastIndex(where: \.isWhitespace), kept.distance(from: boundary, to: kept.endIndex) < 400 {
+            kept = String(kept[..<boundary])
+        }
+        let truncation = GizmoPromptTruncation(sent: kept.count, total: input.count, contextTokens: contextTokens)
+        return (kept + "\n\n" + truncation.marker, truncation)
+    }
+
     static func execute(_ context: GizmoExecutionContext, backend: any LLMBackend, thinking: ThinkingLevel,
+                        contextTokens: Int = defaultContextTokens,
                         now: Date = Date(), timeZone: TimeZone = .autoupdatingCurrent,
                         onPartial: @escaping (String) -> Void = { _ in }) async throws -> GizmoExecutionResult {
         let execution = context.operation.execution
@@ -84,7 +140,7 @@ enum GizmoPromptExecutor {
         // came back as one ({"source": "…"}) four times out of four (tester1
         // N3). Structured outputs keep the JSON presentation, since the model
         // answers in JSON there anyway.
-        let userPrompt = plainText ? Self.plainPrompt(context.inputs, ports: context.operation.inputs)
+        let wholePrompt = plainText ? Self.plainPrompt(context.inputs, ports: context.operation.inputs)
             : try GizmoValueV2(encoding: context.inputs).platformText
         // A model knows the date only when its chat template says so, and
         // none says the weekday: "next Friday" landed on a Wednesday, and
@@ -92,6 +148,12 @@ enum GizmoPromptExecutor {
         // Told the weekday, a 20B model still counted to "on Monday" wrong
         // nine times in thirteen (round 13 N1), so the days are listed.
         let systemPrompt = dateTable(now, in: timeZone) + "\n\n" + instruction + "\n\n" + contract
+        // Never sent whole past the context: cut to fit, with the cut named
+        // in the prompt and in the reply (tester1 round 19 N1).
+        let (userPrompt, truncation) = Self.fit(wholePrompt, systemPrompt: systemPrompt, contextTokens: contextTokens)
+        func made(_ outputs: [String: GizmoValueV2]) -> GizmoExecutionResult {
+            .init(outputs: outputs, warnings: truncation.map { [$0.warning] } ?? [])
+        }
         let response = try await backend.complete(systemPrompt: systemPrompt,
             userPrompt: userPrompt, images: images, thinkingLevel: thinking, onPartial: onPartial)
         try Task.checkCancellation()
@@ -102,21 +164,21 @@ enum GizmoPromptExecutor {
             if json.hasPrefix("{"), let data = json.data(using: .utf8),
                let object = try? JSONDecoder().decode([String: GizmoValueV2].self, from: data),
                object.count == 1, let text = object.values.first?.stringValue {
-                return .init(outputs: [outputs[0].name: .string(text)])
+                return made([outputs[0].name: .string(text)])
             }
-            return .init(outputs: [outputs[0].name: .string(response)])
+            return made([outputs[0].name: .string(response)])
         }
         // An answer that is not the declared object is asked for once more,
         // with what was wrong with it: a single record output came back as
         // the contract's own port declarations most runs (tester1 round 10 N1).
         let first: String
-        do { return .init(outputs: try Self.outputs(in: response, declared: outputs)) }
+        do { return made(try Self.outputs(in: response, declared: outputs)) }
         catch let error as Rejection { first = error.reason }
         let retry = userPrompt + "\n\nYour previous answer was rejected: \(first). Answer again with only the JSON object."
         let second = try await backend.complete(systemPrompt: systemPrompt,
             userPrompt: retry, images: images, thinkingLevel: thinking, onPartial: onPartial)
         try Task.checkCancellation()
-        do { return .init(outputs: try Self.outputs(in: second, declared: outputs)) }
+        do { return made(try Self.outputs(in: second, declared: outputs)) }
         catch let error as Rejection {
             // Which outputs were asked for and what came back, not "the data
             // couldn't be read" (tester1 round 8 N5).

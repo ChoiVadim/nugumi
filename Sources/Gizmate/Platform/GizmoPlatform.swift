@@ -63,6 +63,9 @@ struct GizmoExecutionResult: Sendable {
     /// Why a delivery action delivered nothing (no installed voice speaks
     /// the text's language), for the run's reply; nil when it delivered.
     var undelivered: String? = nil
+    /// What the run did that its outputs do not show: an input cut to the
+    /// model's context. The reply carries them as warnings.
+    var warnings: [String] = []
 }
 
 /// One delivery a run made, or skipped and why. Without it a preview said
@@ -109,6 +112,9 @@ final class GizmoPlatform: ObservableObject {
     /// The slot and model each prompt run ran on, by run id, read when the
     /// run started so a slot changed since still answers truthfully.
     private(set) var promptModels: [String: GizmoPromptRunModel] = [:]
+    /// What each run did that its outputs do not show, by run id: a prompt's
+    /// input cut to its model's context (tester1 round 19 N1).
+    private(set) var warnings: [String: [String]] = [:]
     /// What a run that declares no outputs did, by run id: the line the
     /// Ring confirms with, as text, beside what the action recorded (the
     /// url or path and app system.open opened, the app and region
@@ -569,6 +575,7 @@ final class GizmoPlatform: ObservableObject {
                     try runs.put(run)
                 }
                 logs[runID] = String(result.logs.suffix(32_768))
+                if !result.warnings.isEmpty { warnings[runID] = result.warnings }
                 if operation.outputs.isEmpty, operation.execution.capability != GizmoComponentCatalog.legacyCapability {
                     var confirmation = result.receipt
                     confirmation["text"] = .string(Self.actionConfirmationLine(name: snapshot.manifest.name,

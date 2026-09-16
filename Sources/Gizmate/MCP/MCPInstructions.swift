@@ -47,8 +47,9 @@ enum MCPInstructions {
     new revision and values. "Use that model", "switch the style", "add this about me" and \
     "add a snippet" are settings_apply calls. Secrets are write-only: setCredential stores \
     an API key; inspect only says set or not set. The long option lists come once, in \
-    options: options.models gives each model's id, name, provider, ready, vision and the \
-    scopes it can fill, and options.languages the language ids. A model cell takes a model \
+    options: options.models gives each model's id, name, provider, ready, vision, contextTokens \
+    (the context a prompt's input is cut to fit, in tokens) and the scopes it can fill, and \
+    options.languages the language ids. A model cell takes a model \
     whose scopes include the cell's scope; a language cell takes a language id. The Models \
     page has three slots: fastModel runs every prompt gizmo that names no other slot and \
     the shipped text actions (translate, rewrite, replies, summaries); standardModel runs \

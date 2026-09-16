@@ -62,6 +62,7 @@ final class AgentSettingsAccessTests: XCTestCase {
         XCTAssertNotNil(model["id"]?.stringValue); XCTAssertNotNil(model["name"]?.stringValue)
         XCTAssertNotNil(model["provider"]?.stringValue); XCTAssertNotNil(model["ready"]?.boolValue)
         XCTAssertNotNil(model["vision"]?.boolValue); XCTAssertNotNil(model["scopes"]?.arrayValue)
+        XCTAssertNotNil(model["contextTokens"]?.numberValue, "what a prompt's input is cut to fit, to design around")
         XCTAssertEqual(pages["providers"]?["openAI"]?["value"], .string("not set"))
         XCTAssertEqual(pages["providers"]?["openAI"]?["auth"], .string("apiKey"))
         XCTAssertEqual(pages["providers"]?["openAICodex"]?["auth"], .string("oauth"))
