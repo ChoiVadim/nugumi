@@ -49,8 +49,30 @@ enum TextNormalizer {
         return cleanedStructuredSource(cleaned)
     }
 
+    /// Fenced code (``` … ```) is the model's own whitespace: an answer that
+    /// echoes code lost every line's indentation here (tester1 round 12 N2),
+    /// so a fenced block passes through untouched and only the prose around
+    /// it is cleaned. An unterminated fence runs to the end.
     static func cleanedTranslation(_ text: String) -> String {
-        var cleaned = normalizedBaseText(text)
+        var segments: [(code: Bool, lines: [String])] = [(false, [])]
+        for line in normalizedBaseText(text).components(separatedBy: "\n") {
+            let fence = line.trimmingCharacters(in: .whitespaces).hasPrefix("```")
+            if fence, !segments[segments.count - 1].code {
+                segments.append((true, [line]))
+            } else if fence {
+                segments[segments.count - 1].lines.append(line)
+                segments.append((false, []))
+            } else {
+                segments[segments.count - 1].lines.append(line)
+            }
+        }
+        return segments.map { $0.code ? $0.lines.joined(separator: "\n") : cleanedProse($0.lines.joined(separator: "\n")) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+    }
+
+    private static func cleanedProse(_ text: String) -> String {
+        var cleaned = text
 
         // Rule #1: the em dash (—) is banned everywhere, unconditionally — every
         // style, every mode, every backend, gen-z on or off. This is the single

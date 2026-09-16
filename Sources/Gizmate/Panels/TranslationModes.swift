@@ -170,6 +170,8 @@ enum TranslationMode: Equatable {
 
         Keep every fact, name, date, number, quotation, URL, proper noun, and the original paragraph/bullet/list structure exactly. Do not summarize, do not drop content, do not add new claims, opinions, or facts — examples and analogies must only illustrate what is already there, never extend it. If your output differs from a literal translation only by swapping a few synonyms (e.g. "specialized" → "special", "utilize" → "use") or replacing punctuation, you have not simplified — go further: add an illustrative example, restructure the sentence, or name the topic in plainer terms.
 
+        Code stays code: when the source is or contains code, quote it exactly as written, every line with its indentation, inside a fenced code block (three backticks on their own lines), and explain it in prose outside the fence. Never translate, simplify, or reflow the code itself.
+
         Return only the {language} output. No preamble, no commentary, no quotes around the output. Never write a wrapper like "Here is the translation:" — output the text directly.
         """
 

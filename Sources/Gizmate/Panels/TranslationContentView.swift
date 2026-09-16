@@ -451,6 +451,22 @@ final class TranslationContentView: NSView, NSTextFieldDelegate {
                 continue
             }
 
+            // Fenced code: every line as written, monospaced, until the closing
+            // fence or the end. An Explain of code showed the fences as text
+            // and the code without its indentation (tester1 round 12 N2).
+            if trimmed.hasPrefix("```") {
+                var code: [String] = []
+                i += 1
+                while i < lines.count, !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                    code.append(lines[i])
+                    i += 1
+                }
+                i += 1 // the closing fence, or one past the end
+                out.append(renderCodeBlock(code.joined(separator: "\n"), font: font, color: color))
+                lastWasTable = false
+                continue
+            }
+
             // Table: a row with pipes immediately followed by a `|---|---|` rule.
             if trimmed.contains("|"), i + 1 < lines.count, isTableSeparatorRow(lines[i + 1]) {
                 var rows = [raw]
@@ -577,6 +593,16 @@ final class TranslationContentView: NSView, NSTextFieldDelegate {
     private static func renderParagraph(_ text: String, font: NSFont, color: NSColor) -> NSAttributedString {
         let s = inlineAttributed(text, font: font, color: color)
         s.addAttribute(.paragraphStyle, value: blockParagraphStyle(font: font, spacingFactor: resultParagraphGapFactor), range: NSRange(location: 0, length: s.length))
+        s.append(NSAttributedString(string: "\n"))
+        return s
+    }
+
+    /// No inline markdown, no reflow: a code block's spaces are its meaning.
+    private static func renderCodeBlock(_ code: String, font: NSFont, color: NSColor) -> NSAttributedString {
+        let codeFont = NSFont.monospacedSystemFont(ofSize: font.pointSize * 0.94, weight: .regular)
+        let style = blockParagraphStyle(font: font, spacingFactor: resultParagraphGapFactor)
+        style.lineBreakMode = .byCharWrapping
+        let s = NSMutableAttributedString(string: code, attributes: [.font: codeFont, .foregroundColor: color, .paragraphStyle: style])
         s.append(NSAttributedString(string: "\n"))
         return s
     }
