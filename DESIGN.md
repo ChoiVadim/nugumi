@@ -1448,12 +1448,22 @@ switch does not reach.
 ## 20. Home is a hero, not a page
 
 Home is the one screen that is not a list of something. Four things sit on
-one centre axis, top to bottom: the hook ("Your agent builds it. Gizmate
-keeps it.", serif display, larger than any page title), the sub-hook close
-under it in the secondary ink saying what the person gets, then after a
-larger gap the card block: a small caption ("Give this to your agent"), the
-command box with its Copy, and one status line. The stack is centred in the
-card and capped at 560 pt.
+one centre axis, top to bottom: the hook ("Your agent builds it." over
+"Gizmate keeps it.", serif display, larger than any page title), the
+sub-hook close under it in the secondary ink saying what the person gets
+("A ring under your cursor and your screen edges, filled by your agent."),
+then after a larger gap the card block: a small caption ("Give this to your
+agent"), the command box with its Copy, and one status line. The stack is
+centred in the card and capped at 560 pt.
+
+The hook is two lines by decision, one sentence each, not two lines by
+width: left to the layout, the break fell after "Gizmate" at the default
+window and the headline read as one that did not fit. The sub-hook is one
+line always; a narrow window shrinks it to 85% before it would wrap, because
+two words orphaned under the hook cost more than a slightly smaller line.
+Shorter and deliberate beat smaller: the copy was cut ("filled by Claude
+Code, Codex or any MCP agent" became "filled by your agent") before either
+size was touched.
 
 It is a hero and not a page because there is nothing to scroll and nothing
 to read first: the whole job of the screen is to be pasted from once. A page

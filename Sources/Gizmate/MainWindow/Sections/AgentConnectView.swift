@@ -10,15 +10,21 @@ struct AgentConnectView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("Your agent builds it. Gizmate keeps it.")
+            // Two lines by decision, one sentence each. Left to the width, the
+            // break landed mid-sentence ("…Gizmate / keeps it.") at the default
+            // window, which reads as a headline that did not fit (DESIGN.md §20).
+            Text("Your agent builds it.\nGizmate keeps it.")
                 .font(FlowTheme.serif(38))
                 .foregroundStyle(FlowTheme.ink)
                 .multilineTextAlignment(.center)
-            Text("A ring under your cursor and your screen edges, filled by Claude Code, Codex or any MCP agent.")
+            // One line, always: a narrow window shrinks it a little rather
+            // than wrapping two words onto a second line under the hook.
+            Text("A ring under your cursor and your screen edges, filled by your agent.")
                 .font(.system(size: 15))
                 .foregroundStyle(FlowTheme.inkSecondary)
                 .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
                 .padding(.top, 10)
             VStack(spacing: 14) {
                 Text("Give this to your agent")
