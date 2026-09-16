@@ -12,15 +12,19 @@ Prefix every call with `CMUX_QUIET=1` or old command names print a notice.
 
 ## Layout rule
 
-The main pane, the one this session runs in, stays leftmost and untouched.
-Everything you open goes to its right, and you close what you opened.
+The user keeps a default layout: the main pane (this session) leftmost, then
+their own agent panes, then a few spare shell panes. It is theirs; never
+`close-surface` any pane you did not open, and do not reorder or move them.
 
-- `cmux identify --json` → `.caller.surface_ref` is you. Never `close-surface`,
-  `split-off` or `move-surface` that one.
-- New panes: `--direction right --focus false`. Never `up`/`down`: that splits a
-  column, and the user reads panes as columns.
-- The user often has a second Claude of their own in a pane to the right. Do not
-  type into a surface you did not create. `cmux tree` shows titles, so check.
+- `cmux identify --json` → `.caller.surface_ref` is you. Never close, split
+  off or move that one.
+- A pane is **free** when the last non-blank line of its `read-screen` ends
+  with `%`: an idle zsh prompt. A running agent's screen ends with its own
+  status line, so it never matches. Use a free pane before adding one.
+- Only when no pane is free: `new-pane --direction right --focus false`, and
+  close that one when done. Never `up`/`down`: that splits a column.
+- Done means the agent got `/exit` and the pane is back at its `%` prompt, so
+  the next task finds it free again.
 
 ## Commands (verified on cmux 0.64.22, 2026-09-16)
 
@@ -84,28 +88,35 @@ in a pane sees it. Preconditions, both cheap to check:
 ## The loop
 
 ```sh
-S=$(CMUX_QUIET=1 cmux new-pane --direction right --focus false | awk '{print $2}')
-sleep 2; CMUX_QUIET=1 cmux send-key --surface "$S" enter                       # wake read-screen
-until CMUX_QUIET=1 cmux read-screen --surface "$S" --lines 3 2>/dev/null | grep -q '%'; do sleep 1; done
+ME=$(CMUX_QUIET=1 cmux identify --json | grep -o '"surface_ref" : "[^"]*"' | head -1 | grep -o 'surface:[0-9]*')
+S=""; for p in $(CMUX_QUIET=1 cmux list-panes | grep -o 'pane:[0-9]*'); do          # first free pane
+  c=$(CMUX_QUIET=1 cmux list-pane-surfaces --pane "$p" | grep -o 'surface:[0-9]*' | head -1)
+  [ -n "$c" ] && [ "$c" != "$ME" ] || continue
+  CMUX_QUIET=1 cmux read-screen --surface "$c" --lines 3 2>/dev/null | grep -v '^\s*$' | tail -1 | grep -q '% *$' && { S=$c; break; }
+done
+[ -n "$S" ] && MINE=0 || { S=$(CMUX_QUIET=1 cmux new-pane --direction right --focus false | awk '{print $2}'); MINE=1
+  sleep 2; CMUX_QUIET=1 cmux send-key --surface "$S" enter                   # wake read-screen
+  until CMUX_QUIET=1 cmux read-screen --surface "$S" --lines 3 2>/dev/null | grep -q '%'; do sleep 1; done; }
 CMUX_QUIET=1 cmux send --surface "$S" "claude-2027 $MCP"; sleep 1; CMUX_QUIET=1 cmux send-key --surface "$S" enter
 until CMUX_QUIET=1 cmux read-screen --surface "$S" --lines 12 2>/dev/null | grep -q '❯'; do sleep 1; done
 CMUX_QUIET=1 cmux send --surface "$S" "<request>"; sleep 1; CMUX_QUIET=1 cmux send-key --surface "$S" enter
 sleep 30; CMUX_QUIET=1 cmux read-screen --surface "$S" --scrollback --lines 200 | grep -v '^\s*$' | tail -40
 CMUX_QUIET=1 cmux send --surface "$S" "/exit"; sleep 1; CMUX_QUIET=1 cmux send-key --surface "$S" enter
-sleep 3; CMUX_QUIET=1 cmux close-surface --surface "$S"
+[ "$MINE" = 1 ] && { sleep 3; CMUX_QUIET=1 cmux close-surface --surface "$S"; }
 ```
 
 1. `swift build`, then restart the app per CLAUDE.md ("Restart the app after
    changes"). Restart the app **before** opening the agent pane: killing Gizmate
    kills the socket and an already-open agent loses the server.
-2. Open the pane and launch the agent (first five lines above).
+2. Take the first free pane, or open one if none is free, and launch the agent.
 3. If a question is on screen (trust this folder, approve a tool), answer it
    with `send` / `send-key`. Claude's own `/mcp` screen needs `escape` before
    anything else is typed.
 4. Send the request, wait, read the scrollback. Read what the agent actually
    called and what came back, not just the last line.
-5. `/exit`, `close-surface`. `cmux tree` should look like it did before.
+5. `/exit`. Close the pane only if you opened it. `cmux tree` should look
+   like it did before.
 6. Fix what you found, go to 1.
 
-Never leave a test pane open when the task ends, and never open a second one
-for the same request while the first is still answering.
+Never leave an agent running in a pane when the task ends, and never start a
+second one for the same request while the first is still answering.

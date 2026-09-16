@@ -427,7 +427,7 @@ to the right of this one, start `claude-2025` / `claude-2026` / `claude-2027`
 with the `gizmo` shim attached, type a request, read the screen, close the
 pane. Rebuild, restart the app, repeat. Invoke the skill before touching cmux
 instead of reading `cmux --help`: the layout rule (this pane stays leftmost,
-test panes go right and get closed), the alias trap (they exist only in the
+the user's spare panes are reused and never closed), the alias trap (they exist only in the
 pane's zsh) and the `--mcp-config` quoting are all in it.
 
 ## Commit when a task is done
