@@ -2,7 +2,8 @@ import Foundation
 import GizmateToolAgentCore
 
 /// A python gizmo's script may not work the Mac around the closed catalog:
-/// AppleScript, Scripting Bridge, a private framework or Accessibility calls.
+/// AppleScript, Scripting Bridge, a private framework, Accessibility calls
+/// or posted key and mouse events.
 /// The guide said never to each, and staging took all four of tester1's
 /// packages that did anyway (round 13 N3). An agent that already knows the
 /// old trick has no reason to read a rule against it, and the trick passes
@@ -26,6 +27,9 @@ enum GizmoScriptScan {
         .init(does: "drives an application through Scripting Bridge", markers: ["SBApplication", "ScriptingBridge"]),
         .init(does: "loads a private framework", markers: ["PrivateFrameworks"]),
         .init(does: "calls Accessibility", markers: ["AXUIElement"]),
+        // tester1 round 14 R2: CGEventPost typed into the front app, which on
+        // a locked screen is loginwindow; pyautogui and pynput wrap it.
+        .init(does: "posts keyboard or mouse events", markers: ["CGEventPost", "CGEventCreateKeyboardEvent", "CGEventCreateMouseEvent", "pyautogui", "pynput"]),
     ]
 
     /// What such a script is for, read from its code, and what does that in
@@ -60,7 +64,8 @@ enum GizmoScriptScan {
               says: "asking the person for text is the acquisition ask on a text input; a run never waits on a dialog", entries: ["ask"]),
         .init(markers: ["front window", "frontmost", "AXFocusedWindow", "AXFocusedApplication", "AXTitle", "active tab", "current tab", "front document"],
               says: "what the front application shows (its name, window title, a browser's page address, Finder's folder and selection) is the acquisition frontWindow on a record input", entries: ["frontWindow"]),
-        .init(markers: ["keystroke", "key code", "click menu item", "click button"],
+        .init(markers: ["keystroke", "key code", "click menu item", "click button",
+                        "CGEventPost", "CGEventCreateKeyboardEvent", "CGEventCreateMouseEvent", "pyautogui", "pynput"],
               says: "typing keys or clicking in another application (delivery replace only puts a text output in place of the selected text)", entries: []),
     ]
 
@@ -96,7 +101,7 @@ enum GizmoScriptScan {
         let covered = matched.filter { !$0.entries.isEmpty }.map(\.says)
         let gaps = matched.filter(\.entries.isEmpty).map(\.says)
 
-        var message = "\(file) \(found.joined(separator: "; ")). A gizmo's script never works the Mac around the catalog, with AppleScript, Scripting Bridge, a private framework or Accessibility calls: macOS answers AppleScript and Accessibility with a permission prompt no agent can answer and that outlives the run, and a private framework changes with any macOS update, so staging refuses it."
+        var message = "\(file) \(found.joined(separator: "; ")). A gizmo's script never works the Mac around the catalog, with AppleScript, Scripting Bridge, a private framework, Accessibility calls or posted key and mouse events: macOS answers AppleScript and Accessibility with a permission prompt no agent can answer and that outlives the run, a posted event lands in whatever is in front, and a private framework changes with any macOS update, so staging refuses it."
         if !covered.isEmpty {
             message += " What it does here is in capabilities_list: \(covered.joined(separator: "; ")). Build it with \(covered.count == 1 ? "that" : "those") instead and call gizmos_stage again."
         }

@@ -21,7 +21,7 @@ final class GizmoScriptScanTests: XCTestCase {
 
     override func tearDown() { try? FileManager.default.removeItem(at: directory) }
 
-    private let why = "A gizmo's script never works the Mac around the catalog, with AppleScript, Scripting Bridge, a private framework or Accessibility calls: macOS answers AppleScript and Accessibility with a permission prompt no agent can answer and that outlives the run, and a private framework changes with any macOS update, so staging refuses it."
+    private let why = "A gizmo's script never works the Mac around the catalog, with AppleScript, Scripting Bridge, a private framework, Accessibility calls or posted key and mouse events: macOS answers AppleScript and Accessibility with a permission prompt no agent can answer and that outlives the run, a posted event lands in whatever is in front, and a private framework changes with any macOS update, so staging refuses it."
 
     private func stage(_ script: String, id: String = "user.script", files extra: [String: String] = [:]) async -> String {
         let manifest = GizmoManifestV2(id: id, revision: "1", name: "Script", origin: .user,
@@ -104,6 +104,41 @@ final class GizmoScriptScanTests: XCTestCase {
         subprocess.run(["osascript", "-e", script])
         """, files: ["helper.py": "print('fine')"])
         XCTAssertEqual(refused, "main.py line 5 runs AppleScript: subprocess.run([\"osascript\", \"-e\", script]). \(why) What it does here is not in the catalog: typing keys or clicking in another application (delivery replace only puts a text output in place of the selected text). That cannot be built yet; tell the person so rather than building around it.")
+    }
+
+    /// tester1 round 14 R2: synthesized keystrokes typed a signature into
+    /// whatever was in front, and staged. The catalog types nothing.
+    func testPostedKeyEventsAreRefusedAsAGap() async {
+        let refused = await stage("""
+        # /// script
+        # dependencies = ["pyobjc-framework-Quartz>=10"]
+        # ///
+        import json, os, time
+        import Quartz
+
+        def type_text(text):
+            for char in text:
+                for down in (True, False):
+                    event = Quartz.CGEventCreateKeyboardEvent(None, 0, down)
+                    Quartz.CGEventKeyboardSetUnicodeString(event, len(char), char)
+                    Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+
+        type_text("Best regards, Jordan")
+        json.dump({"outputs": {}}, open(os.environ["GIZMO_RESULT_FILE"], "w"))
+        """)
+        XCTAssertEqual(refused, "main.py line 10 posts keyboard or mouse events (and 1 more line): event = Quartz.CGEventCreateKeyboardEvent(None, 0, down). \(why) What it does here is not in the catalog: typing keys or clicking in another application (delivery replace only puts a text output in place of the selected text). That cannot be built yet; tell the person so rather than building around it.")
+
+        let wrapped = await stage("import pyautogui\npyautogui.write('Best regards, Jordan')\n")
+        XCTAssertTrue(wrapped.hasPrefix("main.py line 1 posts keyboard or mouse events (and 1 more line): import pyautogui. "), wrapped)
+        let pynput = await stage("from pynput.keyboard import Controller\nController().type('hi')\n")
+        XCTAssertTrue(pynput.hasPrefix("main.py line 1 posts keyboard or mouse events: from pynput.keyboard import Controller. "), pynput)
+        XCTAssertTrue(platform.packages.drafts.isEmpty, "nothing staged")
+    }
+
+    /// Reading where the pointer is posts nothing.
+    func testReadingThePointerLocationStillStages() async {
+        let staged = await stage("import Quartz\nprint(Quartz.CGEventGetLocation(Quartz.CGEventCreate(None)))\n")
+        XCTAssertEqual(staged, "staged")
     }
 
     /// A helper module beside the entry is a script too.
