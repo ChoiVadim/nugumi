@@ -92,6 +92,61 @@ final class GizmoRunObservabilityTests: XCTestCase {
         XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("gizmos_run's reply names what a prompt ran on, model {slot, id, thinking}"))
     }
 
+    /// tester1 round 17 N9: a system.open tool that declares no outputs, as
+    /// the guide now asks, confirmed on the Ring but answered artifacts: []
+    /// over MCP, so an agent's preview could not see what opened or where.
+    func testANativeActionWithNoOutputsConfirmsInTheReplyAsTheRingDoes() async throws {
+        var logged = "Opened https://example.com/ in Safari."
+        platform.nativeExecutors["system.open"] = { _ in
+            .init(outputs: [:], logs: logged, receipt: ["url": .string("https://example.com/"), "app": .string("Safari")])
+        }
+        func opener(_ id: String, outputs: [GizmoPortV2] = []) -> GizmoManifestV2 {
+            .init(id: id, revision: "1", name: "Open link", origin: .user, operations: [
+                .init(id: "run", inputs: [.init(name: "target", type: .text)], outputs: outputs,
+                      execution: .init(runtime: .native, capability: "system.open"), capabilities: ["system.open"]),
+            ])
+        }
+        let silent = try await preview(opener("stranger.open"), inputs: ["target": .string("https://example.com/")])
+        XCTAssertEqual(silent["confirmation"], .object(["text": .string("Opened https://example.com/ in Safari."), "url": .string("https://example.com/"), "app": .string("Safari")]))
+        XCTAssertEqual(silent["artifacts"], .array([]))
+        XCTAssertNil(silent["deliveries"])
+        // The same line the Ring toasts for that run.
+        let run = try XCTUnwrap(platform.runs.runs.first { $0.gizmoID == "stranger.open" })
+        XCTAssertEqual(GizmateApp.gizmoActionConfirmation(opener("stranger.open"), run: run, logs: platform.logs[run.id]), "Opened https://example.com/ in Safari.")
+
+        // A declared text output is the line already, as an artifact.
+        platform.nativeExecutors["system.open"] = { _ in
+            .init(outputs: ["text": .string(logged)], logs: logged, receipt: ["url": .string("https://example.com/"), "app": .string("Safari")])
+        }
+        let spoken = try await preview(opener("stranger.open2", outputs: [.init(name: "text", type: .text)]), inputs: ["target": .string("https://example.com/")])
+        XCTAssertNil(spoken["confirmation"])
+        XCTAssertEqual(spoken["artifacts"]?.arrayValue?.count, 1)
+
+        // An action that logged nothing is confirmed as done, by name.
+        logged = ""
+        platform.nativeExecutors["system.open"] = { _ in .init(outputs: [:], receipt: ["url": .string("https://example.com/")]) }
+        let quiet = try await preview(opener("stranger.open3"), inputs: ["target": .string("https://example.com/")])
+        XCTAssertEqual(quiet["confirmation"], .object(["text": .string("Open link — done"), "url": .string("https://example.com/")]))
+
+        // A delivery with no outputs reports under deliveries, as before, and a script has logs.
+        platform.nativeExecutors["delivery.notes"] = { context in
+            GizmoNativeExecutors.delivered(try GizmoNativeExecutors.deliveryText(context), context: context, receipt: ["noteID": .string("NOTE-9")])
+        }
+        let noted = GizmoManifestV2(id: "stranger.note", revision: "1", name: "Note", origin: .user, operations: [
+            .init(id: "save", inputs: [.init(name: "text", type: .text)], execution: .init(runtime: .native, capability: "delivery.notes"), capabilities: ["delivery.notes"]),
+        ])
+        let delivered = try await preview(noted, inputs: ["text": .string("remember")])
+        XCTAssertNil(delivered["confirmation"])
+        XCTAssertEqual(delivered["deliveries"]?.arrayValue?.count, 1)
+        platform.pythonExecutor = { _ in .init(outputs: [:], logs: "done\n") }
+        var script = script("stranger.silent")
+        script.operations[0].outputs = []
+        let scripted = try await preview(script, inputs: [:])
+        XCTAssertNil(scripted["confirmation"], "a script's stdout is its logs, not a confirmation")
+        XCTAssertEqual(scripted["logs"], .string("done\n"))
+        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("Over MCP the reply of a run that declares no outputs carries confirmation: the same line as text, beside what the action recorded"))
+    }
+
     func testEveryDeliveryReportsWhatItDidInTheSameShape() async throws {
         var saved: [String] = []
         platform.nativeExecutors["delivery.notes"] = { context in

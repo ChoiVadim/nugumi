@@ -91,8 +91,7 @@ extension GizmateApp {
     static func gizmoActionConfirmation(_ manifest: GizmoManifestV2, run: GizmoRunV2, logs: String?) -> String? {
         guard manifest.views.isEmpty, let operation = manifest.operation(id: run.operationID), operation.outputs.isEmpty else { return nil }
         // A script's logs are its stdout, not something said to the person.
-        let line = operation.execution.runtime == .native ? (logs ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
-        guard !line.isEmpty else { return "\(manifest.name) — done" }
+        let line = GizmoPlatform.actionConfirmationLine(name: manifest.name, logs: operation.execution.runtime == .native ? logs : nil)
         // The end names the application, so a long link loses its middle.
         return line.count > 120 ? line.prefix(80) + "…" + line.suffix(39) : line
     }

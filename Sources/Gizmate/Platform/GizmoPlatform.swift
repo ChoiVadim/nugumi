@@ -100,6 +100,13 @@ final class GizmoPlatform: ObservableObject {
     /// The slot and model each prompt run ran on, by run id, read when the
     /// run started so a slot changed since still answers truthfully.
     private(set) var promptModels: [String: GizmoPromptRunModel] = [:]
+    /// What a native action with no outputs did, by run id: the line the
+    /// Ring confirms with, as text, beside what the action recorded (the
+    /// url or path and app system.open opened, the app and region
+    /// window.place moved). The reply over MCP carries it; a preview of
+    /// such a tool answered artifacts: [] and nothing else (tester1 round
+    /// 17 N9).
+    private(set) var confirmations: [String: GizmoValueV2] = [:]
     var authorize: Permission = { _, _ in false }
     /// The concrete bytes distinguish two previews with the same draft revision.
     var authorizePackage: (@MainActor (GizmoPackageSnapshot, Set<String>) async throws -> Bool)?
@@ -548,6 +555,12 @@ final class GizmoPlatform: ObservableObject {
                     try runs.put(run)
                 }
                 logs[runID] = String(result.logs.suffix(32_768))
+                if operation.execution.runtime == .native, operation.outputs.isEmpty,
+                   let capability = operation.execution.capability, !capability.hasPrefix("delivery."), capability != GizmoComponentCatalog.legacyCapability {
+                    var confirmation = result.receipt
+                    confirmation["text"] = .string(Self.actionConfirmationLine(name: snapshot.manifest.name, logs: result.logs))
+                    confirmations[runID] = .object(confirmation)
+                }
                 // The run's one state write, inside the instance's lane, on the
                 // revision this run read: what the operation returned, then a
                 // state action's target set to its single output. The surface
@@ -741,6 +754,15 @@ final class GizmoPlatform: ObservableObject {
     /// The delivery a native capability serves, if one does.
     nonisolated static func delivery(of capability: String) -> GizmoDeliveryV2? {
         GizmoDeliveryV2.allCases.first { Self.capability(of: $0) == capability }
+    }
+
+    /// The line a native action with no outputs is confirmed with: the one
+    /// it logged (Opened https://example.com/ in Safari.), or the gizmo's
+    /// name and done when it logged nothing. The Ring toasts it and the
+    /// reply over MCP carries it, so both say the same thing.
+    static func actionConfirmationLine(name: String, logs: String?) -> String {
+        let line = (logs ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return line.isEmpty ? "\(name) — done" : line
     }
 
     /// A run over MCP has no selection of its own to type over, so a replace

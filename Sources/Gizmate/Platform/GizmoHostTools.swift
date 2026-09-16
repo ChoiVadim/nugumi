@@ -356,6 +356,10 @@ final class GizmoHostTools {
             // Which slot and model a prompt ran on, so an agent comparing
             // slots reads it here and not off Ollama (tester1 round 16 N11).
             if let model = platform.promptModels[run.id] { reply["model"] = model.value }
+            // What a native action with no outputs did, as the Ring confirms
+            // it: a preview answered artifacts: [] and nothing else (tester1
+            // round 17 N9).
+            if let confirmation = platform.confirmations[run.id] { reply["confirmation"] = confirmation }
             // A script's print was readable only when it failed (tester1 round 6 N9).
             if manifest.operation(id: operationID)?.execution.runtime == .python {
                 let tail = Self.logTail(platform.logs[run.id] ?? "")
