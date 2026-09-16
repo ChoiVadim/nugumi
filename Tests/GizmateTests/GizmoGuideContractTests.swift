@@ -187,4 +187,31 @@ final class GizmoGuideContractTests: XCTestCase {
         let ok = try await host.handle("state.update", params: .object(["gizmoID": .string("user.tally"), "expectedRevision": .number(0), "value": .object(["count": .number(3), "extra": .string("fine")])]), sessionID: "mcp")
         XCTAssertEqual(ok["revision"], .number(1), "extra keys and matching kinds are fine")
     }
+
+    // N10 and the F19 gap: the summary hid defaults and labels, and left deleted gizmos out.
+    func testSummaryListCarriesDefaultsLabelsReachabilityAndDeletedGizmos() async throws {
+        var manifest = try install("user.explain")
+        manifest.operations[0].inputs.append(.init(name: "language", type: .text, label: "Language", defaultValue: .string("English")))
+        manifest.revision = "2"
+        let draft = try platform.packages.stage(manifest, files: [:])
+        _ = try platform.packages.save(draft.id)
+        try install("user.gone")
+        _ = try await host.handle("workspace.apply", params: .object(["expectedRevision": .number(0), "operations": .array([
+            .object(["op": .string("setRingSlot"), "path": .array([]), "index": .number(0), "item": .object(["kind": .string("gizmo"), "id": .string("user.explain")])]),
+        ])]), sessionID: "mcp")
+        _ = try await host.handle("gizmos.delete", params: .object(["gizmoID": .string("user.gone"), "expectedActiveRevision": .string("1"), "expectedWorkspaceRevision": .number(1)]), sessionID: "mcp")
+
+        let listed = try await host.handle("gizmos.list", params: .object([:]), sessionID: "mcp")
+        let entries = Dictionary(uniqueKeysWithValues: (listed.arrayValue ?? []).map { ($0["id"]?.stringValue ?? "", $0) })
+        let language = try XCTUnwrap(entries["user.explain"]?["operations"]?.arrayValue?.first?["inputs"]?.arrayValue?.last)
+        XCTAssertEqual(language["required"], .bool(false), "a default makes the input optional in practice")
+        XCTAssertEqual(language["defaultValue"], .string("English"))
+        XCTAssertEqual(language["label"], .string("Language"))
+        XCTAssertEqual(entries["user.explain"]?["reachable"], .bool(true))
+        XCTAssertEqual(entries["user.explain"]?["enabled"], .bool(true))
+        XCTAssertEqual(entries["user.gone"]?["deleted"], .bool(true))
+        XCTAssertEqual(entries["user.gone"]?["reachable"], .bool(false))
+        XCTAssertEqual(entries["user.gone"]?["availableRevisions"], .array([.string("1")]))
+        XCTAssertNil(entries["user.explain"]?["deleted"])
+    }
 }

@@ -151,6 +151,17 @@ final class GizmoPackageStore: ObservableObject {
         reload()
     }
 
+    /// Gizmos with retained revisions and no active pointer: deleted, and
+    /// restorable by id. Read from disk, since nothing else lists them.
+    func deletedIDs() -> [String] {
+        let directories = (try? FileManager.default.contentsOfDirectory(at: packagesRoot, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []
+        return directories.compactMap { directory -> String? in
+            guard !FileManager.default.fileExists(atPath: directory.appendingPathComponent("active.json").path) else { return nil }
+            let revisions = (try? FileManager.default.contentsOfDirectory(at: directory.appendingPathComponent("revisions"), includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
+            return revisions.lazy.compactMap { try? GizmoDisk.read(GizmoManifestV2.self, from: $0.appendingPathComponent("manifest.json")).id }.first
+        }.sorted()
+    }
+
     func activeRevision(for id: String) -> String? {
         packages.first(where: { $0.manifest.id == id })?.manifest.revision
     }

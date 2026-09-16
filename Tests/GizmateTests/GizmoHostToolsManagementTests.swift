@@ -408,12 +408,12 @@ final class GizmoHostToolsManagementTests: XCTestCase {
             "id": .string("count"), "name": .string("Count"), "summary": .string("Count the words"),
             "runtime": .string("native"), "capability": .string("legacy.execute"),
             "inputs": .array([
-                .object(["name": .string("source"), "type": .string("text"), "acquisition": .array([.string("selection"), .string("ask")])]),
+                .object(["name": .string("source"), "type": .string("text"), "required": .bool(true), "acquisition": .array([.string("selection"), .string("ask")])]),
                 .object(["name": .string("files"), "type": .string("file"), "required": .bool(false), "multiple": .bool(true)]),
             ]),
-            "outputs": .array([.object(["name": .string("table"), "type": .string("table")])]),
+            "outputs": .array([.object(["name": .string("table"), "type": .string("table"), "required": .bool(true)])]),
         ])]))
-        XCTAssertEqual(Set(entry.objectValue?.keys.map { $0 } ?? []), ["id", "name", "summary", "icon", "origin", "experience", "revision", "operations"],
+        XCTAssertEqual(Set(entry.objectValue?.keys.map { $0 } ?? []), ["id", "name", "summary", "icon", "origin", "experience", "revision", "operations", "enabled", "reachable"],
                        "views, state, lifecycle and execution config belong to inspect")
         let encoded = try JSONEncoder().encode(listed)
         XCTAssertLessThan(encoded.count, 1_000, "the 16 KB config blob must not reach the wire")

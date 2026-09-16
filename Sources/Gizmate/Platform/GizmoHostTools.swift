@@ -62,7 +62,21 @@ final class GizmoHostTools {
         var grant = try permissions(sessionID)
         switch method {
         case "gizmos.list":
-            return .array(platform.catalog.map(Self.listEntry))
+            let workspace = library.workspace.snapshot()
+            var entries = platform.catalog.map { manifest in
+                Self.listEntry(manifest, reachable: workspace.places(manifest.id), enabled: !workspace.disabledBundledGizmos.contains(manifest.id))
+            }
+            // A deleted gizmo is still restorable; a later session has to be
+            // able to find its id here (tester1 F19).
+            for id in platform.packages.deletedIDs() {
+                let retained = platform.packages.retainedRevisions(for: id)
+                guard let latest = retained.last, let manifest = try? platform.packages.package(id, revision: latest).manifest else { continue }
+                var entry = Self.listEntry(manifest, reachable: false, enabled: false).objectValue ?? [:]
+                entry["deleted"] = .bool(true)
+                entry["availableRevisions"] = .array(retained.map(GizmoValueV2.string))
+                entries.append(.object(entry))
+            }
+            return .array(entries)
         case "gizmos.inspect":
             let gizmoID = try string("gizmoID", in: params)
             // A deleted gizmo keeps its revisions; inspect is how an agent in
@@ -414,10 +428,14 @@ extension GizmoHostTools {
     /// `execution.config` and instructions are `gizmos.inspect`; a legacy
     /// gizmo's `config.definition` alone is 16 KB, and the full manifests
     /// made this list 77 KB, which Claude Code refuses to read.
-    static func listEntry(_ manifest: GizmoManifestV2) -> GizmoValueV2 {
+    static func listEntry(_ manifest: GizmoManifestV2, reachable: Bool, enabled: Bool) -> GizmoValueV2 {
+        // Enough to call the operation without inspecting: a default makes an
+        // input optional in practice, and the label is what the user sees (N10).
         func port(_ port: GizmoPortV2) -> GizmoValueV2 {
-            var value: [String: GizmoValueV2] = ["name": .string(port.name), "type": .string(port.type.rawValue)]
-            if !port.required { value["required"] = .bool(false) }
+            var value: [String: GizmoValueV2] = ["name": .string(port.name), "type": .string(port.type.rawValue),
+                                                 "required": .bool(port.required && port.defaultValue == nil)]
+            if let label = port.label { value["label"] = .string(label) }
+            if let defaultValue = port.defaultValue { value["defaultValue"] = defaultValue }
             if port.multiple { value["multiple"] = .bool(true) }
             if !port.acquisition.isEmpty { value["acquisition"] = .array(port.acquisition.map(GizmoValueV2.string)) }
             return .object(value)
@@ -442,6 +460,8 @@ extension GizmoHostTools {
             "experience": .string(manifest.experience.rawValue),
             "revision": .string(manifest.revision),
             "operations": .array(operations),
+            "enabled": .bool(enabled),
+            "reachable": .bool(reachable),
         ]
         if let icon = manifest.icon { value["icon"] = .string(icon) }
         return .object(value)
