@@ -5,8 +5,9 @@ import GizmateToolAgentCore
 
 struct GizmoRunScope: Sendable {
     var capabilities: Set<String> = []
-    /// nil is a direct user invocation. Agents receive only the artifacts
-    /// attached to their conversation or produced by their own calls.
+    /// nil is a direct user invocation. An agent receives the artifacts
+    /// attached to its session or produced by its own calls, and every one
+    /// the person's own runs produced (`isPersonsSession`).
     var artifactIDs: Set<String>? = nil
     var fileRoots: [URL] = []
     /// An agent already has the user's file access, so an inline file value
@@ -208,6 +209,15 @@ final class GizmoPlatform: ObservableObject {
     /// since app state existed; changing it orphans every saved state.
     static let surfaceSession = "home"
 
+    /// Whether a run was the person's own rather than an agent's: an edge, a
+    /// result window or a lifecycle trigger (`surfaceSession`), a ring slot or
+    /// a shortcut (`gesture:`), or a legacy surface (`legacy-surface:`). An
+    /// agent's run always carries the session it called in on.
+    static func isPersonsSession(_ sessionID: String?) -> Bool {
+        guard let sessionID else { return false }
+        return sessionID == surfaceSession || ["gesture:", "legacy-surface:"].contains { sessionID.hasPrefix($0) }
+    }
+
     /// The state key of an installed gizmo's instance, shared by every caller.
     static func installedInstanceID(gizmoID: String, instanceID: String = "default") -> String {
         appInstanceID(sessionID: surfaceSession, gizmoID: gizmoID, instanceID: instanceID)
@@ -338,7 +348,7 @@ final class GizmoPlatform: ObservableObject {
                             // that does not exist sent tester1 after a grant (F25).
                             let artifact = try artifacts.artifact(reference)
                             guard runScope.artifactIDs?.contains(reference.id) != false else {
-                                throw GizmoPlatformError.permissionRequired("this saved result")
+                                throw GizmoPlatformError.execution("input \"\(port.name)\": artifact \(reference.id) was made by another agent's session, and this session was not given it. artifacts_list names the ones this session can use.")
                             }
                             var value = try artifacts.value(reference)
                             if reference.path.isEmpty {

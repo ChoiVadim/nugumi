@@ -314,7 +314,7 @@ final class GizmoHostTools {
             let inputs = try Self.inputBindings(params["inputs"])
             var scope = GizmoRunScope()
             scope.sessionID = sessionID
-            scope.artifactIDs = grant.artifacts
+            scope.artifactIDs = usableArtifactIDs(grant)
             scope.allowsInlineFiles = true
             scope.headless = true
             let snapshot: GizmoPackageSnapshot
@@ -355,13 +355,16 @@ final class GizmoHostTools {
             }
             return .object(reply)
         case "artifacts.list":
-            return try Self.artifactPage(platform.artifacts.artifacts.filter { grant.artifacts.contains($0.id) }, params: params)
+            let usable = usableArtifactIDs(grant)
+            return try Self.artifactPage(platform.artifacts.artifacts.filter { usable.contains($0.id) }, params: params)
         case "artifacts.read":
             let reference: GizmoArtifactReferenceV2
             if let payload = params["reference"] { reference = try payload.decode(GizmoArtifactReferenceV2.self) }
             else { reference = .init(id: try string("id", in: params)) }
             let artifact = try platform.artifacts.artifact(reference)
-            guard grant.artifacts.contains(reference.id) else { throw GizmoPlatformError.permissionRequired("this saved result") }
+            guard usableArtifactIDs(grant).contains(reference.id) else {
+                throw GizmoPlatformError.execution("Artifact \(reference.id) was made by another agent's session, and this session was not given it. artifacts_list names the ones this session can use.")
+            }
             // The value once: the record carried it too, so a 900 KB artifact
             // came back as 1.8 MB and a path read still sent all of it (tester1 F38).
             var record = try GizmoValueV2(encoding: artifact).objectValue ?? [:]
@@ -624,6 +627,16 @@ final class GizmoHostTools {
         let requested = GizmoPlatform.requestedCapabilities(package.manifest)
         try GizmoPackagePermission.approve(requested, for: package, root: platform.root)
         return requested
+    }
+
+    /// What a session may list, read and pass to a run: what its own runs
+    /// made or it was given, and everything the person's own runs made. The
+    /// agent is the person, as for state_read; "what did my reminder say?"
+    /// was answered with "Allow this saved result before running this
+    /// operation." for a lifecycle run's note (tester1 round 12, N7).
+    private func usableArtifactIDs(_ grant: Grants) -> Set<String> {
+        let personsRuns = Set(platform.runs.runs.filter { GizmoPlatform.isPersonsSession($0.sessionID) }.map(\.id))
+        return grant.artifacts.union(platform.artifacts.artifacts.filter { personsRuns.contains($0.producer.runID) }.map(\.id))
     }
 
     private func permissions(_ sessionID: String) throws -> Grants {

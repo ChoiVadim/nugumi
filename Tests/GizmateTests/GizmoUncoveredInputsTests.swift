@@ -52,6 +52,25 @@ final class GizmoUncoveredInputsTests: XCTestCase {
                        "without the trigger nothing fills them")
     }
 
+    /// tester1 round 12, N6: the guide said an acquired input is acquired
+    /// whichever surface runs it, and the kit rule said a resident draws it
+    /// as a field. A resident draws none; a tool's run card keeps its field.
+    func testAResidentsAcquiredInputGetsNoField() throws {
+        let directory = try root()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        let read = GizmoOperationV2(id: "read", inputs: [.init(name: "folder", type: .file, acquisition: ["finderSelection"]), .init(name: "note", type: .text)],
+                                    execution: .init(runtime: .python, entry: "main.py"))
+        let resident = app(operation: read, views: [.init(id: "list", component: "list", bindings: ["items": .init(source: .state, path: ["commits"])])],
+                           lifecycle: .init(onMount: "read"))
+        XCTAssertEqual(GizmoSurfaceModel(platform: platform, manifest: resident).uncoveredInputs(read).map(\.name), ["note"],
+                       "the Mac acquires folder when read runs; note is nobody's")
+        var tool = resident
+        tool.experience = .tool
+        XCTAssertEqual(GizmoSurfaceModel(platform: platform, manifest: tool).uncoveredInputs(read).map(\.name), ["folder", "note"],
+                       "a tool's run card offers the field beside the acquisition")
+    }
+
     func testAnActionOnAnotherOperationCoversNothingHere() throws {
         let directory = try root()
         defer { try? FileManager.default.removeItem(at: directory) }

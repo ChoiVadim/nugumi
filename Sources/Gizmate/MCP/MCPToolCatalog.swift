@@ -141,7 +141,7 @@ enum MCPToolCatalog {
         .init(
             method: "artifacts.list",
             title: "List artifacts",
-            description: "List this session's artifacts newest first, as summaries: id, revision, type, multiple, status, bytes, createdAt, producer (runID, gizmoID, gizmoRevision, outputName) and a short preview. Filter by gizmoID, runID or type; page with limit (default \(GizmoHostTools.artifactPageSize), at most \(GizmoHostTools.maximumArtifactPageSize)) and offset, and total says how many match. The value itself comes from artifacts_read.",
+            description: "List the artifacts this session can use newest first, as summaries: the ones its runs made, and the ones the person's own runs made from the ring, a shortcut, an edge or a lifecycle trigger (producer.runID is that run). Each is id, revision, type, multiple, status, bytes, createdAt, producer (runID, gizmoID, gizmoRevision, outputName) and a short preview. Filter by gizmoID, runID or type; page with limit (default \(GizmoHostTools.artifactPageSize), at most \(GizmoHostTools.maximumArtifactPageSize)) and offset, and total says how many match. The value itself comes from artifacts_read.",
             inputSchema: Schema.object([
                 "gizmoID": Schema.string,
                 "runID": Schema.string,

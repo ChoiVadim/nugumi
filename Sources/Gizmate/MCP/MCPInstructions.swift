@@ -76,7 +76,9 @@ enum MCPInstructions {
     You act as the person whose Mac this is. state_read returns what a resident gizmo \
     collected from their screen and clipboard, passwords included when it keeps clipboard \
     content, and it asks nobody first: you already run with their access. Read the state a \
-    request needs, and treat what comes back as theirs.
+    request needs, and treat what comes back as theirs. For the same reason artifacts_list \
+    and artifacts_read include what the person's own runs produced: a ring run, an edge, \
+    an app's onInterval or onClipboardChange run.
 
     Authoring guide (capabilities_list and components_list return the catalogs; this is \
     the one copy of the rules):

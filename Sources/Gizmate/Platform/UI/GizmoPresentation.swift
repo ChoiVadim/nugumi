@@ -217,6 +217,12 @@ final class GizmoSurfaceModel: ObservableObject {
     /// `changeCount` it fills. A resident drew an empty "Scratchpad" field
     /// over its own form, and a clipboard resident an empty "Copied text"
     /// field with no Run button to go with it (tester1 round 8, N3).
+    ///
+    /// A resident's acquired input is the Mac's to supply when the operation
+    /// runs, as it is from every other surface. The guide said so and the
+    /// kit rule said a field is drawn, and a stranger could not tell which
+    /// the person would meet (tester1 round 12, N6). A tool's run card still
+    /// offers the field beside the acquisition, since it has a Run button.
     func uncoveredInputs(_ operation: GizmoOperationV2) -> [GizmoPortV2] {
         var covered: Set<String> = []
         func visit(_ views: [GizmoViewV2]) {
@@ -236,6 +242,9 @@ final class GizmoSurfaceModel: ObservableObject {
         visit(manifest.views)
         if manifest.lifecycle?.onClipboardChange == operation.id {
             covered.formUnion(GizmoClipboardTrigger.filledInputs)
+        }
+        if manifest.experience == .app {
+            covered.formUnion(operation.inputs.filter { !$0.acquisition.isEmpty }.map(\.name))
         }
         return operation.inputs.filter { !covered.contains($0.name) }
     }
