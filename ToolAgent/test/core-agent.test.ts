@@ -909,7 +909,7 @@ test("selected reasoning reaches native provider options and changes without res
     await agent.prompt("Second reasoning request", [], undefined, "high");
     await agent.prompt("Disabled reasoning request", [], undefined, "off");
     await agent.prompt("Default reasoning request");
-    assert.deepEqual(levels, ["low", "high", undefined, "medium"]);
+    assert.deepEqual(levels, ["low", "high", undefined, undefined]);
     assert.equal(agent.session.sessionFile, sessionFile);
     assert.equal(agent.session.sessionId, sessionID);
     await agent.dispose();
@@ -932,6 +932,90 @@ test("selected reasoning reaches native provider options and changes without res
     await reopened.prompt("Resume with lower reasoning", [], undefined, "low");
     assert.equal(reopened.session.sessionFile, sessionFile);
     await reopened.dispose();
+  }));
+
+test("tune changes supported reasoning without clearing messages and reports model capabilities", async () =>
+  temporary(async (root) => {
+    const levels: (string | undefined)[] = [];
+    const agent = await CoreAgent.create({
+      dataRoot: root,
+      sessionID: "tune",
+      model: { provider: "controlled", id: "controlled" },
+      provider: controlled(async () => "Done", {
+        supportsReasoning: true,
+        observeOptions: (options) => levels.push(options?.reasoning),
+      }),
+      host: noop,
+      emit: () => {},
+    });
+    await agent.prompt("Keep this message", [], undefined, "low");
+    const before = agent.transcript();
+    const capabilities = await agent.tune({ reasoning: "high" });
+    assert.deepEqual(agent.transcript(), before);
+    assert.equal(capabilities.model.id, "controlled");
+    assert.equal(capabilities.model.provider, "controlled");
+    assert.equal(capabilities.model.supportsImages, true);
+    assert.equal(capabilities.reasoning.selected, "high");
+    assert.ok(capabilities.reasoning.available.includes("high"));
+    await assert.rejects(
+      agent.tune({ reasoning: "not-a-level" }),
+      /unsupported.*reasoning/i,
+    );
+    assert.deepEqual(agent.transcript(), before);
+    await agent.prompt("Use the tuned level");
+    assert.deepEqual(levels, ["low", "high"]);
+    await agent.dispose();
+  }));
+
+test("usage reports context and session fields without inventing provider limits", async () =>
+  temporary(async (root) => {
+    const agent = await CoreAgent.create({
+      dataRoot: root,
+      sessionID: "usage",
+      model: { provider: "controlled", id: "controlled" },
+      provider: controlled(async () => "Done"),
+      host: noop,
+      emit: () => {},
+    });
+    const initial = agent.usage();
+    assert.deepEqual(initial.providerLimits, { state: "unavailable" });
+    assert.equal(initial.context?.contextWindow, 100000);
+    assert.deepEqual(initial.session, {
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      cost: 0,
+    });
+    await agent.prompt("Measure this turn");
+    assert.deepEqual(agent.usage().providerLimits, { state: "unavailable" });
+    await agent.dispose();
+  }));
+
+test("successful turns and compaction emit current usage without changing the visible transcript", async () =>
+  temporary(async (root) => {
+    const events: Record<string, unknown>[] = [];
+    const agent = await CoreAgent.create({
+      dataRoot: root,
+      sessionID: "compact",
+      model: { provider: "controlled", id: "controlled" },
+      provider: controlled(async () => "Done"),
+      host: noop,
+      emit: (event) => events.push(event),
+    });
+    await agent.prompt("Keep this visible");
+    assert.equal(events.filter((event) => event["type"] === "usage").length, 1);
+    const before = agent.transcript();
+    let compacted = false;
+    agent.session.compact = async () => {
+      compacted = true;
+      return {} as Awaited<ReturnType<typeof agent.session.compact>>;
+    };
+    const usage = await agent.compact();
+    assert.equal(compacted, true);
+    assert.deepEqual(agent.transcript(), before);
+    assert.deepEqual(events.at(-1), { type: "usage", value: usage });
+    await agent.dispose();
   }));
 
 test("reopening an interrupted native tool call does not replay its side effect", async () =>

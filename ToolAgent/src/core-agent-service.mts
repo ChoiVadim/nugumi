@@ -40,6 +40,9 @@ const host = (
 async function command(frame: Record<string, unknown>) {
   const requestID = frame["requestID"];
   try {
+    let result: unknown = {
+      outputs: agent?.outputs ?? null,
+    };
     switch (frame["type"]) {
       case "host_response": {
         const p = pending.get(String(requestID));
@@ -65,6 +68,7 @@ async function command(frame: Record<string, unknown>) {
             : {}),
         });
         emit({ type: "transcript", messages: agent.transcript() });
+        result = { capabilities: agent.capabilities() };
         break;
       }
       case "prompt": {
@@ -79,6 +83,32 @@ async function command(frame: Record<string, unknown>) {
           frame["maxSteps"] as number | undefined,
           frame["reasoning"] as string | undefined,
         );
+        result = { outputs: agent.outputs ?? null };
+        break;
+      }
+      case "tune": {
+        if (!agent) throw Error("Open session first");
+        const capabilities = await agent.tune({
+          ...(frame["model"]
+            ? { model: frame["model"] as CoreModel }
+            : {}),
+          ...(typeof frame["reasoning"] === "string"
+            ? { reasoning: frame["reasoning"] }
+            : {}),
+        });
+        result = { capabilities };
+        break;
+      }
+      case "usage": {
+        if (!agent) throw Error("Open session first");
+        const usage = agent.usage();
+        emit({ type: "usage", value: usage });
+        result = usage;
+        break;
+      }
+      case "compact": {
+        if (!agent) throw Error("Open session first");
+        result = await agent.compact();
         break;
       }
       case "steer":
@@ -98,7 +128,7 @@ async function command(frame: Record<string, unknown>) {
     emit({
       type: "response",
       requestID,
-      result: { outputs: agent?.outputs ?? null },
+      result,
     });
   } catch (error) {
     emit({

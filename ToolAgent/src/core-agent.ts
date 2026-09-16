@@ -47,6 +47,29 @@ export interface CoreModel {
   id: string;
   supportsImages?: boolean;
 }
+export interface CoreAgentCapabilities {
+  model: CoreModel & { supportsImages: boolean };
+  reasoning: { selected: string; available: string[] };
+}
+export interface CoreAgentUsage {
+  context: {
+    tokens: number | null;
+    contextWindow: number;
+    percent: number | null;
+  } | null;
+  session: {
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+    cost: number;
+  } | null;
+  providerLimits: { state: "unavailable" };
+}
+export interface CoreAgentTune {
+  model?: CoreModel;
+  reasoning?: string;
+}
 export interface CoreOptions {
   dataRoot: string;
   sessionID: string;
@@ -493,22 +516,22 @@ export class CoreAgent {
     text: string,
     images: { type: "image"; data: string; mimeType: string }[] = [],
     maxSteps?: number,
-    reasoning: string = "medium",
+    reasoning?: string,
   ): Promise<void> {
-    if (
-      reasoning !== "off" &&
-      reasoning !== "low" &&
-      reasoning !== "medium" &&
-      reasoning !== "high"
-    )
-      throw Error("Unsupported agent reasoning level");
+    if (reasoning !== undefined) {
+      if (
+        !isReasoningLevel(reasoning) ||
+        !this.session.getAvailableThinkingLevels().includes(reasoning)
+      )
+        throw Error("Unsupported agent reasoning level for selected model");
+      this.session.setThinkingLevel(reasoning);
+    }
     if (
       maxSteps !== undefined &&
       (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > 100)
     )
       throw Error("Agent maxSteps must be an integer between 1 and 100");
     if (this.active) throw Error("Session already running");
-    this.session.setThinkingLevel(reasoning);
     this.controller = new AbortController();
     this.outputs = undefined;
     this.maxSteps = maxSteps;
@@ -538,6 +561,7 @@ export class CoreAgent {
             ? "Cancelled"
             : (last.errorMessage ?? "Model request failed"),
         );
+      this.emitUsage();
     } finally {
       this.active = undefined;
       await this.persist();
@@ -549,6 +573,87 @@ export class CoreAgent {
   async cancel() {
     this.controller.abort();
     await this.session.abort();
+  }
+  capabilities(): CoreAgentCapabilities {
+    const model = this.session.model;
+    return {
+      model: {
+        provider: this.options.model.provider,
+        id: model?.id ?? this.options.model.id,
+        supportsImages:
+          model?.input.includes("image") ??
+          this.options.model.supportsImages ??
+          false,
+      },
+      reasoning: {
+        selected: this.session.thinkingLevel,
+        available: [...this.session.getAvailableThinkingLevels()],
+      },
+    };
+  }
+  async tune(request: CoreAgentTune): Promise<CoreAgentCapabilities> {
+    if (this.active) throw Error("Session already running");
+    this.controller = new AbortController();
+    if (request.model) await this.setModel(request.model);
+    if (request.reasoning !== undefined) {
+      if (
+        !isReasoningLevel(request.reasoning) ||
+        !this.session
+          .getAvailableThinkingLevels()
+          .includes(request.reasoning)
+      )
+        throw Error("Unsupported agent reasoning level for selected model");
+      this.session.setThinkingLevel(request.reasoning);
+    }
+    await this.persist();
+    return this.capabilities();
+  }
+  private async setModel(selection: CoreModel) {
+    if (
+      selection.provider === this.options.model.provider &&
+      selection.id === this.session.model?.id
+    ) {
+      this.options.model = selection;
+      return;
+    }
+    if (this.options.provider)
+      throw Error("The injected provider cannot switch models");
+    const bundle = await nativeRuntime(
+      selection,
+      this.options.host,
+      this.options.sessionID,
+      this.controller.signal,
+    );
+    const provider = bundle.runtime.getProvider(bundle.model.provider);
+    if (!provider) throw Error("Model provider unavailable");
+    this.session.modelRuntime.registerNativeProvider(provider);
+    await this.session.setModel(bundle.model);
+    this.options.model = selection;
+  }
+  usage(): CoreAgentUsage {
+    const stats = this.session.getSessionStats();
+    return {
+      context: this.session.getContextUsage() ?? null,
+      session: {
+        inputTokens: stats.tokens.input,
+        outputTokens: stats.tokens.output,
+        cacheReadTokens: stats.tokens.cacheRead,
+        cacheWriteTokens: stats.tokens.cacheWrite,
+        cost: stats.cost,
+      },
+      providerLimits: { state: "unavailable" },
+    };
+  }
+  private emitUsage() {
+    this.options.emit({ type: "usage", value: this.usage() });
+  }
+  async compact(): Promise<CoreAgentUsage> {
+    if (this.active) throw Error("Session already running");
+    await this.session.compact();
+    await this.persist();
+    const usage = this.usage();
+    this.options.emit({ type: "usage", value: usage });
+    return usage;
   }
   async dispose() {
     await this.cancel();
@@ -563,6 +668,20 @@ export class CoreAgent {
       return [{ role: message.role, text }];
     });
   }
+}
+
+const reasoningLevels = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const;
+type CoreReasoningLevel = (typeof reasoningLevels)[number];
+function isReasoningLevel(value: string): value is CoreReasoningLevel {
+  return (reasoningLevels as readonly string[]).includes(value);
 }
 
 function textContent(
