@@ -30,4 +30,51 @@ final class HomeChatPaneTests: XCTestCase {
             ]
         )
     }
+
+    func testActivityProjectionKeepsOnlyToolsFromLatestUserTurn() {
+        let messages = [
+            AgentCoreMessage(id: "old-user", role: "user", text: "old"),
+            AgentCoreMessage(id: "old-answer", role: "assistant", text: "done"),
+            AgentCoreMessage(id: "new-user", role: "user", text: "new"),
+        ]
+        let timeline: [AgentCoreTimelineItem] = [
+            .init(kind: .message, referenceID: "old-user"),
+            .init(kind: .tool, referenceID: "old-tool"),
+            .init(kind: .message, referenceID: "old-answer"),
+            .init(kind: .message, referenceID: "new-user"),
+            .init(kind: .tool, referenceID: "new-tool"),
+        ]
+        let events = [
+            AgentCoreToolEvent(id: "old-tool", name: "capabilities_list", status: "completed"),
+            AgentCoreToolEvent(id: "new-tool", name: "gizmos_stage", status: "running"),
+        ]
+
+        XCTAssertEqual(
+            HomeAgentActivityProjection.latestTurnEvents(
+                timeline: timeline,
+                messages: messages,
+                events: events
+            ),
+            [events[1]]
+        )
+    }
+
+    func testActivityProjectionUsesReadableToolLabels() {
+        XCTAssertEqual(HomeAgentActivityProjection.label(for: "capabilities_list"), "Checking capabilities")
+        XCTAssertEqual(HomeAgentActivityProjection.label(for: "gizmos_stage"), "Building tool preview")
+        XCTAssertEqual(HomeAgentActivityProjection.label(for: "workspace_write"), "Writing workspace file")
+        XCTAssertEqual(HomeAgentActivityProjection.label(for: "custom_operation"), "Custom operation")
+    }
+
+    func testSendDiscBecomesEnabledStopWhileRunningEvenWithEmptyDraft() {
+        let running = ChatSendDiscPresentation(idle: true, isRunning: true)
+        XCTAssertEqual(running.symbol, "stop.fill")
+        XCTAssertEqual(running.label, "Stop")
+        XCTAssertTrue(running.enabled)
+
+        let empty = ChatSendDiscPresentation(idle: true, isRunning: false)
+        XCTAssertEqual(empty.symbol, "arrow.up")
+        XCTAssertEqual(empty.label, "Send")
+        XCTAssertFalse(empty.enabled)
+    }
 }

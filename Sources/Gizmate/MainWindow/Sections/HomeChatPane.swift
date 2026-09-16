@@ -47,6 +47,56 @@ enum HomeChatVisibleProjection {
     }
 }
 
+enum HomeAgentActivityProjection {
+    static func latestTurnEvents(
+        timeline: [AgentCoreTimelineItem],
+        messages: [AgentCoreMessage],
+        events: [AgentCoreToolEvent]
+    ) -> [AgentCoreToolEvent] {
+        let messagesByID = Dictionary(uniqueKeysWithValues: messages.map { ($0.id, $0) })
+        guard let userIndex = timeline.lastIndex(where: {
+            $0.kind == .message && messagesByID[$0.referenceID]?.role == "user"
+        }) else { return [] }
+        let eventsByID = Dictionary(uniqueKeysWithValues: events.map { ($0.id, $0) })
+        return timeline[timeline.index(after: userIndex)...].compactMap { item in
+            guard item.kind == .tool else { return nil }
+            return eventsByID[item.referenceID]
+        }
+    }
+
+    static func latestTurnID(timeline: [AgentCoreTimelineItem], messages: [AgentCoreMessage]) -> String? {
+        let messagesByID = Dictionary(uniqueKeysWithValues: messages.map { ($0.id, $0) })
+        return timeline.last(where: {
+            $0.kind == .message && messagesByID[$0.referenceID]?.role == "user"
+        })?.referenceID
+    }
+
+    static func label(for name: String) -> String {
+        switch name {
+        case "capabilities_list": return "Checking capabilities"
+        case "gizmos_list": return "Checking available tools"
+        case "gizmos_inspect": return "Reading tool definition"
+        case "gizmos_run": return "Running tool"
+        case "gizmos_stage": return "Building tool preview"
+        case "components_list": return "Checking interface components"
+        case "artifacts_list": return "Checking saved results"
+        case "artifacts_read": return "Reading saved result"
+        case "state_read": return "Reading app state"
+        case "state_update": return "Updating app state"
+        case "workspace_list": return "Inspecting workspace"
+        case "workspace_read": return "Reading workspace file"
+        case "workspace_write": return "Writing workspace file"
+        case "workspace_edit": return "Editing workspace file"
+        case "ask_user": return "Waiting for an answer"
+        case "agent_finish": return "Finishing"
+        default:
+            let readable = name.replacingOccurrences(of: "_", with: " ")
+                .replacingOccurrences(of: ".", with: " ")
+            return readable.prefix(1).uppercased() + readable.dropFirst()
+        }
+    }
+}
+
 /// The main conversation and saved agent profiles share AgentCore. A mention
 /// contributes context; intent is decided by the agent within this transcript.
 struct HomeChatPane: View {
@@ -82,8 +132,18 @@ struct HomeChatPane: View {
                 Spacer(minLength: 24)
             } else {
                 transcript
-                if conversation.isRunning {
-                    HomeRunStatus(runningSince: conversation.runningSince, stop: conversation.cancel)
+                let activity = HomeAgentActivityProjection.latestTurnEvents(
+                    timeline: conversation.timeline,
+                    messages: conversation.messages,
+                    events: conversation.events
+                )
+                if conversation.isRunning || !activity.isEmpty {
+                    HomeAgentActivityView(
+                        events: activity,
+                        isRunning: conversation.isRunning,
+                        runningSince: conversation.runningSince
+                    )
+                        .id(HomeAgentActivityProjection.latestTurnID(timeline: conversation.timeline, messages: conversation.messages))
                         .padding(.horizontal, 20)
                         .padding(.top, 8)
                 }
@@ -175,7 +235,12 @@ struct HomeChatPane: View {
                 } label: { Image(systemName: "paperclip").frame(width: 22, height: 22) }
                     .plainButton().help("Attach files or images. You can also drag or paste them.")
                 Spacer()
-                ChatSendDisc(idle: draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && ui.attachments.isEmpty && ui.mentions.isEmpty, action: send)
+                ChatSendDisc(
+                    idle: draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && ui.attachments.isEmpty && ui.mentions.isEmpty,
+                    action: send,
+                    isRunning: conversation.isRunning,
+                    stop: conversation.cancel
+                )
             }.foregroundStyle(FlowTheme.inkSecondary)
         }
         .padding(12)
@@ -301,21 +366,83 @@ struct CoreQuestionView: View {
 
 }
 
-private struct HomeRunStatus: View {
+private struct HomeAgentActivityView: View {
+    let events: [AgentCoreToolEvent]
+    let isRunning: Bool
     let runningSince: Date?
-    let stop: () -> Void
+    @State private var isExpanded = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.mini)
-                Text("Working \(elapsed(at: context.date))")
-                    .font(.system(size: 11))
-                    .foregroundStyle(FlowTheme.inkSecondary)
-                Spacer()
-                Button("Stop", action: stop).plainButton().font(.system(size: 12))
+        VStack(alignment: .leading, spacing: 9) {
+            Button { withAnimation(.easeOut(duration: 0.16)) { isExpanded.toggle() } } label: {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    HStack(spacing: 8) {
+                        if isRunning { ProgressView().controlSize(.mini) }
+                        Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 9, weight: .semibold))
+                        Text(headline(at: context.date))
+                            .font(.system(size: 11.5, weight: .medium))
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        if isRunning, let latest = events.last {
+                            Text(HomeAgentActivityProjection.label(for: latest.name))
+                                .font(.system(size: 11))
+                                .foregroundStyle(FlowTheme.inkTertiary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            }
+            .plainButton()
+            .foregroundStyle(FlowTheme.inkSecondary)
+            .help(isExpanded ? "Hide activity" : "Show activity")
+
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 8) {
+                    if events.isEmpty {
+                        activityRow(symbol: "ellipsis", title: "Starting agent", status: nil, spinning: isRunning)
+                    } else {
+                        ForEach(events) { event in
+                            activityRow(
+                                symbol: event.status == "failed" ? "exclamationmark" : "checkmark",
+                                title: HomeAgentActivityProjection.label(for: event.name),
+                                status: statusLabel(event.status),
+                                spinning: event.status == "running"
+                            )
+                        }
+                    }
+                }
+                .padding(.leading, 18)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
+    }
+
+    private func headline(at date: Date) -> String {
+        if isRunning { return "Working \(elapsed(at: date))" }
+        return events.count == 1 ? "Work log · 1 step" : "Work log · \(events.count) steps"
+    }
+
+    private func statusLabel(_ status: String) -> String? {
+        switch status {
+        case "running": "In progress"
+        case "completed": "Done"
+        case "failed": "Failed"
+        default: status.capitalized
+        }
+    }
+
+    private func activityRow(symbol: String, title: String, status: String?, spinning: Bool) -> some View {
+        HStack(spacing: 8) {
+            if spinning { ProgressView().controlSize(.mini).frame(width: 12, height: 12) }
+            else { Image(systemName: symbol).font(.system(size: 9, weight: .semibold)).frame(width: 12, height: 12) }
+            Text(title).font(.system(size: 11.5)).lineLimit(1)
+            Spacer(minLength: 8)
+            if let status {
+                Text(status).font(.system(size: 10.5)).foregroundStyle(FlowTheme.inkTertiary)
+            }
+        }
+        .foregroundStyle(FlowTheme.inkSecondary)
     }
 
     private func elapsed(at date: Date) -> String {

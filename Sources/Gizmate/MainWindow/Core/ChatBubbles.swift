@@ -171,18 +171,37 @@ struct ChatThinkingText: View {
 struct ChatSendDisc: View {
     let idle: Bool
     let action: () -> Void
+    var isRunning = false
+    var stop: (() -> Void)?
+
+    private var presentation: ChatSendDiscPresentation {
+        .init(idle: idle, isRunning: isRunning)
+    }
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: "arrow.up")
+        Button(action: isRunning ? (stop ?? action) : action) {
+            Image(systemName: presentation.symbol)
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(Color.black.opacity(0.8))
                 .frame(width: 22, height: 22)
-                .background(Circle().fill(idle ? FlowTheme.ink.opacity(0.22) : FlowTheme.ink))
+                .background(Circle().fill(presentation.enabled ? FlowTheme.ink : FlowTheme.ink.opacity(0.22)))
         }
         .plainButton()
-        .disabled(idle)
-        .help("Send")
+        .disabled(!presentation.enabled)
+        .help(presentation.label)
+        .accessibilityLabel(presentation.label)
+    }
+}
+
+struct ChatSendDiscPresentation: Equatable {
+    let symbol: String
+    let label: String
+    let enabled: Bool
+
+    init(idle: Bool, isRunning: Bool) {
+        symbol = isRunning ? "stop.fill" : "arrow.up"
+        label = isRunning ? "Stop" : "Send"
+        enabled = isRunning || !idle
     }
 }
 
