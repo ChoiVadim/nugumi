@@ -285,6 +285,8 @@ extension GizmateApp {
             let text = TextNormalizer.cleanedSelection(context?.text ?? "")
             guard !text.isEmpty else { throw GizmoPlatformError.missingInput(port.name) }
             return .init(value: .string(text))
+        case ClipboardAcquisition.acquisition:
+            return try ClipboardAcquisition.value(for: port)
         case "ask":
             let tool = GizmateTool(name: port.label ?? port.name)
             guard let text = await promptForToolInput(tool) else { throw CancellationError() }
