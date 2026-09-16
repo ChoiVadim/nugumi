@@ -229,6 +229,34 @@ final class GizmoGuideContractTests: XCTestCase {
         XCTAssertEqual(badLimit, "limit must be an integer from 1 to 200; omit it for 50.")
     }
 
+    // F31: timeoutSeconds 999999 staged without complaint, and neither the schema nor the guide gave its default or maximum.
+    func testPythonTimeoutHasADocumentedDefaultAndAnEnforcedMaximum() async throws {
+        func staged(_ timeout: GizmoValueV2?) async throws -> String {
+            let manifest = GizmoManifestV2(id: "user.slow", revision: "1", name: "Slow", origin: .user, operations: [
+                .init(id: "run", outputs: [.init(name: "result", type: .text)],
+                      execution: .init(runtime: .python, entry: "main.py", config: timeout.map { ["timeoutSeconds": $0] } ?? [:])),
+            ])
+            return await message("gizmos.stage", .object(["manifest": try .init(encoding: manifest), "files": .object(["main.py": .string("print('hi')")])]))
+        }
+        let tooLong = try await staged(.number(999_999))
+        XCTAssertEqual(tooLong, "operation \"run\": config.timeoutSeconds is 999999, above the maximum of 900 seconds. Use 5 to 900, or omit it for the default 120, and call gizmos_stage again.")
+        let tooShort = try await staged(.number(1))
+        XCTAssertEqual(tooShort, "operation \"run\": config.timeoutSeconds is 1, below the minimum of 5 seconds. Use 5 to 900, or omit it for the default 120, and call gizmos_stage again.")
+        let text = try await staged(.string("60"))
+        XCTAssertEqual(text, "operation \"run\": config.timeoutSeconds is \"60\", not a number of seconds. Use 5 to 900, or omit it for the default 120, and call gizmos_stage again.")
+        let atMaximum = try await staged(.number(900))
+        XCTAssertEqual(atMaximum, "no error")
+        let omitted = try await staged(nil)
+        XCTAssertEqual(omitted, "no error")
+
+        let schema = try XCTUnwrap(GizmoWireSchemaV2.value()["$defs"]?["GizmoExecutionV2"]?["properties"]?["config"]?["properties"]?["timeoutSeconds"])
+        XCTAssertEqual(schema["default"], .number(Double(GizmoPythonExecutor.defaultTimeoutSeconds)))
+        XCTAssertEqual(schema["minimum"], .number(Double(GizmoPythonExecutor.minimumTimeoutSeconds)))
+        XCTAssertEqual(schema["maximum"], .number(Double(GizmoPythonExecutor.maximumTimeoutSeconds)))
+        XCTAssertEqual(GizmoPythonExecutor.timeoutSeconds(nil), 120)
+        XCTAssertEqual(GizmoPythonExecutor.timeoutSeconds(999_999), 900, "a package saved before the check still runs, capped")
+    }
+
     // F38: artifacts_read sent the value in artifact.value and again in value, and a path
     // read still sent the whole artifact beside the part it named.
     func testArtifactReadSendsTheValueOnce() async throws {
@@ -289,7 +317,7 @@ final class GizmoGuideContractTests: XCTestCase {
             "screenshotText = a screen area read by OCR, as text", "A run over MCP is headless: nothing is acquired and nothing is shown",
             "onMount runs when the app is shown", "onRefresh every refreshIntervalSeconds (1…86400)", "only an app can be placed on an edge",
             "onClipboardChange runs on every change of the clipboard while the app is installed and placed on the ring or an edge, shown or not",
-            "config.timeoutSeconds is the one python config key: default 120, clamped to 5…900",
+            "config.timeoutSeconds is the one python config key: the seconds before the script is stopped, default 120, from 5 to at most 900",
             "config.titleKey", "config.emptyText", "config.placeholder", "gizmos_activate installs the exact draft",
             // tester1 round 3, request 7: a clipboard list keeps passwords too, and nothing said so.
             "keeps everything the person copies or shows, passwords included; its name and description must say so",

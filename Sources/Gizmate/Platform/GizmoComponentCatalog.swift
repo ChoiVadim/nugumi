@@ -113,12 +113,26 @@ enum GizmoComponentCatalog {
                     throw GizmoPlatformError.unsupportedCapability("input " + acquisition)
                 }
             }
+            if operation.execution.runtime == .python, let timeout = operation.execution.config["timeoutSeconds"] {
+                try validateTimeout(timeout, operationID: operation.id)
+            }
             if operation.execution.runtime == .native, let capability = operation.execution.capability,
                capability != legacyCapability {
                 guard let contract = nativeCapabilities[capability] else { throw GizmoPlatformError.unsupportedCapability(capability) }
                 try validate(operation, against: contract, capability: capability)
             }
         }
+    }
+
+    static func validateTimeout(_ value: GizmoValueV2, operationID: String) throws {
+        let minimum = GizmoPythonExecutor.minimumTimeoutSeconds, maximum = GizmoPythonExecutor.maximumTimeoutSeconds
+        let problem: String
+        if let seconds = value.numberValue {
+            if seconds > Double(maximum) { problem = "above the maximum of \(maximum) seconds" }
+            else if seconds < Double(minimum) { problem = "below the minimum of \(minimum) seconds" }
+            else { return }
+        } else { problem = "not a number of seconds" }
+        throw GizmoPlatformError.execution("operation \"\(operationID)\": config.timeoutSeconds is \(value.platformPreview), \(problem). Use \(minimum) to \(maximum), or omit it for the default \(GizmoPythonExecutor.defaultTimeoutSeconds), and call gizmos_stage again.")
     }
 
     /// The static half of a native run, checked when a draft is staged so a
@@ -163,7 +177,7 @@ enum GizmoComponentCatalog {
     A gizmo is a package: manifest.json plus optional files at relative paths. Operations have named typed inputs and outputs; views bind to them.
     Identity: id is yours to choose and the server never renames it; use <yourname>.<slug> (letters, digits, dot, underscore, colon, hyphen; tool.* and bundled.* are Gizmate's own). revision is a label you choose ("1", "2", …); a revision is immutable once activated, so a changed package needs a new one. origin is "user" for anything you make; only a shipped gizmo is re-staged with "bundled".
     Runtime prompt: instruction is the system prompt, or entry names a package file holding it (never both). Inputs are sent as text; one text/markdown output comes back as plain text, any other output set as a JSON object keyed by output name.
-    Runtime python: entry is a PEP 723 script and the only file uv runs. Read JSON from os.environ['GIZMO_INPUT_FILE']: {protocolVersion, runID, operationID, inputs, state}. Write JSON to os.environ['GIZMO_RESULT_FILE']: {outputs: {name: value}, state?: newState}. stdout/stderr are logs, never results. Create output files under GIZMO_WORKSPACE and return absolute paths. config.timeoutSeconds is the one python config key: default 120, clamped to 5…900. The script runs with the user's own file and network access; the user is asked to allow it once per package.
+    Runtime python: entry is a PEP 723 script and the only file uv runs. Read JSON from os.environ['GIZMO_INPUT_FILE']: {protocolVersion, runID, operationID, inputs, state}. Write JSON to os.environ['GIZMO_RESULT_FILE']: {outputs: {name: value}, state?: newState}. stdout/stderr are logs, never results. Create output files under GIZMO_WORKSPACE and return absolute paths. config.timeoutSeconds is the one python config key: the seconds before the script is stopped, default \(GizmoPythonExecutor.defaultTimeoutSeconds), from \(GizmoPythonExecutor.minimumTimeoutSeconds) to at most \(GizmoPythonExecutor.maximumTimeoutSeconds); a value outside that range is refused at staging. The script runs with the user's own file and network access; the user is asked to allow it once per package.
     Runtime native: execution.capability names one entry of capabilities_list's native catalog and the operation's capabilities array repeats it; there is no entry or instruction. Declare each input the capability lists, by that name and one of its types, never multiple; declare any subset of its outputs (the rest are dropped). Only the config keys the capability lists are accepted. The delivery capabilities read one text input named text and write the same text to a text output if one is declared.
     Capabilities: an operation's capabilities array must name the native capability it uses. Nothing else needs declaring: execution.trusted-local is implied by runtime python, input.<acquisition> by an input's acquisition list, and the user is asked for each on first use. Any other string you list (network.http) is informational.
     Acquisition: when an input has no binding and no default, the Mac supplies it in the order listed: selection = the text selected in the front app; ask = a text prompt panel; dictation = the microphone; files = an open panel (arrays when multiple); screenshot = a screen area as an image; screenshotText = a screen area read by OCR, as text; drawnScreen = a drawing over the screen as an image. This happens whichever surface started the run. A run over MCP is headless: nothing is acquired and nothing is shown, so pass every required input yourself; a run missing one fails at once and names it.

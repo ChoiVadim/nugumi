@@ -16,9 +16,16 @@ enum GizmoPythonExecutor {
         let state: GizmoValueV2?
     }
 
+    /// `config.timeoutSeconds`, as `Schemas/gizmo-v2.schema.json` states it.
+    /// Staging refuses a value outside the range (tester1 F31: 999999 staged
+    /// silently); the clamp keeps a package saved before that check runnable.
+    static let defaultTimeoutSeconds = 120
+    static let minimumTimeoutSeconds = 5
+    static let maximumTimeoutSeconds = 900
+
     static func timeoutSeconds(_ requested: Double?) -> Int {
-        let value = requested ?? 120
-        return Int(min(900, max(5, value.isFinite ? value : 120)))
+        guard let requested, requested.isFinite else { return defaultTimeoutSeconds }
+        return Int(min(Double(maximumTimeoutSeconds), max(Double(minimumTimeoutSeconds), requested)))
     }
 
     static func readLogs(_ file: URL) throws -> String {

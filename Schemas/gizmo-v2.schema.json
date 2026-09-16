@@ -282,6 +282,16 @@
         },
         "config": {
           "type": "object",
+          "description": "Runtime settings. python takes timeoutSeconds alone; native takes only the keys its capability lists in capabilities_list; prompt takes none.",
+          "properties": {
+            "timeoutSeconds": {
+              "type": "number",
+              "minimum": 5,
+              "maximum": 900,
+              "default": 120,
+              "description": "python only: seconds before the script is stopped. A value outside 5 to 900 is refused when the draft is staged."
+            }
+          },
           "additionalProperties": {
             "$ref": "#/$defs/GizmoValueV2"
           },
