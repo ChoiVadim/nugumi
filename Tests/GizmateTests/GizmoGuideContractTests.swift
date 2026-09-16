@@ -320,7 +320,7 @@ final class GizmoGuideContractTests: XCTestCase {
             "config.timeoutSeconds is the one python config key: the seconds before the script is stopped, default 120, from 5 to at most 900",
             "config.titleKey", "config.emptyText", "config.placeholder", "gizmos_activate installs the exact draft",
             // tester1 round 3, request 7: a clipboard list keeps passwords too, and nothing said so.
-            "keeps everything the person copies or shows, passwords included; its name and description must say so",
+            "keeps everything the person copies or shows, passwords included; its name or summary must say so with the word \"passwords\", and staging refuses one that does not",
         ] {
             XCTAssertTrue(guide.contains(sentence), "initialize instructions say: \(sentence)")
         }

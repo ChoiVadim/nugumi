@@ -147,6 +147,7 @@ enum GizmoComponentCatalog {
             }
         }
         try visit(manifest.views)
+        try validateDisclosure(manifest)
         for operation in manifest.operations {
             for input in operation.inputs {
                 for acquisition in input.acquisition where !acquisitions.contains(acquisition) {
@@ -196,6 +197,23 @@ enum GizmoComponentCatalog {
             let takes = allowed.isEmpty ? "takes no config keys" : "takes config keys " + allowed.keys.sorted().joined(separator: ", ")
             throw GizmoPlatformError.execution("\(subject) \(takes); \"\(key)\" is not one. There is no styling: every component draws itself through Gizmate's own kit, so remove the key and call gizmos_stage again.")
         }
+    }
+
+    static let screenAcquisitions: Set<String> = ["screenshot", "screenshotText", "drawnScreen"]
+
+    /// The guide's "must say so", checked (tester1 round 5 N9): a resident
+    /// that keeps what the person copies or shows keeps their passwords too,
+    /// and its name or summary is the only place the person reads that. Only
+    /// the word can be checked, so the word is the rule.
+    static func validateDisclosure(_ manifest: GizmoManifestV2) throws {
+        let keepsScreen = manifest.experience == .app && manifest.state != nil
+            && manifest.operations.contains { $0.inputs.contains { !screenAcquisitions.isDisjoint(with: $0.acquisition) } }
+        let keepsClipboard = manifest.lifecycle?.onClipboardChange != nil
+        guard keepsClipboard || keepsScreen else { return }
+        guard !(manifest.name + " " + manifest.summary).localizedCaseInsensitiveContains("password") else { return }
+        let what = keepsClipboard ? "everything you copy" : "what it captures from your screen"
+        let why = keepsClipboard ? "its lifecycle runs onClipboardChange" : "it is an app with state whose input comes from the screen"
+        throw GizmoPlatformError.execution("\(manifest.id) keeps \(what), because \(why), and that includes passwords; its name and summary do not say so. Add to its summary: \"Keeps \(what), passwords included.\" Then call gizmos_stage again.")
     }
 
     static func validateTimeout(_ value: GizmoValueV2, operationID: String) throws {
@@ -260,7 +278,7 @@ enum GizmoComponentCatalog {
     experience: a tool runs when invoked and shows its result; an app resides, with state and views. Either can take a ring slot; only an app can be placed on an edge.
     Placement (workspace_apply at the revision workspace_inspect returned): the root ring holds \(RingLayout.capacity(atDepth: 0)) slots, index 0 to \(RingLayout.capacity(atDepth: 0) - 1); a folder in a root slot holds \(RingLayout.capacity(atDepth: 1)); a folder inside that folder holds \(RingLayout.capacity(atDepth: 2)), and folders nest no deeper. path is folder ids from the root, never names: [] for the root ring, [folderID] for a folder in a root slot, [folderID, childID] for a folder inside it. setRingSlot puts item at index and replaces whatever was there, an empty slot or an item; it never inserts or shifts, and an index past the current slots is padded with empty ones. A full ring or folder grows through a folder: upsertFolder {id, name, icon, slots} makes or replaces it, and a {kind: folder, id} slot shows it. Edges: top holds one gizmo, left and right any number, in the order setEdge lists them, and setEdge replaces that edge's whole list; a gizmo sits on one edge at most. An edge takes apps only, each a tab that opens its views; setEdge with a tool is refused, and a tool goes on the ring. workspace_inspect names any tool still left on an edge under unrenderable, with the operations that move it.
     Lifecycle (apps): onMount runs when the app is shown, onRefresh every refreshIntervalSeconds (1…86400) while shown, onUnmount when hidden; onClipboardChange runs on every change of the clipboard while the app is installed and placed on the ring or an edge, shown or not, with the capabilities already approved for it, and changes during a run coalesce into one more run; none may wait on the user. Declare state.defaultValue (an object), state.version and persistence persistent or session. Python receives the current state and may return a replacement; without a state.schema the default's shape is enforced.
-    Sensitive content: a resident that keeps clipboard or screen content keeps everything the person copies or shows, passwords included; its name and description must say so.
+    Sensitive content: a resident that keeps clipboard or screen content (lifecycle onClipboardChange, or an app with state whose input is acquired from the screen) keeps everything the person copies or shows, passwords included; its name or summary must say so with the word "passwords", and staging refuses one that does not.
     Files/images/audio/video values: {path, originalPath?, mediaType?, name?, byteCount?}; over MCP path may be any readable file. A file that enters a run as an input is copied into Gizmate's storage before the operation sees it and kept beside the run, so a script may keep its path in state: path is that copy, and originalPath is where the person's file is. Read, convert or upload path; reveal, move, rename or tag originalPath (delivery.reveal shows it in Finder). A file a gizmo made has only path. Multiple ports take arrays; one artifact into a multiple port becomes a list of one. Collections: [{id, type, value, label?}]. Tables: {columns: [{name, type, label?}], rows: [{id, values: {column: value}}]}. IDs must be stable; values keep their types.
     Inputs are not artifacts: a run leaves an artifact for each output it produced, and what it was given is not listed by artifacts_list or shown to other agents. An input port with retain true is also kept as an artifact (outputName input.<name>); declare it only when a view or a later run needs that input itself.
     Bindings use source input/output/state/item/constant/run. Output bindings carry operation and name; input bindings name the operation's port. path selects object keys or stable item IDs. Constants use value.
