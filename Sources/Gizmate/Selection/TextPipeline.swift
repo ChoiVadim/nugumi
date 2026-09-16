@@ -13,8 +13,28 @@ import UserNotifications
 import Vision
 
 enum TextNormalizer {
+    /// The selection as a gizmo receives it, from the Ring, a shortcut or an
+    /// acquisition: exactly as selected, with only its line endings made
+    /// `\n`, the same text an agent's preview passes inline. The prose
+    /// cleaner below joined every line and stripped indentation, so code and
+    /// Markdown reached a gizmo as one line while its preview passed
+    /// (tester1 round 12, N1).
+    static func selectedText(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+    }
+
+    /// The translation-era cleaner, for the shipped prose actions and the
+    /// translation flows: it joins a PDF's wrapped lines and tidies spacing.
+    /// Text whose lines carry meaning (`looksStructured`) is left as
+    /// selected, only its blank edges trimmed.
     static func cleanedSelection(_ text: String) -> String {
         var cleaned = normalizedBaseText(text)
+        if looksStructured(cleaned) {
+            var lines = cleaned.components(separatedBy: "\n")
+            while lines.first?.trimmingCharacters(in: .whitespaces).isEmpty == true { lines.removeFirst() }
+            while lines.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { lines.removeLast() }
+            return lines.joined(separator: "\n")
+        }
 
         cleaned = cleaned.replacingOccurrences(
             of: #"(?<=\p{L})-\n(?=\p{L})"#,
@@ -63,6 +83,25 @@ enum TextNormalizer {
             options: .regularExpression
         )
         return cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Code or Markdown: a fenced block, a heading, a table, a nested list,
+    /// or indentation on at least half of its lines.
+    static func looksStructured(_ text: String) -> Bool {
+        let lines = text.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        guard lines.count >= 2 else { return false }
+        var indented = 0
+        var tableRows = 0
+        for line in lines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") { return true }
+            if trimmed.range(of: #"^#{1,6} "#, options: .regularExpression) != nil { return true }
+            if trimmed.hasPrefix("|") { tableRows += 1 }
+            guard line.hasPrefix(" ") || line.hasPrefix("\t") else { continue }
+            indented += 1
+            if trimmed.range(of: #"^(?:[-*+•]|\d+[.)]) "#, options: .regularExpression) != nil { return true }
+        }
+        return tableRows >= 2 || indented * 2 >= lines.count
     }
 
     static func looksMeaningful(_ text: String) -> Bool {

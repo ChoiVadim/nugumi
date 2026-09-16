@@ -299,8 +299,7 @@ extension GizmateApp {
             let context: SelectedTextContext? = await withCheckedContinuation { continuation in
                 selectionReader.readSelectedTextContext(allowClipboardFallback: true) { continuation.resume(returning: $0) }
             }
-            let text = TextNormalizer.cleanedSelection(context?.text ?? "")
-            guard !text.isEmpty else { throw GizmoPlatformError.missingInput(port.name) }
+            guard let text = Self.gizmoSelection(context?.text) else { throw GizmoPlatformError.missingInput(port.name) }
             return .init(value: .string(text))
         case ClipboardAcquisition.acquisition:
             return try ClipboardAcquisition.value(for: port)

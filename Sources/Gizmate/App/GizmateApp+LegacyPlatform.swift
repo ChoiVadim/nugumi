@@ -292,7 +292,11 @@ extension GizmateApp {
             return .init(outputs: ["result": .string("Toggled the live translation control.")])
         default: break
         }
-        let source = context.inputs["source"]?.stringValue ?? ""
+        // The shipped prose actions clean what they read here, not where it was
+        // selected, so a Ring run and an agent's run of one read the same text
+        // (tester1 round 12, N1). Summarize composes its own source.
+        let given = context.inputs["source"]?.stringValue ?? ""
+        let source = action.promptMode != nil || action == .saveNote ? TextNormalizer.cleanedSelection(given) : given
         if action == .saveNote {
             guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw GizmoPlatformError.missingInput("source") }
             let tagID = context.inputs["noteTag"]?.stringValue.flatMap(UUID.init(uuidString:)) ?? gizmoNoteTagID

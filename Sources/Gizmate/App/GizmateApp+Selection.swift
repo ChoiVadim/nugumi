@@ -116,7 +116,7 @@ extension GizmateApp {
         guard !cleaned.isEmpty, TextNormalizer.looksMeaningful(cleaned) else { return }
         let anchor = selectAllAnchorPoint(from: selection.selectionRect)
         showTranslateButton(
-            for: cleaned,
+            for: TextNormalizer.selectedText(selection.text),
             near: anchor,
             selectionRect: selection.selectionRect,
             panelSide: .right
@@ -193,7 +193,9 @@ extension GizmateApp {
 
                 let anchor = self.selectAllAnchorPoint(from: selection.selectionRect)
                 self.showTranslateButton(
-                    for: cleanedSelection,
+                    // Armed as selected: a gizmo gets it verbatim, and the
+                    // shipped prose actions clean it where they run.
+                    for: TextNormalizer.selectedText(selection.text),
                     near: anchor,
                     selectionRect: selection.selectionRect,
                     panelSide: .right
@@ -354,7 +356,7 @@ extension GizmateApp {
                 }
 
                 self.showTranslateButton(
-                    for: cleanedSelection,
+                    for: TextNormalizer.selectedText(selection.text),
                     near: mouseLocation,
                     selectionRect: selection.selectionRect,
                     panelSide: self.panelSideForSelectionEnding(at: mouseLocation)

@@ -86,6 +86,15 @@ extension GizmateApp {
     /// Speech and a replaced selection confirm themselves.
     static let gizmoDeliveryToasts: [GizmoDeliveryV2?: String] = [.clipboard: "copied", .notes: "saved to notes"]
 
+    /// What a selection read hands a gizmo, or nil when nothing is selected:
+    /// the text as selected (`TextNormalizer.selectedText`), never the prose
+    /// cleaner's. A gesture's snapshot and a run's own selection acquisition
+    /// both read through it, so a Ring run gets what a preview passes inline.
+    static func gizmoSelection(_ read: String?) -> String? {
+        let text = TextNormalizer.selectedText(read ?? "")
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+    }
+
     static func gizmoGestureInputs(_ manifest: GizmoManifestV2, selectedText: String, option: String? = nil) -> [String: GizmoInputBindingV2] {
         guard let operation = manifest.operations.first else { return [:] }
         var inputs: [String: GizmoInputBindingV2] = [:]
@@ -164,9 +173,8 @@ extension GizmateApp {
             GizmateLog.selection.notice("snapshot for \(manifest.id, privacy: .public): reading \(front, privacy: .public)")
             self.selectionReader.readSelectedTextContext(allowClipboardFallback: true) { [weak self] context in
                 guard let self else { return }
-                let text = TextNormalizer.cleanedSelection(context?.text ?? "")
                 let elapsed = Int(Date().timeIntervalSince(started) * 1000)
-                guard !text.isEmpty else {
+                guard let text = Self.gizmoSelection(context?.text) else {
                     let missingSelectionPorts = manifest.operations.first?.inputs.filter {
                         inputs[$0.name] == nil && $0.acquisition.first == "selection"
                     } ?? []
