@@ -89,6 +89,7 @@ extension GizmateApp {
         }
         platform.unavailability["dictation"] = { Self.microphoneUnavailableReason }
         platform.unavailability[FrontWindowReader.acquisition] = { FrontWindowReader.unavailableReason(accessibilityTrusted: AXIsProcessTrusted()) }
+        platform.unavailability[PowerAcquisition.acquisition] = { PowerAcquisition.unavailableReason }
         platform.unavailability[WindowPlacement.capability] = { WindowPlacement.unavailableReason(accessibilityTrusted: AXIsProcessTrusted()) }
         // Always available: the one prompt it can raise is the Automation
         // prompt for System Events, Gizmate's own, once.
@@ -309,6 +310,7 @@ extension GizmateApp {
             case "input.dictation": return "Use the microphone while you dictate the input."
             case "input.frontWindow": return "Read the front application's name, its window title and, in a browser, the page address and text."
             case "input.locale": return "Read your Mac's language, region, time zone and units settings."
+            case "input.power": return "Read your Mac's battery: its charge, whether it is charging, and the time remaining."
             case GizmoComponentCatalog.legacyCapability: return "Run one of Gizmate's shipped actions."
             default: return GizmoComponentCatalog.nativeCapabilities[capability]?.summary ?? capability
             }
@@ -382,6 +384,8 @@ extension GizmateApp {
             return .init(value: GizmoPresentation.fileValue(shot.imageURL).1, fileRoots: [shot.imageURL])
         case LocaleAcquisition.acquisition:
             return .init(value: LocaleAcquisition.value())
+        case PowerAcquisition.acquisition:
+            return .init(value: try PowerAcquisition.value())
         case FrontWindowReader.acquisition:
             guard accessibilityIsTrusted() else {
                 requestAccessibilityPermissionInteractively()

@@ -78,10 +78,10 @@ final class GizmoLocaleAcquisitionTests: XCTestCase {
         XCTAssertTrue(guide.contains("locale = the Mac's Language & Region settings, as one record \(LocaleAcquisition.shape)"))
         XCTAssertTrue(guide.contains("It says nothing about where the person is, since Gizmate holds no location: a request that needs a place (the weather for my city) asks the person once through an ask port and keeps the answer in state."))
         // Round 16 N8: the one acquisition that asks nobody is read over MCP too.
-        XCTAssertTrue(guide.contains("locale, which asks nobody, is read as on the Mac"))
-        XCTAssertTrue(guide.contains("a record for frontWindow (and one for locale only to run as another Mac would)"))
+        XCTAssertTrue(guide.contains("locale and power, which ask nobody, are read as on the Mac"))
+        XCTAssertTrue(guide.contains("a record for frontWindow (and one for locale or power only to run as another Mac would)"))
         XCTAssertFalse(guide.contains("a record for frontWindow and for locale"))
-        XCTAssertTrue(permission.contains("a run over MCP acquires it too, alone among the acquisitions"), permission)
+        XCTAssertTrue(permission.contains("a run over MCP acquires it too, as it does power"), permission)
         // tester1 round 16 N7: "once" said nothing about a lifecycle run,
         // which binds no inputs and would ask at every refresh.
         XCTAssertTrue(guide.contains("A lifecycle trigger binds no inputs, and an ask port asks at every run of its operation, so the operation onMount, onRefresh or onInterval runs declares no ask port and reads the place from its state (state.city), and the ask port ({name: city, type: text, acquisition: [ask]}) goes on an operation a button runs, which returns the state with city set: the first press asks, every later run of either reads state.city, and until then the lifecycle run says to press the button."))

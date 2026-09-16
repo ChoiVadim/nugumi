@@ -371,7 +371,7 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         platform.promptExecutor = { context in .init(outputs: ["result": context.inputs["source"] ?? .null]) }
 
         let text = await message("gizmos.run", .object(["gizmoID": .string("user.diag")]))
-        XCTAssertEqual(text, "operation \"run\" of user.diag needs inputs \"source\" (text; on the Mac it comes from selection, then ask), \"picture\" (an array of image values), and a run over MCP acquires nothing but locale. Call gizmos_run again with inputs {\"source\": {\"kind\":\"inline\",\"value\":<text>}, \"picture\": {\"kind\":\"inline\",\"value\":<an array of image values>}}; an artifact binds as {\"kind\":\"artifact\",\"artifact\":{\"id\":<artifact id>}}.")
+        XCTAssertEqual(text, "operation \"run\" of user.diag needs inputs \"source\" (text; on the Mac it comes from selection, then ask), \"picture\" (an array of image values), and a run over MCP acquires nothing but locale and power. Call gizmos_run again with inputs {\"source\": {\"kind\":\"inline\",\"value\":<text>}, \"picture\": {\"kind\":\"inline\",\"value\":<an array of image values>}}; an artifact binds as {\"kind\":\"artifact\",\"artifact\":{\"id\":<artifact id>}}.")
         XCTAssertEqual(asked, [], "no consent alert, no selection read, no prompt")
         XCTAssertTrue(platform.runs.runs.isEmpty, "no run was started, so none is left waiting")
 
@@ -407,7 +407,7 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
 
         // Only the port that needs a person is missing; the locale port is not asked for.
         let text = await message("gizmos.run", .object(["gizmoID": .string("user.diag")]))
-        XCTAssertEqual(text, "operation \"run\" of user.diag needs input \"source\" (text; on the Mac it comes from selection, then ask), and a run over MCP acquires nothing but locale. Call gizmos_run again with inputs {\"source\": {\"kind\":\"inline\",\"value\":<text>}}; an artifact binds as {\"kind\":\"artifact\",\"artifact\":{\"id\":<artifact id>}}.")
+        XCTAssertEqual(text, "operation \"run\" of user.diag needs input \"source\" (text; on the Mac it comes from selection, then ask), and a run over MCP acquires nothing but locale and power. Call gizmos_run again with inputs {\"source\": {\"kind\":\"inline\",\"value\":<text>}}; an artifact binds as {\"kind\":\"artifact\",\"artifact\":{\"id\":<artifact id>}}.")
         XCTAssertEqual(asked, [], "nothing was read before the refusal")
 
         let reply = try await host.handle("gizmos.run", params: .object([
@@ -429,7 +429,7 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         XCTAssertEqual(passed["run"]?["status"], .string("succeeded"))
         XCTAssertEqual(seen["where"], .object(["identifier": .string("fr_FR")]))
         XCTAssertEqual(asked, [])
-        XCTAssertEqual(GizmoPlatform.headlessAcquisitions, ["locale"])
+        XCTAssertEqual(GizmoPlatform.headlessAcquisitions, ["locale", "power"])
     }
 
     // tester1 N9: calls stalled 67, 138 and 182 seconds, each answering a second after the

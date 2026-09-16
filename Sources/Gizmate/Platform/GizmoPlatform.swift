@@ -808,7 +808,14 @@ final class GizmoPlatform: ObservableObject {
     /// and a headless run fails at once for those instead. tester1 round 16
     /// N8: an agent guessed ko_KR for a Mac set to en_KR, since no call
     /// answered with the locale and the guide said nothing is acquired.
-    static let headlessAcquisitions: Set<String> = [LocaleAcquisition.acquisition]
+    /// The battery joined in round 18 (request 8), for the same reason.
+    static let headlessAcquisitions: Set<String> = [LocaleAcquisition.acquisition, PowerAcquisition.acquisition]
+
+    /// "locale and power", "a, b and c": the headless list as a sentence.
+    static func listed(_ names: [String]) -> String {
+        guard names.count > 1, let last = names.last else { return names.first ?? "" }
+        return names.dropLast().joined(separator: ", ") + " and " + last
+    }
 
     static func acquiresHeadless(_ port: GizmoPortV2) -> Bool {
         !headlessAcquisitions.isDisjoint(with: port.acquisition)
@@ -822,7 +829,7 @@ final class GizmoPlatform: ObservableObject {
             return "\"\(port.name)\" (\(portType(port))\(source))"
         }.joined(separator: ", ")
         let bindings = ports.map { "\"\($0.name)\": {\"kind\":\"inline\",\"value\":<\(portType($0))>}" }.joined(separator: ", ")
-        return "operation \"\(operationID)\" of \(gizmoID) needs input\(ports.count == 1 ? "" : "s") \(names), and a run over MCP acquires nothing but \(headlessAcquisitions.sorted().joined(separator: ", ")). "
+        return "operation \"\(operationID)\" of \(gizmoID) needs input\(ports.count == 1 ? "" : "s") \(names), and a run over MCP acquires nothing but \(listed(headlessAcquisitions.sorted())). "
             + "Call gizmos_run again with inputs {\(bindings)}; an artifact binds as {\"kind\":\"artifact\",\"artifact\":{\"id\":<artifact id>}}."
     }
 

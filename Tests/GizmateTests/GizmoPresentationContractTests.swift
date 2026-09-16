@@ -66,7 +66,7 @@ final class GizmoPresentationContractTests: XCTestCase {
         telepathy.operations[0].execution = .init(runtime: .prompt, instruction: "Clean the URL.")
         telepathy.operations[0].capabilities = []
         XCTAssertEqual(message(telepathy),
-                       "input \"url\" of operation \"run\" asks for acquisition \"telepathy\", which does not exist. The acquisitions are selection, clipboard, ask, dictation, finderSelection, files, screenshot, screenshotText, drawnScreen, frontWindow, locale; capabilities_list describes each. Call gizmos_stage again.")
+                       "input \"url\" of operation \"run\" asks for acquisition \"telepathy\", which does not exist. The acquisitions are selection, clipboard, ask, dictation, finderSelection, files, screenshot, screenshotText, drawnScreen, frontWindow, locale, power; capabilities_list describes each. Call gizmos_stage again.")
         XCTAssertNil(message(manifest("legacy.execute", inputs: [.init(name: "source", type: .text)], outputs: [.init(name: "result", type: .text)])),
                      "the compatibility executor has no contract to hold to")
     }
