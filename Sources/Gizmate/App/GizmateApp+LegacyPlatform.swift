@@ -193,6 +193,20 @@ extension GizmateApp {
         return nil
     }
 
+    /// Whether a built-in's result panel may open before its run starts:
+    /// only when the run has nothing left to acquire. The panel closes
+    /// itself on any click outside it (`dismissesOnOutsideClick`) and its
+    /// close cancels the run it was opened for, so a panel already on
+    /// screen while Capture's `screencapture -i` waits for a drag is
+    /// cancelled by the drag's first click: every Capture from the Ring
+    /// ended "Stopped." two seconds in, with nothing shown (tester2 round 5).
+    /// The same holds for a selection port left to `ask`: the click into the
+    /// ask field would have closed the panel. Those runs show the progress
+    /// panel while they acquire, and the result panel opens on delivery.
+    static func legacyBuiltInPanelOpensBeforeRun(_ operation: GizmoOperationV2, inputs: [String: GizmoInputBindingV2]) -> Bool {
+        operation.inputs.allSatisfy { inputs[$0.name] != nil || $0.acquisition.isEmpty }
+    }
+
     func prepareLegacyBuiltInResultPanel(
         manifest: GizmoManifestV2,
         inputs: [String: GizmoInputBindingV2],
@@ -201,6 +215,7 @@ extension GizmateApp {
     ) -> TranslationPanelController? {
         guard let operation = manifest.operations.first,
               operation.execution.capability == "legacy.execute",
+              Self.legacyBuiltInPanelOpensBeforeRun(operation, inputs: inputs),
               let raw = operation.execution.config["builtIn"]?.stringValue,
               let action = RingActionID(rawValue: raw)
         else { return nil }
