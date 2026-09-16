@@ -1,0 +1,113 @@
+import AppKit
+import XCTest
+@testable import Gizmate
+
+/// tester1 round 15, N2: the first real copy after a resident was placed
+/// reached its run with a changeCount and no text, and was lost. The
+/// copier's count moves when it clears the pasteboard, and its data lands
+/// after; a poll between the two read the count and nothing. A change read
+/// empty is read once more, 50 ms later, and reported once with the text.
+@MainActor
+final class ClipboardWatcherTests: XCTestCase {
+    /// A pasteboard whose text lands only after so many reads of it, as
+    /// pbcopy's does after its clear.
+    private final class LatePasteboard: PasteboardReading {
+        var changeCount = 0
+        var types: [NSPasteboard.PasteboardType]? = nil
+        private var text: String?
+        private var readsBeforeText = 0
+        private(set) var reads = 0
+
+        func copy(_ text: String?, textAfterReads: Int) {
+            changeCount += 1
+            self.text = text
+            readsBeforeText = textAfterReads
+            reads = 0
+        }
+
+        func string(forType dataType: NSPasteboard.PasteboardType) -> String? {
+            reads += 1
+            return reads > readsBeforeText ? text : nil
+        }
+    }
+
+    private func watching(_ pasteboard: LatePasteboard, interval: TimeInterval = 0.01) -> (ClipboardWatcher, () -> [ClipboardChange]) {
+        let watcher = ClipboardWatcher(pasteboard: pasteboard, interval: interval)
+        var changes: [ClipboardChange] = []
+        watcher.onChange = { changes.append($0) }
+        watcher.start()
+        return (watcher, { changes })
+    }
+
+    func testACopyWhoseTextLandsAfterItsCountIsReportedOnceWithTheText() async throws {
+        let pasteboard = LatePasteboard()
+        let (watcher, changes) = watching(pasteboard)
+        defer { watcher.stop() }
+        pasteboard.copy("r15 live copy one", textAfterReads: 1)
+        try await waitUntil { !changes().isEmpty }
+        XCTAssertEqual(changes(), [.init(changeCount: 1, text: "r15 live copy one")])
+        XCTAssertEqual(pasteboard.reads, 2, "read once when the count moved, once more after the delay")
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(changes().count, 1, "a change reported with its text is over")
+    }
+
+    func testACopyReadWithTextAtOnceIsNotReadAgain() async throws {
+        let pasteboard = LatePasteboard()
+        let (watcher, changes) = watching(pasteboard)
+        defer { watcher.stop() }
+        pasteboard.copy("probe", textAfterReads: 0)
+        try await waitUntil { !changes().isEmpty }
+        XCTAssertEqual(changes(), [.init(changeCount: 1, text: "probe")])
+        XCTAssertEqual(pasteboard.reads, 1)
+    }
+
+    /// An image copy has no text at either read: reported once, with none.
+    func testACopyWithNoTextIsReportedOnceWithNone() async throws {
+        let pasteboard = LatePasteboard()
+        let (watcher, changes) = watching(pasteboard)
+        defer { watcher.stop() }
+        pasteboard.copy(nil, textAfterReads: 0)
+        try await waitUntil { !changes().isEmpty }
+        XCTAssertEqual(changes(), [.init(changeCount: 1, text: nil)])
+        XCTAssertEqual(pasteboard.reads, 2)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(changes().count, 1)
+    }
+
+    /// A second copy inside the delay: the first is reported with no text,
+    /// since its text is gone, and the second after it, with its own.
+    func testACopyThatMovedOnDuringTheSecondReadKeepsItsPlaceInOrder() async throws {
+        let pasteboard = LatePasteboard()
+        let (watcher, changes) = watching(pasteboard)
+        defer { watcher.stop() }
+        pasteboard.copy("gone", textAfterReads: 99)
+        try await Task.sleep(nanoseconds: 25_000_000)  // past the first poll, inside the delay
+        pasteboard.copy("kept", textAfterReads: 0)
+        try await waitUntil { changes().count == 2 }
+        XCTAssertEqual(changes(), [.init(changeCount: 1, text: nil), .init(changeCount: 2, text: "kept")])
+    }
+
+    /// A password manager's concealed mark lands with its data, after the
+    /// clear: no report at all, and the real copy after it is still seen.
+    func testAConcealedMarkThatLandsWithTheTextIsNoChange() async throws {
+        let pasteboard = LatePasteboard()
+        let (watcher, changes) = watching(pasteboard)
+        defer { watcher.stop() }
+        pasteboard.copy("hunter2", textAfterReads: 1)
+        pasteboard.types = [ClipboardWatcher.concealedTypes[0]]
+        try await Task.sleep(nanoseconds: 120_000_000)
+        XCTAssertEqual(changes(), [])
+        pasteboard.types = nil
+        pasteboard.copy("probe D", textAfterReads: 1)
+        try await waitUntil { !changes().isEmpty }
+        XCTAssertEqual(changes(), [.init(changeCount: 2, text: "probe D")])
+    }
+
+    private func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            guard Date() < deadline else { return XCTFail("timed out") }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+    }
+}

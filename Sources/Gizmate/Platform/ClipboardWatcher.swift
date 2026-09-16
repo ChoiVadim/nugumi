@@ -11,6 +11,16 @@ struct ClipboardChange: Equatable, Sendable {
     let text: String?
 }
 
+/// What the watcher reads of a pasteboard: `NSPasteboard` itself, or a stub
+/// in a test whose text lands after its count moves, as pbcopy's does.
+protocol PasteboardReading: AnyObject {
+    var changeCount: Int { get }
+    var types: [NSPasteboard.PasteboardType]? { get }
+    func string(forType dataType: NSPasteboard.PasteboardType) -> String?
+}
+
+extension NSPasteboard: PasteboardReading {}
+
 /// Says when the pasteboard changes.
 ///
 /// macOS posts no notification for this; the only signal is `changeCount`,
@@ -38,23 +48,24 @@ final class ClipboardWatcher {
         .init("org.nspasteboard.ConcealedType"), .init("org.nspasteboard.TransientType"),
     ]
 
-    nonisolated static func isConcealed(_ pasteboard: NSPasteboard) -> Bool {
+    nonisolated static func isConcealed(_ pasteboard: any PasteboardReading) -> Bool {
         let types = pasteboard.types ?? []
         return concealedTypes.contains { types.contains($0) }
     }
 
     var onChange: ((ClipboardChange) -> Void)?
 
-    private let pasteboard: NSPasteboard
+    private let pasteboard: any PasteboardReading
     private let interval: TimeInterval
     private var timer: Timer?
+    private var reread: Timer?
     private var lastChangeCount: Int
     private var ownWrites = 0
 
     /// A tenth of a second by default: two copies a third of a second apart
     /// are two copies, and the check itself is one integer read. Injectable
     /// for a private pasteboard in tests.
-    init(pasteboard: NSPasteboard = .general, interval: TimeInterval = 0.1) {
+    init(pasteboard: any PasteboardReading = NSPasteboard.general, interval: TimeInterval = 0.1) {
         self.pasteboard = pasteboard
         self.interval = interval
         lastChangeCount = pasteboard.changeCount
@@ -78,6 +89,8 @@ final class ClipboardWatcher {
     func stop() {
         timer?.invalidate()
         timer = nil
+        reread?.invalidate()
+        reread = nil
     }
 
     /// Gizmate is about to write the pasteboard itself (a selection read's
@@ -98,7 +111,17 @@ final class ClipboardWatcher {
     /// jump; the trigger's queue holds no more anyway.
     static let missedChangeLimit = 32
 
+    /// A copy's text lands after its count moves: the copier clears the
+    /// pasteboard, which is the count, and writes its data next, and a poll
+    /// between the two reads the new count and no text (tester1 round 15
+    /// N2: the first pbcopy after a resident was placed reached it with its
+    /// changeCount and no text, and the copy was lost). A change read empty
+    /// is read once more after this long and reported once, with what that
+    /// read found; polling waits for it, so changes stay in order.
+    static let rereadDelay: TimeInterval = 0.05
+
     private func tick() {
+        guard reread == nil else { return }
         let count = pasteboard.changeCount
         guard count != lastChangeCount else { return }
         let previous = lastChangeCount
@@ -109,6 +132,29 @@ final class ClipboardWatcher {
         }
         // A copy the person's password manager marked is not reported at
         // all: a resident that records copies must not record this one.
+        guard !Self.isConcealed(pasteboard) else { return }
+        if let text = pasteboard.string(forType: .string), !text.isEmpty {
+            onChange?(ClipboardChange(changeCount: count, text: text))
+            return
+        }
+        let timer = Timer(timeInterval: Self.rereadDelay, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.reread(count) }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        reread = timer
+    }
+
+    /// The second read of a change whose first found no text. The count
+    /// still there: the copy's text, or none for a copy that has none (an
+    /// image), or no report at all when the copier's concealed mark landed
+    /// with its data. Moved on: this copy's text is gone, so it is reported
+    /// with none, and the next tick reports the newer copy after it.
+    private func reread(_ count: Int) {
+        reread = nil
+        guard pasteboard.changeCount == count else {
+            onChange?(ClipboardChange(changeCount: count, text: nil))
+            return
+        }
         guard !Self.isConcealed(pasteboard) else { return }
         onChange?(ClipboardChange(changeCount: count, text: pasteboard.string(forType: .string)))
     }
