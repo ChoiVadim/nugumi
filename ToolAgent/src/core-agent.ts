@@ -79,7 +79,7 @@ export interface CoreOptions {
   emit: (event: Record<string, unknown>) => void;
   provider?: Provider;
 }
-const systemPrompt = `You are Gizmate. Act directly to create, inspect, repair, and run gizmos. Discover exact schemas and capabilities with catalog tools; never invent either. Workspace tools stay in the private session workspace. gizmos_stage validates and stages an exact package, never installs it; preview drafts with gizmos_run and their draftID. Keep assistant text quiet while tools work: do not expose reasoning or routine tool progress. Use ask_user only for a missing decision, with two to four short choices per question. Keep artifacts and custom-agent outputs typed; a custom agent ends with named outputs through agent_finish. Ordinary conversation ends with a natural-language final answer. Never expose credentials.`;
+const systemPrompt = `You are Gizmate. Act directly to create, inspect, repair, and run gizmos. Discover exact schemas and capabilities with catalog tools; never invent either. The active gizmo library and its Ring, Edges, pins, shortcuts, and overrides are manageable through gizmos and workspace tools; inspect current revisions before mutations. File workspace tools stay in the private session workspace. gizmos_stage validates and stages an exact package, never installs it; preview drafts with gizmos_run and their draftID. Keep assistant text quiet while tools work: do not expose reasoning or routine tool progress. Use ask_user only for a missing decision, with two to four short choices per question. Keep artifacts and custom-agent outputs typed; a custom agent ends with named outputs through agent_finish. Ordinary conversation ends with a natural-language final answer. Never expose credentials.`;
 const providers: Record<string, { id: string; api: string; baseUrl: string }> =
   {
     openAICodex: {
@@ -285,6 +285,87 @@ export class CoreAgent {
     const empty = Type.Object({});
     const str = Type.String();
     const any = Type.Unknown();
+    const nonnegativeInteger = Type.Integer({ minimum: 0 });
+    const ringItem = Type.Object({
+      kind: Type.Union([
+        Type.Literal("empty"),
+        Type.Literal("gizmo"),
+        Type.Literal("folder"),
+      ]),
+      id: Type.Optional(str),
+    });
+    const shortcut = Type.Object({
+      kind: Type.Union([
+        Type.Literal("combo"),
+        Type.Literal("doubleTap"),
+        Type.Literal("mouseButton"),
+        Type.Literal("trackpadTap"),
+      ]),
+      keyCode: nonnegativeInteger,
+      modifiers: Type.Optional(nonnegativeInteger),
+      keyEquivalent: Type.Optional(str),
+      keyDisplay: Type.Optional(str),
+    });
+    const workspaceOperationSchema = Type.Union([
+      Type.Object({
+        op: Type.Literal("setRingSlot"),
+        path: Type.Array(str),
+        index: nonnegativeInteger,
+        item: ringItem,
+      }),
+      Type.Object({
+        op: Type.Literal("upsertFolder"),
+        folder: Type.Object({
+          id: str,
+          name: str,
+          icon: str,
+          slots: Type.Array(ringItem),
+        }),
+      }),
+      Type.Object({ op: Type.Literal("removeFolder"), id: str }),
+      Type.Object({
+        op: Type.Literal("setEdge"),
+        edge: Type.Union([
+          Type.Literal("top"),
+          Type.Literal("left"),
+          Type.Literal("right"),
+        ]),
+        gizmoIDs: Type.Array(str),
+      }),
+      Type.Object({
+        op: Type.Literal("setDismissal"),
+        gizmoID: str,
+        dismissal: Type.Union([
+          Type.Literal("pinned"),
+          Type.Literal("autoHide"),
+          Type.Null(),
+        ]),
+      }),
+      Type.Object({
+        op: Type.Literal("setShortcut"),
+        gizmoID: str,
+        shortcut: Type.Union([shortcut, Type.Null()]),
+      }),
+      Type.Object({
+        op: Type.Literal("setOverride"),
+        gizmoID: str,
+        override: Type.Union([
+          Type.Object({
+            name: Type.Optional(str),
+            icon: Type.Optional(str),
+            instruction: Type.Optional(str),
+            usesVoice: Type.Optional(Type.Boolean()),
+            usesNotes: Type.Optional(Type.Boolean()),
+          }),
+          Type.Null(),
+        ]),
+      }),
+      Type.Object({
+        op: Type.Literal("setBundledEnabled"),
+        gizmoID: str,
+        enabled: Type.Boolean(),
+      }),
+    ]);
     const specs: [string, string, ReturnType<typeof Type.Object>][] = [
       ["gizmos.list", "List available gizmos and operations.", empty],
       [
@@ -317,6 +398,51 @@ export class CoreAgent {
           inputs: Type.Optional(Type.Record(str, any)),
           instanceID: Type.Optional(str),
           itemID: Type.Optional(str),
+        }),
+      ],
+      [
+        "gizmos.activate",
+        "Activate an exact staged draft after a successful preview. Supply its fingerprint and the active revision you inspected; omit expectedActiveRevision only for a new gizmo.",
+        Type.Object({
+          draftID: str,
+          fingerprint: str,
+          expectedActiveRevision: Type.Optional(str),
+        }),
+      ],
+      [
+        "gizmos.delete",
+        "Delete a user gizmo or disable a bundled gizmo at exact library and workspace revisions.",
+        Type.Object({
+          gizmoID: str,
+          expectedActiveRevision: str,
+          expectedWorkspaceRevision: nonnegativeInteger,
+        }),
+      ],
+      [
+        "gizmos.restore",
+        "Re-enable a bundled gizmo or restore a retained user revision at the inspected workspace revision.",
+        Type.Object({
+          gizmoID: str,
+          revision: Type.Optional(str),
+          expectedWorkspaceRevision: nonnegativeInteger,
+        }),
+      ],
+      [
+        "gizmos.open",
+        "Open an enabled gizmo in its normal Gizmate surface.",
+        Type.Object({ gizmoID: str }),
+      ],
+      [
+        "workspace.inspect",
+        "Inspect the versioned Ring, folders, Edges, pins, shortcuts, overrides, and disabled bundled gizmos.",
+        empty,
+      ],
+      [
+        "workspace.apply",
+        "Atomically apply ordered typed placement and customization operations to the exact inspected workspace revision.",
+        Type.Object({
+          expectedRevision: nonnegativeInteger,
+          operations: Type.Array(workspaceOperationSchema),
         }),
       ],
       [

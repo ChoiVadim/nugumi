@@ -575,6 +575,124 @@ test("catalog exposes authoritative manifest schema and staging errors are repai
     await agent.dispose();
   }));
 
+test("library management tools expose typed schemas and route exact host requests", async () =>
+  temporary(async (root) => {
+    const actions: Action[] = [
+      {
+        name: "gizmos_activate",
+        arguments: {
+          draftID: "draft-1",
+          fingerprint: "sha256:exact",
+          expectedActiveRevision: "r1",
+        },
+      },
+      {
+        name: "gizmos_delete",
+        arguments: {
+          gizmoID: "weather",
+          expectedActiveRevision: "r2",
+          expectedWorkspaceRevision: 4,
+        },
+      },
+      {
+        name: "gizmos_restore",
+        arguments: {
+          gizmoID: "weather",
+          revision: "r1",
+          expectedWorkspaceRevision: 5,
+        },
+      },
+      { name: "gizmos_open", arguments: { gizmoID: "weather" } },
+      { name: "workspace_inspect", arguments: {} },
+      {
+        name: "workspace_apply",
+        arguments: {
+          expectedRevision: 6,
+          operations: [
+            {
+              op: "setEdge",
+              edge: "left",
+              gizmoIDs: ["weather", "explain"],
+            },
+          ],
+        },
+      },
+      "Managed the library",
+    ];
+    const expectedTools: Record<string, string[]> = {
+      gizmos_activate: ["draftID", "fingerprint", "expectedActiveRevision"],
+      gizmos_delete: [
+        "gizmoID",
+        "expectedActiveRevision",
+        "expectedWorkspaceRevision",
+      ],
+      gizmos_restore: ["gizmoID", "revision", "expectedWorkspaceRevision"],
+      gizmos_open: ["gizmoID"],
+      workspace_inspect: [],
+      workspace_apply: ["expectedRevision", "operations"],
+    };
+    const operationNames = [
+      "setRingSlot",
+      "upsertFolder",
+      "removeFolder",
+      "setEdge",
+      "setDismissal",
+      "setShortcut",
+      "setOverride",
+      "setBundledEnabled",
+    ];
+    let turn = 0;
+    const calls: { method: string; params: JSONValue }[] = [];
+    const agent = await CoreAgent.create({
+      dataRoot: root,
+      sessionID: "library-management",
+      model: { provider: "controlled", id: "controlled" },
+      provider: controlled(async (context) => {
+        if (turn === 0) {
+          const tools = new Map(
+            context.tools?.map((tool) => [tool.name, JSON.stringify(tool)]),
+          );
+          for (const [name, fields] of Object.entries(expectedTools)) {
+            assert.ok(tools.has(name), `${name} must be model-visible`);
+            for (const field of fields)
+              assert.match(tools.get(name)!, new RegExp(`\\b${field}\\b`));
+          }
+          for (const operation of operationNames)
+            assert.match(tools.get("workspace_apply")!, new RegExp(operation));
+        }
+        return actions[turn++]!;
+      }),
+      host: async (method, params) => {
+        calls.push({ method, params });
+        return { revision: calls.length };
+      },
+      emit: () => {},
+    });
+    await agent.prompt("Manage my active gizmos and placement");
+    assert.deepEqual(
+      calls.map((call) => call.method),
+      [
+        "gizmos.activate",
+        "gizmos.delete",
+        "gizmos.restore",
+        "gizmos.open",
+        "workspace.inspect",
+        "workspace.apply",
+      ],
+    );
+    assert.deepEqual(calls.at(-1)?.params, {
+      expectedRevision: 6,
+      operations: [
+        {
+          op: "setEdge",
+          edge: "left",
+          gizmoIDs: ["weather", "explain"],
+        },
+      ],
+    });
+    await agent.dispose();
+  }));
+
 test("first user message is durable before any model response arrives", async () =>
   temporary(async (root) => {
     let started: () => void = () => {};
