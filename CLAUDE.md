@@ -87,9 +87,15 @@ ones it settles:
   of `ToolOutput`), a script got a copy of the selected file and not its
   path (so `originalPath`, and `delivery.reveal` in the closed catalog,
   which grows exactly when a request fails for its absence), and nothing
-  fired on a copy (so a pasteboard lifecycle trigger). When a request
-  fails, ask which enum case or port is missing before touching the guide;
-  the guide only explains what the model can already do.
+  fired on a copy (so a pasteboard lifecycle trigger). The night of
+  2026-09-17 added, each for one more request a stranger made: `onInterval`
+  for a hidden resident, `input.clipboard`, `input.frontWindow` (with
+  Finder's folder), `calendar.events` and `calendar.createEvent`,
+  `delivery.speak` with a language and a rate, `delivery.notification`,
+  `window.place`, `system.appearance`, an image port on a prompt, a
+  `sensitive` output, a folder as a file value. When a request fails, ask
+  which enum case or port is missing before touching the guide; the guide
+  only explains what the model can already do.
 - **The agent has the person's access, Settings included.** Decided
   2026-09-16: "use that model", "switch the style", "add this about me",
   "add a snippet" are sentences the person says to their agent, so every
