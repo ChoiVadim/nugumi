@@ -45,8 +45,6 @@ struct GizmoOpenRequest: Equatable, Sendable {
 }
 
 enum GizmoLibraryError: Error, Equatable, LocalizedError {
-    case missingDraft(String)
-    case draftConsumed(String, gizmoID: String, revision: String)
     case previewRequired(String)
     case draftFingerprintMismatch(String)
     case provenanceMismatch
@@ -59,8 +57,6 @@ enum GizmoLibraryError: Error, Equatable, LocalizedError {
     /// is an agent with nothing but this text (tester1 F18, F22).
     var errorDescription: String? {
         switch self {
-        case .missingDraft(let id): "Draft \(id) is not staged. Activation consumes a draft; call gizmos_stage for a new one."
-        case .draftConsumed(let id, let gizmoID, let revision): "Draft \(id) was already activated as \(gizmoID) revision \"\(revision)\". Call gizmos_inspect to see it, or gizmos_stage to change it."
         case .previewRequired(let id): "Run a successful preview before activating: call gizmos_run with draftID \(id) first."
         case .draftFingerprintMismatch(let id): "The fingerprint does not match draft \(id). Pass the fingerprint gizmos_stage returned for it."
         case .provenanceMismatch: "An installed gizmo cannot change its provenance."
@@ -126,10 +122,7 @@ final class GizmoLibraryService {
     @discardableResult
     func activate(_ request: GizmoActivateRequest) throws -> GizmoLibrarySnapshot {
         guard let draft = packages.drafts.first(where: { $0.id == request.draftID }) else {
-            if let consumed = packages.consumedDrafts[request.draftID] {
-                throw GizmoLibraryError.draftConsumed(request.draftID, gizmoID: consumed.gizmoID, revision: consumed.revision)
-            }
-            throw GizmoLibraryError.missingDraft(request.draftID)
+            throw packages.draftError(request.draftID)
         }
         let fallback = fallbackPackage(draft.manifest.id)
         let actual = packages.activeRevision(for: draft.manifest.id) ?? fallback?.manifest.revision

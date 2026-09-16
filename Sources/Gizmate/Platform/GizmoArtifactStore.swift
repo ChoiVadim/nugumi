@@ -14,19 +14,33 @@ final class GizmoArtifactStore: ObservableObject {
             .sorted { ($0.createdAt ?? "") < ($1.createdAt ?? "") }
     }
 
+    /// "No longer available" used to cover an unknown id, a wrong revision
+    /// and a path that did not resolve alike (tester1 F37); each now says
+    /// which, and what would have resolved.
     func artifact(_ reference: GizmoArtifactReferenceV2) throws -> GizmoArtifactV2 {
-        guard let artifact = artifacts.first(where: { $0.id == reference.id && $0.revision == reference.revision }) else {
-            throw GizmoPlatformError.missingArtifact(reference.id)
+        let revisions = artifacts.filter { $0.id == reference.id }
+        guard !revisions.isEmpty else {
+            throw GizmoPlatformError.execution("No artifact \(reference.id) exists. artifacts_list names the ones this session can use.")
+        }
+        guard let artifact = revisions.first(where: { $0.revision == reference.revision }) else {
+            let latest = revisions.map(\.revision).max { $0.localizedStandardCompare($1) == .orderedAscending } ?? "1"
+            throw GizmoPlatformError.execution("Artifact \(reference.id) has no revision \"\(reference.revision)\"; its latest is \"\(latest)\". Call artifacts_read again with that revision or none.")
         }
         return artifact
     }
 
     func value(_ reference: GizmoArtifactReferenceV2) throws -> GizmoValueV2 {
-        var value = try artifact(reference).value
-        for component in reference.path {
+        let artifact = try artifact(reference)
+        var value = artifact.value
+        for (depth, component) in reference.path.enumerated() {
+            func unresolved(_ available: String) -> GizmoPlatformError {
+                let resolved = reference.path.prefix(depth).map { "\"\($0)\"" }.joined(separator: ", ")
+                let level = depth == 0 ? "the top level" : "[\(resolved)]"
+                return .execution("Path \"\(component)\" does not resolve in artifact \(reference.id) (\(artifact.type.rawValue)) at \(level); \(available). Call artifacts_read again with a path from those.")
+            }
             switch value {
             case .object(let object):
-                guard let next = object[component] else { throw GizmoPlatformError.missingArtifact(reference.id) }
+                guard let next = object[component] else { throw unresolved("keys there: " + object.keys.sorted().prefix(20).joined(separator: ", ")) }
                 value = next
             case .array(let array):
                 // Stable row/item IDs take precedence; a numeric index is an
@@ -34,8 +48,11 @@ final class GizmoArtifactStore: ObservableObject {
                 if let item = array.first(where: { $0.platformObject?["id"]?.platformString == component }) {
                     value = item
                 } else if let index = Int(component), array.indices.contains(index) { value = array[index] }
-                else { throw GizmoPlatformError.missingArtifact(reference.id) }
-            default: throw GizmoPlatformError.missingArtifact(reference.id)
+                else {
+                    let ids = array.prefix(20).compactMap { $0.platformObject?["id"]?.platformString }
+                    throw unresolved(ids.isEmpty ? "indices there: 0 to \(max(array.count - 1, 0))" : "ids there: " + ids.joined(separator: ", "))
+                }
+            default: throw unresolved("\(value.kindName) has no fields")
             }
         }
         return value
@@ -125,5 +142,11 @@ extension GizmoValueV2 {
     var platformText: String {
         if let text = platformString { return text }
         return (try? String(decoding: GizmoDisk.encode(self), as: UTF8.self)) ?? ""
+    }
+
+    /// The value as one short JSON line for an error message.
+    var platformPreview: String {
+        let json = (try? JSONEncoder().encode(self)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        return json.count > 80 ? String(json.prefix(80)) + "…" : json
     }
 }

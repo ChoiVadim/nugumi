@@ -49,6 +49,18 @@ public indirect enum GizmoValueV2: Codable, Equatable, Sendable {
     public var objectValue: [String: GizmoValueV2]? { if case .object(let value) = self { return value }; return nil }
     public var arrayValue: [GizmoValueV2]? { if case .array(let value) = self { return value }; return nil }
     public subscript(key: String) -> GizmoValueV2? { objectValue?[key] }
+
+    /// The JSON kind, as a message names it: "a string", "an object".
+    public var kindName: String {
+        switch self {
+        case .string: return "a string"
+        case .number: return "a number"
+        case .bool: return "a boolean"
+        case .null: return "null"
+        case .array: return "an array"
+        case .object: return "an object"
+        }
+    }
 }
 
 public struct GizmoProtocolErrorV2: Error, Equatable, Sendable, LocalizedError {

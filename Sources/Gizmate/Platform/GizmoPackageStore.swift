@@ -178,6 +178,14 @@ final class GizmoPackageStore: ObservableObject {
         return try package(id)
     }
 
+    /// Why a draft is not in `drafts`: consumed by activation, or never staged.
+    func draftError(_ draftID: String) -> GizmoPlatformError {
+        if let consumed = consumedDrafts[draftID] {
+            return .draftConsumed(draftID, gizmoID: consumed.gizmoID, revision: consumed.revision)
+        }
+        return .missingDraft(draftID)
+    }
+
     func discardDraft(_ id: String) {
         guard let draft = drafts.first(where: { $0.id == id }) else { return }
         try? FileManager.default.removeItem(at: draft.directory)

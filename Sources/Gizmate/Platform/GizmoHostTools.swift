@@ -179,7 +179,10 @@ final class GizmoHostTools {
             let gizmoID = try string("gizmoID", in: params)
             let operationID = params["operationID"]?.stringValue ?? "run"
             let draftID = params["draftID"]?.stringValue
-            if let draftID, !grant.drafts.contains(draftID) { throw GizmoPlatformError.permissionRequired("this draft") }
+            if let draftID, !grant.drafts.contains(draftID) {
+                guard platform.packages.drafts.contains(where: { $0.id == draftID }) else { throw platform.packages.draftError(draftID) }
+                throw GizmoPlatformError.permissionRequired("this draft")
+            }
             let inputs = try Self.inputBindings(params["inputs"])
             var scope = GizmoRunScope()
             scope.sessionID = sessionID
@@ -212,8 +215,9 @@ final class GizmoHostTools {
             let reference: GizmoArtifactReferenceV2
             if let payload = params["reference"] { reference = try payload.decode(GizmoArtifactReferenceV2.self) }
             else { reference = .init(id: try string("id", in: params)) }
+            let artifact = try platform.artifacts.artifact(reference)
             guard grant.artifacts.contains(reference.id) else { throw GizmoPlatformError.permissionRequired("this saved result") }
-            return .object(["artifact": try .init(encoding: platform.artifacts.artifact(reference)), "value": try platform.artifacts.value(reference)])
+            return .object(["artifact": try .init(encoding: artifact), "value": try platform.artifacts.value(reference)])
         case "state.read", "state.update":
             let gizmoID = try string("gizmoID", in: params)
             let package = try platform.package(gizmoID)

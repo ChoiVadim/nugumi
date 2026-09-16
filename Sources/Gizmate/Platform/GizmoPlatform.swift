@@ -135,12 +135,15 @@ final class GizmoPlatform: ObservableObject {
              draftID: String? = nil) async throws -> GizmoRunV2 {
         let snapshot: GizmoPackageSnapshot
         if let draftID {
-            guard let draft = packages.drafts.first(where: { $0.id == draftID }),
-                  draft.manifest.id == gizmoID,
-                  try GizmoPackageStore.fingerprint(draft.directory) == draft.fingerprint else { throw GizmoPlatformError.immutableRevision }
+            guard let draft = packages.drafts.first(where: { $0.id == draftID }) else { throw packages.draftError(draftID) }
+            guard draft.manifest.id == gizmoID else { throw GizmoPlatformError.draftOfAnotherGizmo(draftID, gizmoID: draft.manifest.id) }
+            guard try GizmoPackageStore.fingerprint(draft.directory) == draft.fingerprint else { throw GizmoPlatformError.immutableRevision }
             snapshot = GizmoPackageSnapshot(manifest: draft.manifest, directory: draft.directory)
         } else { snapshot = try package(gizmoID, revision: revision) }
-        guard let operation = snapshot.manifest.operations.first(where: { $0.id == operationID }) else { throw GizmoPlatformError.missingOperation(operationID) }
+        guard let operation = snapshot.manifest.operations.first(where: { $0.id == operationID }) else {
+            let ids = snapshot.manifest.operations.map(\.id).joined(separator: ", ")
+            throw GizmoPlatformError.execution("\(gizmoID) has no operation \"\(operationID)\"; its operations are \(ids). Call gizmos_run again with one of them.")
+        }
         let declared = operation.inputs.map(\.name)
         if let unknown = inputs.keys.sorted().first(where: { !declared.contains($0) }) {
             let names = declared.isEmpty ? "it has no inputs" : "its inputs are " + declared.joined(separator: ", ")
@@ -182,14 +185,16 @@ final class GizmoPlatform: ObservableObject {
                             guard let value = binding.value, binding.artifact == nil else { throw GizmoPlatformError.incompatibleInput(port.name) }
                             values[port.name] = value
                         case .artifact:
-                            guard let reference = binding.artifact, binding.value == nil,
-                                  runScope.artifactIDs?.contains(reference.id) != false else {
+                            guard let reference = binding.artifact, binding.value == nil else { throw GizmoPlatformError.incompatibleInput(port.name) }
+                            // Existence before permission: "allow this" for an id
+                            // that does not exist sent tester1 after a grant (F25).
+                            let artifact = try artifacts.artifact(reference)
+                            guard runScope.artifactIDs?.contains(reference.id) != false else {
                                 throw GizmoPlatformError.permissionRequired("this saved result")
                             }
-                            let artifact = try artifacts.artifact(reference)
                             if reference.path.isEmpty {
                                 guard Self.compatible(artifact.type, with: port.type), artifact.multiple == port.multiple else {
-                                    throw GizmoPlatformError.incompatibleInput(port.name)
+                                    throw GizmoPlatformError.execution("input \"\(port.name)\" of operation \"\(operationID)\" expects \(Self.portType(port)); artifact \(reference.id) is \(artifact.multiple ? "multiple " : "")\(artifact.type.rawValue). Call gizmos_run again with a matching value.")
                                 }
                             }
                             values[port.name] = try artifacts.value(reference)
@@ -220,7 +225,9 @@ final class GizmoPlatform: ObservableObject {
                     }
                     if let value = values[port.name] {
                         do { try value.validate(as: port.type, multiple: port.multiple, schema: port.schema) }
-                        catch { throw GizmoPlatformError.incompatibleInput(port.name) }
+                        catch let error as GizmoProtocolErrorV2 {
+                            throw GizmoPlatformError.execution("input \"\(port.name)\" of operation \"\(operationID)\" expects \(Self.portType(port)); got \(value.kindName) \(value.platformPreview)\(error.path == "$" ? "" : " (\(error.path): \(error.message))"). Call gizmos_run again with a \(port.type.rawValue) value.")
+                        }
                         // Inline file paths are permitted only when the user
                         // selected them, or when a scoped parent provided them.
                         try Self.validateFileAccess(value, type: port.type, multiple: port.multiple, roots: runScope.fileRoots)
@@ -309,6 +316,10 @@ final class GizmoPlatform: ObservableObject {
         else { allowed = try await authorize(package.manifest, missing) }
         guard allowed else { throw GizmoPlatformError.permissionRequired(missing.sorted().joined(separator: ", ")) }
         scope.capabilities.formUnion(missing)
+    }
+
+    static func portType(_ port: GizmoPortV2) -> String {
+        port.multiple ? "an array of \(port.type.rawValue) values" : port.type.rawValue
     }
 
     static func compatible(_ from: GizmoDataTypeV2, with to: GizmoDataTypeV2) -> Bool {

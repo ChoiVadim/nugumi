@@ -289,4 +289,54 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         XCTAssertEqual(after.edges.right, ["user.other", "user.diag"])
         XCTAssertEqual(partial["reachable"], .bool(true))
     }
+
+    // tester1 F25: a draft of another gizmo read as a revision collision, a missing
+    // artifact as a consent grant, and a wrong-type value named no type.
+    func testRunArgumentErrorsNameTheActualProblem() async throws {
+        try install(manifest())
+        try install(manifest(id: "user.other"))
+        let draft = try await stage({ var m = manifest(id: "user.other"); m.revision = "2"; return m }(), preview: false)
+        let otherDraft = await message("gizmos.run", .object(["gizmoID": .string("user.diag"), "draftID": .string(draft.draftID), "inputs": .object([:])]))
+        XCTAssertEqual(otherDraft, "Draft \(draft.draftID) belongs to user.other. Call gizmos_run again with gizmoID user.other.")
+        let noDraft = await message("gizmos.run", .object(["gizmoID": .string("user.diag"), "draftID": .string("GONE")]))
+        XCTAssertEqual(noDraft, "Draft GONE is not staged. Activation consumes a draft; call gizmos_stage for a new one.")
+        let operation = await message("gizmos.run", .object(["gizmoID": .string("user.diag"), "operationID": .string("nope")]))
+        XCTAssertEqual(operation, "user.diag has no operation \"nope\"; its operations are run. Call gizmos_run again with one of them.")
+        let missingArtifact = await message("gizmos.run", .object(["gizmoID": .string("user.diag"), "inputs": .object([
+            "source": .object(["kind": .string("artifact"), "artifact": .object(["id": .string("00000000-0000-0000-0000-000000000000")])]),
+        ])]))
+        XCTAssertEqual(missingArtifact, "No artifact 00000000-0000-0000-0000-000000000000 exists. artifacts_list names the ones this session can use.")
+        let number = await message("gizmos.run", .object(["gizmoID": .string("user.diag"), "inputs": .object(["source": .object(["kind": .string("inline"), "value": .number(12345)])])]))
+        XCTAssertEqual(number, "input \"source\" of operation \"run\" expects text; got a number 12345. Call gizmos_run again with a text value.")
+
+        let producer = GizmoArtifactProducerV2(runID: "run", gizmoID: "user.diag", gizmoRevision: "1", outputName: "table")
+        let table = GizmoTableValueV2(columns: [.init(name: "n", type: .number)], rows: [.init(id: "words", values: ["n": .number(1)])])
+        let published = try platform.artifacts.publish(type: .table, value: .init(encoding: table), producer: producer)
+        try host.attach([.init(id: published.id)], to: "mcp")
+        let mismatch = await message("gizmos.run", .object(["gizmoID": .string("user.diag"), "inputs": .object([
+            "source": .object(["kind": .string("artifact"), "artifact": .object(["id": .string(published.id)])]),
+        ])]))
+        XCTAssertEqual(mismatch, "input \"source\" of operation \"run\" expects text; artifact \(published.id) is table. Call gizmos_run again with a matching value.")
+    }
+
+    // tester1 F37: a wrong revision or path said the artifact was gone.
+    func testArtifactReadErrorsNameTheRevisionAndThePath() async throws {
+        let producer = GizmoArtifactProducerV2(runID: "run", gizmoID: "user.diag", gizmoRevision: "1", outputName: "table")
+        let table = GizmoTableValueV2(columns: [.init(name: "n", type: .number)], rows: [.init(id: "words", values: ["n": .number(1)])])
+        let published = try platform.artifacts.publish(type: .table, value: .init(encoding: table), producer: producer)
+        try host.attach([.init(id: published.id)], to: "mcp")
+        let id = published.id
+        let revision = await message("artifacts.read", .object(["reference": .object(["id": .string(id), "revision": .string("9")])]))
+        XCTAssertEqual(revision, "Artifact \(id) has no revision \"9\"; its latest is \"1\". Call artifacts_read again with that revision or none.")
+        let top = await message("artifacts.read", .object(["reference": .object(["id": .string(id), "path": .array([.string("words")])])]))
+        XCTAssertEqual(top, "Path \"words\" does not resolve in artifact \(id) (table) at the top level; keys there: columns, rows. Call artifacts_read again with a path from those.")
+        let row = await message("artifacts.read", .object(["reference": .object(["id": .string(id), "path": .array([.string("rows"), .string("nope")])])]))
+        XCTAssertEqual(row, "Path \"nope\" does not resolve in artifact \(id) (table) at [\"rows\"]; ids there: words. Call artifacts_read again with a path from those.")
+        let leaf = await message("artifacts.read", .object(["reference": .object(["id": .string(id), "path": .array([.string("rows"), .string("words"), .string("values"), .string("n"), .string("x")])])]))
+        XCTAssertEqual(leaf, "Path \"x\" does not resolve in artifact \(id) (table) at [\"rows\", \"words\", \"values\", \"n\"]; a number has no fields. Call artifacts_read again with a path from those.")
+        let cell = try await host.handle("artifacts.read", params: .object(["reference": .object(["id": .string(id), "path": .array([.string("rows"), .string("words"), .string("values"), .string("n")])])]), sessionID: "mcp")
+        XCTAssertEqual(cell["value"], .number(1))
+        let unknown = await message("artifacts.read", .object(["id": .string("00000000-0000-0000-0000-000000000000")]))
+        XCTAssertEqual(unknown, "No artifact 00000000-0000-0000-0000-000000000000 exists. artifacts_list names the ones this session can use.")
+    }
 }

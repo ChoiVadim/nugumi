@@ -66,10 +66,11 @@ enum GizmoDisk {
 enum GizmoPlatformError: LocalizedError, Equatable {
     case invalidPackagePath(String)
     case missingPackage(String)
-    case missingOperation(String)
+    case missingDraft(String)
+    case draftConsumed(String, gizmoID: String, revision: String)
+    case draftOfAnotherGizmo(String, gizmoID: String)
     case missingInput(String)
     case incompatibleInput(String)
-    case missingArtifact(String)
     case immutableRevision
     case fileOutsideRun
     case fileNotRegular
@@ -85,10 +86,11 @@ enum GizmoPlatformError: LocalizedError, Equatable {
         switch self {
         case .invalidPackagePath: return "The package contains an invalid file path."
         case .missingPackage(let id): return "No gizmo \(id) exists. gizmos_list names the installed ones."
-        case .missingOperation(let id): return "The operation \(id) is unavailable."
+        case .missingDraft(let id): return "Draft \(id) is not staged. Activation consumes a draft; call gizmos_stage for a new one."
+        case .draftConsumed(let id, let gizmoID, let revision): return "Draft \(id) was already activated as \(gizmoID) revision \"\(revision)\". Call gizmos_inspect to see it, or gizmos_stage to change it."
+        case .draftOfAnotherGizmo(let id, let gizmoID): return "Draft \(id) belongs to \(gizmoID). Call gizmos_run again with gizmoID \(gizmoID)."
         case .missingInput(let name): return "Choose a value for \(name)."
         case .incompatibleInput(let name): return "The value for \(name) has an incompatible type."
-        case .missingArtifact: return "This saved result is no longer available."
         case .immutableRevision: return "This revision already exists with different contents. Create a new revision."
         case .fileOutsideRun: return "The result file is outside this run's allowed files."
         case .fileNotRegular: return "The result must be a regular file."
