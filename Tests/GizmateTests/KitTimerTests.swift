@@ -149,6 +149,6 @@ final class KitTimerTests: XCTestCase {
         // The guide says when it runs and what the operation is for.
         let guide = GizmoComponentCatalog.authoringGuide
         XCTAssertTrue(guide.contains("onTimerEnd runs its operation once when the countdown a timer view's until binds reaches its instant, while the app is installed and placed on the ring or an edge, shown or not"), guide)
-        XCTAssertTrue(guide.contains("while an instant already past when the app is placed or Gizmate starts does not run it"), guide)
+        XCTAssertTrue(guide.contains("and an instant already past when the app is placed or Gizmate starts runs it once, at once"), guide)
     }
 }

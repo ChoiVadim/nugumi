@@ -11,10 +11,13 @@ import GizmateToolAgentCore
 /// with a countdown, ticking once a second as `GizmoIntervalTrigger` does,
 /// reading the instant off the resident's state each tick, so a run that
 /// writes a new instant arms it again with no call to make. Fires once per
-/// instant: the one state holds when it passes. An instant already past by
-/// more than a tick when first seen (an app placed with a stale end, or
-/// Gizmate starting after one) was over before anyone counted, and does
-/// not run; one that went by since the last tick does.
+/// instant: the one state holds when it passes, or already past when first
+/// seen. That second case used to be skipped as "over before anyone
+/// counted", and a countdown to the top of the hour that re-armed itself
+/// in this trigger stopped at 0:00 after any restart across the hour, until
+/// the panel opened and onMount ran (tester1 round 19 N4). Now Gizmate
+/// starting after the end, or an app placed with a stale one, runs it at
+/// once, so the operation writes the next instant and the countdown goes on.
 @MainActor
 final class GizmoTimerEndTrigger {
     private let platform: GizmoPlatform
@@ -23,9 +26,8 @@ final class GizmoTimerEndTrigger {
     private let tickInterval: TimeInterval
     /// By gizmo id, rebuilt when the installed manifest changes.
     private var models: [String: GizmoSurfaceModel] = [:]
-    /// The instant each resident was last seen counting to, and the last
-    /// one that ran or was found over.
-    private var armed: [String: Double] = [:]
+    /// The last instant that ran, by gizmo id: the same instant written
+    /// again, or still there after it ran, is the same instant.
     private var spent: [String: Double] = [:]
     private var timer: Timer?
 
@@ -54,7 +56,6 @@ final class GizmoTimerEndTrigger {
             }
         }
         models = next
-        armed = armed.filter { models[$0.key] != nil }
         spent = spent.filter { models[$0.key] != nil }
         if models.isEmpty { stop() } else { start() }
     }
@@ -84,18 +85,11 @@ final class GizmoTimerEndTrigger {
     private func tick() {
         let now = Date().timeIntervalSince1970
         for (id, model) in models {
-            guard let instant = instant(of: model) else { armed[id] = nil; continue }
-            if spent[id] == instant { continue }
-            if armed[id] != instant {
-                // First sight of this instant: ahead, it is armed; gone by
-                // since the last tick, it ends now; older, it was over
-                // before anyone counted.
-                if instant > now { armed[id] = instant; continue }
-                if now - instant > tickInterval { spent[id] = instant; armed[id] = nil; continue }
-                armed[id] = instant
-            }
-            guard instant <= now, !model.isRunning, let operation = model.manifest.lifecycle?.onTimerEnd else { continue }
-            armed[id] = nil
+            // An instant ahead waits for its tick; one at or past now ends
+            // now, whether it went by since the last tick or before this
+            // clock first saw it.
+            guard let instant = instant(of: model), spent[id] != instant, instant <= now,
+                  !model.isRunning, let operation = model.manifest.lifecycle?.onTimerEnd else { continue }
             spent[id] = instant
             model.run(operation, mayRequestPermission: false)
         }

@@ -69,13 +69,16 @@ final class GizmoTimerEndTriggerTests: XCTestCase {
         try await waitUntil(timeout: 4) { runs.count >= 2 }
         XCTAssertEqual(runs.count, 2)
 
-        // An instant over before anyone counted does not run; cleared, nothing counts.
+        // An instant already past when first seen ends now: once, and written
+        // again it is the same instant; cleared, nothing counts.
         try write(.number(Date().timeIntervalSince1970 - 10), to: manifest, in: platform)
+        try await waitUntil(timeout: 2) { runs.count >= 3 }
+        XCTAssertEqual(runs.count, 3, "past when first seen: it ends now")
         try await Task.sleep(nanoseconds: 300_000_000)
-        XCTAssertEqual(runs.count, 2, "stale: over before anyone counted")
+        XCTAssertEqual(runs.count, 3, "once")
         try write(.null, to: manifest, in: platform)
         try await Task.sleep(nanoseconds: 200_000_000)
-        XCTAssertEqual(runs.count, 2)
+        XCTAssertEqual(runs.count, 3)
 
         // Unplaced: nothing keeps time any more.
         var placed = true
@@ -88,7 +91,12 @@ final class GizmoTimerEndTriggerTests: XCTestCase {
         XCTAssertFalse(unplacing.isTicking)
     }
 
-    func testAnInstantAlreadyPastWhenTheClockStartsDoesNotRun() async throws {
+    /// tester1 round 19 N4: a countdown to the top of the hour re-armed
+    /// itself in onTimerEnd, and stopped at 0:00 after any restart across
+    /// the hour, since an instant already past when Gizmate started never
+    /// ran. Now it runs once at the start (or at placement), so the
+    /// operation writes the next instant and the countdown goes on.
+    func testAnInstantAlreadyPastWhenTheClockStartsRunsOnceSoAResidentReArmsItself() async throws {
         let directory = try root()
         defer { try? FileManager.default.removeItem(at: directory) }
         let platform = GizmoPlatform(root: directory)
@@ -96,18 +104,36 @@ final class GizmoTimerEndTriggerTests: XCTestCase {
         try install(manifest, in: platform)
         try write(.number(Date().timeIntervalSince1970 - 5), to: manifest, in: platform)
         var runs = 0
-        platform.pythonExecutor = { _ in runs += 1; return .init(outputs: [:]) }
+        platform.pythonExecutor = { _ in
+            runs += 1
+            // The first run re-arms to half a second ahead; the second clears.
+            let next: GizmoValueV2 = runs == 1 ? .number(Date().timeIntervalSince1970 + 0.5) : .null
+            return .init(outputs: [:], state: .object(["until": next]))
+        }
         let trigger = GizmoTimerEndTrigger(platform: platform, tickInterval: 0.05) { _ in true }
         defer { trigger.stop() }
         trigger.refresh()
+        try await waitUntil(timeout: 2) { runs >= 1 }
+        XCTAssertEqual(runs, 1, "Gizmate starting after the end, or an app placed with a stale end, runs it at once")
+        try await waitUntil(timeout: 3) { runs >= 2 }
+        XCTAssertEqual(runs, 2, "the instant the first run wrote came, and ran it again")
         try await Task.sleep(nanoseconds: 300_000_000)
-        XCTAssertEqual(runs, 0, "Gizmate starting after the end, or an app placed with a stale end, counted nobody down")
+        XCTAssertEqual(runs, 2, "cleared: nothing counts")
         // A resident with no countdown or no trigger is not watched.
         var stopwatch = countdown(id: "user.stopwatch")
         stopwatch.lifecycle = nil
         try install(stopwatch, in: platform)
         trigger.refresh()
         XCTAssertEqual(trigger.gizmoIDs, ["user.top-of-hour"])
+    }
+
+    /// The guide names the rule the trigger holds, so an agent building a
+    /// countdown that re-arms itself knows a restart across its end recovers,
+    /// and one whose end means once should clear until as it fires.
+    func testTheGuideSaysAPastInstantRunsOnceWhenPlacedOrStarted() {
+        let guide = GizmoComponentCatalog.authoringGuide
+        XCTAssertTrue(guide.contains("an instant already past when the app is placed or Gizmate starts runs it once, at once, so a countdown that re-arms itself recovers from a restart across its end"), guide)
+        XCTAssertTrue(guide.contains("an end that means once should write until to null as it fires, or every start runs it again"), guide)
     }
 
     /// Every trigger the schema knows has a moment in the refusal table, and

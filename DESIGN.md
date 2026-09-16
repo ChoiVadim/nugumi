@@ -1596,7 +1596,10 @@ file had already settled it.
   stop and reset are the app's own kit buttons, and their operations write
   those keys. The end of a countdown is a lifecycle trigger, `onTimerEnd`,
   which `GizmoTimerEndTrigger` fires once per instant, shown or not, the
-  way `onInterval` keeps time while hidden. Joined the kit the day a
+  way `onInterval` keeps time while hidden; an instant already past when
+  the app is placed or Gizmate starts fires at once, so a countdown that
+  re-arms itself recovers from a restart across its end instead of sitting
+  at `0:00` until the panel opens (round 19, N4). Joined the kit the day a
   stopwatch was built as a python run every second at whole seconds,
   because a view could not count (tester1 round 15, request 6); learned to
   count down the day a countdown to the top of the hour was a python tick
