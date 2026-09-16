@@ -270,6 +270,8 @@ final class GizmoHostTools {
             var reply = try withUnrenderable(result).objectValue ?? [:]
             let displaced = Self.displaced(from: before, to: result)
             if !displaced.isEmpty { reply["displaced"] = .array(displaced) }
+            let unplaced = Self.unplaced(from: before, to: result)
+            if !unplaced.isEmpty { reply["unplaced"] = .array(unplaced) }
             return .object(reply)
         case "gizmos.run":
             let gizmoID = try string("gizmoID", in: params)
@@ -428,6 +430,41 @@ final class GizmoHostTools {
                 return .object(entry)
             }
         }
+    }
+
+    /// Every gizmo the apply took off the ring and left on no slot and no
+    /// edge. removeFolder with six gizmos inside answered with the edges it
+    /// changed and nothing about the six (tester1 round 8 N9).
+    static func unplaced(from before: GizmoWorkspaceV1, to after: GizmoWorkspaceV1) -> [GizmoValueV2] {
+        let docked = Set(before.edges.allGizmoIDs)
+        var seen: Set<String> = []
+        var entries: [GizmoValueV2] = []
+        func walk(_ slots: [GizmoWorkspaceRingItem], path: [String]) {
+            for (index, item) in slots.enumerated() {
+                switch item {
+                case .gizmo(let id) where !seen.contains(id) && !docked.contains(id) && !after.places(id):
+                    seen.insert(id)
+                    let folder = path.last.flatMap { id in before.ring.folders.first { $0.id == id } }
+                    let place = folder.map { "slot \(index) of folder \"\($0.name)\" (path \(Self.quoted(path)))" } ?? "root slot \(index)"
+                    let gone = folder.map { folder in !after.ring.folders.contains { $0.id == folder.id } } ?? false
+                    let putBack = gone ? "setRingSlot puts it in any free slot" : "setRingSlot at path \(Self.quoted(path)) index \(index) puts it back"
+                    entries.append(.object([
+                        "gizmoID": .string(id), "path": .array(path.map(GizmoValueV2.string)), "index": .number(Double(index)),
+                        "next": .string("\(id) was at \(place)\(gone ? ", which this apply removed" : ""). It is on no ring slot and no edge now, so nobody can reach it; \(putBack)."),
+                    ]))
+                case .folder(let id) where path.count < 2:
+                    if let folder = before.ring.folders.first(where: { $0.id == id }) { walk(folder.slots, path: path + [id]) }
+                default:
+                    continue
+                }
+            }
+        }
+        walk(before.ring.slots, path: [])
+        return entries
+    }
+
+    private static func quoted(_ path: [String]) -> String {
+        "[" + path.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
     }
 
     private static func ringSlots(of id: String, in workspace: GizmoWorkspaceV1) -> [String] {

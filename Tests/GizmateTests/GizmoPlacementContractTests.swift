@@ -66,6 +66,53 @@ final class GizmoPlacementContractTests: XCTestCase {
         XCTAssertEqual(tooDeep, "path [\"a\", \"b\", \"c\"] is 3 folders deep, and folders nest two deep: path is [] for the root ring, [folderID] for a folder in a root slot, or [folderID, childID] for a folder inside it.")
     }
 
+    private func folder(_ id: String, _ name: String, slots: [GizmoValueV2]) -> GizmoValueV2 {
+        .object(["op": .string("upsertFolder"), "folder": .object(["id": .string(id), "name": .string(name), "icon": .string("folder"), "slots": .array(slots)])])
+    }
+
+    private func item(_ kind: String, _ id: String) -> GizmoValueV2 {
+        .object(["kind": .string(kind), "id": .string(id)])
+    }
+
+    /// tester1 round 8 N10: the error for ["r8-tools"] listed only the root's
+    /// folders, and the nested one's path had to be worked out by hand.
+    func testAWrongPathToANestedFolderSaysWhereItIsAndListsEveryFolderByPath() async throws {
+        try install("stranger.one")
+        _ = await apply([
+            folder("r8", "Round 8", slots: []),
+            folder("more", "More", slots: [item("folder", "r8")]),
+            .object(["op": .string("setRingSlot"), "path": .array([]), "index": .number(5), "item": item("folder", "more")]),
+        ])
+        let refused = await apply([slot(["r8"], 0, gizmo: "stranger.one")])
+        XCTAssertEqual(refused, "path [\"r8\"] does not lead to a folder: the root ring has no folder slot with id \"r8\", and its folders are \"More\" (id \"more\"). \"r8\" is at path [\"more\", \"r8\"]. Every folder by its path: [\"more\"] \"More\", [\"more\", \"r8\"] \"Round 8\". path is folder ids from the root, never names.")
+        let placed = await apply([slot(["more", "r8"], 0, gizmo: "stranger.one")])
+        XCTAssertEqual(placed, "applied", "the path the error named works")
+    }
+
+    /// tester1 round 8 N9: removeFolder with six gizmos inside said nothing
+    /// about them.
+    func testRemovingAFolderNamesTheGizmosItLeftNowhere() async throws {
+        for id in ["stranger.a", "stranger.b", "stranger.kept"] { try install(id) }
+        let made = await apply([
+            folder("r8", "Round 8", slots: [item("gizmo", "stranger.a"), .object(["kind": .string("empty")]), item("gizmo", "stranger.b")]),
+            folder("more", "More", slots: [item("folder", "r8"), item("gizmo", "stranger.kept")]),
+            .object(["op": .string("setRingSlot"), "path": .array([]), "index": .number(0), "item": item("folder", "more")]),
+        ])
+        XCTAssertEqual(made, "applied")
+        let revision = host.library.workspace.snapshot().revision
+        let reply = try await host.handle("workspace.apply", params: .object(["expectedRevision": .number(Double(revision)),
+            "operations": .array([.object(["op": .string("removeFolder"), "id": .string("r8")])])]), sessionID: "mcp")
+        let unplaced = try XCTUnwrap(reply["unplaced"]?.arrayValue)
+        XCTAssertEqual(unplaced.map { $0["gizmoID"] }, [.string("stranger.a"), .string("stranger.b")], "kept, beside the folder, is still reachable")
+        XCTAssertEqual(unplaced.first?["path"], .array([.string("more"), .string("r8")]))
+        XCTAssertEqual(unplaced.last?["index"], .number(2))
+        XCTAssertEqual(unplaced.first?["next"], .string("stranger.a was at slot 0 of folder \"Round 8\" (path [\"more\", \"r8\"]), which this apply removed. It is on no ring slot and no edge now, so nobody can reach it; setRingSlot puts it in any free slot."))
+    }
+
+    func testTheGuideSaysAnAppNeedsAView() {
+        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("An app needs at least one view, and staging refuses one without"))
+    }
+
     func testSetRingSlotReplacesAndAFolderCannotHoldMoreThanItsOrbit() async throws {
         try install("stranger.a")
         try install("stranger.b")

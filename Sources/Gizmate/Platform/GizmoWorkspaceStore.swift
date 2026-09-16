@@ -115,12 +115,38 @@ final class GizmoWorkspaceStore: ObservableObject {
             guard slots.contains(.folder(id)), let folder = ring.folders.first(where: { $0.id == id }) else {
                 let place = walked.isEmpty ? "the root ring" : "folder \(describe(walked.last!, ring: ring))"
                 let options = here.isEmpty ? "it holds no folder" : "its folders are " + here
-                return "path \(quoted) does not lead to a folder: \(place) has no folder slot with id \"\(id)\", and \(options). path is folder ids from the root, never names."
+                // A nested folder's path had to be worked out by hand from a
+                // flat folders list (tester1 round 8 N10): say where it is.
+                let tree = folderPaths(ring)
+                var message = "path \(quoted) does not lead to a folder: \(place) has no folder slot with id \"\(id)\", and \(options)."
+                if let found = tree.first(where: { $0.path.last == id }) { message += " \"\(id)\" is at path \(Self.quoted(found.path))." }
+                if tree.contains(where: { $0.path.count > 1 }) {
+                    message += " Every folder by its path: " + tree.map { "\(Self.quoted($0.path)) \"\($0.name)\"" }.joined(separator: ", ") + "."
+                }
+                return message + " path is folder ids from the root, never names."
             }
             walked.append(id)
             slots = folder.slots
         }
         return "path \(quoted) does not lead to a folder."
+    }
+
+    /// Every folder a person can reach, by the path that leads to it.
+    static func folderPaths(_ ring: GizmoWorkspaceRing) -> [(path: [String], name: String)] {
+        var found: [(path: [String], name: String)] = []
+        func walk(_ slots: [GizmoWorkspaceRingItem], under path: [String]) {
+            for case .folder(let id) in slots where path.count < 2 && !path.contains(id) {
+                guard let folder = ring.folders.first(where: { $0.id == id }) else { continue }
+                found.append((path + [id], folder.name))
+                walk(folder.slots, under: path + [id])
+            }
+        }
+        walk(ring.slots, under: [])
+        return found
+    }
+
+    private static func quoted(_ path: [String]) -> String {
+        "[" + path.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
     }
 
     private static func folderList(in slots: [GizmoWorkspaceRingItem], ring: GizmoWorkspaceRing) -> String {
