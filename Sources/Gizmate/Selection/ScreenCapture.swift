@@ -206,6 +206,13 @@ enum ScreenshotCapture {
         return context.makeImage() ?? image
     }
 
+    /// Why a screen area cannot be captured on this copy right now, for
+    /// capabilities_list; nil when Screen Recording is on for Gizmate.
+    static var unavailableReason: String? {
+        CGPreflightScreenCaptureAccess() ? nil
+            : "Screen Recording is off for Gizmate, so a screen area cannot be captured. Turn it on in System Settings › Privacy & Security › Screen Recording; a run that needs it asks the first time."
+    }
+
     static func captureInteractiveArea() async throws -> URL {
         // Permission is requested once at launch (requestScreenRecordingPermissionIfNeeded),
         // which is what registers Gizmate in System Settings. Calling CGRequestScreenCaptureAccess

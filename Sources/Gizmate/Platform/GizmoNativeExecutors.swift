@@ -22,7 +22,7 @@ enum GizmoNativeExecutors {
     static func calendarEvents(_ context: GizmoExecutionContext, source: any CalendarEventSource,
                                now: Date = Date(), canAsk: Bool = EventKitCalendarSource.canAsk) async throws -> GizmoExecutionResult {
         guard canAsk else {
-            throw GizmoPlatformError.execution("Calendar can only be read from the packaged Gizmate.app, which carries the Calendar usage description macOS requires; this build cannot ask for access.")
+            throw GizmoPlatformError.execution(EventKitCalendarSource.cannotAskReason)
         }
         guard await source.requestAccess() else { throw GizmoPlatformError.permissionRequired("Calendar") }
         let config = context.operation.execution.config

@@ -14,7 +14,12 @@ enum MCPInstructions {
     Workflow:
     1. Call capabilities_list and components_list first. They return the manifest JSON \
     Schema, the native capabilities, the acquisitions, and the authoring guide. Never \
-    invent a manifest field, component, binding, or capability that is not listed there.
+    invent a manifest field, component, binding, or capability that is not listed there. \
+    Each native capability says available, with a reason when it is false: gizmos_stage \
+    refuses one that is unavailable on this copy of Gizmate, so build without it. The \
+    unavailable map also names an acquisition this copy cannot serve right now (Screen \
+    Recording or the microphone off) with the setting that turns it on; those still \
+    stage, and a run asks the person.
     2. gizmos_stage validates a package and stages an immutable draft. It never installs. \
     Its result carries draftID and fingerprint.
     3. gizmos_run with gizmoID and draftID previews the draft for real. The draft's latest \

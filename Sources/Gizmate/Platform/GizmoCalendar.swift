@@ -33,6 +33,20 @@ final class EventKitCalendarSource: CalendarEventSource, @unchecked Sendable {
     /// ask at all.
     static var canAsk: Bool { Bundle.main.object(forInfoDictionaryKey: "NSCalendarsFullAccessUsageDescription") != nil }
 
+    static let cannotAskReason = "Calendar can only be read from the packaged Gizmate.app, which carries the Calendar usage description macOS requires; this build cannot ask for access."
+
+    /// Why `calendar.events` cannot run on this copy right now, for
+    /// capabilities_list and gizmos_stage; nil when it can, or can ask.
+    static var unavailableReason: String? {
+        guard canAsk else { return cannotAskReason }
+        switch EKEventStore.authorizationStatus(for: .event) {
+        case .denied, .restricted, .writeOnly:
+            return "Calendar access is off for Gizmate, so calendar.events cannot read events. Turn it on in System Settings › Privacy & Security › Calendars."
+        default:
+            return nil
+        }
+    }
+
     func requestAccess() async -> Bool {
         switch EKEventStore.authorizationStatus(for: .event) {
         case .fullAccess:

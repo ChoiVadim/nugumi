@@ -55,7 +55,7 @@ enum MCPToolCatalog {
         .init(
             method: "capabilities.list",
             title: "List capabilities and the manifest schema",
-            description: "Discover executor capabilities, manifest schema and permissions.",
+            description: "Discover the native capabilities (each with available, and reason when false), the acquisitions, runtimes, permissions and the manifest schema. unavailable maps a capability or acquisition this copy of Gizmate cannot serve right now to why.",
             inputSchema: Schema.object([:], required: [])
         ),
         .init(

@@ -99,6 +99,15 @@ final class GizmoPlatform: ObservableObject {
     var promptExecutor: Executor?
     var pythonExecutor: Executor?
     var nativeExecutors: [String: Executor] = [:]
+    /// Why a native capability or an acquisition cannot be served on this
+    /// copy of Gizmate, by name, decided when asked: a usage description this
+    /// bundle lacks, a permission the person turned off. nil means available.
+    /// capabilities_list says so, and gizmos_stage refuses a native capability
+    /// that is unavailable, so a stranger's agent learns before it builds
+    /// rather than at its first preview (tester1 round 7, N5).
+    var unavailability: [String: () -> String?] = [:]
+
+    func unavailableReason(for name: String) -> String? { unavailability[name]?() }
     /// Read-only compatibility snapshots. Original ToolRef identities stay
     /// unchanged and editing still occurs in their source store.
     var legacyPackages: [GizmoPackageSnapshot] = []

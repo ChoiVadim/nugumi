@@ -140,8 +140,26 @@ final class GizmoHostTools {
             return .object(["components": try .init(encoding: GizmoComponentCatalog.components), "kit": .string(GizmoComponentCatalog.kitRule),
                             "guide": .string(MCPInstructions.guidePointer)])
         case "capabilities.list":
-            return .object(["native": try .init(encoding: GizmoComponentCatalog.nativeCapabilities),
+            // Availability is this copy's, now: the catalog is static, the
+            // Calendar usage description and the Screen Recording grant are not.
+            var native: [String: GizmoValueV2] = [:]
+            var unavailable: [String: GizmoValueV2] = [:]
+            for (name, contract) in GizmoComponentCatalog.nativeCapabilities {
+                var entry = try GizmoValueV2(encoding: contract).objectValue ?? [:]
+                let reason = platform.unavailableReason(for: name)
+                entry["available"] = .bool(reason == nil)
+                if let reason {
+                    entry["reason"] = .string(reason)
+                    unavailable[name] = .string(reason)
+                }
+                native[name] = .object(entry)
+            }
+            for acquisition in GizmoComponentCatalog.acquisitions {
+                if let reason = platform.unavailableReason(for: acquisition) { unavailable[acquisition] = .string(reason) }
+            }
+            return .object(["native": .object(native),
                             "acquisitions": try .init(encoding: GizmoComponentCatalog.acquisitions),
+                            "unavailable": .object(unavailable),
                             "runtimes": .array(GizmoRuntimeV2.allCases.map { .string($0.rawValue) }),
                             "permissions": try .init(encoding: GizmoComponentCatalog.permissions),
                             "guide": .string(MCPInstructions.guidePointer)])
@@ -154,6 +172,13 @@ final class GizmoHostTools {
             }
             try manifest.validate()
             try GizmoComponentCatalog.validate(manifest)
+            // A capability this copy cannot run is refused here, with the reason
+            // capabilities_list gives, not at the first preview after the build.
+            for operation in manifest.operations where operation.execution.runtime == .native {
+                if let capability = operation.execution.capability, let reason = platform.unavailableReason(for: capability) {
+                    throw GizmoPlatformError.execution("Operation \"\(operation.id)\" uses \(capability), which is not available on this copy of Gizmate: \(reason) capabilities_list says available: false for it; build without it.")
+                }
+            }
             for operation in manifest.operations { try platform.checkPromptModelSees(operation, staging: true) }
             if let installed = try? platform.package(manifest.id) {
                 guard manifest.origin == installed.manifest.origin else {

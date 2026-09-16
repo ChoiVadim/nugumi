@@ -1,10 +1,22 @@
 import AppKit
 import ApplicationServices
+import AVFoundation
 import Combine
 import Foundation
 import GizmateToolAgentCore
 
 extension GizmateApp {
+    /// Why dictation cannot be served on this copy right now, for
+    /// capabilities_list; nil while the person has not said no.
+    static var microphoneUnavailableReason: String? {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .denied, .restricted:
+            return "Microphone access is off for Gizmate, so dictation cannot hear. Turn it on in System Settings › Privacy & Security › Microphone."
+        default:
+            return nil
+        }
+    }
+
     func makeGizmoPlatform() -> GizmoPlatform {
         let platform = GizmoPlatform(root: GizmatePaths.root.appendingPathComponent("GizmoPlatform"))
         platform.authorizePackage = { [weak self] package, capabilities in
@@ -51,6 +63,13 @@ extension GizmateApp {
         platform.nativeExecutors["calendar.events"] = { context in
             try await GizmoNativeExecutors.calendarEvents(context, source: EventKitCalendarSource())
         }
+        // What this copy cannot serve, and why, read at call time so a grant
+        // the person flips is seen on the next capabilities_list.
+        platform.unavailability["calendar.events"] = { EventKitCalendarSource.unavailableReason }
+        for acquisition in ["screenshot", "screenshotText", "drawnScreen"] {
+            platform.unavailability[acquisition] = { ScreenshotCapture.unavailableReason }
+        }
+        platform.unavailability["dictation"] = { Self.microphoneUnavailableReason }
         platform.nativeExecutors["delivery.clipboard"] = { context in try GizmoNativeExecutors.copy(context) }
         platform.nativeExecutors["delivery.reveal"] = { context in try GizmoNativeExecutors.reveal(context) }
         for capability in ["delivery.notes", "delivery.speak", "delivery.replace"] {
