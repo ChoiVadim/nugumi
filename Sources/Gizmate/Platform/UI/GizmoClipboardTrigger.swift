@@ -14,24 +14,31 @@ import GizmateToolAgentCore
 /// `GizmoSurfaceModel` — the same state instance, the same approvals, the same
 /// run index — with `mayRequestPermission: false`: a run nobody is watching
 /// must never raise a consent card, so the gizmo has to have been approved
-/// once already, by a run from its edge or by a harness's call. A change that
-/// arrives during a run coalesces into one more run after it, which reads the
-/// clipboard as it is then.
+/// once already, by a run from its edge or by a harness's call. The run is
+/// given the copy it is for: the operation's inputs named `text` and
+/// `changeCount`, if it declares them, carry the text and change count seen
+/// at the moment of the change, and copies that arrive during a run queue,
+/// one run each, in order (tester1 round 5, N2: a run that read the
+/// pasteboard when it ran lost the copy before it).
 @MainActor
 final class GizmoClipboardTrigger {
+    /// A copier faster than the runs can never queue more than this; the
+    /// oldest goes first, since the newest is the one the person just made.
+    static let queueLimit = 32
+
     private let platform: GizmoPlatform
     private let watcher: ClipboardWatcher
     /// Installed, placed and enabled, by manifest id; the app decides.
     private let placed: (String) -> Bool
     /// By gizmo id, rebuilt when the installed manifest changes.
     private var models: [String: GizmoSurfaceModel] = [:]
-    private var queued: Set<String> = []
+    private var pending: [String: [ClipboardChange]] = [:]
 
     init(platform: GizmoPlatform, watcher: ClipboardWatcher, placed: @escaping (String) -> Bool) {
         self.platform = platform
         self.watcher = watcher
         self.placed = placed
-        watcher.onChange = { [weak self] in self?.clipboardDidChange() }
+        watcher.onChange = { [weak self] change in self?.clipboardDidChange(change) }
     }
 
     /// The gizmos currently listening, for tests and for saying so.
@@ -51,24 +58,44 @@ final class GizmoClipboardTrigger {
             }
         }
         models = next
+        pending = pending.filter { models[$0.key] != nil }
         if models.isEmpty { watcher.stop() } else { watcher.start() }
     }
 
-    func clipboardDidChange() {
-        for (id, model) in models {
-            guard let operation = model.manifest.lifecycle?.onClipboardChange else { continue }
-            guard model.isRunning else {
-                model.run(operation, mayRequestPermission: false)
-                continue
-            }
-            // One more run after this one, however many changes arrive meanwhile.
-            guard !queued.contains(id) else { continue }
-            queued.insert(id)
-            Task { @MainActor [weak self, weak model] in
-                await model?.waitForIdle()
-                guard let self, self.queued.remove(id) != nil, let model, self.models[id] === model else { return }
-                model.run(operation, mayRequestPermission: false)
-            }
+    func clipboardDidChange(_ change: ClipboardChange) {
+        for id in models.keys {
+            var queue = pending[id] ?? []
+            queue.append(change)
+            if queue.count > Self.queueLimit { queue.removeFirst(queue.count - Self.queueLimit) }
+            pending[id] = queue
+            drain(id)
         }
+    }
+
+    /// One run at a time per gizmo, each for the change at the head of its
+    /// queue; the next starts when this one is idle.
+    private func drain(_ id: String) {
+        guard let model = models[id], !model.isRunning,
+              let operationID = model.manifest.lifecycle?.onClipboardChange,
+              let operation = model.manifest.operation(id: operationID),
+              var queue = pending[id], !queue.isEmpty else { return }
+        let change = queue.removeFirst()
+        pending[id] = queue
+        model.run(operationID, bound: Self.inputs(for: change, operation: operation), mayRequestPermission: false)
+        Task { @MainActor [weak self, weak model] in
+            await model?.waitForIdle()
+            guard let self, let model, self.models[id] === model else { return }
+            self.drain(id)
+        }
+    }
+
+    /// What the operation asked to be told, by the two names the guide
+    /// gives: the copied text (absent when the pasteboard holds no text) and
+    /// the change count.
+    static func inputs(for change: ClipboardChange, operation: GizmoOperationV2) -> [String: GizmoInputBindingV2] {
+        var bound: [String: GizmoInputBindingV2] = [:]
+        if operation.inputs.contains(where: { $0.name == "text" }), let text = change.text { bound["text"] = .inline(.string(text)) }
+        if operation.inputs.contains(where: { $0.name == "changeCount" }) { bound["changeCount"] = .inline(.number(Double(change.changeCount))) }
+        return bound
     }
 }

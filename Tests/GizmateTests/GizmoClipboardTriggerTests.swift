@@ -84,6 +84,92 @@ final class GizmoClipboardTriggerTests: XCTestCase {
         XCTAssertFalse(watcher.isWatching, "the fixture discriminates: only the trigger makes the pasteboard worth reading")
     }
 
+    /// A "copied today" resident that declares the two inputs the trigger
+    /// fills: the copied text and the pasteboard's change count.
+    private func listener(id: String = "user.every-copy") -> GizmoManifestV2 {
+        .init(id: id, revision: "1", name: "Every copy", origin: .user, experience: .app,
+              operations: [.init(id: "capture",
+                                 inputs: [.init(name: "text", type: .text, required: false), .init(name: "changeCount", type: .number, required: false)],
+                                 outputs: [], execution: .init(runtime: .python, entry: "main.py"))],
+              views: [.init(id: "main", component: "text")],
+              lifecycle: .init(onClipboardChange: "capture"),
+              state: .init(defaultValue: .object(["items": .array([])])))
+    }
+
+    private func installListener(_ platform: GizmoPlatform) throws {
+        let draft = try platform.packages.stage(listener(), files: ["main.py": Data("print('captures')\n".utf8)])
+        _ = try platform.packages.save(draft.id)
+        platform.approvedPackageCapabilities = { _ in ["execution.trusted-local"] }
+        platform.authorizePackage = { _, _ in XCTFail("a background run must not raise a card"); return false }
+    }
+
+    /// tester1 round 5, N2: "probe B", copied 0.3 s before "probe C", never
+    /// reached state, because the run read the pasteboard when it ran. Each
+    /// change is a run of its own, with that change's text as its input.
+    func testTwoQuickCopiesAreTwoRunsEachWithItsOwnText() async throws {
+        let directory = try root()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        try installListener(platform)
+        var received: [(String?, Double?)] = []
+        platform.pythonExecutor = { context in
+            received.append((context.inputs["text"]?.stringValue, context.inputs["changeCount"]?.numberValue))
+            try await Task.sleep(nanoseconds: 150_000_000)  // slower than the copies, so the second queues
+            return .init(outputs: [:])
+        }
+        let pasteboard = NSPasteboard(name: .init("gizmate-clipboard-quick-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let watcher = ClipboardWatcher(pasteboard: pasteboard, interval: 0.02)
+        let trigger = GizmoClipboardTrigger(platform: platform, watcher: watcher) { _ in true }
+        trigger.refresh()
+
+        pasteboard.clearContents(); pasteboard.setString("probe B", forType: .string)
+        let first = pasteboard.changeCount
+        try await Task.sleep(nanoseconds: 100_000_000)
+        pasteboard.clearContents(); pasteboard.setString("probe C", forType: .string)
+        let second = pasteboard.changeCount
+        try await waitUntil { received.count == 2 }
+        XCTAssertEqual(received.map(\.0), ["probe B", "probe C"])
+        XCTAssertEqual(received.map(\.1), [Double(first), Double(second)])
+    }
+
+    /// tester1 round 5, N3: a run fired with the text unchanged, from
+    /// Gizmate's own copy-and-restore selection read. A change count that
+    /// did not move is no change, and a write of Gizmate's own is no copy.
+    func testAStandingClipboardAndGizmatesOwnWritesProduceNoRun() async throws {
+        let directory = try root()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        try installListener(platform)
+        var received: [String?] = []
+        platform.pythonExecutor = { context in received.append(context.inputs["text"]?.stringValue); return .init(outputs: [:]) }
+        let pasteboard = NSPasteboard(name: .init("gizmate-clipboard-own-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents(); pasteboard.setString("r5 gap 0.6 #3", forType: .string)
+        let watcher = ClipboardWatcher(pasteboard: pasteboard, interval: 0.02)
+        let trigger = GizmoClipboardTrigger(platform: platform, watcher: watcher) { _ in true }
+        trigger.refresh()
+
+        // Ticks with the count unchanged: nothing.
+        try await Task.sleep(nanoseconds: 120_000_000)
+        XCTAssertEqual(received, [])
+
+        // The selection reader's synthetic ⌘C lands the selection, then the
+        // snapshot is put back: two writes, neither a copy the person made.
+        watcher.beginOwnWrites()
+        pasteboard.clearContents(); pasteboard.setString("the selection", forType: .string)
+        try await Task.sleep(nanoseconds: 60_000_000)
+        pasteboard.clearContents(); pasteboard.setString("r5 gap 0.6 #3", forType: .string)
+        watcher.endOwnWrites()
+        try await Task.sleep(nanoseconds: 120_000_000)
+        XCTAssertEqual(received, [], "Gizmate's own writes are not copies")
+
+        // A real copy after that is still seen.
+        pasteboard.clearContents(); pasteboard.setString("probe D", forType: .string)
+        try await waitUntil { received.count == 1 }
+        XCTAssertEqual(received, ["probe D"])
+    }
+
     private func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() {

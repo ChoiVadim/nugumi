@@ -346,7 +346,10 @@ final class GizmoSurfaceModel: ObservableObject {
         clearEditors(operation: operation, port: port)
     }
 
-    func run(_ operationID: String? = nil, action: GizmoActionV2? = nil, item: GizmoValueV2? = nil, mayRequestPermission: Bool = true) {
+    /// `bound` is what the invoker supplies outright, over anything the
+    /// views bind: the clipboard trigger hands the run the copy it is for.
+    func run(_ operationID: String? = nil, action: GizmoActionV2? = nil, item: GizmoValueV2? = nil,
+             bound: [String: GizmoInputBindingV2] = [:], mayRequestPermission: Bool = true) {
         guard let operation = manifest.operation(id: operationID ?? action?.operation ?? primaryOperation?.id ?? "run") else { return }
         guard canRun(operation.id) else { error = "Correct the highlighted fields before running."; return }
         var inputs: [String: GizmoInputBindingV2] = [:]
@@ -356,6 +359,7 @@ final class GizmoSurfaceModel: ObservableObject {
                 else if let value = value(binding, item: item) { inputs[port.name] = .inline(value) }
             } else if let value = effectiveInputBinding(operation: operation.id, name: port.name) { inputs[port.name] = value }
         }
+        inputs.merge(bound) { _, given in given }
         let taskID = UUID()
         let requestID = UUID().uuidString
         latestRequests[operation.id] = requestID

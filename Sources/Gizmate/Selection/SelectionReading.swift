@@ -581,6 +581,14 @@ enum ClipboardSelectionReader {
         let snapshot = PasteboardSnapshot.capture(from: pasteboard)
         let originalChangeCount = pasteboard.changeCount
 
+        // The ⌘C below and the restore after it are Gizmate's own writes,
+        // not copies the person made; a clipboard resident must not record
+        // them (tester1 round 5, N3). The bracket closes in `completion`.
+        MainActor.assumeIsolated { ClipboardWatcher.shared.beginOwnWrites() }
+        let completion: (String?) -> Void = { text in
+            MainActor.assumeIsolated { ClipboardWatcher.shared.endOwnWrites() }
+            completion(text)
+        }
         postCommandC()
 
         let deadline = Date().addingTimeInterval(pollingTimeout)
