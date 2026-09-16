@@ -61,6 +61,11 @@ Three traps, all measured:
   about a second apart so the TUI sees a paste. The pane runs an interactive
   zsh, so the `claude-20xx` aliases from `~/.zshrc` work there.
 
+- `codex` may update itself on launch ("Update ran successfully! Please
+  restart Codex.") and exit. Wait for its prompt (`› Ask Codex`), never a
+  fixed number of seconds, and if the pane is back at `%`, launch again.
+  Codex's own `/quit` is how it exits; Claude's is `/exit`.
+
 ## Agents
 
 | Command       | What it is                                                                  |
