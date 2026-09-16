@@ -138,3 +138,43 @@ Known separate consent cards appeared and were recorded at: Capture 21:46:50, Sl
 - Final `workspace_inspect`: revision **157**, root slots are the bundled defaults, More contains only bundled Note at slot 8 and Summarize at slot 9, left/right edges are empty, and top is `builtin.ask`.
 - Retained revisions remain for **71** deleted gizmos and each of those entries reports non-empty `availableRevisions`. Two obsolete runtime-only records (`tester2.decision-coach` and `tester1.tldr-agent`) disappeared entirely after `gizmos_delete` and cannot be inspected or restored; this is the only exception to retained-history confirmation.
 
+## Selection on the 23:30 build
+
+Status: **blocked by the locked macOS session; no selection-path verdict was produced.**
+
+### MCP setup completed
+
+- Confirmed the existing process `.build/arm64-apple-macosx/debug/Gizmate` and the configured `gizmate` MCP shim. I did not launch or restart Gizmate.
+- Called `capabilities_list`, `components_list`, `gizmos_list`, and `workspace_inspect` before authoring.
+- Staged, previewed, and activated `t2sel.summary`, a prompt tool with required text input `source`, acquisition `selection`, and one text output. Its headless preview succeeded with: `Gizmate must save highlighted text before displaying its own window.`
+- Staged, previewed, and activated `t2sel.count`, a Python tool with the same selection input and one text output. Its headless preview of `12345` returned `5 characters`.
+- At workspace revision 253, recorded root slots 0 and 1 as `builtin.explain` and `builtin.rewrite`, then temporarily placed `t2sel.count` and `t2sel.summary` there. Placement produced workspace revision 254.
+
+### Lock evidence and four requested steps
+
+The lock check used `CGSessionCopyCurrentDictionary()["CGSSessionScreenIsLocked"]` before any synthetic input. It returned `True` on every probe from **23:36:51 through 23:45:43 KST**, including the final probes after the assignment's 15-minute window.
+
+The required log command was running during that interval:
+
+```sh
+/usr/bin/log stream --style compact \
+  --predicate 'subsystem == "com.gizmate.app" AND category == "selection"'
+```
+
+It emitted only its filter/header line and no selection-category events, as expected because no input was posted.
+
+| Step | Requested path | Verdict | Selection log lines | Screenshot |
+|---|---|---|---|---|
+| 1 | Real `cliclick` drag, Ring → `t2sel.count` | **Not run: screen locked** | None; no input was posted | None; screenshots were prohibited while locked |
+| 2 | Real `cliclick` drag, Ring → `t2sel.summary` | **Not run: screen locked** | None; no input was posted | None; screenshots were prohibited while locked |
+| 3 | Real `cliclick` drag, Ring → bundled Read Aloud | **Not run: screen locked** | None; no input was posted | None; screenshots were prohibited while locked |
+| 4 | Click plus Shift+Arrow keyboard selection, Ring → `t2sel.count` | **Not run: screen locked** | None; no input was posted | None; screenshots were prohibited while locked |
+
+These are deliberately not labelled “selection reached the run” or “fell back to the capsule.” Either verdict would be fabricated from a locked session. No `cliclick`, CGHID, computer-use action, or screenshot was issued.
+
+### Cleanup
+
+- Stopped the `/usr/bin/log stream` process started for this check.
+- At workspace revision 254, restored root slot 0 to `builtin.explain` and slot 1 to `builtin.rewrite`; the restored workspace was revision 255.
+- Deleted `t2sel.count` and `t2sel.summary`; final workspace revision 257 retains the original root ring.
+- Final `gizmos_list` has no active `t2sel.*` entry. Both IDs remain only as disabled, unreachable deleted records with retained revision `1`.
