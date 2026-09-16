@@ -91,6 +91,9 @@ extension GizmateApp {
             try GizmoNativeExecutors.setAppearance(context, screenLocked: ScreenLock.current(front: FrontApplicationTracker.shared.current()),
                                                    run: SystemAppearance.run)
         }
+        platform.nativeExecutors[SystemOpen.capability] = { context in
+            try await GizmoNativeExecutors.open(context, open: SystemOpen.perform)
+        }
         platform.nativeExecutors[WindowPlacement.capability] = { [weak self] context in
             guard let self else { throw CancellationError() }
             guard self.accessibilityIsTrusted() else {

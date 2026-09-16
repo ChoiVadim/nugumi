@@ -21,7 +21,7 @@ final class GizmoScriptScanTests: XCTestCase {
 
     override func tearDown() { try? FileManager.default.removeItem(at: directory) }
 
-    private let why = "A gizmo's script never works the Mac around the catalog, with AppleScript, Scripting Bridge, a private framework, Accessibility calls or posted key and mouse events: macOS answers AppleScript and Accessibility with a permission prompt no agent can answer and that outlives the run, a posted event lands in whatever is in front, and a private framework changes with any macOS update, so staging refuses it."
+    private let why = "A gizmo's script never works the Mac around the catalog, with AppleScript, Scripting Bridge, a private framework, Accessibility calls, posted key and mouse events or the open command: macOS answers AppleScript and Accessibility with a permission prompt no agent can answer and that outlives the run, a posted event lands in whatever is in front, a private framework changes with any macOS update, and what open does is a native action that needs no python runtime and no consent for local code, so staging refuses it."
 
     private func stage(_ script: String, id: String = "user.script", files extra: [String: String] = [:]) async -> String {
         let manifest = GizmoManifestV2(id: id, revision: "1", name: "Script", origin: .user,
@@ -133,6 +133,30 @@ final class GizmoScriptScanTests: XCTestCase {
         let pynput = await stage("from pynput.keyboard import Controller\nController().type('hi')\n")
         XCTAssertTrue(pynput.hasPrefix("main.py line 1 posts keyboard or mouse events: from pynput.keyboard import Controller. "), pynput)
         XCTAssertTrue(platform.packages.drafts.isEmpty, "nothing staged")
+    }
+
+    /// tester1 round 15, request 8: "open the URL in my clipboard" ran
+    /// `open` from python, and staged. The catalog opens.
+    func testSubprocessOpenAndWebbrowserNameSystemOpen() async {
+        let refused = await stage("""
+        import json, os, re, subprocess
+        payload = json.load(open(os.environ["GIZMO_INPUT_FILE"]))
+        url = re.search(r"https?://\\S+", payload["inputs"]["clipboard"]).group(0)
+        subprocess.run(["open", url], check=True)
+        json.dump({"outputs": {"opened": "Opened " + url}}, open(os.environ["GIZMO_RESULT_FILE"], "w"))
+        """)
+        XCTAssertEqual(refused, "main.py line 4 opens a URL or file through the open command: subprocess.run([\"open\", url], check=True). \(why) What it does here is in capabilities_list: opening a URL or a file in its application, or in a named one, is the native capability system.open. Build it with that instead and call gizmos_stage again.")
+        let shell = await stage("import os\nos.system(\"open -a Safari \" + url)\n")
+        XCTAssertTrue(shell.hasPrefix("main.py line 2 opens a URL or file through the open command: os.system(\"open -a Safari \" + url). "), shell)
+        let browser = await stage("import webbrowser\nwebbrowser.open(url)\n")
+        XCTAssertTrue(browser.hasPrefix("main.py line 1 opens a URL or file through the open command (and 1 more line): import webbrowser. "), browser)
+        XCTAssertTrue(platform.packages.drafts.isEmpty, "nothing staged")
+    }
+
+    /// python's own open reads a file; it is not the open command.
+    func testReadingAFileWithOpenStillStages() async {
+        let staged = await stage("import json, os\npayload = json.load(open(os.environ[\"GIZMO_INPUT_FILE\"]))\nwith open(\"/tmp/x\") as f: print(f.read())\n")
+        XCTAssertEqual(staged, "staged")
     }
 
     /// Reading where the pointer is posts nothing.

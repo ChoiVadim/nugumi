@@ -30,7 +30,15 @@ enum GizmoScriptScan {
         // tester1 round 14 R2: CGEventPost typed into the front app, which on
         // a locked screen is loginwindow; pyautogui and pynput wrap it.
         .init(does: "posts keyboard or mouse events", markers: ["CGEventPost", "CGEventCreateKeyboardEvent", "CGEventCreateMouseEvent", "pyautogui", "pynput"]),
+        // tester1 round 15, request 8: a one-line open took the python
+        // runtime, while system.open takes no runtime and no consent.
+        .init(does: "opens a URL or file through the open command", markers: openMarkers),
     ]
+
+    /// `subprocess.run(["open", url])`, `os.system("open …")` and python's
+    /// webbrowser module, which runs open itself. Not python's own `open(`,
+    /// which reads a file.
+    static let openMarkers = ["[\"open\"", "['open'", "(\"open ", "('open ", "webbrowser"]
 
     /// What such a script is for, read from its code, and what does that in
     /// the catalog. `entries` are the capabilities_list names the sentence
@@ -46,6 +54,8 @@ enum GizmoScriptScan {
               says: "switching light and dark is the native capability system.appearance", entries: ["system.appearance"]),
         .init(markers: ["AXPosition", "AXSize", "AXFrame", "set position", "set size", "set bounds"],
               says: "moving or sizing the front window is the native capability window.place", entries: ["window.place"]),
+        .init(markers: openMarkers,
+              says: "opening a URL or a file in its application, or in a named one, is the native capability system.open", entries: ["system.open"]),
         .init(markers: ["display notification"],
               says: "a notification is delivery notification on a text output", entries: ["delivery.notification"]),
         .init(markers: ["application \"Calendar\"", "application \\\"Calendar\\\"", "application \"iCal\""],
@@ -101,7 +111,7 @@ enum GizmoScriptScan {
         let covered = matched.filter { !$0.entries.isEmpty }.map(\.says)
         let gaps = matched.filter(\.entries.isEmpty).map(\.says)
 
-        var message = "\(file) \(found.joined(separator: "; ")). A gizmo's script never works the Mac around the catalog, with AppleScript, Scripting Bridge, a private framework, Accessibility calls or posted key and mouse events: macOS answers AppleScript and Accessibility with a permission prompt no agent can answer and that outlives the run, a posted event lands in whatever is in front, and a private framework changes with any macOS update, so staging refuses it."
+        var message = "\(file) \(found.joined(separator: "; ")). A gizmo's script never works the Mac around the catalog, with AppleScript, Scripting Bridge, a private framework, Accessibility calls, posted key and mouse events or the open command: macOS answers AppleScript and Accessibility with a permission prompt no agent can answer and that outlives the run, a posted event lands in whatever is in front, a private framework changes with any macOS update, and what open does is a native action that needs no python runtime and no consent for local code, so staging refuses it."
         if !covered.isEmpty {
             message += " What it does here is in capabilities_list: \(covered.joined(separator: "; ")). Build it with \(covered.count == 1 ? "that" : "those") instead and call gizmos_stage again."
         }

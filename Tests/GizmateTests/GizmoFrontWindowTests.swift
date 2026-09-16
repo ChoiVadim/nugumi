@@ -103,7 +103,7 @@ final class GizmoFrontWindowTests: XCTestCase {
         XCTAssertTrue(GizmoComponentCatalog.permissions["input.frontWindow"]?.contains("in Finder, also the front window's folder and the selected items") ?? false)
         XCTAssertTrue(guide.contains("Never drive another application from the script with AppleScript or osascript"))
         // tester1 round 13 N3: the rule is enforced, and the guide says so.
-        XCTAssertTrue(guide.contains("Staging refuses a script that runs AppleScript (osascript, NSAppleScript), drives an application through Scripting Bridge, loads a private framework, calls Accessibility (AXUIElement) or posts keyboard or mouse events (CGEventPost, pyautogui, pynput), and names the line and the capabilities_list entry that does the job, or says no entry does."))
+        XCTAssertTrue(guide.contains("Staging refuses a script that runs AppleScript (osascript, NSAppleScript), drives an application through Scripting Bridge, loads a private framework, calls Accessibility (AXUIElement), posts keyboard or mouse events (CGEventPost, pyautogui, pynput) or opens a URL or file through the open command or webbrowser, and names the line and the capabilities_list entry that does the job, or says no entry does."))
         XCTAssertTrue(guide.contains("a record for frontWindow"))
     }
 }
