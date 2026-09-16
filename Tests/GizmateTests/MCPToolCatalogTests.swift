@@ -96,6 +96,8 @@ final class MCPToolCatalogTests: XCTestCase {
         XCTAssertEqual(MCPOperationRisk.forHostMethod("gizmos.run"), .execute)
         XCTAssertEqual(MCPOperationRisk.forHostMethod("gizmos.delete"), .destructive)
         XCTAssertEqual(MCPOperationRisk.forHostMethod("workspace.apply"), .reversibleWrite)
+        XCTAssertEqual(MCPOperationRisk.forHostMethod("settings.inspect"), .read)
+        XCTAssertEqual(MCPOperationRisk.forHostMethod("settings.apply"), .reversibleWrite)
         XCTAssertEqual(MCPOperationRisk.forHostMethod("unknown.method"), .execute, "unknown is the cautious answer")
     }
 
@@ -112,6 +114,10 @@ final class MCPToolCatalogTests: XCTestCase {
         XCTAssertEqual(annotation("gizmos_activate", "destructiveHint"), true)
         XCTAssertEqual(annotation("gizmos_restore", "destructiveHint"), true)
         XCTAssertEqual(annotation("gizmos_open", "destructiveHint"), false)
+        XCTAssertEqual(annotation("settings_inspect", "readOnlyHint"), true)
+        XCTAssertEqual(annotation("settings_inspect", "destructiveHint"), false)
+        XCTAssertEqual(annotation("settings_apply", "readOnlyHint"), false)
+        XCTAssertEqual(annotation("settings_apply", "destructiveHint"), false, "every settings operation is reversible with another")
         for tool in MCPToolCatalog.tools {
             XCTAssertEqual(tool.wire["annotations"]?["openWorldHint"]?.boolValue, false, tool.name)
         }

@@ -26,6 +26,13 @@ enum MCPInstructions {
     exact revision with setRingSlot, setEdge, setShortcut and the other operations. A \
     gizmo that is on no ring slot and no edge is installed but unreachable.
 
+    Settings are yours to read and change too: settings_inspect returns every value on \
+    the Settings pages (General, Models, Providers, Shortcuts, Style, Languages, About \
+    you, Dictionary, Snippets) with its type and allowed values under one revision, and \
+    settings_apply changes them with typed operations at that revision. "Use that model", \
+    "switch the style", "add this about me" and "add a snippet" are settings_apply calls. \
+    Secrets are write-only: setCredential stores an API key; inspect only says set or not set.
+
     Revisions are optimistic-concurrency tokens. Every expectedRevision, \
     expectedActiveRevision and expectedWorkspaceRevision must come from a prior inspect; \
     a stale value is rejected, so re-inspect and retry rather than guessing.
