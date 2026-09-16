@@ -116,6 +116,17 @@ struct GizmoWorkspaceOverride: Codable, Equatable, Sendable {
         self.usesVoice = usesVoice
         self.usesNotes = usesNotes
     }
+
+    /// Every field is optional on the wire, as `workspace_apply`'s schema
+    /// says: `{"name": "Short"}` is a whole override, the flags default on.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        name = try container.decodeIfPresent(String.self, forKey: .name)
+        icon = try container.decodeIfPresent(String.self, forKey: .icon)
+        instruction = try container.decodeIfPresent(String.self, forKey: .instruction)
+        usesVoice = try container.decodeIfPresent(Bool.self, forKey: .usesVoice) ?? true
+        usesNotes = try container.decodeIfPresent(Bool.self, forKey: .usesNotes) ?? true
+    }
 }
 
 struct GizmoWorkspaceV1: Codable, Equatable, Sendable {
@@ -175,7 +186,7 @@ enum GizmoWorkspaceError: Error, Equatable, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .staleRevision: "The workspace changed while the operation was running."
+        case .staleRevision(let expected, let actual): "The workspace is at revision \(actual), not \(expected)."
         case .unsupportedSchemaVersion: "The workspace uses an unsupported schema version."
         case .invalidRingPath: "The Ring path is invalid."
         case .invalidRingIndex: "The Ring slot index is invalid."

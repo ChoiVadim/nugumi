@@ -32,6 +32,24 @@ final class GizmoHostTools {
     }
 
     func handle(_ method: String, params: GizmoValueV2, sessionID: String) async throws -> GizmoValueV2 {
+        do { return try await dispatch(method, params: params, sessionID: sessionID) }
+        catch { throw Self.actionable(error) }
+    }
+
+    /// A conflict names the revision the caller must fetch and the call that
+    /// fetches it. The stores say what is; only this layer knows the tools.
+    private static func actionable(_ error: Error) -> Error {
+        switch error {
+        case GizmoWorkspaceError.staleRevision:
+            return GizmoPlatformError.execution(error.localizedDescription + " Call workspace_inspect and retry with its revision as expectedRevision.")
+        case GizmoLibraryError.staleActiveRevision:
+            return GizmoPlatformError.execution(error.localizedDescription + " Call gizmos_inspect and retry with its activeRevision as expectedActiveRevision.")
+        default:
+            return error
+        }
+    }
+
+    private func dispatch(_ method: String, params: GizmoValueV2, sessionID: String) async throws -> GizmoValueV2 {
         try Task.checkCancellation()
         try params.validate()
         var grant = try permissions(sessionID)
@@ -129,7 +147,12 @@ final class GizmoHostTools {
             guard let raw = params["operations"]?.arrayValue else {
                 throw GizmoPlatformError.execution("Supply operations.")
             }
-            let operations = try raw.map(parseWorkspaceOperation)
+            let operations = try raw.enumerated().map { index, value in
+                do { return try parseWorkspaceOperation(value) } catch let error as FieldDecodingError {
+                    throw GizmoPlatformError.execution(GizmoDecodingDiagnostic.message(error.error, root: "$.operations[\(index)].\(error.field)")
+                        + ". The operation shapes are in workspace_apply's input schema.")
+                }
+            }
             let result = try library.applyWorkspace(.init(
                 expectedRevision: try integer("expectedRevision", in: params),
                 operations: operations
@@ -217,14 +240,14 @@ final class GizmoHostTools {
             )
         case "upsertFolder":
             guard let folder = value["folder"] else { throw GizmoPlatformError.execution("upsertFolder requires folder.") }
-            return .upsertFolder(try folder.decode(GizmoWorkspaceRingFolder.self))
+            return .upsertFolder(try decoded(GizmoWorkspaceRingFolder.self, field: "folder", from: folder))
         case "removeFolder":
             return .removeFolder(try string("id", in: value))
         case "setEdge":
             guard let edge = GizmoWorkspaceEdge(rawValue: try string("edge", in: value)),
                   let ids = value["gizmoIDs"]
             else { throw GizmoPlatformError.execution("setEdge requires a valid edge and gizmoIDs.") }
-            return .setEdge(edge: edge, gizmoIDs: try ids.decode([String].self))
+            return .setEdge(edge: edge, gizmoIDs: try decoded([String].self, field: "gizmoIDs", from: ids))
         case "setDismissal":
             let dismissal: GizmoWorkspaceDismissal?
             if let raw = value["dismissal"]?.stringValue {
@@ -265,7 +288,20 @@ final class GizmoHostTools {
         in value: GizmoValueV2
     ) throws -> T? {
         guard let payload = value[name], payload != .null else { return nil }
-        return try payload.decode(T.self)
+        return try decoded(T.self, field: name, from: payload)
+    }
+
+    /// A decoding failure that still knows which field of the operation it
+    /// was in; the caller that knows the operation's index finishes the path.
+    private struct FieldDecodingError: Error {
+        let field: String
+        let error: DecodingError
+    }
+
+    private func decoded<T: Decodable>(_ type: T.Type, field: String, from payload: GizmoValueV2) throws -> T {
+        do { return try payload.decode(T.self) } catch let error as DecodingError {
+            throw FieldDecodingError(field: field, error: error)
+        }
     }
 
     private func permissions(_ sessionID: String) throws -> Grants {

@@ -66,4 +66,32 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         let unknownFieldText = await message("gizmos.stage", unknownField)
         XCTAssertEqual(unknownFieldText, "$.colour: Unknown V2 field: colour. Fix the manifest and call gizmos_stage again; the schema is in capabilities_list.")
     }
+
+    // tester2: a schema-valid partial override failed to decode ("usesVoice: No value
+    // associated with key…") before the stale check; the stale check itself said only
+    // "The workspace changed while the operation was running."
+    func testPartialOverrideDecodesAndAStaleWorkspaceNamesTheRevisionAndTheNextCall() async throws {
+        try install(manifest())
+        let override: GizmoValueV2 = .object(["op": .string("setOverride"), "gizmoID": .string("user.diag"), "override": .object(["name": .string("Short")])])
+
+        let stale = await message("workspace.apply", .object(["expectedRevision": .number(7), "operations": .array([override])]))
+        XCTAssertEqual(stale, "The workspace is at revision 0, not 7. Call workspace_inspect and retry with its revision as expectedRevision.")
+
+        let applied = try await host.handle("workspace.apply", params: .object(["expectedRevision": .number(0), "operations": .array([override])]), sessionID: "mcp")
+        XCTAssertEqual(applied["revision"], .number(1))
+        XCTAssertEqual(applied["overrides"]?["user.diag"]?["name"], .string("Short"))
+        XCTAssertEqual(applied["overrides"]?["user.diag"]?["usesVoice"], .bool(true), "unsent flags keep their defaults")
+
+        let shortcut: GizmoValueV2 = .object(["op": .string("setShortcut"), "gizmoID": .string("user.diag"), "shortcut": .object(["kind": .string("combo")])])
+        let malformed = await message("workspace.apply", .object(["expectedRevision": .number(1), "operations": .array([override, shortcut])]))
+        XCTAssertEqual(malformed, "$.operations[1].shortcut.keyCode: Required field is missing. The operation shapes are in workspace_apply's input schema.")
+    }
+
+    func testStaleActiveRevisionNamesBothRevisionsAndTheInspectCall() async throws {
+        try install(manifest())
+        let stale = await message("gizmos.delete", .object([
+            "gizmoID": .string("user.diag"), "expectedActiveRevision": .string("7"), "expectedWorkspaceRevision": .number(0),
+        ]))
+        XCTAssertEqual(stale, "The active revision is \"1\", not \"7\". Call gizmos_inspect and retry with its activeRevision as expectedActiveRevision.")
+    }
 }

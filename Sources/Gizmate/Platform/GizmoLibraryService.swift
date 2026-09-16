@@ -55,7 +55,8 @@ enum GizmoLibraryError: Error, Equatable, LocalizedError {
         case .previewRequired: "Run a successful preview before activating this revision."
         case .draftFingerprintMismatch: "The staged gizmo changed after it was inspected."
         case .provenanceMismatch: "An installed gizmo cannot change its provenance."
-        case .staleActiveRevision: "The active gizmo revision changed while the operation was running."
+        case .staleActiveRevision(let expected, let actual):
+            "The active revision is \(actual.map { "\"\($0)\"" } ?? "none"), not \(expected.map { "\"\($0)\"" } ?? "none")."
         case .bundledRevisionRequired: "Choose a retained revision to restore this gizmo."
         case .disabled: "This gizmo is disabled."
         }
