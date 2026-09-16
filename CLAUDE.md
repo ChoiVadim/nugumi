@@ -308,6 +308,9 @@ The release flow is fully scripted. Do **not** run individual steps manually unl
 # universal build until an x86_64 tool-worker runtime is proven, so the plain
 # command below can only fail. It also means the DMG is arm64-only and an Intel
 # beta user cannot run it. Say so in the release notes until that gate is lifted.
+# It also needs uv 0.11.26 exactly on PATH: prepare-tool-worker-runtime.sh refuses
+# any other version, and it runs after the release compile, so a drifted uv is
+# found minutes in. Check `uv --version` before starting.
 export SPARKLE_BIN="$PWD/.build/artifacts/sparkle/Sparkle/bin"
 UNIVERSAL=0 bash Scripts/release.sh 0.2.0
 
@@ -324,7 +327,7 @@ gh release create gizmate-v0.2.0 dist/Gizmate-0.2.0.dmg --prerelease --title "Gi
 What `Scripts/release.sh` does, in order:
 
 1. Bumps `CFBundleShortVersionString` to the supplied version and increments `CFBundleVersion`.
-2. Runs `Scripts/build-app-bundle.sh` to produce `dist/Gizmate.app` and `dist/Gizmate.dmg` (universal arm64 + x86_64, ad-hoc signed, Sparkle.framework bundled and signed).
+2. Runs `Scripts/build-app-bundle.sh` to produce `dist/Gizmate.app` and `dist/Gizmate.dmg` (arm64-only while `UNIVERSAL=0` is mandatory, ad-hoc signed, Sparkle.framework bundled and signed).
 3. Signs the DMG via Sparkle's `sign_update` (uses the EdDSA private key in macOS Keychain).
 4. Appends an `<item>` to `appcast-gizmate.xml` with `sparkle:edSignature`, length, version metadata.
 5. Renames `dist/Gizmate.dmg` → `dist/Gizmate-<version>.dmg` so the URL in the appcast matches the GitHub Release asset name.
