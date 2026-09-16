@@ -143,6 +143,7 @@ final class GizmoSurfaceModel: ObservableObject {
     private var runningTasks: [UUID: Task<Void, Never>] = [:]
     private var approvedCapabilities: Set<String> = []
     private var latestRequests: [String: String] = [:]
+    private var stateObservation: AnyCancellable?
     private struct Editor {
         var text: String
         var error: String?
@@ -173,7 +174,16 @@ final class GizmoSurfaceModel: ObservableObject {
         if let snapshot, snapshot.manifest == manifest { approvedCapabilities = platform.approvedPackageCapabilities(snapshot) }
         let first = manifest.operation(id: "run") ?? manifest.operations.first
         for (name, binding) in inputs { inputBindings[(first?.id ?? "run") + ":" + name] = binding }
-        if let definition = manifest.state { state = try? platform.states.state(instanceID: self.instanceID, definition: definition) }
+        if let definition = manifest.state {
+            state = try? platform.states.state(instanceID: self.instanceID, definition: definition)
+            // Another writer moves this instance too — a harness's state_update,
+            // a clipboard-triggered run in the background (`GizmoClipboardTrigger`)
+            // — and the panel follows rather than showing the value it opened with.
+            stateObservation = platform.states.$states.receive(on: RunLoop.main).sink { [weak self] states in
+                guard let self, let latest = states[self.instanceID], latest != self.state else { return }
+                self.state = latest
+            }
+        }
         if let index = try? GizmoDisk.read(RunIndex.self, from: runIndexFile), index.revision == manifest.revision {
             for operation in manifest.operations {
                 operationRuns[operation.id] = platform.runs.runs.first {

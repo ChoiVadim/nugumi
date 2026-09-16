@@ -164,6 +164,11 @@ final class GizmoProtocolTests: XCTestCase {
         try manifest.validate()
         manifest.lifecycle = .init(onMount: "missing")
         XCTAssertThrowsError(try manifest.validate())
+        // The clipboard trigger names an operation like the other three.
+        manifest.lifecycle = .init(onClipboardChange: "missing")
+        XCTAssertThrowsError(try manifest.validate())
+        manifest.lifecycle = .init(onClipboardChange: manifest.operations[0].id)
+        try manifest.validate()
     }
 
     func testArtifactAndRunRoundTripRetainTypedNamedOutputs() throws {

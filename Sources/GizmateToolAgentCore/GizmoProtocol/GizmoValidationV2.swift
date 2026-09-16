@@ -27,7 +27,7 @@ extension GizmoManifestV2 {
             }
         }
         if let lifecycle {
-            for operationID in [lifecycle.onMount, lifecycle.onUnmount, lifecycle.onRefresh].compactMap({ $0 }) {
+            for operationID in [lifecycle.onMount, lifecycle.onUnmount, lifecycle.onRefresh, lifecycle.onClipboardChange].compactMap({ $0 }) {
                 guard operation(id: operationID) != nil else { throw GizmoProtocolErrorV2("$.lifecycle", "Unknown lifecycle operation \(operationID)") }
             }
             if let interval = lifecycle.refreshIntervalSeconds {

@@ -117,6 +117,9 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     var gizmoPanels: [String: NSPanel] = [:]
     var gizmoReplacementTargets: [String: pid_t] = [:]
     var gizmoSubscriptions: Set<AnyCancellable> = []
+    /// Runs placed residents' `onClipboardChange` on every copy; built in
+    /// `startGizmoPlatform()`, refreshed with the library and the workspace.
+    var gizmoClipboardTrigger: GizmoClipboardTrigger?
     var gizmoForegroundTasks: [String: Task<Void, Never>] = [:]
     var gizmoForegroundTokens: [String: UUID] = [:]
     var askHistory: [AskGizmateTurn] { askConversation.turns }

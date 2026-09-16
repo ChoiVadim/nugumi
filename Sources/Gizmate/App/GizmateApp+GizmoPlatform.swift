@@ -50,12 +50,20 @@ extension GizmateApp {
         do { try GizmoExamples.seed(into: gizmoPlatform.packages) }
         catch { presentSelectionTranslationError(error.localizedDescription, title: "Gizmos") }
         bootstrapGizmoWorkspace()
+        let trigger = GizmoClipboardTrigger(platform: gizmoPlatform, watcher: .shared) { [weak self] id in
+            guard let self else { return false }
+            let workspace = self.gizmoWorkspace.snapshot()
+            return workspace.places(id) && !workspace.disabledBundledGizmos.contains(id)
+        }
+        gizmoClipboardTrigger = trigger
+        trigger.refresh()
         gizmoPlatform.packages.$packages.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
             guard let self else { return }
             self.dockStore.prune(keeping: DockCatalog.placeableIDs(host: self))
             self.dockControllers.forEach { $0.rebuild() }
             ToolShortcutStore.prune(keeping: Set(self.runnableGizmoTools.map(\.id)))
             self.setupGlobalHotKeys()
+            self.gizmoClipboardTrigger?.refresh()
             self.mainWindowController?.bridge.refreshFromHost()
         }.store(in: &gizmoSubscriptions)
     }
@@ -114,6 +122,7 @@ extension GizmateApp {
         refreshLegacyGizmoCatalog()
         dockControllers.forEach { $0.rebuild() }
         setupGlobalHotKeys()
+        gizmoClipboardTrigger?.refresh()
         mainWindowController?.bridge.refreshFromHost()
     }
 

@@ -223,6 +223,7 @@ final class GizmoGuideContractTests: XCTestCase {
             "execution.trusted-local is implied by runtime python", "input.<acquisition> by an input's acquisition list", "network.http) is informational",
             "screenshotText = a screen area read by OCR, as text", "a run waiting on the Mac blocks your call",
             "onMount runs when the app is shown", "onRefresh every refreshIntervalSeconds (1…86400)", "only an app can be placed on an edge",
+            "onClipboardChange runs on every change of the clipboard while the app is installed and placed on the ring or an edge, shown or not",
             "config.timeoutSeconds is the one python config key: default 120, clamped to 5…900",
             "config.titleKey", "config.emptyText", "config.placeholder", "gizmos_activate installs the exact draft",
             // tester1 round 3, request 7: a clipboard list keeps passwords too, and nothing said so.

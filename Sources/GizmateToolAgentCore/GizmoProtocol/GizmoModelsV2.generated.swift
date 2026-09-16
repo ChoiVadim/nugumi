@@ -407,22 +407,25 @@ public struct GizmoLifecycleV2: Codable, Equatable, Sendable {
     public var onMount: String?
     public var onUnmount: String?
     public var onRefresh: String?
+    public var onClipboardChange: String?
     public var refreshIntervalSeconds: Double?
 
     public init(
         onMount: String? = nil,
         onUnmount: String? = nil,
         onRefresh: String? = nil,
+        onClipboardChange: String? = nil,
         refreshIntervalSeconds: Double? = nil
     ) {
         self.onMount = onMount
         self.onUnmount = onUnmount
         self.onRefresh = onRefresh
+        self.onClipboardChange = onClipboardChange
         self.refreshIntervalSeconds = refreshIntervalSeconds
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case onMount, onUnmount, onRefresh, refreshIntervalSeconds
+        case onMount, onUnmount, onRefresh, onClipboardChange, refreshIntervalSeconds
     }
 
     public init(from decoder: Decoder) throws {
@@ -431,6 +434,7 @@ public struct GizmoLifecycleV2: Codable, Equatable, Sendable {
         self.onMount = container.contains(.onMount) ? try container.decode(String.self, forKey: .onMount) : nil
         self.onUnmount = container.contains(.onUnmount) ? try container.decode(String.self, forKey: .onUnmount) : nil
         self.onRefresh = container.contains(.onRefresh) ? try container.decode(String.self, forKey: .onRefresh) : nil
+        self.onClipboardChange = container.contains(.onClipboardChange) ? try container.decode(String.self, forKey: .onClipboardChange) : nil
         self.refreshIntervalSeconds = container.contains(.refreshIntervalSeconds) ? try container.decode(Double.self, forKey: .refreshIntervalSeconds) : nil
     }
 }
