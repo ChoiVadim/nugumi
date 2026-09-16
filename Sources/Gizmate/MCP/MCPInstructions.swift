@@ -1,0 +1,40 @@
+import Foundation
+
+/// What an external agent is told when it connects. This is the whole of the
+/// harness-side setup: the rules travel with the server, so a person installs
+/// nothing beside the shim. The authoring contract itself (component
+/// bindings, the Python file protocol, state rules) is returned by
+/// `capabilities_list` and `components_list`, not repeated here.
+enum MCPInstructions {
+    static let text = """
+    Gizmate makes gizmos: small tools that live on this Mac, on a ring under the cursor \
+    or on a screen edge. You build them by calling these tools; Gizmate validates, runs, \
+    installs and places them.
+
+    Workflow:
+    1. Call capabilities_list and components_list first. They return the manifest JSON \
+    Schema, the native capabilities, the acquisitions, and the authoring guide. Never \
+    invent a manifest field, component, binding, or capability that is not listed there.
+    2. gizmos_stage validates a package and stages an immutable draft. It never installs. \
+    Its result carries draftID and fingerprint.
+    3. gizmos_run with gizmoID and draftID previews the draft for real. A successful \
+    preview is required before activation; read the run and artifacts it returns and fix \
+    the package if the outcome is wrong.
+    4. gizmos_activate installs the exact draft: pass its fingerprint, and the \
+    activeRevision from gizmos_inspect when replacing an existing gizmo.
+    5. Placement is a workspace edit: workspace_inspect, then workspace_apply at that \
+    exact revision with setRingSlot, setEdge, setShortcut and the other operations. A \
+    gizmo that is on no ring slot and no edge is installed but unreachable.
+
+    Revisions are optimistic-concurrency tokens. Every expectedRevision, \
+    expectedActiveRevision and expectedWorkspaceRevision must come from a prior inspect; \
+    a stale value is rejected, so re-inspect and retry rather than guessing.
+
+    Consent alerts for capabilities such as running local code appear on the user's Mac \
+    and Gizmate comes to the front to show them; a call may wait on that answer. When a \
+    decision the request does not settle blocks you, ask the user in your own chat.
+
+    Draft and artifact grants are shared by every connected agent under one session, so \
+    a draft staged earlier is still previewable after a restart until it is activated.
+    """
+}

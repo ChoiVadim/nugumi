@@ -1,0 +1,305 @@
+import Foundation
+import GizmateToolAgentCore
+
+/// One MCP tool: a host method under the name the model already learned
+/// (`gizmos.stage` → `gizmos_stage`), its description, and a JSON Schema for
+/// its arguments. The host method is the source of truth; this is its wire face.
+struct MCPToolDefinition: Equatable, Sendable {
+    let method: String
+    let title: String
+    let description: String
+    let inputSchema: GizmoValueV2
+
+    var name: String { method.replacingOccurrences(of: ".", with: "_") }
+
+    /// The `tools/list` entry. Annotations are hints a harness may use to skip
+    /// its own prompt for reads; they never replace the runtime's consent.
+    var wire: GizmoValueV2 {
+        .object([
+            "name": .string(name),
+            "title": .string(title),
+            "description": .string(description),
+            "inputSchema": inputSchema,
+            "annotations": MCPToolCatalog.annotations(for: AgentCoreOperationRisk.forHostMethod(method)),
+        ])
+    }
+}
+
+/// The sixteen host methods `GizmoHostTools.handle` dispatches, exposed to
+/// external agents. Descriptions and schemas are ported from the sidecar's
+/// `specs` table so a model switching harnesses sees the same tools. Left out
+/// on purpose: `ask_user` (the harness asks its own way), the sidecar-private
+/// `workspace_*` file tools (a harness has real file tools and `gizmos_stage`
+/// takes file contents inline), and `agent_finish` (agent runtime only).
+/// `MCPToolCatalogTests` keeps this list in parity with the dispatch switch.
+enum MCPToolCatalog {
+    static let tools: [MCPToolDefinition] = [
+        .init(
+            method: "gizmos.list",
+            title: "List gizmos",
+            description: "List available gizmos and operations.",
+            inputSchema: Schema.object([:], required: [])
+        ),
+        .init(
+            method: "gizmos.inspect",
+            title: "Inspect a gizmo",
+            description: "Get exact manifest and editable package files by id.",
+            inputSchema: Schema.object(["gizmoID": Schema.string], required: ["gizmoID"])
+        ),
+        .init(
+            method: "components.list",
+            title: "List view components",
+            description: "Discover native component schemas, supported bindings and events.",
+            inputSchema: Schema.object([:], required: [])
+        ),
+        .init(
+            method: "capabilities.list",
+            title: "List capabilities and the manifest schema",
+            description: "Discover executor capabilities, manifest schema and permissions.",
+            inputSchema: Schema.object([:], required: [])
+        ),
+        .init(
+            method: "gizmos.stage",
+            title: "Stage a draft",
+            description: "Validate an immutable draft package. Does not install. Supply manifest object and files mapping relative paths to text.",
+            inputSchema: Schema.object([
+                "manifest": Schema.any("A GizmoManifestV2 object; the schema comes from capabilities_list."),
+                "files": Schema.record(Schema.string, "Package files by relative path, UTF-8 text."),
+            ], required: ["manifest", "files"])
+        ),
+        .init(
+            method: "gizmos.run",
+            title: "Run a gizmo or preview a draft",
+            description: "Run a saved gizmo by gizmoID or preview draftID with the draft manifest gizmoID. Inputs map names to inline bindings (kind=inline, value=JSON) or artifact bindings (kind=artifact, artifact={id:ID}). Returns run and typed artifacts.",
+            inputSchema: Schema.object([
+                "gizmoID": Schema.string,
+                "draftID": Schema.string,
+                "operationID": Schema.string,
+                "inputs": Schema.record(Schema.any(nil), "Input bindings by port name."),
+                "instanceID": Schema.string,
+                "itemID": Schema.string,
+            ], required: ["gizmoID"])
+        ),
+        .init(
+            method: "gizmos.activate",
+            title: "Activate a staged draft",
+            description: "Activate an exact staged draft after a successful preview. Supply its fingerprint and the active revision you inspected; omit expectedActiveRevision only for a new gizmo.",
+            inputSchema: Schema.object([
+                "draftID": Schema.string,
+                "fingerprint": Schema.string,
+                "expectedActiveRevision": Schema.string,
+            ], required: ["draftID", "fingerprint"])
+        ),
+        .init(
+            method: "gizmos.delete",
+            title: "Delete a gizmo",
+            description: "Delete a user gizmo or disable a bundled gizmo at exact library and workspace revisions.",
+            inputSchema: Schema.object([
+                "gizmoID": Schema.string,
+                "expectedActiveRevision": Schema.string,
+                "expectedWorkspaceRevision": Schema.nonnegativeInteger,
+            ], required: ["gizmoID", "expectedActiveRevision", "expectedWorkspaceRevision"])
+        ),
+        .init(
+            method: "gizmos.restore",
+            title: "Restore a gizmo",
+            description: "Re-enable a bundled gizmo or restore a retained user revision at the inspected workspace revision.",
+            inputSchema: Schema.object([
+                "gizmoID": Schema.string,
+                "revision": Schema.string,
+                "expectedWorkspaceRevision": Schema.nonnegativeInteger,
+            ], required: ["gizmoID", "expectedWorkspaceRevision"])
+        ),
+        .init(
+            method: "gizmos.open",
+            title: "Open a gizmo",
+            description: "Open an enabled gizmo in its normal Gizmate surface.",
+            inputSchema: Schema.object(["gizmoID": Schema.string], required: ["gizmoID"])
+        ),
+        .init(
+            method: "workspace.inspect",
+            title: "Inspect the workspace",
+            description: "Inspect the versioned Ring, folders, Edges, pins, shortcuts, overrides, and disabled bundled gizmos.",
+            inputSchema: Schema.object([:], required: [])
+        ),
+        .init(
+            method: "workspace.apply",
+            title: "Apply workspace operations",
+            description: "Atomically apply ordered typed placement and customization operations to the exact inspected workspace revision.",
+            inputSchema: Schema.object([
+                "expectedRevision": Schema.nonnegativeInteger,
+                "operations": Schema.array(Schema.workspaceOperation),
+            ], required: ["expectedRevision", "operations"])
+        ),
+        .init(
+            method: "artifacts.list",
+            title: "List artifacts",
+            description: "List reusable artifacts visible in this session.",
+            inputSchema: Schema.object([:], required: [])
+        ),
+        .init(
+            method: "artifacts.read",
+            title: "Read an artifact",
+            description: "Read an artifact and its managed content. Supply id or the full reference to preserve revision and selected item path.",
+            inputSchema: Schema.object([
+                "id": Schema.string,
+                "reference": Schema.object([
+                    "id": Schema.string,
+                    "revision": Schema.string,
+                    "path": Schema.array(Schema.string),
+                ], required: ["id"]),
+            ], required: [])
+        ),
+        .init(
+            method: "state.read",
+            title: "Read app state",
+            description: "Read an app instance state and revision.",
+            inputSchema: Schema.object([
+                "gizmoID": Schema.string,
+                "instanceID": Schema.string,
+            ], required: ["gizmoID"])
+        ),
+        .init(
+            method: "state.update",
+            title: "Update app state",
+            description: "Update state at expectedRevision; stale writes are rejected.",
+            inputSchema: Schema.object([
+                "gizmoID": Schema.string,
+                "instanceID": Schema.string,
+                "expectedRevision": Schema.integer,
+                "value": Schema.any(nil),
+            ], required: ["gizmoID", "expectedRevision", "value"])
+        ),
+    ]
+
+    static func tool(named name: String) -> MCPToolDefinition? {
+        tools.first { $0.name == name }
+    }
+
+    /// MCP `ToolAnnotations`. The spec's defaults are the pessimistic ones
+    /// (`destructiveHint` true, `openWorldHint` true), so every field is set.
+    /// A run counts as destructive: a Python gizmo has the user's own file and
+    /// network access. Everything here acts on this Mac only.
+    static func annotations(for risk: AgentCoreOperationRisk) -> GizmoValueV2 {
+        let readOnly = risk == .read
+        let destructive: Bool
+        switch risk {
+        case .read, .reversibleWrite, .external: destructive = false
+        case .execute, .destructive: destructive = true
+        }
+        return .object([
+            "readOnlyHint": .bool(readOnly),
+            "destructiveHint": .bool(destructive),
+            "openWorldHint": .bool(false),
+        ])
+    }
+
+    /// What the sidecar does before handing a result to the model: the one
+    /// place the manifest schema reaches an agent is `capabilities.list`.
+    static func wrap(method: String, result: GizmoValueV2) -> GizmoValueV2 {
+        guard method == "capabilities.list" else { return result }
+        return .object([
+            "catalog": result,
+            "manifestSchema": (try? GizmoWireSchemaV2.value()) ?? .null,
+        ])
+    }
+}
+
+/// JSON Schema fragments, named after the TypeBox helpers in the sidecar so the
+/// two catalogs read alike while both exist.
+private enum Schema {
+    static let string: GizmoValueV2 = .object(["type": .string("string")])
+    static let boolean: GizmoValueV2 = .object(["type": .string("boolean")])
+    static let integer: GizmoValueV2 = .object(["type": .string("integer")])
+    static let nonnegativeInteger: GizmoValueV2 = .object(["type": .string("integer"), "minimum": .number(0)])
+    static let null: GizmoValueV2 = .object(["type": .string("null")])
+
+    /// TypeBox `Unknown`: any JSON value.
+    static func any(_ description: String?) -> GizmoValueV2 {
+        guard let description else { return .object([:]) }
+        return .object(["description": .string(description)])
+    }
+
+    static func object(_ properties: [String: GizmoValueV2], required: [String]) -> GizmoValueV2 {
+        var schema: [String: GizmoValueV2] = ["type": .string("object"), "properties": .object(properties)]
+        if !required.isEmpty { schema["required"] = .array(required.map(GizmoValueV2.string)) }
+        return .object(schema)
+    }
+
+    static func record(_ values: GizmoValueV2, _ description: String) -> GizmoValueV2 {
+        .object(["type": .string("object"), "additionalProperties": values, "description": .string(description)])
+    }
+
+    static func array(_ items: GizmoValueV2) -> GizmoValueV2 {
+        .object(["type": .string("array"), "items": items])
+    }
+
+    static func literal(_ values: String...) -> GizmoValueV2 {
+        .object(["type": .string("string"), "enum": .array(values.map(GizmoValueV2.string))])
+    }
+
+    static func anyOf(_ variants: [GizmoValueV2]) -> GizmoValueV2 {
+        .object(["anyOf": .array(variants)])
+    }
+
+    static let ringItem = object([
+        "kind": literal("empty", "gizmo", "folder"),
+        "id": string,
+    ], required: ["kind"])
+
+    static let shortcut = object([
+        "kind": literal("combo", "doubleTap", "mouseButton", "trackpadTap"),
+        "keyCode": nonnegativeInteger,
+        "modifiers": nonnegativeInteger,
+        "keyEquivalent": string,
+        "keyDisplay": string,
+    ], required: ["kind", "keyCode"])
+
+    /// Mirrors `GizmoHostTools.parseWorkspaceOperation`, one variant per `op`.
+    static let workspaceOperation = anyOf([
+        object([
+            "op": literal("setRingSlot"),
+            "path": array(string),
+            "index": nonnegativeInteger,
+            "item": ringItem,
+        ], required: ["op", "path", "index", "item"]),
+        object([
+            "op": literal("upsertFolder"),
+            "folder": object([
+                "id": string, "name": string, "icon": string, "slots": array(ringItem),
+            ], required: ["id", "name", "icon", "slots"]),
+        ], required: ["op", "folder"]),
+        object(["op": literal("removeFolder"), "id": string], required: ["op", "id"]),
+        object([
+            "op": literal("setEdge"),
+            "edge": literal("top", "left", "right"),
+            "gizmoIDs": array(string),
+        ], required: ["op", "edge", "gizmoIDs"]),
+        object([
+            "op": literal("setDismissal"),
+            "gizmoID": string,
+            "dismissal": anyOf([literal("pinned", "autoHide"), null]),
+        ], required: ["op", "gizmoID", "dismissal"]),
+        object([
+            "op": literal("setShortcut"),
+            "gizmoID": string,
+            "shortcut": anyOf([shortcut, null]),
+        ], required: ["op", "gizmoID", "shortcut"]),
+        object([
+            "op": literal("setOverride"),
+            "gizmoID": string,
+            "override": anyOf([
+                object([
+                    "name": string, "icon": string, "instruction": string,
+                    "usesVoice": boolean, "usesNotes": boolean,
+                ], required: []),
+                null,
+            ]),
+        ], required: ["op", "gizmoID", "override"]),
+        object([
+            "op": literal("setBundledEnabled"),
+            "gizmoID": string,
+            "enabled": boolean,
+        ], required: ["op", "gizmoID", "enabled"]),
+    ])
+}

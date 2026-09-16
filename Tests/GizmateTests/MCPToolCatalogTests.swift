@@ -1,0 +1,122 @@
+import XCTest
+import GizmateToolAgentCore
+@testable import Gizmate
+
+/// The catalog is the wire face of `GizmoHostTools.handle`. Both directions are
+/// pinned: every catalog method must dispatch in the host, and every method the
+/// host dispatches must be in the catalog. The second half reads the host's
+/// switch out of its source, because a `default:` arm means the set cannot be
+/// enumerated at runtime — and a method that reaches the host but not the
+/// catalog is exactly the "reaches every layer but the one that exposes it"
+/// defect this project has shipped before.
+final class MCPToolCatalogTests: XCTestCase {
+    private let expectedNames: Set<String> = [
+        "gizmos_list", "gizmos_inspect", "components_list", "capabilities_list",
+        "gizmos_stage", "gizmos_run", "gizmos_activate", "gizmos_delete", "gizmos_restore",
+        "gizmos_open", "workspace_inspect", "workspace_apply",
+        "artifacts_list", "artifacts_read", "state_read", "state_update",
+    ]
+
+    private var hostToolsSource: String {
+        get throws {
+            let url = URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("Sources/Gizmate/Platform/GizmoHostTools.swift")
+            return try String(contentsOf: url, encoding: .utf8)
+        }
+    }
+
+    /// Every dotted string literal on a `case` line of the host file:
+    /// `"gizmos.list"`, and both of `case "state.read", "state.update":`.
+    /// `"setRingSlot"` has no dot and prose strings have no `case`.
+    private func dispatchedMethods() throws -> Set<String> {
+        let literal = try NSRegularExpression(pattern: #""([a-z]+\.[a-zA-Z]+)""#)
+        var found = Set<String>()
+        for line in try hostToolsSource.split(separator: "\n") {
+            let text = String(line)
+            guard text.trimmingCharacters(in: .whitespaces).hasPrefix("case ") else { continue }
+            for match in literal.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                found.insert(String(text[Range(match.range(at: 1), in: text)!]))
+            }
+        }
+        return found
+    }
+
+    func testCatalogNamesAreTheExpectedSixteen() {
+        XCTAssertEqual(Set(MCPToolCatalog.tools.map(\.name)), expectedNames)
+        XCTAssertEqual(MCPToolCatalog.tools.count, expectedNames.count, "no duplicate methods")
+        let valid = try! NSRegularExpression(pattern: "^[a-zA-Z0-9_-]{1,64}$")
+        for tool in MCPToolCatalog.tools {
+            XCTAssertNotNil(valid.firstMatch(in: tool.name, range: NSRange(tool.name.startIndex..., in: tool.name)),
+                            "\(tool.name) is not a valid MCP tool name")
+            XCTAssertEqual(tool.inputSchema["type"], .string("object"), "\(tool.name) schema must be an object")
+            XCTAssertNotNil(tool.inputSchema["properties"], "\(tool.name) schema lists its properties")
+            XCTAssertFalse(tool.description.isEmpty)
+        }
+    }
+
+    func testCatalogMatchesTheMethodsTheHostDispatches() throws {
+        let dispatched = try dispatchedMethods()
+        XCTAssertFalse(dispatched.isEmpty, "the source scan must find the switch")
+        XCTAssertEqual(Set(MCPToolCatalog.tools.map(\.method)), dispatched,
+                       "catalog and GizmoHostTools.handle disagree")
+    }
+
+    /// The live check: a catalog method reaches its arm (any error but
+    /// `unsupportedCapability` proves that), and a made-up one does not.
+    @MainActor
+    func testEveryCatalogMethodReachesTheHostAndAFakeOneDoesNot() async throws {
+        let directory = try GizmoDisk.ensure(
+            FileManager.default.temporaryDirectory.appendingPathComponent("mcp-catalog-\(UUID().uuidString)")
+        )
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let host = GizmoHostTools(platform: GizmoPlatform(root: directory))
+
+        for tool in MCPToolCatalog.tools {
+            do {
+                _ = try await host.handle(tool.method, params: .object([:]), sessionID: "mcp")
+            } catch let error as GizmoPlatformError {
+                if case .unsupportedCapability = error { XCTFail("\(tool.method) is not dispatched by the host") }
+            } catch {
+                // Missing arguments, missing gizmo: the arm was reached.
+            }
+        }
+        do {
+            _ = try await host.handle("nope.nothing", params: .object([:]), sessionID: "mcp")
+            XCTFail("a fake method must be refused")
+        } catch let error as GizmoPlatformError {
+            XCTAssertEqual(error, .unsupportedCapability("nope.nothing"), "the fixture discriminates")
+        }
+    }
+
+    func testAnnotationsFollowTheRiskTable() {
+        func annotation(_ name: String, _ key: String) -> Bool? {
+            MCPToolCatalog.tool(named: name)?.wire["annotations"]?[key]?.boolValue
+        }
+        XCTAssertEqual(annotation("gizmos_list", "readOnlyHint"), true)
+        XCTAssertEqual(annotation("gizmos_list", "destructiveHint"), false)
+        XCTAssertEqual(annotation("gizmos_stage", "readOnlyHint"), false)
+        XCTAssertEqual(annotation("gizmos_stage", "destructiveHint"), false)
+        XCTAssertEqual(annotation("gizmos_run", "destructiveHint"), true, "a run has the user's local access")
+        XCTAssertEqual(annotation("gizmos_delete", "destructiveHint"), true)
+        XCTAssertEqual(annotation("gizmos_activate", "destructiveHint"), true)
+        XCTAssertEqual(annotation("gizmos_restore", "destructiveHint"), true)
+        XCTAssertEqual(annotation("gizmos_open", "destructiveHint"), false)
+        for tool in MCPToolCatalog.tools {
+            XCTAssertEqual(tool.wire["annotations"]?["openWorldHint"]?.boolValue, false, tool.name)
+        }
+    }
+
+    func testCapabilitiesResultCarriesTheManifestSchema() throws {
+        let catalog: GizmoValueV2 = .object(["runtimes": .array([.string("prompt")])])
+        let wrapped = MCPToolCatalog.wrap(method: "capabilities.list", result: catalog)
+        XCTAssertEqual(wrapped["catalog"], catalog)
+        XCTAssertEqual(wrapped["manifestSchema"], try GizmoWireSchemaV2.value())
+        XCTAssertEqual(MCPToolCatalog.wrap(method: "gizmos.list", result: catalog), catalog, "only capabilities is wrapped")
+    }
+
+    func testStateUpdateDoesNotAdvertiseTheIgnoredRequestID() {
+        let properties = MCPToolCatalog.tool(named: "state_update")?.inputSchema["properties"]?.objectValue
+        XCTAssertNil(properties?["requestID"], "the host never reads it; advertising it would be a lie")
+    }
+}
