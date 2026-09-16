@@ -67,7 +67,7 @@ final class GizmoArtifactStore: ObservableObject {
     func publish(type: GizmoDataTypeV2, value: GizmoValueV2, multiple: Bool = false,
                  schema: GizmoValueV2? = nil,
                  producer: GizmoArtifactProducerV2, derivedFrom: [GizmoArtifactReferenceV2] = [],
-                 fileRoots: [URL] = []) throws -> GizmoArtifactV2 {
+                 fileRoots: [URL] = [], recordingOriginalPaths: Bool = false) throws -> GizmoArtifactV2 {
         try value.validate(as: type, multiple: multiple, schema: schema)
         let id = UUID().uuidString
         let target = directory.appendingPathComponent(GizmoDisk.key(id), isDirectory: true)
@@ -75,7 +75,7 @@ final class GizmoArtifactStore: ObservableObject {
         _ = try GizmoDisk.ensure(pending)
         do {
             let imported = try importFiles(value, type: type, multiple: multiple, pending: pending,
-                                           final: target, fileRoots: fileRoots)
+                                           final: target, fileRoots: fileRoots, recordingOriginalPaths: recordingOriginalPaths)
             let artifact = GizmoArtifactV2(id: id, type: type, value: imported, multiple: multiple, schema: schema,
                                           producer: producer, derivedFrom: derivedFrom,
                                           createdAt: ISO8601DateFormatter().string(from: Date()))
@@ -89,10 +89,18 @@ final class GizmoArtifactStore: ObservableObject {
         }
     }
 
+    /// `recordingOriginalPaths` is for a run's inputs: the person's file is
+    /// where they keep it, and a script that is only handed the copy reveals
+    /// Gizmate's storage instead (tester1 round 3 F4). An output file's source
+    /// is the run's scratch workspace, which is gone once the run ends, so it
+    /// records nothing.
     private func importFiles(_ value: GizmoValueV2, type: GizmoDataTypeV2, multiple: Bool,
-                             pending: URL, final: URL, fileRoots: [URL]) throws -> GizmoValueV2 {
+                             pending: URL, final: URL, fileRoots: [URL], recordingOriginalPaths: Bool) throws -> GizmoValueV2 {
+        func child(_ value: GizmoValueV2, _ type: GizmoDataTypeV2) throws -> GizmoValueV2 {
+            try importFiles(value, type: type, multiple: false, pending: pending, final: final, fileRoots: fileRoots, recordingOriginalPaths: recordingOriginalPaths)
+        }
         if multiple, case .array(let values) = value {
-            return .array(try values.map { try importFiles($0, type: type, multiple: false, pending: pending, final: final, fileRoots: fileRoots) })
+            return .array(try values.map { try child($0, type) })
         }
         if [.file, .image, .audio, .video].contains(type) {
             guard var object = value.platformObject, let path = object["path"]?.platformString else {
@@ -106,6 +114,7 @@ final class GizmoArtifactStore: ObservableObject {
             try FileManager.default.copyItem(at: source, to: destination)
             object["path"] = .string(final.appendingPathComponent(relative).path)
             if object["name"] == nil { object["name"] = .string(source.lastPathComponent) }
+            if recordingOriginalPaths, object["originalPath"] == nil { object["originalPath"] = .string(source.path) }
             return .object(object)
         }
         if type == .collection, case .array(let values) = value {
@@ -114,7 +123,7 @@ final class GizmoArtifactStore: ObservableObject {
                       let itemType = GizmoDataTypeV2(rawValue: name), let payload = object["value"] else {
                     throw GizmoPlatformError.incompatibleInput("collection")
                 }
-                object["value"] = try importFiles(payload, type: itemType, multiple: false, pending: pending, final: final, fileRoots: fileRoots)
+                object["value"] = try child(payload, itemType)
                 return .object(object)
             })
         }
@@ -123,8 +132,7 @@ final class GizmoArtifactStore: ObservableObject {
             for index in table.rows.indices {
                 for column in table.columns {
                     guard let cell = table.rows[index].values[column.name] else { continue }
-                    table.rows[index].values[column.name] = try importFiles(cell, type: column.type, multiple: false,
-                        pending: pending, final: final, fileRoots: fileRoots)
+                    table.rows[index].values[column.name] = try child(cell, column.type)
                 }
             }
             return try .init(encoding: table)

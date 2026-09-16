@@ -46,7 +46,7 @@ struct ToolContext: Equatable {
     /// The fallback is not a nicety: it is the whole file story on a Mac where
     /// the user declined Automation access, and it costs one pasteboard read.
     @MainActor
-    private static func readFiles() -> [URL] {
+    static func readFiles() -> [URL] {
         let selected = FinderSelection.current()
         if !selected.isEmpty { return selected }
         let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]

@@ -690,6 +690,10 @@
         "path": {
           "type": "string"
         },
+        "originalPath": {
+          "type": "string",
+          "description": "Where the person's file is. A file that enters a run as an input is copied into Gizmate's storage first, and path is that copy; originalPath keeps the location it came from, for revealing, moving, renaming or tagging the file itself."
+        },
         "mediaType": {
           "type": "string"
         },

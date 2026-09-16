@@ -77,6 +77,7 @@ enum GizmoComponentCatalog {
     }
 
     private static let deliveryText = NativePort(name: "text", types: [.text, .markdown])
+    private static let revealedFile = NativePort(name: "file", types: [.file, .image, .audio, .video])
 
     static let nativeCapabilities: [String: NativeCapability] = [
         "capture.extract": .init(
@@ -96,6 +97,9 @@ enum GizmoComponentCatalog {
         "delivery.replace": .init(
             summary: "Replace the selection in the application the run started from with the text input. Only a run from the Ring or a shortcut has one.",
             inputs: [deliveryText], outputs: [deliveryText], config: [:]),
+        "delivery.reveal": .init(
+            summary: "Show the file input in Finder, selected in its folder: its originalPath, where the person keeps it, when it came into a run as an input, otherwise its path.",
+            inputs: [revealedFile], outputs: [revealedFile], config: [:]),
     ]
 
     /// The compatibility executor behind the shipped ring actions and tools
@@ -103,7 +107,7 @@ enum GizmoComponentCatalog {
     /// built on it, and its ports are whatever the old definition had.
     static let legacyCapability = "legacy.execute"
 
-    static let acquisitions = ["selection", "ask", "dictation", "files", "screenshot", "screenshotText", "drawnScreen"]
+    static let acquisitions = ["selection", "ask", "dictation", "finderSelection", "files", "screenshot", "screenshotText", "drawnScreen"]
 
     /// The capability strings a run is asked to allow, and where each comes
     /// from. None is declared by hand except the native capability an
@@ -113,11 +117,12 @@ enum GizmoComponentCatalog {
         "input.selection": "Read the text selected in the front application. Implied by acquisition selection.",
         "input.ask": "Ask the user for text in a panel. Implied by acquisition ask; the panel is the consent.",
         "input.dictation": "Use the microphone. Implied by acquisition dictation.",
+        "input.finderSelection": "Read which files are selected in Finder; macOS asks once for Automation access to Finder. Implied by acquisition finderSelection.",
         "input.files": "Let the user pick files. Implied by acquisition files; the picker is the consent.",
         "input.screenshot": "Capture a screen area as an image. Implied by acquisition screenshot.",
         "input.screenshotText": "Capture a screen area and read its text. Implied by acquisition screenshotText.",
         "input.drawnScreen": "Let the user draw over the screen and capture it. Implied by acquisition drawnScreen.",
-        "<native capability>": "capture.extract, delivery.clipboard, delivery.notes, delivery.speak, delivery.replace: named by a native operation's execution.capability and repeated in its capabilities array, or implied by an output's delivery.",
+        "<native capability>": "capture.extract, delivery.clipboard, delivery.notes, delivery.speak, delivery.replace, delivery.reveal: named by a native operation's execution.capability and repeated in its capabilities array, or implied by an output's delivery.",
     ]
 
     static func validate(_ manifest: GizmoManifestV2) throws {
@@ -247,15 +252,15 @@ enum GizmoComponentCatalog {
     Identity: id is yours to choose and the server never renames it; use <yourname>.<slug> (letters, digits, dot, underscore, colon, hyphen; tool.* and bundled.* are Gizmate's own). revision is a label you choose ("1", "2", …); a revision is immutable once activated, so a changed package needs a new one. origin is "user" for anything you make; only a shipped gizmo is re-staged with "bundled".
     Runtime prompt: instruction is the system prompt, or entry names a package file holding it (never both). Inputs are sent as text; one text/markdown output comes back as plain text, any other output set as a JSON object keyed by output name.
     Runtime python: entry is a PEP 723 script and the only file uv runs. Read JSON from os.environ['GIZMO_INPUT_FILE']: {protocolVersion, runID, operationID, inputs, state}. Write JSON to os.environ['GIZMO_RESULT_FILE']: {outputs: {name: value}, state?: newState}. stdout/stderr are logs, never results. Create output files under GIZMO_WORKSPACE and return absolute paths. config.timeoutSeconds is the one python config key: the seconds before the script is stopped, default \(GizmoPythonExecutor.defaultTimeoutSeconds), from \(GizmoPythonExecutor.minimumTimeoutSeconds) to at most \(GizmoPythonExecutor.maximumTimeoutSeconds); a value outside that range is refused at staging. The script runs with the user's own file and network access; the user is asked to allow it once per package.
-    Runtime native: execution.capability names one entry of capabilities_list's native catalog and the operation's capabilities array repeats it; there is no entry or instruction. Declare each input the capability lists, by that name and one of its types, never multiple; declare any subset of its outputs (the rest are dropped). Only the config keys the capability lists are accepted. The delivery capabilities read one text input named text and write the same text to a text output if one is declared.
+    Runtime native: execution.capability names one entry of capabilities_list's native catalog and the operation's capabilities array repeats it; there is no entry or instruction. Declare each input the capability lists, by that name and one of its types, never multiple; declare any subset of its outputs (the rest are dropped). Only the config keys the capability lists are accepted. delivery.clipboard, delivery.notes, delivery.speak and delivery.replace read one text input named text, and delivery.reveal one file input named file; each writes the same value to an output of that name if one is declared.
     Runs: one run executes exactly one operation, and operations never chain: no output feeds another operation's input in the same run. The Ring and a shortcut run a tool's first operation; an app opens its views instead (onMount runs), and a button or form runs the operation its action names. gizmos_run without operationID runs the first operation, as the Ring does.
     Delivery: an output of one text or markdown value may carry delivery clipboard, replace, speak or notes. When the operation succeeds, that value also goes there in the same run, through the same action as delivery.clipboard, delivery.replace, delivery.speak or delivery.notes, so a prompt or python operation that produces text and puts it somewhere is one operation, not two. replace types over the selection the Ring or shortcut run started from; a run over MCP has none, so it skips replace and its reply's deliveries says so. A preview delivers for real: it copies, speaks and saves the note. From the Ring, a tool with no views whose every output has a delivery confirms briefly instead of opening a result window.
     Capabilities: a native operation's capabilities array must name the native capability it runs, and only a native operation may name one: a native name on a prompt or python operation is refused at staging, because that operation would never perform it (give its output a delivery instead). Nothing else needs declaring: execution.trusted-local is implied by runtime python, input.<acquisition> by an input's acquisition list, delivery.<name> by an output's delivery, and the user is asked for each on first use. Any other string you list (network.http) is informational.
-    Acquisition: when an input has no binding and no default, the Mac supplies it in the order listed: selection = the text selected in the front app; ask = a text prompt panel; dictation = the microphone; files = an open panel (arrays when multiple); screenshot = a screen area as an image; screenshotText = a screen area read by OCR, as text; drawnScreen = a drawing over the screen as an image. This happens whichever surface started the run. A run over MCP is headless: nothing is acquired and nothing is shown, so pass every required input yourself; a run missing one fails at once and names it.
+    Acquisition: when an input has no binding and no default, the Mac supplies it in the order listed: selection = the text selected in the front app; ask = a text prompt panel; dictation = the microphone; finderSelection = the files selected in Finder (or file URLs copied from it; arrays when multiple); files = an open panel (arrays when multiple); screenshot = a screen area as an image; screenshotText = a screen area read by OCR, as text; drawnScreen = a drawing over the screen as an image. This happens whichever surface started the run. A run over MCP is headless: nothing is acquired and nothing is shown, so pass every required input yourself; a run missing one fails at once and names it.
     experience: a tool runs when invoked and shows its result; an app resides, with state and views. Either can take a ring slot; only an app can be placed on an edge.
     Lifecycle (apps): onMount runs when the app is shown, onRefresh every refreshIntervalSeconds (1…86400) while shown, onUnmount when hidden; onClipboardChange runs on every change of the clipboard while the app is installed and placed on the ring or an edge, shown or not, with the capabilities already approved for it, and changes during a run coalesce into one more run; none may wait on the user. Declare state.defaultValue (an object), state.version and persistence persistent or session. Python receives the current state and may return a replacement; without a state.schema the default's shape is enforced.
     Sensitive content: a resident that keeps clipboard or screen content keeps everything the person copies or shows, passwords included; its name and description must say so.
-    Files/images/audio/video values: {path, mediaType?, name?, byteCount?}; over MCP path may be any readable file. Multiple ports take arrays; one artifact into a multiple port becomes a list of one. Collections: [{id, type, value, label?}]. Tables: {columns: [{name, type, label?}], rows: [{id, values: {column: value}}]}. IDs must be stable; values keep their types.
+    Files/images/audio/video values: {path, originalPath?, mediaType?, name?, byteCount?}; over MCP path may be any readable file. A file that enters a run as an input is copied into Gizmate's storage before the operation sees it: path is that copy, and originalPath is where the person's file is. Read, convert or upload path; reveal, move, rename or tag originalPath (delivery.reveal shows it in Finder). A file a gizmo made has only path. Multiple ports take arrays; one artifact into a multiple port becomes a list of one. Collections: [{id, type, value, label?}]. Tables: {columns: [{name, type, label?}], rows: [{id, values: {column: value}}]}. IDs must be stable; values keep their types.
     Bindings use source input/output/state/item/constant/run. Output bindings carry operation and name; input bindings name the operation's port. path selects object keys or stable item IDs. Constants use value.
     Views: \(kitRule)
     Controls: {id, kind: text|textarea|number|toggle|select|file|drop, label?, binding, options?, config?}; config.placeholder for a text control, config.typedJSON true to edit a non-text value as JSON. Views: {id, component, bindings, actions, controls, children, config}; config.label names a button, config.titleKey and config.subtitleKey pick a list or grid row's title and second line, config.emptyText is shown when a list, grid or gallery has nothing. Actions: {id, event, operation, inputs: {port: binding}, stateTarget?}, using only the events components_list names. Forms submit explicitly; file/drop controls bind to named input ports and cannot bind to state. List/grid/table/gallery selection supplies the selected item; bind item.id into an operation input for per-item actions.

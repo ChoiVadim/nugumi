@@ -693,30 +693,34 @@ public struct GizmoRunV2: Codable, Equatable, Sendable {
 
 public struct GizmoFileValueV2: Codable, Equatable, Sendable {
     public var path: String
+    public var originalPath: String?
     public var mediaType: String?
     public var name: String?
     public var byteCount: Int?
 
     public init(
         path: String,
+        originalPath: String? = nil,
         mediaType: String? = nil,
         name: String? = nil,
         byteCount: Int? = nil
     ) {
         self.path = path
+        self.originalPath = originalPath
         self.mediaType = mediaType
         self.name = name
         self.byteCount = byteCount
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case path, mediaType, name, byteCount
+        case path, originalPath, mediaType, name, byteCount
     }
 
     public init(from decoder: Decoder) throws {
         try GizmoProtocolDecodingV2.rejectUnknownKeys(decoder, allowed: Set(CodingKeys.allCases.map(\.rawValue)))
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.path = try container.decode(String.self, forKey: .path)
+        self.originalPath = container.contains(.originalPath) ? try container.decode(String.self, forKey: .originalPath) : nil
         self.mediaType = container.contains(.mediaType) ? try container.decode(String.self, forKey: .mediaType) : nil
         self.name = container.contains(.name) ? try container.decode(String.self, forKey: .name) : nil
         self.byteCount = container.contains(.byteCount) ? try container.decode(Int.self, forKey: .byteCount) : nil

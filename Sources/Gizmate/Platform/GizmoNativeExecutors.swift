@@ -19,6 +19,20 @@ enum GizmoNativeExecutors {
         .init(outputs: Dictionary(uniqueKeysWithValues: context.operation.outputs.map { ($0.name, .string(text)) }))
     }
 
+    /// Shows the person's file, not Gizmate's copy of it: `originalPath` when
+    /// the file came in as an input, `path` for a file a gizmo made.
+    static func reveal(_ context: GizmoExecutionContext,
+                       select: ([URL]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0) }) throws -> GizmoExecutionResult {
+        guard let file = context.inputs["file"], let path = file["originalPath"]?.stringValue ?? file["path"]?.stringValue else {
+            throw GizmoPlatformError.missingInput("file")
+        }
+        guard FileManager.default.fileExists(atPath: path) else {
+            throw GizmoPlatformError.execution("\(path) no longer exists, so there is nothing to show in Finder.")
+        }
+        select([URL(fileURLWithPath: path)])
+        return .init(outputs: ["file": file])
+    }
+
     static func copy(_ context: GizmoExecutionContext, to pasteboard: NSPasteboard = .general) throws -> GizmoExecutionResult {
         let text = try deliveryText(context)
         pasteboard.clearContents()

@@ -278,7 +278,7 @@ final class GizmoPlatform: ObservableObject {
                         if boundArtifact == nil {
                             let saved = try artifacts.publish(type: port.type, value: value, multiple: port.multiple, schema: port.schema,
                                 producer: .init(runID: runID, gizmoID: gizmoID, gizmoRevision: snapshot.manifest.revision,
-                                                outputName: "input." + port.name), fileRoots: runScope.fileRoots)
+                                                outputName: "input." + port.name), fileRoots: runScope.fileRoots, recordingOriginalPaths: true)
                             let reference = GizmoArtifactReferenceV2(id: saved.id, revision: saved.revision)
                             run.inputs[port.name] = .init(kind: .artifact, artifact: reference)
                             values[port.name] = saved.value

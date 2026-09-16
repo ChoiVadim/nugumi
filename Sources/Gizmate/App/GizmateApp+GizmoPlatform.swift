@@ -44,6 +44,7 @@ extension GizmateApp {
             try await GizmoNativeExecutors.captureExtract(context)
         }
         platform.nativeExecutors["delivery.clipboard"] = { context in try GizmoNativeExecutors.copy(context) }
+        platform.nativeExecutors["delivery.reveal"] = { context in try GizmoNativeExecutors.reveal(context) }
         for capability in ["delivery.notes", "delivery.speak", "delivery.replace"] {
             platform.nativeExecutors[capability] = { [weak self] context in
                 guard let self else { throw CancellationError() }
@@ -196,6 +197,7 @@ extension GizmateApp {
             switch capability {
             case "execution.trusted-local": return "Run local code with your Mac user's file and network access. This is trusted code, not a sandbox."
             case "input.selection": return "Read the text selected in the current application."
+            case "input.finderSelection": return "Read which files are selected in Finder."
             case "input.screenshot", "input.screenshotText", "input.drawnScreen": return "Let you capture part of your screen."
             case "input.dictation": return "Use the microphone while you dictate the input."
             case GizmoComponentCatalog.legacyCapability: return "Run one of Gizmate's shipped actions."
@@ -243,6 +245,11 @@ extension GizmateApp {
         case "dictation":
             guard let text = await dictateToolInput() else { throw CancellationError() }
             return .init(value: try parseAcquiredText(text, port: port))
+        case "finderSelection":
+            let urls = ToolContext.readFiles().filter { !$0.hasDirectoryPath }
+            let values = (port.multiple ? urls : Array(urls.prefix(1))).map { GizmoPresentation.fileValue($0).1 }
+            guard let first = values.first else { throw GizmoPlatformError.missingInput(port.name) }
+            return .init(value: port.multiple ? .array(values) : first, fileRoots: urls)
         case "files":
             let panel = NSOpenPanel()
             panel.canChooseDirectories = false
