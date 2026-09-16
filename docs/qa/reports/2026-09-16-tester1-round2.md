@@ -30,9 +30,12 @@ Severity scale: **blocks a build** / **wrong result** / **confusing** / **cosmet
   N8 unlisted native `config` keys are accepted · N9 intermittent 1–3 minute
   stalls · N10 the summary list hides default values · N11 an image cannot
   feed a `file` port.
-- **Re-check:** fixed F1, F11 · mostly fixed F2 (with N1, N8) · changed F26
-  (one message) · still there F16, F18, F19, F20, F21, F22, F25, F27, F33,
-  F37, and F39 (removal fallout, now wider).
+- **Re-check:** fixed F1, F11 · mostly fixed F2 (with N1, N8) · F39 still
+  there and wider (removal fallout, not in dev2's batch).
+  F16, F18–F22, F25–F27, F33, F37 were checked against the pre-fix build
+  only: dev2's fixes (`ada857d`…`79bee30`, 19:02–19:19) landed after the
+  running app was built (19:01:38). Their re-check on the fixed build is
+  pending main's restart and will be appended below.
 
 ---
 
@@ -269,22 +272,26 @@ got image".
 
 ## 2. Re-check of round-1 findings
 
+The rows marked *checked against pre-fix build* show what the build that
+predates dev2's fixes does. They are the baseline for the re-check on the
+fixed build, not a verdict on those fixes.
+
 | # | Status | New evidence |
 | --- | --- | --- |
 | F1 `gizmos_list` 77 KB | **fixed** | 17–20 KB summary; manifest body only in `gizmos_inspect`. Gaps in N10. |
 | F2 native has no contract | **fixed, with two gaps** | Per-capability `inputs`/`outputs`/`config` and a guide paragraph; runtimes match the schema. Gaps: N1 (subset outputs fail), N8 (unlisted config accepted). |
 | F11 native port errors only at run | **fixed** | Stage rejects with the operation, capability and port named (table in section 1). It still reports only the first problem: the draft with both a bad input and a bad output named only `banana`. |
-| F16 `state_read` can't reach the user's instance | **still there** | `state_read {gizmoID:"tester1r2.tally", instanceID:"default"}` → `instanceID "mcp:tester1r2.tally:default"`; `instanceID:"no-such-instance"` → `mcp:tester1r2.tally:no-such-instance`, revision 0, default value, no error. |
-| F18 wrong-token errors blame a concurrent change | **still there** | `gizmos_activate` on existing `tester1.action-items` without `expectedActiveRevision`, and with `"bogus"` → `The active gizmo revision changed while the operation was running.`; fingerprint `000…0` → `The staged gizmo changed after it was inspected.`; `gizmos_delete {…, expectedWorkspaceRevision:3}` (current 15) and `gizmos_restore {…, expectedWorkspaceRevision:2}` → `The workspace changed while the operation was running.` |
-| F19 no way to find restorable revisions | **still there** | After delete: `gizmos_inspect` → `The gizmo tester1.action-items is unavailable.`; `gizmos_restore` without revision → `Choose a retained revision to restore this gizmo.`; `revision:"7"` → `The file “manifest.json” couldn’t be opened because there is no such file.` |
-| F20 restore doesn't re-place | **still there** | Delete emptied More slot 0 (workspace 15 → 16). `gizmos_restore {…, revision:"5"}` → enabled, active 5; `workspace_inspect` still revision 16, slot 0 `{"empty":{}}`. |
-| F21 restore has no active-revision guard | **still there** | `gizmos_restore` schema still has no `expectedActiveRevision`; `revision:"1"` while `"5"` was active → `activeRevision "1"`. |
-| F22 consumed draft "unavailable" | **still there** | Re-activating draft `A335AF16-…` after it became revision 5 → `The staged gizmo is unavailable.` |
-| F25 misleading run-argument errors | **still there** | Draft of `tester1.crashy` run as `tester1.word-count` → `This revision already exists with different contents. Create a new revision.`; unknown artifact id → `Allow this saved result before running this operation.`; extra input → `The value for unknown input has an incompatible type.`; number for text → `The value for source has an incompatible type.`; bare string binding → `source: Expected to decode Dictionary<String, Any> but found a string instead.`; `operationID:"nope"` → `The operation nope is unavailable.` |
-| F26 validation errors don't locate the problem | **changed (one message), otherwise still there** | Prompt without instruction now `$.execution: Prompt requires exactly one entry or instruction` (was "Prompt/agent"), still no operation id and still mentions `entry`. Missing `name` / `operations` → the same `CodingKeys(stringValue: …)` text. Bad binding → `$.views.bindings: Input/output binding requires a known operation and port name`. Missing entry file → `The file “main.py” couldn’t be opened because there is no such file.` Escaping file key → `The package contains an invalid file path.` Manifest with three errors → only `operations.0.inputs.0.type: Cannot initialize GizmoDataTypeV2 from invalid String value txt`. |
-| F27 python result errors lose the port / cause | **still there** | No result file → `The file “result.json” couldn’t be opened because there is no such file.`; wrong output type → `$: Expected number data`; 1.5 MB string → `$: String exceeds the maximum size`; 20,000 items → `$: Array has too many items`. `The tool did not produce other.` is still the good one. |
-| F33 stale `state_update` mentions a run | **still there** | `state_update {gizmoID:"tester1r2.tally", expectedRevision:1, value:{count:99}}` (current 2) → `This item changed while the operation was running. The result was kept in its run history.` |
-| F37 bad artifact path/revision says "no longer available" | **still there** | `reference {id:"6F1CA04A-…", revision:"1", path:["words"]}`, `path:["nope"]`, and `revision:"9"` → `This saved result is no longer available.`; unknown id → `Allow this saved result before running this operation.` |
+| F16 `state_read` can't reach the user's instance | **checked against pre-fix build** | `state_read {gizmoID:"tester1r2.tally", instanceID:"default"}` → `instanceID "mcp:tester1r2.tally:default"`; `instanceID:"no-such-instance"` → `mcp:tester1r2.tally:no-such-instance`, revision 0, default value, no error. |
+| F18 wrong-token errors blame a concurrent change | **checked against pre-fix build** | `gizmos_activate` on existing `tester1.action-items` without `expectedActiveRevision`, and with `"bogus"` → `The active gizmo revision changed while the operation was running.`; fingerprint `000…0` → `The staged gizmo changed after it was inspected.`; `gizmos_delete {…, expectedWorkspaceRevision:3}` (current 15) and `gizmos_restore {…, expectedWorkspaceRevision:2}` → `The workspace changed while the operation was running.` |
+| F19 no way to find restorable revisions | **checked against pre-fix build** | After delete: `gizmos_inspect` → `The gizmo tester1.action-items is unavailable.`; `gizmos_restore` without revision → `Choose a retained revision to restore this gizmo.`; `revision:"7"` → `The file “manifest.json” couldn’t be opened because there is no such file.` |
+| F20 restore doesn't re-place | **checked against pre-fix build** | Delete emptied More slot 0 (workspace 15 → 16). `gizmos_restore {…, revision:"5"}` → enabled, active 5; `workspace_inspect` still revision 16, slot 0 `{"empty":{}}`. |
+| F21 restore has no active-revision guard | **checked against pre-fix build** | `gizmos_restore` schema still has no `expectedActiveRevision`; `revision:"1"` while `"5"` was active → `activeRevision "1"`. |
+| F22 consumed draft "unavailable" | **checked against pre-fix build** | Re-activating draft `A335AF16-…` after it became revision 5 → `The staged gizmo is unavailable.` |
+| F25 misleading run-argument errors | **checked against pre-fix build** | Draft of `tester1.crashy` run as `tester1.word-count` → `This revision already exists with different contents. Create a new revision.`; unknown artifact id → `Allow this saved result before running this operation.`; extra input → `The value for unknown input has an incompatible type.`; number for text → `The value for source has an incompatible type.`; bare string binding → `source: Expected to decode Dictionary<String, Any> but found a string instead.`; `operationID:"nope"` → `The operation nope is unavailable.` |
+| F26 validation errors don't locate the problem | **checked against pre-fix build** (one message had already changed) | Prompt without instruction now `$.execution: Prompt requires exactly one entry or instruction` (was "Prompt/agent"), still no operation id and still mentions `entry`. Missing `name` / `operations` → the same `CodingKeys(stringValue: …)` text. Bad binding → `$.views.bindings: Input/output binding requires a known operation and port name`. Missing entry file → `The file “main.py” couldn’t be opened because there is no such file.` Escaping file key → `The package contains an invalid file path.` Manifest with three errors → only `operations.0.inputs.0.type: Cannot initialize GizmoDataTypeV2 from invalid String value txt`. |
+| F27 python result errors lose the port / cause | **checked against pre-fix build** | No result file → `The file “result.json” couldn’t be opened because there is no such file.`; wrong output type → `$: Expected number data`; 1.5 MB string → `$: String exceeds the maximum size`; 20,000 items → `$: Array has too many items`. `The tool did not produce other.` is still the good one. |
+| F33 stale `state_update` mentions a run | **checked against pre-fix build** | `state_update {gizmoID:"tester1r2.tally", expectedRevision:1, value:{count:99}}` (current 2) → `This item changed while the operation was running. The result was kept in its run history.` |
+| F37 bad artifact path/revision says "no longer available" | **checked against pre-fix build** | `reference {id:"6F1CA04A-…", revision:"1", path:["words"]}`, `path:["nope"]`, and `revision:"9"` → `This saved result is no longer available.`; unknown id → `Allow this saved result before running this operation.` |
 
 **Correction to F34.** Over raw JSON-RPC,
 `state_update {gizmoID:"tester1r2.tally", expectedRevision:2, value:"not an object at all"}`
