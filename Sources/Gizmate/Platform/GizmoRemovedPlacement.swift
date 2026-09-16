@@ -20,9 +20,11 @@ struct GizmoRemovedPlacement: Codable, Equatable, Sendable {
         for (index, item) in workspace.ring.slots.enumerated() where item == .gizmo(gizmoID) {
             ringSlots.append(.init(path: [], index: index))
         }
+        let paths = GizmoWorkspaceStore.folderPathsByID(workspace.ring)
         for folder in workspace.ring.folders {
+            guard let path = paths[folder.id] else { continue }
             for (index, item) in folder.slots.enumerated() where item == .gizmo(gizmoID) {
-                ringSlots.append(.init(path: [folder.id], index: index))
+                ringSlots.append(.init(path: path, index: index))
             }
         }
         for edge in GizmoWorkspaceEdge.allCases {
@@ -39,8 +41,9 @@ struct GizmoRemovedPlacement: Codable, Equatable, Sendable {
     func restoreOperations(for gizmoID: String, in workspace: GizmoWorkspaceV1) -> [GizmoWorkspaceOperation] {
         var operations: [GizmoWorkspaceOperation] = []
         for slot in ringSlots {
-            let slots = slot.path.isEmpty ? workspace.ring.slots : workspace.ring.folders.first { $0.id == slot.path.first }?.slots
-            guard let slots, slots.indices.contains(slot.index), slots[slot.index] == .empty else { continue }
+            let slots = slot.path.isEmpty ? workspace.ring.slots : workspace.ring.folders.first { $0.id == slot.path.last }?.slots
+            guard let slots, slots.indices.contains(slot.index), slots[slot.index] == .empty,
+                  slot.path.isEmpty || GizmoWorkspaceStore.folderPathsByID(workspace.ring)[slot.path[slot.path.count - 1]] == slot.path else { continue }
             operations.append(.setRingSlot(path: slot.path, index: slot.index, item: .gizmo(gizmoID)))
         }
         var onEdge = workspace.edges.allGizmoIDs.contains(gizmoID)

@@ -393,9 +393,20 @@ final class GizmoLibraryService {
         for (index, item) in workspace.ring.slots.enumerated() where item == .gizmo(id) {
             operations.append(.setRingSlot(path: [], index: index, item: .empty))
         }
-        for folder in workspace.ring.folders {
+        // A folder's path from the root, not [its id]: for a folder inside
+        // More that path led nowhere, and the delete failed (the stranger
+        // eval's cleanup, 2026-09-16). A folder no slot shows has no path,
+        // so it is rewritten without the gizmo.
+        let paths = GizmoWorkspaceStore.folderPathsByID(workspace.ring)
+        for folder in workspace.ring.folders where folder.slots.contains(.gizmo(id)) {
+            guard let path = paths[folder.id] else {
+                var emptied = folder
+                emptied.slots = folder.slots.map { $0 == .gizmo(id) ? .empty : $0 }
+                operations.append(.upsertFolder(emptied))
+                continue
+            }
             for (index, item) in folder.slots.enumerated() where item == .gizmo(id) {
-                operations.append(.setRingSlot(path: [folder.id], index: index, item: .empty))
+                operations.append(.setRingSlot(path: path, index: index, item: .empty))
             }
         }
         for edge in GizmoWorkspaceEdge.allCases {

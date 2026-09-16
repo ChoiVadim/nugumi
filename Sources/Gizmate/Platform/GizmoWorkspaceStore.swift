@@ -132,7 +132,7 @@ final class GizmoWorkspaceStore: ObservableObject {
     }
 
     /// Every folder a person can reach, by the path that leads to it.
-    static func folderPaths(_ ring: GizmoWorkspaceRing) -> [(path: [String], name: String)] {
+    nonisolated static func folderPaths(_ ring: GizmoWorkspaceRing) -> [(path: [String], name: String)] {
         var found: [(path: [String], name: String)] = []
         func walk(_ slots: [GizmoWorkspaceRingItem], under path: [String]) {
             for case .folder(let id) in slots where path.count < 2 && !path.contains(id) {
@@ -143,6 +143,11 @@ final class GizmoWorkspaceStore: ObservableObject {
         }
         walk(ring.slots, under: [])
         return found
+    }
+
+    /// The same, by folder id; a folder no slot shows has no entry.
+    nonisolated static func folderPathsByID(_ ring: GizmoWorkspaceRing) -> [String: [String]] {
+        Dictionary(folderPaths(ring).map { ($0.path[$0.path.count - 1], $0.path) }, uniquingKeysWith: { first, _ in first })
     }
 
     private static func quoted(_ path: [String]) -> String {

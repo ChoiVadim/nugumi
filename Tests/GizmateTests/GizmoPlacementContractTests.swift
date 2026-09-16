@@ -185,6 +185,29 @@ final class GizmoPlacementContractTests: XCTestCase {
         XCTAssertEqual(restored["reachable"], .bool(true))
     }
 
+    /// The stranger eval's cleanup, 2026-09-16: gizmos_delete failed for a
+    /// gizmo in a folder inside More ("path [\"r8-tools\"] does not lead to a
+    /// folder"), because its placement was cleared at [folderID].
+    func testDeletingAGizmoInANestedFolderClearsItAndRestorePutsItBack() async throws {
+        try install("stranger.nested")
+        try install("stranger.stray")
+        let store = host.library.workspace
+        _ = try store.apply(expectedRevision: 0, operations: [
+            .upsertFolder(.init(id: "r8", name: "Round 8", icon: "folder", slots: [.empty, .gizmo("stranger.nested")])),
+            .upsertFolder(.init(id: "more", name: "More", icon: "folder", slots: [.folder("r8")])),
+            .setRingSlot(path: [], index: 2, item: .folder("more")),
+            // A folder no slot shows, still holding a gizmo.
+            .upsertFolder(.init(id: "orphan", name: "Orphan", icon: "folder", slots: [.gizmo("stranger.stray")])),
+        ])
+        _ = try await host.handle("gizmos.delete", params: .object(["gizmoID": .string("stranger.nested"), "expectedActiveRevision": .string("1"), "expectedWorkspaceRevision": .number(1)]), sessionID: "mcp")
+        XCTAssertEqual(store.snapshot().ring.folders.first { $0.id == "r8" }?.slots, [.empty, .empty])
+        _ = try await host.handle("gizmos.delete", params: .object(["gizmoID": .string("stranger.stray"), "expectedActiveRevision": .string("1"), "expectedWorkspaceRevision": .number(Double(store.snapshot().revision))]), sessionID: "mcp")
+        XCTAssertEqual(store.snapshot().ring.folders.first { $0.id == "orphan" }?.slots, [.empty])
+
+        _ = try await host.handle("gizmos.restore", params: .object(["gizmoID": .string("stranger.nested"), "revision": .string("1"), "expectedWorkspaceRevision": .number(Double(store.snapshot().revision))]), sessionID: "mcp")
+        XCTAssertEqual(store.snapshot().ring.folders.first { $0.id == "r8" }?.slots, [.empty, .gizmo("stranger.nested")], "back in its nested slot")
+    }
+
     func testTheGuideAndTheToolDescriptionStateTheContract() throws {
         let guide = GizmoComponentCatalog.authoringGuide
         for sentence in ["the root ring holds 8 slots", "a folder in a root slot holds 16", "a folder inside that folder holds 24",
