@@ -97,3 +97,16 @@
   and for a `SecondaryButton` (no AX name, and it ignores a synthetic click
   when its window is not key) `System Events` → `click button N of scroll
   area 1 of group 1 of window 1` of process "Gizmate".
+- **Check the lock before every synthetic input, not once per session.**
+  `CGSessionCopyCurrentDictionary()["CGSSessionScreenIsLocked"]` said false
+  at 22:20 and true at 23:19; the clicks, the hotkey and the screenshots
+  posted in between went to a locked screen (`loginwindow` in front, so no
+  app activates, no Carbon hotkey fires, and the reads prove nothing) and
+  lit the display the user had locked. The check is one line; run it in
+  the same command as the click.
+- **Read `git diff --cached --stat` before the commit, never in the same
+  chained command.** The shared index held a tester's staged report;
+  `git add <mine> && git diff --cached --stat && git commit` printed the
+  sweep-in after it was already committed. Unstage what is not yours
+  (`git restore --staged <path>`), commit, then `git add` it back so the
+  other pane's index is as it was.
