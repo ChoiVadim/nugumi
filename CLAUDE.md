@@ -455,10 +455,12 @@ is that there is always someone to hand the next thing to.
 - **dev1 / dev2** implement. One of them may work on `main` in this worktree.
   The second, and anyone touching files the first is in, works in a worktree:
   `git worktree add .worktrees/<task> -b <task>`.
-- **tester1 / tester2** exercise the product through the MCP server only, as
-  a stranger's agent would, and write findings to
+- **tester1 / tester2** exercise the product through the MCP server, as a
+  stranger's agent would, and write findings to
   `docs/qa/reports/<date>-<pane>.md`. They never edit `Sources/`. A defect is
-  a report, not a fix; the fix is a dev's task.
+  a report, not a fix; the fix is a dev's task. A test that needs real clicks
+  or eyes (an edge tab, a ring press, a screenshot of what appeared) goes to
+  a Codex session: it has computer use and Claude Code does not.
 - **The app is shared.** A dev that restarts Gizmate says so in its reply;
   the testers' MCP sessions lose the socket and reconnect with `/mcp`. Main
   does not count that as a finding.

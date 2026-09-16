@@ -62,7 +62,7 @@ Two traps, both measured:
 | `claude-2025` | Claude Code, `CLAUDE_CONFIG_DIR=~/.claude-2025`                             |
 | `claude-2026` | Claude Code, `~/.claude-2026`, own OAuth token                              |
 | `claude-2027` | Claude Code, `~/.claude-2027`, own OAuth token                              |
-| `codex`       | OpenAI Codex CLI; `codex exec "<task>"` is the non-interactive form         |
+| `codex`       | OpenAI Codex CLI; `codex exec "<task>"` is the non-interactive form. Has computer use: real clicks, screenshots, reading the screen. Any test that needs a pointer or eyes goes here |
 
 The three Claudes are three accounts with separate usage limits. The status
 line at the bottom of a Claude pane shows `Hourly` / `Weekly` bars; when one is
