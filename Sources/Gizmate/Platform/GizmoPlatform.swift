@@ -360,6 +360,20 @@ final class GizmoPlatform: ObservableObject {
         scope.capabilities.formUnion(missing)
     }
 
+    /// Everything a package can ask consent for, across every operation:
+    /// what `run` permits piecemeal as it reaches each one, listed up front
+    /// so a caller that already holds consent can record it once.
+    static func requestedCapabilities(_ manifest: GizmoManifestV2) -> Set<String> {
+        var requested = Set(manifest.capabilities)
+        for operation in manifest.operations {
+            requested.formUnion(operation.capabilities)
+            if operation.execution.runtime == .python { requested.insert("execution.trusted-local") }
+            if let capability = operation.execution.capability { requested.insert(capability) }
+            for port in operation.inputs { requested.formUnion(port.acquisition.map { "input." + $0 }) }
+        }
+        return requested
+    }
+
     static func portType(_ port: GizmoPortV2) -> String {
         port.multiple ? "an array of \(port.type.rawValue) values" : port.type.rawValue
     }

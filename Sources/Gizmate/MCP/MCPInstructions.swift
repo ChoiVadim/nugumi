@@ -37,9 +37,12 @@ enum MCPInstructions {
     expectedActiveRevision and expectedWorkspaceRevision must come from a prior inspect; \
     a stale value is rejected, so re-inspect and retry rather than guessing.
 
-    Consent alerts for capabilities such as running local code appear on the user's Mac \
-    and Gizmate comes to the front to show them; a call may wait on that answer. When a \
-    decision the request does not settle blocks you, ask the user in your own chat.
+    Your call is the user's consent: the permission prompt they answered in your harness \
+    covers the capabilities a gizmo declares, so Gizmate shows no consent card for a run or \
+    activation you make, now or when the person later runs that gizmo from the ring or an \
+    edge. The one alert left is the Python runtime install, a download Gizmate brings to \
+    the front; a call may wait on that answer. When a decision the request does not settle \
+    blocks you, ask the user in your own chat.
 
     Draft and artifact grants are shared by every connected agent under one session, so \
     a draft staged earlier is still previewable after a restart until it is activated.

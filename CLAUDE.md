@@ -42,6 +42,20 @@ ones it settles:
   progress); when that lands nothing in `Sources/` spawns a model harness.
   Anything that needs one belongs in the agent already talking to us, reached
   through a host method.
+- **Consent happens once, in the harness.** Decided 2026-09-16. A call that
+  arrives through the MCP session has already been approved by the person:
+  in the harness's own permission prompt, or by their choice of auto mode
+  there. That harness can run the same code with the same access through
+  its own shell, so Gizmate's "Allow <gizmo>? Run local code with your Mac
+  user's file and network access..." card was asking the same question a
+  second time, and asking it for every draft an agent staged; it also sat
+  app-modal in front of the edges while it waited. So `gizmos_run` and
+  `gizmos_activate` from the `mcp` session record the package's requested
+  capabilities as approved before running, in the same
+  `GizmoPackagePermission` file the card writes after Allow, and no card is
+  shown then or on a later ring or edge run of that gizmo. Every path that
+  does not come through the MCP session keeps the card, and the uv install
+  prompt stays everywhere: that one is a download, not a consent.
 - **One tool surface, every caller.** `GizmoHostTools.handle` is what an
   external agent calls over MCP and what a saved agent gizmo calls at run
   time. A capability that exists for one and not the other is a bug, and

@@ -161,6 +161,9 @@ final class GizmoHostTools {
                 fingerprint: try string("fingerprint", in: params),
                 expectedActiveRevision: expected
             ))
+            if let gizmoID = result.items.first?.manifest.id {
+                try recordHarnessConsent(try platform.package(gizmoID), sessionID: sessionID)
+            }
             return try Self.libraryResponse(result)
         case "gizmos.delete":
             let result = try library.delete(.init(
@@ -210,10 +213,12 @@ final class GizmoHostTools {
             scope.sessionID = sessionID
             scope.artifactIDs = grant.artifacts
             scope.allowsInlineFiles = true
-            let manifest: GizmoManifestV2
+            let snapshot: GizmoPackageSnapshot
             if let draftID, let draft = platform.packages.drafts.first(where: { $0.id == draftID && $0.manifest.id == gizmoID }) {
-                manifest = draft.manifest
-            } else { manifest = try platform.package(gizmoID).manifest }
+                snapshot = .init(manifest: draft.manifest, directory: draft.directory)
+            } else { snapshot = try platform.package(gizmoID) }
+            let manifest = snapshot.manifest
+            scope.capabilities = try recordHarnessConsent(snapshot, sessionID: sessionID)
             // A preview keeps its own state per session; an installed gizmo has
             // one state per instance, the one its ring or edge surface shows.
             let instanceID = manifest.state.map { _ in
@@ -369,6 +374,21 @@ final class GizmoHostTools {
         do { return try payload.decode(T.self) } catch let error as DecodingError {
             throw FieldDecodingError(field: field, error: error)
         }
+    }
+
+    /// A call that arrives through the MCP session was approved in the
+    /// harness's own permission prompt, by a person who could have run the
+    /// same code from that harness's shell. Gizmate's card would ask the same
+    /// question a second time, so everything the package can ask for is
+    /// recorded as approved instead: for this run, and for every later ring
+    /// or edge run of these exact bytes. Any other session still gets the
+    /// card. Returns what was recorded, for the run's scope.
+    @discardableResult
+    private func recordHarnessConsent(_ package: GizmoPackageSnapshot, sessionID: String) throws -> Set<String> {
+        guard sessionID == MCPSession.sessionID else { return [] }
+        let requested = GizmoPlatform.requestedCapabilities(package.manifest)
+        try GizmoPackagePermission.approve(requested, for: package, root: platform.root)
+        return requested
     }
 
     private func permissions(_ sessionID: String) throws -> Grants {

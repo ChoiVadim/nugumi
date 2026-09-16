@@ -17,7 +17,7 @@ The decision: Gizmate becomes an MCP server plus runtime. The conversation happe
 1. Gizmate is an MCP server. The tool surface is exactly `GizmoHostTools.handle`: sixteen host methods, exposed under the names the model already learned (`gizmos_stage`, `workspace_apply`, …).
 2. The host tools are the same for every caller. An external harness gets nothing the Home agent does not have, and vice versa. There is no second tool surface.
 3. External harnesses share one session, `mcp`. A draft staged from Claude Code is previewable from Codex or after a restart. All harnesses are the same user on the same Mac.
-4. Gizmate applies no risk policy to MCP calls. The harness already asks the user before each tool call; tools advertise their risk through MCP annotations. The runtime's own consent (capability approvals per package, the Python runtime install prompt) applies exactly as it does for the Home chat.
+4. Gizmate applies no risk policy to MCP calls, and asks no consent of its own for them. The harness already asks the user before each tool call, or the user chose an auto mode there; tools advertise their risk through MCP annotations. A harness that can run a gizmo's code through its own shell with the same access has already been answered, so Gizmate's "Allow <gizmo>?" card would ask the same question a second time, once per staged draft. Decided 2026-09-16: `gizmos_run` and `gizmos_activate` from the `mcp` session record the package's requested capabilities as approved (the same `GizmoPackagePermission` file the card writes after Allow) before running, so no card is shown then, and none on a later ring or edge run of those bytes. Every other path keeps the card. The Python runtime install prompt stays: it is a download, not a consent.
 5. Consent that a harness triggers must be seen. A consent alert raised by a background call brings Gizmate to the front.
 6. The rules travel with the server. The `initialize` response carries the workflow and the authoring constraints; the harness installs nothing.
 7. The shim is a separate tiny executable, `gizmo`, not the app binary. A harness that spawns the app binary as its stdio child would put N AppKit processes on the machine and `pkill -x Gizmate` would kill every harness's shim.
@@ -63,9 +63,9 @@ There is no `initialize` gate: a hand-written `nc` session may call `tools/list`
 
 `requireLibraryManagement` becomes a named set, `GizmoHostTools.libraryManagementSessions = ["home", "mcp"]`. A saved agent gizmo still cannot activate, delete, restore, or apply workspace operations.
 
-Every MCP call runs inside `gizmoAgentPermissionOwners.withOwner(for: "mcp")`, which binds a nil owner window. That is what `authorizeGizmo` and the runtime-install prompt want: they are app-modal alerts. Both gain `NSApp.activate(ignoringOtherApps: true)` before `showModal()`, a no-op when Gizmate is already frontmost.
+Every MCP call runs inside `gizmoAgentPermissionOwners.withOwner(for: "mcp")`, which binds a nil owner window. Consent for the `mcp` session happens in the harness, not here: `GizmoHostTools` records the package's requested capabilities as approved before a `gizmos.run` or after a `gizmos.activate`, so `authorizeGizmo` finds nothing missing and shows no card, for that call and for the person's later ring or edge runs of the same bytes. The runtime-install prompt is the one app-modal alert an MCP call can still raise; it gains `NSApp.activate(ignoringOtherApps: true)` before `showModal()`, a no-op when Gizmate is already frontmost.
 
-Two concurrent calls that both need consent nest `NSApp.runModal`. AppKit tolerates this and it can already happen between the Home chat and a saved agent; it is not addressed here.
+Two concurrent calls that both need the install prompt nest `NSApp.runModal`. AppKit tolerates this; it is not addressed here.
 
 ## 5. Tool Catalog
 
