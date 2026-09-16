@@ -35,6 +35,30 @@ struct GizmoSpeechRate: Equatable, Sendable {
     var openAISpeed: Double { Double(utteranceRate / Self.defaultUtteranceRate) }
 }
 
+/// The language `delivery.speak` reads in when the gizmo knows it, as
+/// `config.language`: a BCP 47 code. Without it the language is read off
+/// the text, and a short text the detector is unsure of is read in the
+/// person's own language (tester1 round 18, D1: "OK" was Polish).
+enum GizmoSpeechLanguage {
+    /// What the catalog says `config.language` takes.
+    static let contract = "The language to read in, as a BCP 47 code (ko, en-GB, zh-Hans), when the gizmo knows it; without it the language is read off the text, and a short text the detector is unsure of (OK, a name) is read in the person's own language."
+
+    /// From `execution.config.language`; nil when absent. Anything but a
+    /// language tag is refused with what the key takes, at staging and at
+    /// the run.
+    static func code(config value: GizmoValueV2?) throws -> String? {
+        guard let value else { return nil }
+        if let code = value.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), isTag(code) { return code }
+        throw GizmoPlatformError.execution("config.language is \(value.platformPreview); delivery.speak takes language as a BCP 47 code (ko, en-GB, zh-Hans), or no language to read the text's own.")
+    }
+
+    /// A language subtag of two or three letters, then optional script and
+    /// region subtags: what a voice's language looks like.
+    private static func isTag(_ code: String) -> Bool {
+        code.range(of: #"^[A-Za-z]{2,3}(-[A-Za-z]{4})?(-([A-Za-z]{2}|[0-9]{3}))?$"#, options: .regularExpression) != nil
+    }
+}
+
 /// What a speech is read with, for a run's reply. An agent that cannot hear
 /// the Mac (a locked screen, a remote session, the eval) confirms from this
 /// that Korean got a Korean voice and slow was slow, as it confirms a copy by
@@ -92,22 +116,24 @@ enum SpeechOut {
     }
 
     /// Starts reading and says what with; nil when there is nothing to read.
+    /// `language` is the gizmo's own word on the language, from
+    /// config.language; nil reads the text's.
     @discardableResult
-    static func speak(_ text: String, rate: GizmoSpeechRate = .normal) -> SpeechReceipt? {
+    static func speak(_ text: String, rate: GizmoSpeechRate = .normal, language: String? = nil) -> SpeechReceipt? {
         let spoken = String(text.prefix(inputLimit))
         guard !spoken.isEmpty else { return nil }
         // Two answers talking over each other is worse than either alone.
         stop()
         guard usesOpenAI, let key = KeychainStore.apiKey(for: .openAI) else {
-            return speakLocally(spoken, rate: rate)
+            return speakLocally(spoken, rate: rate, language: language)
         }
         Task { @MainActor in
             guard let data = try? await synthesize(spoken, key: key, speed: rate.openAISpeed), play(data) else {
-                speakLocally(spoken, rate: rate)
+                speakLocally(spoken, rate: rate, language: language)
                 return
             }
         }
-        return SpeechReceipt(engine: "OpenAI", voice: voice, voiceLanguage: nil, language: languageCode(of: spoken), rate: rate.utteranceRate)
+        return SpeechReceipt(engine: "OpenAI", voice: voice, voiceLanguage: nil, language: language ?? self.language(of: spoken), rate: rate.utteranceRate)
     }
 
     static func stop() {
@@ -127,6 +153,47 @@ enum SpeechOut {
         return language.rawValue
     }
 
+    /// Below this the detector is guessing: "OK" was Polish at 0.29, "Hi"
+    /// Catalan at 0.80 and "No" Portuguese at 0.26, while a sentence in
+    /// any language is 0.96 and up. (tester1 round 18, D1.)
+    static let sureLanguageConfidence = 0.9
+
+    /// The language to read the text in: the one the detector is sure of,
+    /// or, when it is guessing (a short text), the person's own: whichever
+    /// of their languages the detector rates highest, else their first.
+    /// nil when the text has no language at all (a number). Not the
+    /// recognizer's hints, which turn a French sentence English outright.
+    static func language(of text: String, preferredLanguages: [String] = Locale.preferredLanguages) -> String? {
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        let hypotheses = recognizer.languageHypotheses(withMaximum: 10).filter { $0.key != .undetermined }
+        guard let top = hypotheses.max(by: { $0.value < $1.value }) else { return nil }
+        if top.value >= sureLanguageConfidence { return top.key.rawValue }
+        let own = preferredLanguages.map(baseLanguage)
+        let rated = own.compactMap { code in hypotheses.first { baseLanguage($0.key.rawValue) == code }.map { (code, $0.value) } }
+        if let best = rated.max(by: { $0.1 < $1.1 }) { return best.0 }
+        return own.first ?? top.key.rawValue
+    }
+
+    /// "en" of "en-KR", "zh" of "zh-Hans".
+    static func baseLanguage(_ code: String) -> String {
+        String(code.split(whereSeparator: { $0 == "-" || $0 == "_" }).first ?? Substring(code))
+    }
+
+    /// The region a language is spoken in by default, from CLDR's likely
+    /// subtags: fr is fr-FR, pt is pt-BR, zh-Hans is zh-CN, zh-Hant is zh-TW.
+    /// (tester1 round 18, D2: French got Amélie, fr-CA, on a Mac with
+    /// French (France) voices installed.)
+    static func likelyRegionCode(_ code: String) -> String? {
+        guard let region = Locale.Language(identifier: Locale.Language(identifier: code).maximalIdentifier).region?.identifier else { return nil }
+        return baseLanguage(code) + "-" + region
+    }
+
+    /// The script a language code implies: Hans for zh-CN, Hant for zh-TW and zh-HK.
+    private static func likelyScript(_ code: String) -> String? {
+        Locale.Language(identifier: Locale.Language(identifier: code).maximalIdentifier).script?.identifier
+    }
+
     /// A system voice as the choice sees it, so the choice can be tested
     /// without the voices this Mac happens to have installed.
     struct VoiceCandidate: Equatable {
@@ -140,17 +207,26 @@ enum SpeechOut {
     }
 
     /// The best voice for a language code: an exact match first, then the
-    /// region NaturalLanguage's script implies (zh-Hans is zh-CN, zh-Hant is
-    /// zh-TW), then any voice of that language, the highest quality of them.
-    /// nil leaves the synthesizer to its default voice.
-    static func chooseVoice(forLanguage code: String?, among voices: [VoiceCandidate]) -> VoiceCandidate? {
+    /// region the person's own languages name for it (en-GB when they list
+    /// en-GB; en-KR names no voice's region and falls through), then the
+    /// language's default region (fr-FR before fr-CA, ko-KR, en-US; the
+    /// region a script implies, zh-Hans being zh-CN), then a voice of the
+    /// same script (zh-HK for zh-Hant), then any voice of that language,
+    /// the highest quality of them. nil leaves the synthesizer to its
+    /// default voice.
+    static func chooseVoice(forLanguage code: String?, among voices: [VoiceCandidate],
+                            preferredLanguages: [String] = Locale.preferredLanguages) -> VoiceCandidate? {
         guard let code else { return nil }
-        let base = String(code.split(separator: "-").first ?? Substring(code))
-        let preferredRegions = ["zh-Hans": ["zh-CN"], "zh-Hant": ["zh-TW", "zh-HK"]][code] ?? []
+        let base = baseLanguage(code)
+        let own = Set(preferredLanguages.filter { baseLanguage($0) == base })
+        let likely = likelyRegionCode(code)
+        let script = likelyScript(code)
         let tiers: [(VoiceCandidate) -> Bool] = [
             { $0.language == code },
-            { preferredRegions.contains($0.language) },
-            { $0.language == base || $0.language.hasPrefix(base + "-") || $0.language.hasPrefix(base + "_") },
+            { own.contains($0.language) },
+            { $0.language == likely },
+            { baseLanguage($0.language) == base && likelyScript($0.language) == script },
+            { baseLanguage($0.language) == base },
         ]
         for tier in tiers {
             if let best = voices.filter(tier).max(by: { $0.quality < $1.quality }) { return best }
@@ -161,21 +237,21 @@ enum SpeechOut {
     /// The voice the macOS synthesizer reads a text with, and the receipt
     /// for it. nil leaves the utterance to the default voice, and the receipt
     /// then names that one beside the language no voice matched.
-    static func localReading(of text: String, rate: GizmoSpeechRate, among voices: [VoiceCandidate],
-                             defaultVoice: VoiceCandidate?) -> (voice: VoiceCandidate?, receipt: SpeechReceipt) {
-        let language = languageCode(of: text)
-        let chosen = chooseVoice(forLanguage: language, among: voices)
+    static func localReading(of text: String, rate: GizmoSpeechRate, language configured: String? = nil, among voices: [VoiceCandidate],
+                             defaultVoice: VoiceCandidate?, preferredLanguages: [String] = Locale.preferredLanguages) -> (voice: VoiceCandidate?, receipt: SpeechReceipt) {
+        let language = configured ?? self.language(of: text, preferredLanguages: preferredLanguages)
+        let chosen = chooseVoice(forLanguage: language, among: voices, preferredLanguages: preferredLanguages)
         let reading = chosen ?? defaultVoice
         return (chosen, SpeechReceipt(engine: "macOS", voice: reading.map { $0.name.isEmpty ? $0.identifier : $0.name } ?? "default",
                                       voiceLanguage: reading?.language, language: language, rate: rate.utteranceRate))
     }
 
     @discardableResult
-    private static func speakLocally(_ text: String, rate: GizmoSpeechRate) -> SpeechReceipt {
+    private static func speakLocally(_ text: String, rate: GizmoSpeechRate, language: String?) -> SpeechReceipt {
         let candidate = { (voice: AVSpeechSynthesisVoice) in
             VoiceCandidate(identifier: voice.identifier, language: voice.language, quality: voice.quality.rawValue, name: voice.name)
         }
-        let reading = localReading(of: text, rate: rate, among: AVSpeechSynthesisVoice.speechVoices().map(candidate),
+        let reading = localReading(of: text, rate: rate, language: language, among: AVSpeechSynthesisVoice.speechVoices().map(candidate),
                                    defaultVoice: AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode()).map(candidate))
         let utterance = AVSpeechUtterance(string: text)
         utterance.rate = rate.utteranceRate

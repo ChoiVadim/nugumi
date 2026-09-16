@@ -18,7 +18,12 @@ final class GizmoSpeakRateTests: XCTestCase {
 
     func testTheContractListsRateAndStagingAcceptsTheThreeWordsAndANumber() throws {
         let contract = try XCTUnwrap(GizmoComponentCatalog.nativeCapabilities["delivery.speak"])
-        XCTAssertEqual(Array(contract.config.keys), ["rate"])
+        XCTAssertEqual(Set(contract.config.keys), ["language", "rate"])
+        XCTAssertTrue(contract.config["language"]?.contains("BCP 47") == true, contract.config["language"] ?? "")
+        XCTAssertNoThrow(try GizmoComponentCatalog.validate(reader(config: ["language": .string("ko"), "rate": .string("slow")])))
+        XCTAssertThrowsError(try GizmoComponentCatalog.validate(reader(config: ["language": .string("Korean")]))) { error in
+            XCTAssertTrue(error.localizedDescription.contains("config.language is \"Korean\"; delivery.speak takes language as a BCP 47 code (ko, en-GB, zh-Hans), or no language to read the text's own. Fix the key and call gizmos_stage again."), error.localizedDescription)
+        }
         XCTAssertTrue(contract.config["rate"]?.contains("slow") == true, contract.config["rate"] ?? "")
         for rate: GizmoValueV2 in [.string("slow"), .string("normal"), .string("fast"), .number(0.4)] {
             XCTAssertNoThrow(try GizmoComponentCatalog.validate(reader(config: ["rate": rate])), "\(rate)")
@@ -49,7 +54,11 @@ final class GizmoSpeakRateTests: XCTestCase {
         XCTAssertGreaterThan(fast.openAISpeed, 1)
     }
 
-    func testTheGuideSaysSpeakTakesARate() {
-        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("config rate slow, normal or fast"), GizmoComponentCatalog.authoringGuide)
+    func testTheGuideSaysSpeakTakesARateAndALanguage() {
+        let guide = GizmoComponentCatalog.authoringGuide
+        XCTAssertTrue(guide.contains("config rate slow, normal or fast"), guide)
+        XCTAssertTrue(guide.contains("a short text the detector is unsure of (OK, a name) is read in the person's own language rather than a guess"), guide)
+        XCTAssertTrue(guide.contains("config language, a BCP 47 code (ko, en-GB, zh-Hans) that fixes the language when the gizmo knows it"), guide)
+        XCTAssertTrue(guide.contains("the language's own region's voice, fr-FR before fr-CA, unless the person's languages name a region"), guide)
     }
 }

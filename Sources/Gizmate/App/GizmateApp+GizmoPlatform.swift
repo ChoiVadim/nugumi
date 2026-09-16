@@ -441,7 +441,8 @@ extension GizmateApp {
         switch capability {
         case "delivery.notes": receipt["noteID"] = .string(notesStore.add(title: context.package.manifest.name, text: text).id.uuidString)
         case "delivery.speak":
-            let speech = SpeechOut.speak(text, rate: try GizmoSpeechRate(config: context.operation.execution.config["rate"]))
+            let speech = SpeechOut.speak(text, rate: try GizmoSpeechRate(config: context.operation.execution.config["rate"]),
+                                         language: try GizmoSpeechLanguage.code(config: context.operation.execution.config["language"]))
             receipt.merge(speech?.detail ?? [:]) { $1 }
         case "delivery.replace":
             guard let session = context.scope.sessionID, let pid = gizmoReplacementTargets[session] else {
