@@ -265,7 +265,7 @@ private struct RingSlotPickerPanel: View {
                             onEdit: {
                                 bridge.ringSheet = .toolEditor(id: tool.id)
                             },
-                            onDelete: { delete(tool) }
+                            onDelete: { Task { await delete(tool) } }
                         )
                     }
                 }
@@ -351,7 +351,7 @@ private struct RingSlotPickerPanel: View {
     }
 
     /// Deletion removes the active package or the legacy tool it names.
-    private func delete(_ tool: GizmateTool) {
+    private func delete(_ tool: GizmateTool) async {
         let manifest = bridge.placementManifest(for: tool.id)
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -364,7 +364,7 @@ private struct RingSlotPickerPanel: View {
         alert.addButton(withTitle: "Delete")
         alert.addButton(withTitle: "Cancel")
         NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard await alert.run() == .alertFirstButtonReturn else { return }
 
         if let manifest, let platform = bridge.host?.gizmoPlatformService {
             do { try platform.packages.delete(manifest.id) }

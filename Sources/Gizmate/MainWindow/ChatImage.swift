@@ -132,7 +132,7 @@ extension ChatImage {
 
     /// The open panel, which is the third way in and the discoverable one.
     @MainActor
-    static func pick() -> [ChatImage] {
+    static func pick() async -> [ChatImage] {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -140,7 +140,7 @@ extension ChatImage {
         panel.allowedContentTypes = [.image]
         panel.prompt = "Attach"
         panel.message = "Choose a picture to show Gizmate."
-        guard panel.runModal() == .OK else { return [] }
+        guard await panel.run() == .OK else { return [] }
         return panel.urls.compactMap(ChatImage.init(contentsOf:))
     }
 }

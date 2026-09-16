@@ -62,25 +62,27 @@ extension GizmateApp {
     func disconnectCloudProvider(_ provider: CloudProvider) {
         NSApp.activate(ignoringOtherApps: true)
         let isOAuth = provider.usesOAuth
-        let response = GizmateAlertController(
-            title: isOAuth ? "Sign out of \(provider.displayName)?" : "Remove \(provider.displayName) API key?",
-            message: isOAuth
-                ? "Gizmate will forget this account. Models from \(provider.displayName) stop working until you sign in again."
-                : "The key is deleted from this Mac. Models from \(provider.displayName) stop working until you add a key again.",
-            primaryButtonTitle: isOAuth ? "Sign out" : "Remove key",
-            secondaryButtonTitle: "Cancel"
-        ).showModal()
-        guard response == .alertFirstButtonReturn else { return }
+        Task {
+            let response = await GizmateAlertController(
+                title: isOAuth ? "Sign out of \(provider.displayName)?" : "Remove \(provider.displayName) API key?",
+                message: isOAuth
+                    ? "Gizmate will forget this account. Models from \(provider.displayName) stop working until you sign in again."
+                    : "The key is deleted from this Mac. Models from \(provider.displayName) stop working until you add a key again.",
+                primaryButtonTitle: isOAuth ? "Sign out" : "Remove key",
+                secondaryButtonTitle: "Cancel"
+            ).present()
+            guard response == .alertFirstButtonReturn else { return }
 
-        switch provider {
-        case .openAICodex: KeychainStore.setCodexCredentials(nil)
-        case .anthropicClaudeCode: KeychainStore.setClaudeCodeCredentials(nil)
-        default: KeychainStore.setAPIKey(nil, for: provider)
+            switch provider {
+            case .openAICodex: KeychainStore.setCodexCredentials(nil)
+            case .anthropicClaudeCode: KeychainStore.setClaudeCodeCredentials(nil)
+            default: KeychainStore.setAPIKey(nil, for: provider)
+            }
+            bootstrap.refresh()
+            healModelSlots()
+            updateMenuState()
+            mainWindowController?.bridge.refreshFromHost()
         }
-        bootstrap.refresh()
-        healModelSlots()
-        updateMenuState()
-        mainWindowController?.bridge.refreshFromHost()
     }
 
     /// Walks the engines in rough popularity order and lets each one's preset

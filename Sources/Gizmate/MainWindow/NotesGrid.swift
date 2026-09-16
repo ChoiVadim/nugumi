@@ -506,7 +506,7 @@ private struct NoteCard: View {
 
     private var actions: some View {
         HStack(spacing: 8) {
-            Button { onAttach(ChatImage.pick()) } label: {
+            Button { Task { onAttach(await ChatImage.pick()) } } label: {
                 Image(systemName: "paperclip")
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(FlowTheme.inkSecondary)

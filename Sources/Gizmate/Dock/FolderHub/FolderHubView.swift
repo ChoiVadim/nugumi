@@ -220,7 +220,7 @@ struct FolderHubView: View {
             if !store.folders.isEmpty { folderChips }
             Spacer(minLength: 0)
             ResetDiscButton(symbol: "plus", label: "", accessibilityTitle: "Add folder") {
-                addFolder()
+                Task { await addFolder() }
             }
         }
     }
@@ -388,14 +388,14 @@ struct FolderHubView: View {
 
     // MARK: - Actions
 
-    private func addFolder() {
+    private func addFolder() async {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.prompt = "Add"
         panel.message = "Choose a folder to show on the edge."
-        guard panel.runModal() == .OK, let picked = panel.url else { return }
+        guard await panel.run() == .OK, let picked = panel.url else { return }
         store.add(picked)
         // Read back from the store rather than trust `picked` directly: `add`
         // is what decides the canonical form a folder is compared by, and

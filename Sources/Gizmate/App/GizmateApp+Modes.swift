@@ -28,11 +28,13 @@ extension GizmateApp {
     private func showInvisibilityFirstRunDialog() {
         let chord = shortcut(for: .toggleInvisibility).displayString
         NSApp.activate(ignoringOtherApps: true)
-        _ = GizmateAlertController(
-            title: "Invisibility mode is on",
-            message: "Gizmate is now hidden from screenshots and screen sharing, and the menu-bar icon is gone. Press \(chord) anywhere to bring it back.",
-            primaryButtonTitle: "Got it"
-        ).showModal()
+        Task {
+            _ = await GizmateAlertController(
+                title: "Invisibility mode is on",
+                message: "Gizmate is now hidden from screenshots and screen sharing, and the menu-bar icon is gone. Press \(chord) anywhere to bring it back.",
+                primaryButtonTitle: "Got it"
+            ).present()
+        }
     }
 
     /// Flips the writing (draft) language with the configured alternate, swapping
@@ -85,27 +87,31 @@ extension GizmateApp {
     @MainActor
     func presentLiveTranslationAPIKeyAlert(feature: String = "Live translation") {
         NSApp.activate(ignoringOtherApps: true)
-        let response = GizmateAlertController(
-            title: "OpenAI API key required",
-            message: "\(feature) runs on OpenAI's realtime model. Add an OpenAI API key under Settings → Providers, then try again.",
-            primaryButtonTitle: "Open Settings",
-            secondaryButtonTitle: "Cancel"
-        ).showModal()
-        guard response == .alertFirstButtonReturn else { return }
-        presentEngineSetup()
+        Task {
+            let response = await GizmateAlertController(
+                title: "OpenAI API key required",
+                message: "\(feature) runs on OpenAI's realtime model. Add an OpenAI API key under Settings → Providers, then try again.",
+                primaryButtonTitle: "Open Settings",
+                secondaryButtonTitle: "Cancel"
+            ).present()
+            guard response == .alertFirstButtonReturn else { return }
+            presentEngineSetup()
+        }
     }
 
     @MainActor
     func presentMicrophonePermissionAlert() {
         NSApp.activate(ignoringOtherApps: true)
-        let response = GizmateAlertController(
-            title: "Microphone access needed",
-            message: "Live captions listen to your microphone. Allow access under System Settings → Privacy & Security → Microphone, then start again.",
-            primaryButtonTitle: "Open Settings",
-            secondaryButtonTitle: "Cancel"
-        ).showModal()
-        guard response == .alertFirstButtonReturn else { return }
-        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!
-        NSWorkspace.shared.open(url)
+        Task {
+            let response = await GizmateAlertController(
+                title: "Microphone access needed",
+                message: "Live captions listen to your microphone. Allow access under System Settings → Privacy & Security → Microphone, then start again.",
+                primaryButtonTitle: "Open Settings",
+                secondaryButtonTitle: "Cancel"
+            ).present()
+            guard response == .alertFirstButtonReturn else { return }
+            let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!
+            NSWorkspace.shared.open(url)
+        }
     }
 }

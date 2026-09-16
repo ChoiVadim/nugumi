@@ -386,7 +386,7 @@ extension GizmateApp {
         errorAlert.messageText = "Could not open Gmail"
         errorAlert.informativeText = "Please email Vadim directly at tsoivadim97@gmail.com."
         errorAlert.alertStyle = .warning
-        errorAlert.runModal()
+        Task { _ = await errorAlert.run() }
     }
 
     private func supportMetadata() -> String {

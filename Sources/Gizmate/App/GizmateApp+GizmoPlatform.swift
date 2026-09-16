@@ -302,7 +302,7 @@ extension GizmateApp {
             panel.canChooseDirectories = false
             panel.allowsMultipleSelection = port.multiple
             panel.message = port.label ?? port.name
-            guard panel.runModal() == .OK else { throw CancellationError() }
+            guard await panel.run() == .OK else { throw CancellationError() }
             let values = panel.urls.map { GizmoPresentation.fileValue($0).1 }
             guard let first = values.first else { throw CancellationError() }
             return .init(value: port.multiple ? .array(values) : first, fileRoots: panel.urls)

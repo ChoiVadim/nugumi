@@ -145,39 +145,46 @@ extension GizmateApp {
                 startScreenRecordingTrustWatcher()
                 return
             }
-            let response = GizmateAlertController(
-                title: "Screen recording required",
-                message: screenshotError.localizedDescription,
-                primaryButtonTitle: "Open settings",
-                secondaryButtonTitle: "Quit & Reopen"
-            ).showModal()
-            switch response {
-            case .alertFirstButtonReturn:
-                let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!
-                NSWorkspace.shared.open(url)
-            case .alertSecondButtonReturn:
-                relaunchApp()
-            default:
-                break
+            Task {
+                let response = await GizmateAlertController(
+                    title: "Screen recording required",
+                    message: screenshotError.localizedDescription,
+                    primaryButtonTitle: "Open settings",
+                    secondaryButtonTitle: "Quit & Reopen"
+                ).present()
+                switch response {
+                case .alertFirstButtonReturn:
+                    let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!
+                    NSWorkspace.shared.open(url)
+                case .alertSecondButtonReturn:
+                    relaunchApp()
+                default:
+                    break
+                }
             }
             return
         }
 
-        _ = GizmateAlertController(
-            title: "Screenshot translation failed",
-            message: error.localizedDescription,
-            primaryButtonTitle: "OK"
-        ).showModal()
+        Task {
+            _ = await GizmateAlertController(
+                title: "Screenshot translation failed",
+                message: error.localizedDescription,
+                primaryButtonTitle: "OK"
+            ).present()
+        }
     }
 
+    /// Returns at once; the card waits for its OK on its own.
     @MainActor
     func presentSelectionTranslationError(_ message: String, title: String = "No text selected") {
         NSApp.activate(ignoringOtherApps: true)
-        _ = GizmateAlertController(
-            title: title,
-            message: message,
-            primaryButtonTitle: "OK"
-        ).showModal()
+        Task {
+            _ = await GizmateAlertController(
+                title: title,
+                message: message,
+                primaryButtonTitle: "OK"
+            ).present()
+        }
     }
 
     /// Takes the screen area a `.screenshot` or `.screenshotText` tool runs on.

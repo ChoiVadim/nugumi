@@ -139,6 +139,10 @@ final class FileActionMenu: NSObject {
     /// loses what you typed. The stem starts selected, the way Finder begins a
     /// rename — the extension is the part people change by accident.
     @objc private func renameFile() {
+        Task { await rename() }
+    }
+
+    private func rename() async {
         guard let url = urls.first else { return }
         let alert = NSAlert()
         alert.messageText = "Rename “\(url.lastPathComponent)”"
@@ -154,21 +158,24 @@ final class FileActionMenu: NSObject {
         defer { SelfActivationGuard.relinquish() }
         alert.layout()
         alert.window.makeFirstResponder(field)
-        // One above the host, so a dock at `.statusBar` cannot cover the
-        // dialog about its own file. Set from a main-queue block rather than
-        // inline: `runModal` orders the window front at `.modalPanel` as it
-        // starts, *after* an inline level would have been set, so the inline
-        // one loses. This block is pumped by the modal run loop once that
-        // ordering is done, and re-levels above it — verified by CG layer,
-        // not just `NSWindow.level`, which reads back the value either way.
         let raised = NSWindow.Level(rawValue: windowLevel.rawValue + 1)
-        DispatchQueue.main.async { [weak alertWindow = alert.window] in
-            alertWindow?.level = raised
-            alertWindow?.orderFrontRegardless()
-        }
         let stem = url.deletingPathExtension().lastPathComponent
-        field.currentEditor()?.selectedRange = NSRange(location: 0, length: stem.utf16.count)
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let response = await alert.run {
+            // One above the host, so a dock at `.statusBar` cannot cover the
+            // dialog about its own file. Set from a main-queue block rather
+            // than inline: the modal session orders the window front at
+            // `.modalPanel` as it starts, *after* an inline level would have
+            // been set, so the inline one loses. This block is pumped by the
+            // modal run loop once that ordering is done, and re-levels above
+            // it — verified by CG layer, not just `NSWindow.level`, which
+            // reads back the value either way.
+            DispatchQueue.main.async { [weak alertWindow = alert.window] in
+                alertWindow?.level = raised
+                alertWindow?.orderFrontRegardless()
+            }
+            field.currentEditor()?.selectedRange = NSRange(location: 0, length: stem.utf16.count)
+        }
+        guard response == .alertFirstButtonReturn else { return }
 
         let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         // A slash would make the name a path and "rename" a move into a

@@ -164,7 +164,7 @@ extension GizmateApp {
                 // executes on Ollama's cloud infra, so it needs the gate too.
                 let runsTrulyLocally = (self.currentBackend is OllamaClient) && !LLMModel.option(id: self.textModelID).isCloud
                 if !runsTrulyLocally, !SummaryConsent.accepted {
-                    guard self.presentSummaryCloudConsentAlert() else { return }
+                    guard await self.presentSummaryCloudConsentAlert() else { return }
                     SummaryConsent.accepted = true
                 }
 
@@ -202,7 +202,7 @@ extension GizmateApp {
 
                 let runsTrulyLocally = (self.currentBackend is OllamaClient) && !LLMModel.option(id: self.textModelID).isCloud
                 if !runsTrulyLocally, !SummaryConsent.accepted {
-                    guard self.presentSummaryCloudConsentAlert(forPage: true) else { return }
+                    guard await self.presentSummaryCloudConsentAlert(forPage: true) else { return }
                     SummaryConsent.accepted = true
                 }
 
@@ -218,10 +218,9 @@ extension GizmateApp {
     /// One-time modal consent gate shown before the first cloud-backend chat
     /// summary. Returns `true` if the user chose to continue (caller
     /// proceeds and persists the choice); `false` means abort — the caller
-    /// must not run the summary. Blocking `runModal()` on the main thread
-    /// mirrors the existing `contactSupport()` alert pattern.
+    /// must not run the summary.
     @MainActor
-    private func presentSummaryCloudConsentAlert(forPage: Bool = false) -> Bool {
+    private func presentSummaryCloudConsentAlert(forPage: Bool = false) async -> Bool {
         let alert = NSAlert()
         alert.messageText = forPage ? "Send this page to your AI provider?" : "Send this chat to your AI provider?"
         alert.informativeText = forPage
@@ -230,7 +229,7 @@ extension GizmateApp {
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Continue")
         alert.addButton(withTitle: "Cancel")
-        return alert.runModal() == .alertFirstButtonReturn
+        return await alert.run() == .alertFirstButtonReturn
     }
 
     /// Surfaces a chat-summary failure. `handleTranslationFailure` only

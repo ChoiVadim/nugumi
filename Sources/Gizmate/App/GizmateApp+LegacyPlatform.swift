@@ -58,7 +58,7 @@ extension GizmateApp {
             let script = configuration["script"]?.stringValue ?? ""
             guard !script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ToolRunError.scriptMissing }
             let hash = Self.legacyApprovalHash(tool, script: script)
-            try approveLegacyExecution(tool, script: script, hash: hash, mayRequest: context.scope.mayRequestPermission)
+            try await approveLegacyExecution(tool, script: script, hash: hash, mayRequest: context.scope.mayRequestPermission)
             guard let uv = uvBootstrap.executable else { throw ToolRunError.uvMissing }
             let result = try await ToolRunner.run(tool: tool, script: script, arguments: input.arguments,
                 uv: uv, deliverOutputs: false, includeNotes: tool.usesNotes && NotesAccess.isEnabled)
@@ -350,7 +350,7 @@ extension GizmateApp {
     }
 
     @MainActor
-    private func approveLegacyExecution(_ tool: GizmateTool, script: String?, hash: String, mayRequest: Bool) throws {
+    private func approveLegacyExecution(_ tool: GizmateTool, script: String?, hash: String, mayRequest: Bool) async throws {
         guard !ToolApprovals.isApproved(tool.id, hash: hash) else { return }
         guard mayRequest else { throw GizmoPlatformError.permissionRequired("the saved \(tool.kind.displayName.lowercased()) and its declared context") }
         let alert = NSAlert()
@@ -374,7 +374,7 @@ extension GizmateApp {
         alert.addButton(withTitle: "Run")
         alert.addButton(withTitle: "Cancel")
         NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertFirstButtonReturn else { throw GizmoPlatformError.cancelled }
+        guard await alert.run() == .alertFirstButtonReturn else { throw GizmoPlatformError.cancelled }
         ToolApprovals.approve(tool.id, hash: hash)
     }
 

@@ -15,17 +15,19 @@ import Vision
 extension GizmateApp {
     @MainActor
     @objc private func resetSettings() {
-        let response = GizmateAlertController(
-            title: "Reset settings?",
-            message: "This restores languages, per-app modes, main mode, display, output, AI mode, live captions, the ring layout, and keyboard shortcuts. Snippets, dictionary, your prompt tools, saved API keys, and usage stats stay unchanged.",
-            primaryButtonTitle: "Reset",
-            secondaryButtonTitle: "Cancel"
-        ).showModal()
-        guard response == .alertFirstButtonReturn else {
-            return
-        }
+        Task {
+            let response = await GizmateAlertController(
+                title: "Reset settings?",
+                message: "This restores languages, per-app modes, main mode, display, output, AI mode, live captions, the ring layout, and keyboard shortcuts. Snippets, dictionary, your prompt tools, saved API keys, and usage stats stay unchanged.",
+                primaryButtonTitle: "Reset",
+                secondaryButtonTitle: "Cancel"
+            ).present()
+            guard response == .alertFirstButtonReturn else {
+                return
+            }
 
-        resetSettingsToDefaults()
+            resetSettingsToDefaults()
+        }
     }
 
     @MainActor
@@ -274,7 +276,7 @@ extension GizmateApp: SettingsHost {
     /// Presents an open panel scoped to applications so the user can assign any
     /// installed app to a Style category.
     @MainActor
-    private func presentAppPicker(for category: AppCategory) {
+    private func presentAppPicker(for category: AppCategory) async {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -283,7 +285,7 @@ extension GizmateApp: SettingsHost {
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.prompt = "Add"
         panel.message = "Choose an app to assign to “\(category.displayName)”."
-        guard panel.runModal() == .OK,
+        guard await panel.run() == .OK,
               let url = panel.url,
               let bundleID = Bundle(url: url)?.bundleIdentifier
         else { return }
@@ -328,7 +330,7 @@ extension GizmateApp: SettingsHost {
             setWritingStyle(style, for: category)
             updateMenuState()
         case .addAppToCategory(let category):
-            presentAppPicker(for: category)
+            Task { await presentAppPicker(for: category) }
         case .removeApp(let bundleID):
             removeApp(bundleID: bundleID)
         case .setThinkingLevel(let level, let scope):

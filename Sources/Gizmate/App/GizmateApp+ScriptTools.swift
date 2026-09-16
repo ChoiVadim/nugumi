@@ -80,31 +80,34 @@ extension GizmateApp {
         // refused, run, failed — it goes away with the run.
         let temporaryFiles = screenshot.map { [$0.imageURL] } ?? []
         let hash = toolsStore.approvalHash(for: tool)
-        guard ToolApprovals.isApproved(tool.id, hash: hash)
-            || presentScriptApproval(tool, script: script, hash: hash) else {
-            temporaryFiles.forEach { try? FileManager.default.removeItem(at: $0) }
-            return
+        Task {
+            var approved = ToolApprovals.isApproved(tool.id, hash: hash)
+            if !approved { approved = await presentScriptApproval(tool, script: script, hash: hash) }
+            guard approved else {
+                temporaryFiles.forEach { try? FileManager.default.removeItem(at: $0) }
+                return
+            }
+            execute(
+                tool,
+                script: script,
+                arguments: arguments,
+                uv: uv,
+                temporaryFiles: temporaryFiles
+            )
         }
-        execute(
-            tool,
-            script: script,
-            arguments: arguments,
-            uv: uv,
-            temporaryFiles: temporaryFiles
-        )
     }
 
     /// The review gate. Shown before a script's first run and again whenever its
     /// code changes, because approval is of a specific script, not of a name.
     ///
-    /// - Returns: whether the user approved. The sheet is modal, so the caller
-    ///   gets the answer in line and can clean up after a refusal.
+    /// - Returns: whether the user approved, awaited, so the caller can clean
+    ///   up after a refusal.
     @MainActor
     private func presentScriptApproval(
         _ tool: GizmateTool,
         script: String,
         hash: String?
-    ) -> Bool {
+    ) async -> Bool {
         // Reached only when nobody has run this exact script yet — a tool saved
         // without testing, or one whose file changed on disk. The normal path
         // (generate → Install & test → Save) approves itself and never lands here.
@@ -138,11 +141,11 @@ extension GizmateApp {
         alert.addButton(withTitle: "Show code")
 
         NSApp.activate(ignoringOtherApps: true)
-        switch alert.runModal() {
+        switch await alert.run() {
         case .alertFirstButtonReturn:
             break
         case .alertThirdButtonReturn:
-            guard Self.presentCode(script, name: tool.name) else { return false }
+            guard await Self.presentCode(script, name: tool.name) else { return false }
         default:
             return false
         }
@@ -152,7 +155,8 @@ extension GizmateApp {
 
     /// The source, for the one person in ten who wants it. Returns whether they
     /// still want to run after reading.
-    private static func presentCode(_ script: String, name: String) -> Bool {
+    @MainActor
+    private static func presentCode(_ script: String, name: String) async -> Bool {
         let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: 620, height: 380))
         textView.string = script
         textView.isEditable = false
@@ -171,7 +175,7 @@ extension GizmateApp {
         alert.accessoryView = scroll
         alert.addButton(withTitle: "Run")
         alert.addButton(withTitle: "Cancel")
-        return alert.runModal() == .alertFirstButtonReturn
+        return await alert.run() == .alertFirstButtonReturn
     }
 
     @MainActor

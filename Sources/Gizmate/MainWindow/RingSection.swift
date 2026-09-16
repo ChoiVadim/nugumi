@@ -30,7 +30,7 @@ private struct RingSectionContent: View {
                     folders: layoutStore.folders,
                     onPick: { bridge.ringSheet = .slot($0) },
                     onEditFolder: { bridge.ringSheet = .folderEditor(id: $0, assignTo: nil) },
-                    onClear: { clear($0) },
+                    onClear: { address in Task { await clear(address) } },
                     canMove: { layoutStore.canMove(from: $0, to: $1) },
                     onMove: { layoutStore.move(from: $0, to: $1) }
                 )
@@ -60,7 +60,7 @@ private struct RingSectionContent: View {
     }
 
     /// Clearing a folder slot throws away the ring inside it, so it asks first.
-    private func clear(_ address: RingSlotAddress) {
+    private func clear(_ address: RingSlotAddress) async {
         let ring = layoutStore.ring(at: address.path) ?? layoutStore.layout
         if case .folder(let id) = ring.slots[safe: address.index] ?? .empty,
            let folder = layoutStore.folder(id) {
@@ -72,7 +72,7 @@ private struct RingSectionContent: View {
             alert.addButton(withTitle: "Remove")
             alert.addButton(withTitle: "Cancel")
             NSApp.activate(ignoringOtherApps: true)
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            guard await alert.run() == .alertFirstButtonReturn else { return }
             layoutStore.removeFolder(id)
             return
         }
