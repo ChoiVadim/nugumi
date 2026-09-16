@@ -149,6 +149,17 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
             try await self.gizmoHostTools.handle(method, params: params, sessionID: sessionID)
         }
     }
+    /// External agents (Claude Code, Codex, any MCP client) reach the same
+    /// host tools as the Home chat, under the shared "mcp" session. Lifecycle
+    /// and the settings-page accessors live in GizmateApp+MCP.swift.
+    lazy var mcpServer = MCPServer(socketURL: GizmatePaths.mcpSocket) { [weak self] in
+        MCPSession(serverInfo: .init(name: "gizmate", version: self?.appVersionString ?? "0.0")) { [weak self] method, params in
+            guard let self else { throw CancellationError() }
+            return try await self.gizmoAgentPermissionOwners.withOwner(for: MCPSession.sessionID) {
+                try await self.gizmoHostTools.handle(method, params: params, sessionID: MCPSession.sessionID)
+            }
+        }
+    }
     lazy var homeChat = agentCore.conversation(
         id: "home",
         defaultConfiguration: .init(
@@ -474,6 +485,7 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         // launch already has the shipped gizmos in both.
         DefaultTools.seed(into: toolsStore, dock: dockStore)
         startGizmoPlatform()
+        startMCPServer()
         // The ring reads its contents through this hook every time it opens, so
         // a slot edited in the Ring tab lands on the very next ring.
         RingConfigurationProvider.current = { [weak self] selection in
@@ -683,6 +695,7 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        stopMCPServer()
         if let mouseMonitor {
             NSEvent.removeMonitor(mouseMonitor)
         }

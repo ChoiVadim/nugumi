@@ -147,6 +147,9 @@ extension GizmateApp {
     func gizmoPythonRuntime() async throws -> URL {
         uvBootstrap.refresh()
         if let uv = uvBootstrap.executable { return uv }
+        // A harness's call can arrive while Gizmate is in the background; an
+        // app-modal alert nobody can see is a hang from the harness's side.
+        NSApp.activate(ignoringOtherApps: true)
         let answer = GizmateAlertController(title: "Install script runtime?",
             message: "Gizmate needs uv to run Python gizmos. It will download the verified runtime into Gizmate's support folder.",
             primaryButtonTitle: "Install", secondaryButtonTitle: "Cancel").showModal()
@@ -177,6 +180,8 @@ extension GizmateApp {
             }
         }.joined(separator: "\n\n")
         let presentingWindow = GizmoPermissionPresentation.presentingWindow { NSApp.keyWindow }
+        // Same reason as the runtime prompt: consent must be seen to be given.
+        NSApp.activate(ignoringOtherApps: true)
         let answer = GizmateAlertController(title: "Allow \(manifest.name)?", message: descriptions,
             primaryButtonTitle: "Allow", secondaryButtonTitle: "Cancel").showModal()
         // AppKit finishes restoring its key window after runModal returns.
