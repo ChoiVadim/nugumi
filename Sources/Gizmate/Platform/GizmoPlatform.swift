@@ -60,6 +60,9 @@ struct GizmoExecutionResult: Sendable {
     /// What a delivery action did beyond its outputs, for the run's reply:
     /// the id of the note it saved, the bytes it copied, the path it revealed.
     var receipt: [String: GizmoValueV2] = [:]
+    /// Why a delivery action delivered nothing (no installed voice speaks
+    /// the text's language), for the run's reply; nil when it delivered.
+    var undelivered: String? = nil
 }
 
 /// One delivery a run made, or skipped and why. Without it a preview said
@@ -76,7 +79,9 @@ struct GizmoDeliveryReceipt: Equatable, Sendable {
 
     /// The reason's first sentence: what the Ring toasts for a delivery
     /// that delivered nothing, the rest being for the agent reading the reply.
-    var headline: String? { reason.map { $0.components(separatedBy: ". ").first ?? $0 } }
+    var headline: String? { reason.map(Self.headline) }
+
+    static func headline(of reason: String) -> String { reason.components(separatedBy: ". ").first ?? reason }
 }
 
 struct GizmoAcquiredInput: Sendable {
@@ -807,11 +812,14 @@ final class GizmoPlatform: ObservableObject {
 
     /// What a delivery did, from its action's result; a skipped replace says
     /// why, and what the Ring would have done instead, and `undelivered` is
-    /// the reason a delivery the platform did not run (an empty output) gives.
+    /// the reason a delivery the platform did not run (an empty output)
+    /// gives, as the result's is the reason its action delivered nothing.
     static func receipt(_ capability: String, output: String?, result: GizmoExecutionResult?, scope: GizmoRunScope,
                         undelivered: String? = nil) -> GizmoDeliveryReceipt {
         let name = delivery(of: capability)?.rawValue ?? String(capability.dropFirst("delivery.".count))
-        if let reason = undelivered { return .init(output: output, delivery: name, delivered: false, reason: reason) }
+        if let reason = undelivered ?? result?.undelivered {
+            return .init(output: output, delivery: name, delivered: false, detail: result?.receipt ?? [:], reason: reason)
+        }
         guard !skipsDelivery(capability, scope: scope) else {
             let what = output == nil ? "this operation" : "this output"
             return .init(output: output, delivery: name, delivered: false,

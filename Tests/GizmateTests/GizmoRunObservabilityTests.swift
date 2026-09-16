@@ -138,6 +138,43 @@ final class GizmoRunObservabilityTests: XCTestCase {
         XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("Over MCP the reply of a run that declares no outputs carries confirmation: the same line as text, beside what the action recorded"))
     }
 
+    /// tester1 round 19 N3: an Icelandic sentence was read by Samantha,
+    /// en-US, and the reply said delivered. A speak whose language no
+    /// installed voice speaks delivers nothing: over MCP its deliveries
+    /// entry and its confirmation say why, and the Ring's line is the same.
+    func testASpeakWithNoVoiceForTheLanguageIsNotDeliveredAndSaysWhy() async throws {
+        let reason = SpeechOut.noVoiceReason("is")
+        let headline = "no voice installed for Icelandic (is), so the text was not read"
+        platform.nativeExecutors["delivery.speak"] = { context in
+            GizmoNativeExecutors.undelivered(try GizmoNativeExecutors.deliveryText(context), reason: reason, context: context,
+                                             receipt: ["engine": .string("macOS"), "language": .string("is"), "rate": .number(0.5)])
+        }
+        let reader = GizmoManifestV2(id: "stranger.icelandic", revision: "1", name: "Read aloud", origin: .user, operations: [
+            .init(id: "run", inputs: [.init(name: "text", type: .text, acquisition: ["clipboard"])],
+                  execution: .init(runtime: .native, capability: "delivery.speak"), capabilities: ["delivery.speak"]),
+        ])
+        let reply = try await preview(reader, inputs: ["text": .string("Fundurinn byrjar klukkan þrjú í dag.")])
+        XCTAssertEqual(reply["run"]?["status"], .string("succeeded"), "not read is not failed")
+        XCTAssertEqual(reply["deliveries"], .array([.object(["delivery": .string("speak"), "delivered": .bool(false), "reason": .string(reason),
+                                                             "engine": .string("macOS"), "language": .string("is"), "rate": .number(0.5)])]))
+        XCTAssertEqual(reply["confirmation"]?["text"], .string(headline))
+        let run = try XCTUnwrap(platform.runs.runs.first { $0.gizmoID == "stranger.icelandic" })
+        XCTAssertEqual(GizmateApp.gizmoActionConfirmation(reader, run: run, logs: platform.logs[run.id]), headline, "the line the Ring toasts")
+
+        // An output's speak delivery says the same, and the Ring's toast carries it.
+        platform.pythonExecutor = { _ in .init(outputs: ["said": .string("Fundurinn byrjar klukkan þrjú í dag.")]) }
+        let speaker = GizmoManifestV2(id: "stranger.speaker", revision: "1", name: "Speaker", origin: .user, operations: [
+            .init(id: "run", outputs: [.init(name: "said", type: .text, delivery: .speak)], execution: .init(runtime: .python, entry: "main.py")),
+        ])
+        let spoken = try await preview(speaker, inputs: [:])
+        let entry = try XCTUnwrap(spoken["deliveries"]?.arrayValue?.first)
+        XCTAssertEqual(entry["delivered"], .bool(false))
+        XCTAssertEqual(entry["output"], .string("said"))
+        XCTAssertEqual(entry["reason"], .string(reason))
+        let speakerRun = try XCTUnwrap(platform.runs.runs.first { $0.gizmoID == "stranger.speaker" })
+        XCTAssertEqual(GizmateApp.gizmoDeliveryToast(speaker, run: speakerRun, deliveries: platform.deliveries[speakerRun.id] ?? []), "Speaker — " + headline)
+    }
+
     /// tester1 round 19, D6: a speak from the clipboard that declares no
     /// outputs answered artifacts, deliveries and run, and no confirmation,
     /// though the guide says every run that declares no outputs carries one.

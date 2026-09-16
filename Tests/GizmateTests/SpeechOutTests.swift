@@ -104,7 +104,7 @@ final class SpeechOutTests: XCTestCase {
 
     func testNoLanguageOrNoVoiceLeavesTheDefault() {
         XCTAssertNil(SpeechOut.chooseVoice(forLanguage: nil, among: voices))
-        XCTAssertNil(SpeechOut.chooseVoice(forLanguage: "sw", among: voices), "no Swahili voice installed: the synthesizer's default")
+        XCTAssertNil(SpeechOut.chooseVoice(forLanguage: "sw", among: voices), "no Swahili voice installed: nothing to read it with")
     }
 
     /// tester1 round 11, N4: a speak delivery's reply said only delivered,
@@ -118,17 +118,39 @@ final class SpeechOutTests: XCTestCase {
                                                 "language": .string("ko"), "rate": .number(Double(slow.utteranceRate))])
     }
 
-    func testWithNoVoiceForTheLanguageTheReceiptNamesTheDefaultVoiceBesideIt() {
+    /// tester1 round 19 N3: an Icelandic sentence was read by Samantha,
+    /// en-US, and the reply said delivered, language is, voiceLanguage
+    /// en-US. A text whose language no installed voice speaks is not read,
+    /// never in another language's voice, and the receipt says why and
+    /// where a voice comes from.
+    func testWithNoVoiceForTheLanguageNothingIsReadAndTheReceiptSaysWhy() {
         let reading = SpeechOut.localReading(of: "สวัสดีครับ วันนี้ประชุมเริ่มบ่ายสามโมง", rate: .normal, among: voices, defaultVoice: voices[0])
-        XCTAssertNil(reading.voice, "no Thai voice installed: the utterance keeps the synthesizer's default")
+        XCTAssertNil(reading.voice, "no Thai voice installed: nothing is read, not the default voice either")
         XCTAssertEqual(reading.receipt.language, "th")
-        XCTAssertEqual(reading.receipt.voice, "Samantha")
-        XCTAssertEqual(reading.receipt.voiceLanguage, "en-US", "the mismatch is in the reply, not only in the room")
-        XCTAssertEqual(reading.receipt.detail["rate"], .number(0.5))
+        XCTAssertNil(reading.receipt.voice)
+        XCTAssertNil(reading.receipt.voiceLanguage)
+        XCTAssertEqual(reading.receipt.notRead, SpeechOut.noVoiceReason("th"))
+        let reason = SpeechOut.noVoiceReason("th")
+        XCTAssertTrue(reason.hasPrefix("no voice installed for Thai (th), so the text was not read. "), reason)
+        XCTAssertTrue(reason.contains("System Settings › Accessibility › Spoken Content › System Voice › Manage Voices"), reason)
+        XCTAssertEqual(GizmoDeliveryReceipt.headline(of: reason), "no voice installed for Thai (th), so the text was not read")
+        XCTAssertEqual(reading.receipt.detail, ["engine": .string("macOS"), "language": .string("th"), "rate": .number(0.5)], "no voice to name")
+
+        // A configured language nobody speaks is the same, by its code.
+        let configured = SpeechOut.localReading(of: "Meeting moved to 3pm.", rate: .normal, language: "xx", among: voices, defaultVoice: voices[0])
+        XCTAssertNil(configured.voice)
+        XCTAssertTrue(configured.receipt.notRead?.hasPrefix("no voice installed for xx, so the text was not read.") == true, configured.receipt.notRead ?? "")
+
+        // A text with no language at all is read in the default voice.
+        let number = SpeechOut.localReading(of: "12345", rate: .normal, among: voices, defaultVoice: voices[0])
+        XCTAssertNil(number.receipt.language)
+        XCTAssertNil(number.receipt.notRead)
+        XCTAssertEqual(number.receipt.voice, "Samantha")
     }
 
     func testTheGuideAndGizmosRunSayWhatASpeakReceiptHolds() {
         XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("engine, voice, voiceLanguage, language and rate for speak"))
+        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("a text in a language no installed voice speaks is not read at all, never in another language's voice, and the deliveries entry says delivered false with reason no voice installed for that language and where to add one"))
         let run = MCPToolCatalog.tools.first { $0.method == "gizmos.run" }
         XCTAssertTrue(run?.description.contains("voice, language and rate for speak") == true, run?.description ?? "")
     }

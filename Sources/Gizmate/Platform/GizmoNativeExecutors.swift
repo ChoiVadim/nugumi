@@ -82,6 +82,15 @@ enum GizmoNativeExecutors {
               receipt: receipt)
     }
 
+    /// A delivery that delivered nothing, and why: the text still goes to the
+    /// outputs it declares (what would have been read), the reason's first
+    /// sentence is its line, and its deliveries entry says delivered false
+    /// with the whole of it.
+    static func undelivered(_ text: String, reason: String, context: GizmoExecutionContext, receipt: [String: GizmoValueV2] = [:]) -> GizmoExecutionResult {
+        .init(outputs: Dictionary(uniqueKeysWithValues: context.operation.outputs.map { ($0.name, .string(text)) }),
+              logs: GizmoDeliveryReceipt.headline(of: reason), receipt: receipt, undelivered: reason)
+    }
+
     /// What a delivery did, in the person's words: the line the Ring confirms
     /// a tool that declares no outputs with, and the text of the confirmation
     /// a run of one answers with over MCP. A no-output speak answered only

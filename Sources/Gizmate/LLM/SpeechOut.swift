@@ -67,17 +67,22 @@ enum GizmoSpeechLanguage {
 struct SpeechReceipt: Equatable {
     /// macOS or OpenAI.
     var engine: String
-    /// The voice's name: "Yuna", or OpenAI's "alloy".
-    var voice: String
+    /// The voice's name: "Yuna", or OpenAI's "alloy"; nil when nothing was read.
+    var voice: String?
     /// The voice's own language, "ko-KR"; nil for OpenAI's, which reads any.
     var voiceLanguage: String?
     /// The language read off the text, "ko"; nil when it could not tell.
     var language: String?
     /// On the scale config.rate takes, 0.5 being normal.
     var rate: Float
+    /// Why nothing was read: no installed voice speaks `language`, and
+    /// Gizmate never reads a text in another language's voice. nil when it
+    /// was read.
+    var notRead: String? = nil
 
     var detail: [String: GizmoValueV2] {
-        var detail: [String: GizmoValueV2] = ["engine": .string(engine), "voice": .string(voice), "rate": .number(Double(rate))]
+        var detail: [String: GizmoValueV2] = ["engine": .string(engine), "rate": .number(Double(rate))]
+        if let voice { detail["voice"] = .string(voice) }
         if let voiceLanguage { detail["voiceLanguage"] = .string(voiceLanguage) }
         if let language { detail["language"] = .string(language) }
         return detail
@@ -115,18 +120,19 @@ enum SpeechOut {
         UserDefaults.standard.string(forKey: "gizmoSpeechVoice") ?? "alloy"
     }
 
-    /// Starts reading and says what with; nil when there is nothing to read.
-    /// `language` is the gizmo's own word on the language, from
-    /// config.language; nil reads the text's.
+    /// Starts reading and says what with; nil when there is nothing to read,
+    /// and a receipt whose `notRead` says why when no installed voice speaks
+    /// the text's language. `language` is the gizmo's own word on the
+    /// language, from config.language; nil reads the text's.
     @discardableResult
     static func speak(_ text: String, rate: GizmoSpeechRate = .normal, language: String? = nil) -> SpeechReceipt? {
         let spoken = String(text.prefix(inputLimit))
         guard !spoken.isEmpty else { return nil }
-        // Two answers talking over each other is worse than either alone.
-        stop()
         guard usesOpenAI, let key = KeychainStore.apiKey(for: .openAI) else {
             return speakLocally(spoken, rate: rate, language: language)
         }
+        // Two answers talking over each other is worse than either alone.
+        stop()
         Task { @MainActor in
             guard let data = try? await synthesize(spoken, key: key, speed: rate.openAISpeed), play(data) else {
                 speakLocally(spoken, rate: rate, language: language)
@@ -212,8 +218,7 @@ enum SpeechOut {
     /// language's default region (fr-FR before fr-CA, ko-KR, en-US; the
     /// region a script implies, zh-Hans being zh-CN), then a voice of the
     /// same script (zh-HK for zh-Hant), then any voice of that language,
-    /// the highest quality of them. nil leaves the synthesizer to its
-    /// default voice.
+    /// the highest quality of them. nil when no installed voice speaks it.
     static func chooseVoice(forLanguage code: String?, among voices: [VoiceCandidate],
                             preferredLanguages: [String] = Locale.preferredLanguages) -> VoiceCandidate? {
         guard let code else { return nil }
@@ -234,13 +239,28 @@ enum SpeechOut {
         return nil
     }
 
+    /// Why a text in `code` was not read: no installed voice speaks it, and
+    /// Gizmate never reads a text in another language's voice. It used to,
+    /// and an Icelandic sentence came out as Samantha's English phonemes with
+    /// the reply saying delivered (tester1 round 19 N3). The first sentence
+    /// is the Ring's line; the rest tells the agent where a voice comes from.
+    nonisolated static func noVoiceReason(_ code: String) -> String {
+        let name = Locale(identifier: "en").localizedString(forIdentifier: code)
+        let language = name == nil || name == code ? code : "\(name!) (\(code))"
+        return "no voice installed for \(language), so the text was not read. Gizmate never reads a text in another language's voice; add one under System Settings › Accessibility › Spoken Content › System Voice › Manage Voices, or, on a delivery.speak operation, set config.language to a language a voice speaks."
+    }
+
     /// The voice the macOS synthesizer reads a text with, and the receipt
-    /// for it. nil leaves the utterance to the default voice, and the receipt
-    /// then names that one beside the language no voice matched.
+    /// for it. A text with a language no installed voice speaks is not read:
+    /// the voice is nil and the receipt's `notRead` says why. A text with no
+    /// language at all (a number) is read in the default voice.
     static func localReading(of text: String, rate: GizmoSpeechRate, language configured: String? = nil, among voices: [VoiceCandidate],
                              defaultVoice: VoiceCandidate?, preferredLanguages: [String] = Locale.preferredLanguages) -> (voice: VoiceCandidate?, receipt: SpeechReceipt) {
         let language = configured ?? self.language(of: text, preferredLanguages: preferredLanguages)
         let chosen = chooseVoice(forLanguage: language, among: voices, preferredLanguages: preferredLanguages)
+        if chosen == nil, let language {
+            return (nil, SpeechReceipt(engine: "macOS", voice: nil, voiceLanguage: nil, language: language, rate: rate.utteranceRate, notRead: noVoiceReason(language)))
+        }
         let reading = chosen ?? defaultVoice
         return (chosen, SpeechReceipt(engine: "macOS", voice: reading.map { $0.name.isEmpty ? $0.identifier : $0.name } ?? "default",
                                       voiceLanguage: reading?.language, language: language, rate: rate.utteranceRate))
@@ -253,6 +273,10 @@ enum SpeechOut {
         }
         let reading = localReading(of: text, rate: rate, language: language, among: AVSpeechSynthesisVoice.speechVoices().map(candidate),
                                    defaultVoice: AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode()).map(candidate))
+        // Nothing to read it with: nothing is read, and whatever is playing goes on.
+        guard reading.receipt.notRead == nil else { return reading.receipt }
+        // Two answers talking over each other is worse than either alone.
+        stop()
         let utterance = AVSpeechUtterance(string: text)
         utterance.rate = rate.utteranceRate
         if let chosen = reading.voice {

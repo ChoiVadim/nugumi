@@ -444,6 +444,7 @@ extension GizmateApp {
             let speech = SpeechOut.speak(text, rate: try GizmoSpeechRate(config: context.operation.execution.config["rate"]),
                                          language: try GizmoSpeechLanguage.code(config: context.operation.execution.config["language"]))
             receipt.merge(speech?.detail ?? [:]) { $1 }
+            if let reason = speech?.notRead { return GizmoNativeExecutors.undelivered(text, reason: reason, context: context, receipt: receipt) }
         case "delivery.replace":
             guard let session = context.scope.sessionID, let pid = gizmoReplacementTargets[session] else {
                 throw GizmoPlatformError.execution("Run Replace from the Ring or a shortcut in the application whose selection you want to change.")
