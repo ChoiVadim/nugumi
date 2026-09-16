@@ -17,7 +17,9 @@ enum FrontWindowReader {
     static let acquisition = "frontWindow"
 
     /// What the record carries, for the guide and the diagnostics.
-    static let shape = "{app, bundleID, title, url}"
+    static let shape = "{app, bundleID, title, url, path, selection}"
+
+    static let finderBundleID = "com.apple.finder"
 
     static let accessibilityOffReason = "Accessibility is off for Gizmate, so the front window cannot be read. Turn it on in System Settings › Privacy & Security › Accessibility."
 
@@ -26,13 +28,20 @@ enum FrontWindowReader {
     }
 
     /// One record: `app` and `title` are always present (the title empty
-    /// when the window has none), `bundleID` when the app has one, and `url`
-    /// only when the app is a browser and its page has an address.
+    /// when the window has none), `bundleID` when the app has one, `url`
+    /// only when the app is a browser and its page has an address, and in
+    /// Finder `path`, the front window's folder, and `selection`, the
+    /// selected items' paths (tester1 round 12, request 8: "the front
+    /// Finder folder" had only the window's title, the folder's name).
     static func value(from source: FrontWindowSource) throws -> GizmoValueV2 {
         guard let app = source.frontmostApplication() else { throw GizmoPlatformError.missingInput(acquisition) }
         var record: [String: GizmoValueV2] = ["app": .string(app.name), "title": .string(source.windowTitle(pid: app.pid) ?? "")]
         if let bundleID = app.bundleID { record["bundleID"] = .string(bundleID) }
         if let url = source.pageURL(pid: app.pid, bundleID: app.bundleID) { record["url"] = .string(url) }
+        if app.bundleID == finderBundleID {
+            if let path = source.finderFolder(pid: app.pid) { record["path"] = .string(path) }
+            record["selection"] = .array(source.finderSelection(pid: app.pid).map(GizmoValueV2.string))
+        }
         return .object(record)
     }
 }
@@ -49,6 +58,11 @@ protocol FrontWindowSource: Sendable {
     func frontmostApplication() -> FrontWindowApplication?
     func windowTitle(pid: pid_t) -> String?
     func pageURL(pid: pid_t, bundleID: String?) -> String?
+    /// The folder Finder's front window shows, as a path; nil for a view
+    /// that is no folder (Recents, a search).
+    func finderFolder(pid: pid_t) -> String?
+    /// The items selected in Finder, as paths; empty when none.
+    func finderSelection(pid: pid_t) -> [String]
 }
 
 /// The application in front of the person, remembered past Gizmate's own
@@ -94,18 +108,38 @@ final class FrontApplicationTracker {
 /// AX round-trips and belong off the main thread.
 struct AccessibilityFrontWindowSource: FrontWindowSource {
     let front: FrontWindowApplication?
+    /// Finder's selection is one Apple event, read on the main actor before
+    /// the source goes off it (the same Automation grant finderSelection
+    /// asks for, once); the folder comes through Accessibility.
+    var finderSelectionPaths: [String] = []
 
     func frontmostApplication() -> FrontWindowApplication? { front }
 
-    func windowTitle(pid: pid_t) -> String? {
-        let appEl = AXUIElementCreateApplication(pid)
+    private func focusedWindow(pid: pid_t) -> AXUIElement? {
         var win: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(appEl, kAXFocusedWindowAttribute as CFString, &win) == .success,
+        guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute as CFString, &win) == .success,
               let winEl = win, CFGetTypeID(winEl) == AXUIElementGetTypeID() else { return nil }
+        return (winEl as! AXUIElement)
+    }
+
+    func windowTitle(pid: pid_t) -> String? {
+        guard let window = focusedWindow(pid: pid) else { return nil }
         var title: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(winEl as! AXUIElement, kAXTitleAttribute as CFString, &title) == .success else { return nil }
+        guard AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &title) == .success else { return nil }
         return title as? String
     }
+
+    /// A Finder window's document is its folder, as a file URL.
+    func finderFolder(pid: pid_t) -> String? {
+        guard let window = focusedWindow(pid: pid) else { return nil }
+        var document: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, kAXDocumentAttribute as CFString, &document) == .success else { return nil }
+        let string = (document as? URL)?.absoluteString ?? document as? String
+        guard let string, let url = URL(string: string), url.isFileURL else { return nil }
+        return url.path
+    }
+
+    func finderSelection(pid: pid_t) -> [String] { finderSelectionPaths }
 
     func pageURL(pid: pid_t, bundleID: String?) -> String? {
         guard BrowserPageReader.isBrowser(bundleID) else { return nil }

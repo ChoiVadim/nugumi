@@ -358,8 +358,11 @@ extension GizmateApp {
                 throw GizmoPlatformError.permissionRequired("Accessibility")
             }
             // The app is taken here, past Gizmate's own activation; the AX
-            // reads block and go off the main thread.
-            let source = AccessibilityFrontWindowSource(front: FrontApplicationTracker.shared.current())
+            // reads block and go off the main thread. Finder's selection is
+            // an Apple event that stays on the main actor.
+            let front = FrontApplicationTracker.shared.current()
+            let selection = front?.bundleID == FrontWindowReader.finderBundleID ? FinderSelection.current().map(\.path) : []
+            let source = AccessibilityFrontWindowSource(front: front, finderSelectionPaths: selection)
             let value = try await Task.detached { try FrontWindowReader.value(from: source) }.value
             return .init(value: value)
         default: throw GizmoPlatformError.missingInput(port.name)

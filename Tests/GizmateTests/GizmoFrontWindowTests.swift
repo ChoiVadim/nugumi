@@ -13,9 +13,36 @@ final class GizmoFrontWindowTests: XCTestCase {
         var app: FrontWindowApplication?
         var title: String?
         var url: String?
+        var folder: String?
+        var selected: [String] = []
         func frontmostApplication() -> FrontWindowApplication? { app }
         func windowTitle(pid: pid_t) -> String? { title }
         func pageURL(pid: pid_t, bundleID: String?) -> String? { BrowserPageReader.isBrowser(bundleID) ? url : nil }
+        func finderFolder(pid: pid_t) -> String? { folder }
+        func finderSelection(pid: pid_t) -> [String] { selected }
+    }
+
+    /// tester1 round 12, request 8: "the front Finder folder" had only the
+    /// window's title, the folder's name, and the agent took the selected
+    /// file's parent instead.
+    func testFinderGivesItsFrontFolderAndSelectionAndOtherAppsDoNot() throws {
+        let finder = Stub(app: .init(name: "Finder", bundleID: "com.apple.finder", pid: 9), title: "r12-repo",
+                          folder: "/Users/me/r12-repo", selected: ["/Users/me/r12-repo/notes.txt", "/Users/me/r12-repo/docs"])
+        XCTAssertEqual(try FrontWindowReader.value(from: finder), .object([
+            "app": .string("Finder"), "bundleID": .string("com.apple.finder"), "title": .string("r12-repo"),
+            "path": .string("/Users/me/r12-repo"),
+            "selection": .array([.string("/Users/me/r12-repo/notes.txt"), .string("/Users/me/r12-repo/docs")]),
+        ]))
+        var recents = finder
+        recents.folder = nil
+        recents.selected = []
+        XCTAssertEqual(try FrontWindowReader.value(from: recents)["selection"], .array([]), "nothing selected is an empty list")
+        XCTAssertNil(try FrontWindowReader.value(from: recents)["path"], "a view that is no folder has no path")
+        let editor = Stub(app: .init(name: "TextEdit", bundleID: "com.apple.TextEdit", pid: 7), title: "notes", folder: "/nowhere", selected: ["/x"])
+        let record = try FrontWindowReader.value(from: editor)
+        XCTAssertNil(record["path"])
+        XCTAssertNil(record["selection"], "only Finder has a folder and a selection")
+        XCTAssertEqual(FrontWindowReader.shape, "{app, bundleID, title, url, path, selection}")
     }
 
     func testABrowserGivesItsPageAddressBesideTheTitle() throws {
@@ -71,7 +98,9 @@ final class GizmoFrontWindowTests: XCTestCase {
 
     func testTheGuideSaysWhatItIsAndWhyNotToDriveOtherApps() {
         let guide = GizmoComponentCatalog.authoringGuide
-        XCTAssertTrue(guide.contains("frontWindow = the front application, read through Accessibility, as one record {app, bundleID, title, url}"))
+        XCTAssertTrue(guide.contains("frontWindow = the front application, read through Accessibility, as one record {app, bundleID, title, url, path, selection}"))
+        XCTAssertTrue(guide.contains("in Finder path, the folder its front window shows, and selection, the selected items' paths (an array, empty when none)"))
+        XCTAssertTrue(GizmoComponentCatalog.permissions["input.frontWindow"]?.contains("in Finder, also the front window's folder and the selected items") ?? false)
         XCTAssertTrue(guide.contains("Never drive another application from the script with AppleScript or osascript"))
         XCTAssertTrue(guide.contains("a record for frontWindow"))
     }
