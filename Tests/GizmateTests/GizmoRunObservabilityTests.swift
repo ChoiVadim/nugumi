@@ -128,23 +128,80 @@ final class GizmoRunObservabilityTests: XCTestCase {
         let quiet = try await preview(opener("stranger.open3"), inputs: ["target": .string("https://example.com/")])
         XCTAssertEqual(quiet["confirmation"], .object(["text": .string("Open link — done"), "url": .string("https://example.com/")]))
 
-        // A delivery with no outputs reports under deliveries, as before, and a script has logs.
-        platform.nativeExecutors["delivery.notes"] = { context in
-            GizmoNativeExecutors.delivered(try GizmoNativeExecutors.deliveryText(context), context: context, receipt: ["noteID": .string("NOTE-9")])
-        }
-        let noted = GizmoManifestV2(id: "stranger.note", revision: "1", name: "Note", origin: .user, operations: [
-            .init(id: "save", inputs: [.init(name: "text", type: .text)], execution: .init(runtime: .native, capability: "delivery.notes"), capabilities: ["delivery.notes"]),
-        ])
-        let delivered = try await preview(noted, inputs: ["text": .string("remember")])
-        XCTAssertNil(delivered["confirmation"])
-        XCTAssertEqual(delivered["deliveries"]?.arrayValue?.count, 1)
+        // A script with no outputs is confirmed by name: its stdout is its logs.
         platform.pythonExecutor = { _ in .init(outputs: [:], logs: "done\n") }
         var script = script("stranger.silent")
         script.operations[0].outputs = []
         let scripted = try await preview(script, inputs: [:])
-        XCTAssertNil(scripted["confirmation"], "a script's stdout is its logs, not a confirmation")
+        XCTAssertEqual(scripted["confirmation"], .object(["text": .string("Script — done")]), "a script's stdout is its logs, not a confirmation")
         XCTAssertEqual(scripted["logs"], .string("done\n"))
         XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("Over MCP the reply of a run that declares no outputs carries confirmation: the same line as text, beside what the action recorded"))
+    }
+
+    /// tester1 round 19, D6: a speak from the clipboard that declares no
+    /// outputs answered artifacts, deliveries and run, and no confirmation,
+    /// though the guide says every run that declares no outputs carries one.
+    func testADeliveryWithNoOutputsConfirmsWhatItDeliveredAsTheRingDoes() async throws {
+        platform.nativeExecutors["delivery.speak"] = { context in
+            GizmoNativeExecutors.delivered(try GizmoNativeExecutors.deliveryText(context), context: context, receipt: [
+                "engine": .string("macOS"), "voice": .string("Thomas"), "voiceLanguage": .string("fr-FR"), "language": .string("fr"), "rate": .number(0.5),
+            ])
+        }
+        func deliverer(_ id: String, _ capability: String) -> GizmoManifestV2 {
+            .init(id: id, revision: "1", name: "Read aloud", origin: .user, operations: [
+                .init(id: "run", inputs: [.init(name: "text", type: .text, acquisition: ["clipboard"])],
+                      execution: .init(runtime: .native, capability: capability), capabilities: [capability]),
+            ])
+        }
+        let french = "Bonjour à tous, je voudrais vous parler de notre nouveau projet aujourd'hui."
+        let spoken = try await preview(deliverer("stranger.speak", "delivery.speak"), inputs: ["text": .string(french)])
+        XCTAssertEqual(spoken["confirmation"], .object([
+            "text": .string("Spoke 12 words in French with Thomas."),
+            "engine": .string("macOS"), "voice": .string("Thomas"), "voiceLanguage": .string("fr-FR"), "language": .string("fr"), "rate": .number(0.5),
+        ]))
+        XCTAssertEqual(spoken["deliveries"]?.arrayValue?.count, 1, "the deliveries entry stays")
+        let run = try XCTUnwrap(platform.runs.runs.first { $0.gizmoID == "stranger.speak" })
+        XCTAssertEqual(GizmateApp.gizmoActionConfirmation(deliverer("stranger.speak", "delivery.speak"), run: run, logs: platform.logs[run.id]),
+                       "Spoke 12 words in French with Thomas.", "the line the Ring toasts for that run")
+
+        platform.nativeExecutors["delivery.notes"] = { context in
+            GizmoNativeExecutors.delivered(try GizmoNativeExecutors.deliveryText(context), context: context, receipt: ["noteID": .string("NOTE-9")])
+        }
+        let noted = try await preview(deliverer("stranger.note", "delivery.notes"), inputs: ["text": .string("remember")])
+        XCTAssertEqual(noted["confirmation"], .object(["text": .string("Saved a note titled Read aloud."), "noteID": .string("NOTE-9")]))
+
+        // A replace over MCP types nothing, and its confirmation says why rather than that it replaced.
+        let skipped = try await preview(deliverer("stranger.replace", "delivery.replace"), inputs: ["text": .string("typed")])
+        XCTAssertEqual(skipped["confirmation"], .object(["text": .string("A run over MCP has no selection to type over. From the Ring or a shortcut this operation replaces the selection the run started from.")]))
+
+        // A reveal names what it showed; the path is where the person keeps it.
+        platform.nativeExecutors["delivery.reveal"] = { context in try GizmoNativeExecutors.reveal(context) { _ in } }
+        let revealer = GizmoManifestV2(id: "stranger.reveal", revision: "1", name: "Show", origin: .user, operations: [
+            .init(id: "run", inputs: [.init(name: "file", type: .text)], execution: .init(runtime: .native, capability: "delivery.reveal"), capabilities: ["delivery.reveal"]),
+        ])
+        let revealed = try await preview(revealer, inputs: ["file": .string(directory.path)])
+        XCTAssertEqual(revealed["confirmation"], .object(["text": .string("Showed \(directory.path) in Finder."), "path": .string(directory.path)]))
+
+        // An output that carries the delivery is the result already: no confirmation.
+        var copied = deliverer("stranger.speak2", "delivery.speak")
+        copied.operations[0].outputs = [.init(name: "text", type: .text)]
+        let echoed = try await preview(copied, inputs: ["text": .string(french)])
+        XCTAssertNil(echoed["confirmation"])
+    }
+
+    func testEachDeliverySaysWhatItDidInOneLine() {
+        func line(_ capability: String, _ text: String, _ receipt: [String: GizmoValueV2] = [:]) -> String {
+            GizmoNativeExecutors.deliveryLine(capability, text: text, name: "Clip tool", receipt: receipt)
+        }
+        XCTAssertEqual(line("delivery.speak", "고마워요 정말", ["engine": .string("macOS"), "voice": .string("Yuna"), "language": .string("ko")]), "Spoke 2 words in Korean with Yuna.")
+        XCTAssertEqual(line("delivery.speak", "Hi", ["engine": .string("OpenAI"), "voice": .string("alloy")]), "Spoke 1 word with OpenAI's alloy voice.")
+        XCTAssertEqual(line("delivery.speak", "Hi there"), "Spoke 2 words.")
+        XCTAssertEqual(line("delivery.clipboard", "a"), "Copied 1 character to the clipboard.")
+        XCTAssertEqual(line("delivery.clipboard", "안녕하세요"), "Copied 5 characters to the clipboard.")
+        XCTAssertEqual(line("delivery.notes", "x"), "Saved a note titled Clip tool.")
+        XCTAssertEqual(line("delivery.notification", "x", ["title": .string("Stand up")]), "Showed a notification titled Stand up.")
+        XCTAssertEqual(line("delivery.replace", "fixed"), "Replaced the selection with 5 characters.")
+        XCTAssertEqual(line("system.open", "x"), "", "an action that is no delivery logs its own line")
     }
 
     func testEveryDeliveryReportsWhatItDidInTheSameShape() async throws {

@@ -74,9 +74,39 @@ enum GizmoNativeExecutors {
                      receipt: ["eventID": .string(created.id), "calendar": .string(created.calendar)])
     }
 
-    /// A delivery writes the text it delivered to every output it declares.
+    /// A delivery writes the text it delivered to every output it declares,
+    /// and logs the line saying what it did, as every native action does.
     static func delivered(_ text: String, context: GizmoExecutionContext, receipt: [String: GizmoValueV2] = [:]) -> GizmoExecutionResult {
-        .init(outputs: Dictionary(uniqueKeysWithValues: context.operation.outputs.map { ($0.name, .string(text)) }), receipt: receipt)
+        .init(outputs: Dictionary(uniqueKeysWithValues: context.operation.outputs.map { ($0.name, .string(text)) }),
+              logs: deliveryLine(context.operation.execution.capability, text: text, name: context.package.manifest.name, receipt: receipt),
+              receipt: receipt)
+    }
+
+    /// What a delivery did, in the person's words: the line the Ring confirms
+    /// a tool that declares no outputs with, and the text of the confirmation
+    /// a run of one answers with over MCP. A no-output speak answered only
+    /// its deliveries entry, where the guide promised a confirmation
+    /// (tester1 round 19, D6).
+    static func deliveryLine(_ capability: String?, text: String, name: String, receipt: [String: GizmoValueV2]) -> String {
+        func counted(_ count: Int, _ noun: String) -> String { "\(count) \(noun)\(count == 1 ? "" : "s")" }
+        switch capability {
+        case "delivery.speak":
+            var words = 0
+            text.enumerateSubstrings(in: text.startIndex..., options: [.byWords, .substringNotRequired]) { _, _, _, _ in words += 1 }
+            var line = "Spoke " + counted(words, "word")
+            if let code = receipt["language"]?.stringValue {
+                line += " in " + (Locale(identifier: "en").localizedString(forIdentifier: code) ?? code)
+            }
+            if let voice = receipt["voice"]?.stringValue {
+                line += receipt["engine"]?.stringValue == "OpenAI" ? " with OpenAI's \(voice) voice" : " with \(voice)"
+            }
+            return line + "."
+        case "delivery.clipboard": return "Copied \(counted(text.count, "character")) to the clipboard."
+        case "delivery.notes": return "Saved a note titled \(name)."
+        case "delivery.notification": return "Showed a notification titled \(receipt["title"]?.stringValue ?? name)."
+        case "delivery.replace": return "Replaced the selection with \(counted(text.count, "character"))."
+        default: return ""
+        }
     }
 
     /// Shows the person's file, not Gizmate's copy of it: `originalPath` when
@@ -104,7 +134,7 @@ enum GizmoNativeExecutors {
             }
         }
         select([URL(fileURLWithPath: path)])
-        return .init(outputs: ["file": file], receipt: ["path": .string(path)])
+        return .init(outputs: ["file": file], logs: "Showed \(path) in Finder.", receipt: ["path": .string(path)])
     }
 
     /// `delivery.notification`: the gizmo's name is the title and the text
