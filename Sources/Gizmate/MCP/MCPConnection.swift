@@ -20,6 +20,10 @@ final class MCPConnection {
     private var scanned = 0
     private var tasks: [UUID: Task<Void, Never>] = [:]
     private var tasksByRequest: [String: UUID] = [:]
+    /// The peer closed its write side but is still reading: no more requests
+    /// will come, and the ones in flight still owe a reply.
+    private var inputClosed = false
+    private var readerSuspended = false
     private var closed = false
 
     init(descriptor: Int32, session: MCPSession, onClose: @escaping @MainActor (MCPConnection) -> Void) {
@@ -51,9 +55,38 @@ final class MCPConnection {
         for task in tasks.values { task.cancel() }
         tasks.removeAll()
         tasksByRequest.removeAll()
+        // A suspended source must be resumed to be cancelled; its cancel
+        // handler is what closes the descriptor.
+        if readerSuspended { reader?.resume() }
         reader?.cancel()
         reader = nil
         onClose(self)
+    }
+
+    /// EOF on the read side means one of two things. A peer that is gone
+    /// (a harness that quit) has nothing to reply to, and its in-flight work
+    /// is cancelled. A peer that only shut its write side (`printf | gizmo
+    /// mcp`, or the shim after stdin EOF) is waiting for its replies, so the
+    /// connection stays up until the last one is written. A zero-byte send
+    /// tells them apart: a fully closed Unix peer is EPIPE, a half-closed one
+    /// still accepts.
+    private func inputEnded() {
+        if Self.peerGone(descriptor) { close(); return }
+        inputClosed = true
+        // Stop the source, not the descriptor: an EOF'd socket stays
+        // readable forever and would spin the main queue.
+        reader?.suspend()
+        readerSuspended = true
+        finishIfDrained()
+    }
+
+    private func finishIfDrained() {
+        if inputClosed, tasks.isEmpty { close() }
+    }
+
+    private static func peerGone(_ descriptor: Int32) -> Bool {
+        var nothing: UInt8 = 0
+        return send(descriptor, &nothing, 0, 0) < 0 && errno == EPIPE
     }
 
     // MARK: Reading
@@ -67,7 +100,7 @@ final class MCPConnection {
                 if buffer.count > MCPServer.maximumLineBytes { close(); return }
                 continue
             }
-            if count == 0 { close(); return }
+            if count == 0 { inputEnded(); return }
             switch errno {
             case EAGAIN, EWOULDBLOCK: break reading
             case EINTR: continue
@@ -106,6 +139,7 @@ final class MCPConnection {
             if let requestKey, self.tasksByRequest[requestKey] == taskID {
                 self.tasksByRequest.removeValue(forKey: requestKey)
             }
+            self.finishIfDrained()
         }
         tasks[taskID] = task
         if let requestKey { tasksByRequest[requestKey] = taskID }
@@ -117,16 +151,21 @@ final class MCPConnection {
         guard !closed else { return }
         let data = MCPSession.encodeLine(reply)
         let descriptor = descriptor
-        writeQueue.async { Self.writeFully(data, to: descriptor) }
+        writeQueue.async { [weak self] in
+            guard !Self.writeFully(data, to: descriptor) else { return }
+            // The reply could not be delivered: the peer is gone, and so is
+            // any reason to finish what it asked for.
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.close() } }
+        }
     }
 
     /// The descriptor is non-blocking (shared with the reader), so a full
     /// send buffer means wait for `POLLOUT`, not spin. A peer that never
     /// drains gets thirty seconds, then its reply is dropped; the reader
     /// will see the disconnect that follows.
-    private static func writeFully(_ data: Data, to descriptor: Int32) {
-        data.withUnsafeBytes { raw in
-            guard let base = raw.baseAddress else { return }
+    private static func writeFully(_ data: Data, to descriptor: Int32) -> Bool {
+        data.withUnsafeBytes { raw -> Bool in
+            guard let base = raw.baseAddress else { return true }
             var offset = 0
             while offset < data.count {
                 let written = Darwin.write(descriptor, base + offset, data.count - offset)
@@ -134,13 +173,14 @@ final class MCPConnection {
                 switch errno {
                 case EAGAIN, EWOULDBLOCK:
                     var descriptors = pollfd(fd: descriptor, events: Int16(POLLOUT), revents: 0)
-                    guard poll(&descriptors, 1, 30_000) > 0 else { return }
+                    guard poll(&descriptors, 1, 30_000) > 0 else { return false }
                 case EINTR:
                     continue
                 default:
-                    return
+                    return false
                 }
             }
+            return true
         }
     }
 }

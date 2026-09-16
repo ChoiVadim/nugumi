@@ -39,7 +39,9 @@ Socket rules:
 - Before binding, the server probes the existing path with `connect()`. Success means another Gizmate is serving; the server reports `failed("Another Gizmate is already serving MCP at …")` and does not steal the socket. `ECONNREFUSED` or `ENOENT` means the file is stale; it is unlinked and replaced.
 - `sun_path` is 104 bytes. A longer path is reported as a failure before any syscall. `GIZMATE_DATA_ROOT` users with long paths see the reason on the settings page.
 - A single line longer than 4 MiB (twice `GizmoProtocolLimitsV2.maxDocumentBytes`) closes the connection.
-- Each request runs in its own task keyed by its id. `notifications/cancelled` cancels that task and its reply is dropped. Peer EOF cancels every task on the connection. `GizmoHostTools.handle` checks cancellation and `GizmoPlatform.run` records a cancelled preview as failed, so nothing else is needed.
+- Each request runs in its own task keyed by its id. `notifications/cancelled` cancels that task and its reply is dropped. `GizmoHostTools.handle` checks cancellation and `GizmoPlatform.run` records a cancelled preview as failed, so nothing else is needed.
+- EOF on the read side means one of two things, and a zero-byte `send` tells them apart. A peer that is gone (a harness that quit; `EPIPE`) has its in-flight work cancelled. A peer that only shut its write side (`printf … | gizmo mcp`, or the shim after stdin EOF) is still waiting for replies: reading stops, in-flight requests finish and are answered, then the connection closes. A reply that cannot be delivered also proves the peer is gone and cancels the rest.
+- A connection whose peer closed before it was even accepted (another Gizmate's liveness probe) is dropped at accept: `SO_NOSIGPIPE` cannot be set on it, and a send to it would raise `SIGPIPE`.
 - `stop()` closes every connection and unlinks the socket. The app calls it in `applicationWillTerminate`.
 
 Protocol subset:

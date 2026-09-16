@@ -13,6 +13,8 @@ final class MCPServerTests: XCTestCase {
         /// When set, the next call parks here until the test resumes it.
         var gate: CheckedContinuation<Void, Never>?
         var holdNext = false
+        /// Whether the held call found itself cancelled once released.
+        var cancelledAfterGate = false
     }
 
     private var servers: [MCPServer] = []
@@ -37,6 +39,7 @@ final class MCPServerTests: XCTestCase {
                 if host.holdNext {
                     host.holdNext = false
                     await withCheckedContinuation { host.gate = $0 }
+                    host.cancelledAfterGate = Task.isCancelled
                 }
                 return .array([.string("ok")])
             }
@@ -115,6 +118,50 @@ final class MCPServerTests: XCTestCase {
         let reply = try await client.readLine()
         XCTAssertEqual(reply["id"], .number(2), "the cancelled request never answered")
         client.close()
+    }
+
+    /// `printf ... | gizmo mcp`: stdin ends before the reply exists. The peer
+    /// only shut its write side; its in-flight request is still answered.
+    func testHalfCloseStillDeliversTheReplyThenEnds() async throws {
+        let path = socketPath()
+        let host = Host()
+        let server = makeServer(at: path, host: host)
+        server.start()
+        let client = try SocketClient(path: path)
+
+        host.holdNext = true
+        client.send(call(1, "gizmos_list"))
+        try await Task.sleep(for: .milliseconds(100))
+        client.shutdownWrite()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(server.connectionCount, 1, "half-close keeps the connection")
+        host.gate?.resume()
+        let reply = try await client.readLine()
+        XCTAssertEqual(reply["id"], .number(1))
+        XCTAssertFalse(host.cancelledAfterGate)
+        let ended = try await client.waitForEOF()
+        XCTAssertTrue(ended, "and then the server hangs up")
+        await Task.yield()
+        XCTAssertEqual(server.connectionCount, 0)
+    }
+
+    /// A harness that quit is gone on both sides; its work is cancelled.
+    func testAPeerThatWentAwayCancelsItsWork() async throws {
+        let path = socketPath()
+        let host = Host()
+        let server = makeServer(at: path, host: host)
+        server.start()
+        let client = try SocketClient(path: path)
+
+        host.holdNext = true
+        client.send(call(1, "gizmos_list"))
+        try await Task.sleep(for: .milliseconds(100))
+        client.close()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(server.connectionCount, 0, "a dead peer is dropped at EOF")
+        host.gate?.resume()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(host.cancelledAfterGate, "the call it was waiting on was cancelled")
     }
 
     func testAStaleSocketFileIsReplacedAndALiveOneIsNot() async throws {
@@ -249,6 +296,8 @@ private final class SocketClient {
         }
         return false
     }
+
+    func shutdownWrite() { shutdown(descriptor, SHUT_WR) }
 
     func close() { Darwin.close(descriptor) }
 }

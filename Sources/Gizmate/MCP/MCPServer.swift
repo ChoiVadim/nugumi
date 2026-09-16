@@ -113,7 +113,14 @@ final class MCPServer: ObservableObject {
                 continue
             }
             var on: Int32 = 1
-            setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+            // This fails on a socket whose peer already closed before the
+            // accept (another Gizmate's liveness probe, for one). Such a
+            // connection has nothing to say, and without the option the first
+            // send to it raises SIGPIPE and takes the app down.
+            guard setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
+                close(descriptor)
+                continue
+            }
             // The Unix-socket default is 8 KiB each way; a staged package is
             // up to 2 MiB and would otherwise cross in a few hundred turns.
             var bufferSize: Int32 = 256 * 1024
