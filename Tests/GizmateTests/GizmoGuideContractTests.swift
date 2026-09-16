@@ -90,6 +90,41 @@ final class GizmoGuideContractTests: XCTestCase {
         XCTAssertEqual(orphan, "user.app has a dismissal mode but is on no edge; place it with setEdge, or clear it with setDismissal null.")
     }
 
+    // tester1 round 6 N7: setEdge top with a timer took Ask off the top edge and its
+    // "pinned" with it, and the reply said nothing.
+    func testTakingAGizmoOffTheEdgesSaysWhatWentWithItAndWhereItIs() async throws {
+        try install("user.ask", experience: .app)
+        try install("user.timer", experience: .app)
+        try install("user.notes", experience: .app)
+        _ = try await host.handle("workspace.apply", params: .object(["expectedRevision": .number(0), "operations": .array([
+            .object(["op": .string("upsertFolder"), "folder": .object(["id": .string("r6-folder"), "name": .string("Round 6"), "icon": .string("folder"), "slots": .array([])])]),
+            .object(["op": .string("setRingSlot"), "path": .array([]), "index": .number(0), "item": .object(["kind": .string("folder"), "id": .string("r6-folder")])]),
+            .object(["op": .string("setRingSlot"), "path": .array([.string("r6-folder")]), "index": .number(2), "item": .object(["kind": .string("gizmo"), "id": .string("user.notes")])]),
+            .object(["op": .string("setEdge"), "edge": .string("top"), "gizmoIDs": .array([.string("user.ask")])]),
+            .object(["op": .string("setDismissal"), "gizmoID": .string("user.ask"), "dismissal": .string("pinned")]),
+            .object(["op": .string("setEdge"), "edge": .string("left"), "gizmoIDs": .array([.string("user.notes")])]),
+        ])]), sessionID: "mcp")
+
+        let replaced = try await host.handle("workspace.apply", params: .object(["expectedRevision": .number(1), "operations": .array([
+            .object(["op": .string("setEdge"), "edge": .string("top"), "gizmoIDs": .array([.string("user.timer")])]),
+            .object(["op": .string("setEdge"), "edge": .string("left"), "gizmoIDs": .array([])]),
+        ])]), sessionID: "mcp")
+        XCTAssertEqual(replaced["edges"]?["top"], .array([.string("user.timer")]))
+        XCTAssertEqual(replaced["displaced"], .array([
+            .object(["gizmoID": .string("user.ask"), "edge": .string("top"), "reachable": .bool(false), "clearedDismissal": .string("pinned"),
+                     "next": .string("user.ask left the top edge, and its dismissal \"pinned\" was cleared with it. It is on no ring slot and no edge now, so nobody can reach it; setEdge top with it and setDismissal pinned puts it back, or setRingSlot puts it on the ring.")]),
+            .object(["gizmoID": .string("user.notes"), "edge": .string("left"), "reachable": .bool(true),
+                     "next": .string("user.notes left the left edge. It is still on the ring at slot 2 of folder \"Round 6\" (id \"r6-folder\").")]),
+        ]))
+
+        // Moving between edges or reordering displaces nothing.
+        let moved = try await host.handle("workspace.apply", params: .object(["expectedRevision": .number(2), "operations": .array([
+            .object(["op": .string("setEdge"), "edge": .string("top"), "gizmoIDs": .array([])]),
+            .object(["op": .string("setEdge"), "edge": .string("right"), "gizmoIDs": .array([.string("user.timer")])]),
+        ])]), sessionID: "mcp")
+        XCTAssertNil(moved["displaced"])
+    }
+
     private func nativeManifest(_ id: String, outputs: [GizmoPortV2], config: [String: GizmoValueV2] = [:]) -> GizmoManifestV2 {
         .init(id: id, revision: "1", name: id, origin: .user, operations: [
             .init(id: "run", inputs: [.init(name: "image", type: .image)], outputs: outputs,

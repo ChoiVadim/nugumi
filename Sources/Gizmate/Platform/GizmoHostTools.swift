@@ -237,11 +237,15 @@ final class GizmoHostTools {
                         + ". The operation shapes are in workspace_apply's input schema.")
                 }
             }
+            let before = library.workspace.snapshot()
             let result = try library.applyWorkspace(.init(
                 expectedRevision: try integer("expectedRevision", in: params),
                 operations: operations
             ))
-            return try withUnrenderable(result)
+            var reply = try withUnrenderable(result).objectValue ?? [:]
+            let displaced = Self.displaced(from: before, to: result)
+            if !displaced.isEmpty { reply["displaced"] = .array(displaced) }
+            return .object(reply)
         case "gizmos.run":
             let gizmoID = try string("gizmoID", in: params)
             let draftID = try optionalDraftID(params)
@@ -364,6 +368,40 @@ final class GizmoHostTools {
         let leftovers = library.unrenderable(in: workspace)
         if !leftovers.isEmpty { value["unrenderable"] = try .init(encoding: leftovers) }
         return .object(value)
+    }
+
+    /// Every gizmo an apply took off the edges, the dismissal that went with
+    /// it, and where it still is. The top edge holds one gizmo, so setEdge top
+    /// with a timer took Ask off it and cleared its "pinned" without a word,
+    /// and only an inspect kept from before told the agent how to put it back
+    /// (tester1 round 6 N7).
+    static func displaced(from before: GizmoWorkspaceV1, to after: GizmoWorkspaceV1) -> [GizmoValueV2] {
+        let docked = Set(after.edges.allGizmoIDs)
+        return GizmoWorkspaceEdge.allCases.flatMap { edge in
+            before.edges[edge].filter { !docked.contains($0) }.map { id -> GizmoValueV2 in
+                var entry: [String: GizmoValueV2] = ["gizmoID": .string(id), "edge": .string(edge.rawValue), "reachable": .bool(after.places(id))]
+                var next = "\(id) left the \(edge.rawValue) edge"
+                var putBack = "setEdge \(edge.rawValue) with it"
+                if let dismissal = before.edges.dismissalByGizmo[id] {
+                    entry["clearedDismissal"] = .string(dismissal.rawValue)
+                    next += ", and its dismissal \"\(dismissal.rawValue)\" was cleared with it"
+                    putBack += " and setDismissal \(dismissal.rawValue)"
+                }
+                let slots = ringSlots(of: id, in: after)
+                next += slots.isEmpty
+                    ? ". It is on no ring slot and no edge now, so nobody can reach it; \(putBack) puts it back, or setRingSlot puts it on the ring."
+                    : ". It is still on the ring at " + slots.joined(separator: " and ") + "."
+                entry["next"] = .string(next)
+                return .object(entry)
+            }
+        }
+    }
+
+    private static func ringSlots(of id: String, in workspace: GizmoWorkspaceV1) -> [String] {
+        workspace.ring.slots.indices.filter { workspace.ring.slots[$0] == .gizmo(id) }.map { "root slot \($0)" }
+            + workspace.ring.folders.flatMap { folder in
+                folder.slots.indices.filter { folder.slots[$0] == .gizmo(id) }.map { "slot \($0) of folder \"\(folder.name)\" (id \"\(folder.id)\")" }
+            }
     }
 
     /// An empty draftID read as "Draft  is not staged. Activation consumes a
