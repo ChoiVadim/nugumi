@@ -154,8 +154,9 @@ final class GizmoExamplesTests: XCTestCase {
         let platform = GizmoPlatform(root: directory)
         try GizmoExamples.seed(into: platform.packages)
         platform.authorize = { _, _ in true }
+        let environments = platform.pythonEnvironments
         platform.pythonExecutor = { context in
-            try await GizmoPythonExecutor.execute(context, uv: URL(fileURLWithPath: uv), environment: [
+            try await GizmoPythonExecutor.execute(context, uv: URL(fileURLWithPath: uv), environments: environments, environment: [
                 "PATH": "/opt/homebrew/bin:/usr/bin:/bin", "HOME": directory.path,
                 "UV_CACHE_DIR": directory.appendingPathComponent("cache").path,
                 "UV_PYTHON": "/opt/homebrew/bin/python3", "UV_PYTHON_DOWNLOADS": "never"

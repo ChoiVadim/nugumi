@@ -13,4 +13,7 @@ enum GizmateLog {
     /// not info: a bare `log stream` shows notice and above, and info is
     /// neither shown nor kept unless the reader remembers `--level info`.
     static let ring = Logger(subsystem: subsystem, category: "ring")
+    /// The python runtime's housekeeping: what the launch prune of uv
+    /// environments kept and removed, so a tester can read the count.
+    static let python = Logger(subsystem: subsystem, category: "python")
 }

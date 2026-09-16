@@ -19,6 +19,13 @@ extension GizmateApp {
 
     func makeGizmoPlatform() -> GizmoPlatform {
         let platform = GizmoPlatform(root: GizmatePaths.root.appendingPathComponent("GizmoPlatform"))
+        // Environments nothing references go at launch, and so does all of
+        // uv's own script cache: it is keyed by run workspace paths that no
+        // longer exist (tester1 round 11 N2), and a legacy tool that still
+        // runs through it builds its own again on its next run.
+        let pruned = platform.prunePythonEnvironments()
+        let swept = GizmoPythonEnvironments.prune(GizmatePaths.cache.appendingPathComponent("environments-v2"), keeping: [])
+        GizmateLog.python.notice("python environments: removed \(pruned, privacy: .public) under \(platform.pythonEnvironments.path, privacy: .public) and \(swept, privacy: .public) under cache/environments-v2")
         platform.authorizePackage = { [weak self] package, capabilities in
             guard let self else { throw CancellationError() }
             return try await self.authorizeGizmo(package, capabilities: capabilities)
@@ -48,10 +55,10 @@ extension GizmateApp {
         platform.requestPythonRuntime = { [weak self] in
             Task { @MainActor in _ = try? await self?.gizmoPythonRuntime() }
         }
-        platform.pythonExecutor = { [weak self] context in
+        platform.pythonExecutor = { [weak self, environments = platform.pythonEnvironments] context in
             guard let self else { throw CancellationError() }
             let uv = try await self.gizmoPythonRuntime()
-            return try await GizmoPythonExecutor.execute(context, uv: uv)
+            return try await GizmoPythonExecutor.execute(context, uv: uv, environments: environments)
         }
         platform.legacyExecutor = { [weak self] context in
             guard let self else { throw CancellationError() }

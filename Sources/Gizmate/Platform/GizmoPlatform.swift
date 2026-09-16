@@ -136,6 +136,7 @@ final class GizmoPlatform: ObservableObject {
         for publisher in [packages.objectWillChange, artifacts.objectWillChange, runs.objectWillChange, states.objectWillChange] {
             publisher.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &subscriptions)
         }
+        packages.didDelete = { [weak self] _ in self?.prunePythonEnvironments() }
         scrubRecordedInputs()
     }
 

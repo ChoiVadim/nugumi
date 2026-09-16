@@ -42,6 +42,9 @@ final class GizmoPackageStore: ObservableObject {
     /// Drafts consumed by activation this launch, so a repeated activate can
     /// say what the draft became instead of "unavailable" (tester1 F22).
     private(set) var consumedDrafts: [String: (gizmoID: String, revision: String)] = [:]
+    /// Told the id after every delete, whichever caller made it: the platform
+    /// prunes the python environments nothing references any more.
+    var didDelete: (String) -> Void = { _ in }
     let root: URL
 
     private struct Active: Codable { let id: String; let revision: String; let fingerprint: String }
@@ -163,6 +166,7 @@ final class GizmoPackageStore: ObservableObject {
         seeded.insert(id)
         try GizmoDisk.write(seeded, to: seedRecord)
         reload()
+        didDelete(id)
     }
 
     /// Gizmos with retained revisions and no active pointer: deleted, and

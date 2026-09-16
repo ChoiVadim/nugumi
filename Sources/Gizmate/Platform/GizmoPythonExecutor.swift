@@ -41,12 +41,15 @@ enum GizmoPythonExecutor {
         return String(decoding: data, as: UTF8.self)
     }
 
-    static func execute(_ context: GizmoExecutionContext, uv: URL, environment runtimeEnvironment: [String: String]? = nil) async throws -> GizmoExecutionResult {
+    /// `environments` is where the script's uv environment lives, by
+    /// `GizmoPythonEnvironments.key`: `GizmoPlatform.pythonEnvironments`.
+    static func execute(_ context: GizmoExecutionContext, uv: URL, environments: URL, environment runtimeEnvironment: [String: String]? = nil) async throws -> GizmoExecutionResult {
         guard let entry = context.operation.execution.entry else { throw ToolRunError.scriptMissing }
         let code = context.workspace.appendingPathComponent("package", isDirectory: true)
         try FileManager.default.copyItem(at: context.package.directory, to: code)
         let script = try GizmoDisk.packageFile(entry, under: code)
         _ = try GizmoDisk.regularFile(script, within: [code], maximumBytes: 4 * 1024 * 1024)
+        let source = try String(contentsOf: script, encoding: .utf8)
         let request = context.workspace.appendingPathComponent("input.json")
         let resultFile = context.workspace.appendingPathComponent("result.json")
         let logFile = context.workspace.appendingPathComponent("execution.log")
@@ -55,9 +58,14 @@ enum GizmoPythonExecutor {
         FileManager.default.createFile(atPath: logFile.path, contents: nil)
         let log = try FileHandle(forWritingTo: logFile)
         defer { try? log.close() }
-        let source = runtimeEnvironment ?? UVBootstrap.environment()
+        let inherited = runtimeEnvironment ?? UVBootstrap.environment()
         let names = ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "SSL_CERT_FILE", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "UV_PYTHON", "UV_PYTHON_PREFERENCE", "UV_PYTHON_DOWNLOADS", "UV_NO_MODIFY_PATH"]
-        var environment = source.filter { names.contains($0.key) }
+        var environment = inherited.filter { names.contains($0.key) }
+        // The environment is Gizmate's choice, not uv's: uv keys a script's
+        // environment on its path, and the path above is this run's alone,
+        // so every run made one and none was removed (tester1 round 11 N2).
+        // `--active` below makes uv sync and run in this one instead.
+        environment["VIRTUAL_ENV"] = environments.appendingPathComponent(GizmoPythonEnvironments.key(script: source)).path
         environment["GIZMO_INPUT_FILE"] = request.path
         environment["GIZMO_RESULT_FILE"] = resultFile.path
         environment["GIZMO_WORKSPACE"] = context.workspace.path
@@ -102,9 +110,8 @@ enum GizmoPythonExecutor {
         // and the script then runs with uv quiet. uv refuses to sync a script
         // without a header, and such a script has no packages to install.
         let setupStarted = Date()
-        if try String(contentsOf: script, encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false)
-            .contains(where: { $0.trimmingCharacters(in: .newlines) == "# /// script" }) {
-            let sync = try launch(["sync", "--script", script.path])
+        if GizmoPythonEnvironments.header(of: source) != nil {
+            let sync = try launch(["sync", "--active", "--script", script.path])
             try await wait(sync)
             if sync.terminationStatus != 0 {
                 throw GizmoPlatformError.execution("uv could not install what the script's PEP 723 header asks for (uv exited with status \(sync.terminationStatus)).\n" + String(try readLogs(logFile).suffix(4096)).trimmingCharacters(in: .newlines))
@@ -113,7 +120,8 @@ enum GizmoPythonExecutor {
         let setup = Date().timeIntervalSince(setupStarted)
         let scriptOutputStart = logBytes()
         let launched = Date()
-        let process = try launch(["run", "--quiet", "--no-project", "--script", script.path])
+        // uv hands the script whatever follows its path, so `--active` comes first.
+        let process = try launch(["run", "--quiet", "--no-project", "--active", "--script", script.path])
         var stopped: Error?
         do { try await wait(process) } catch { stopped = error }
         // Nothing the script started outlives its run, however it ended.

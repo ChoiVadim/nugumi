@@ -197,7 +197,8 @@ final class GizmoPlatformReviewTests: XCTestCase {
         manifest.operations[0].execution = .init(runtime: .python, entry: "main.py", config: ["timeoutSeconds": .number(1e100)])
         let draft = try platform.packages.stage(manifest, files: ["main.py": Data("pass".utf8)])
         _ = try platform.packages.save(draft.id)
-        platform.pythonExecutor = { try await GizmoPythonExecutor.execute($0, uv: executable) }
+        let environments = platform.pythonEnvironments
+        platform.pythonExecutor = { try await GizmoPythonExecutor.execute($0, uv: executable, environments: environments) }
         do {
             _ = try await platform.run(gizmoID: manifest.id, scope: .init(capabilities: ["execution.trusted-local"]))
             XCTFail("oversized log should fail")

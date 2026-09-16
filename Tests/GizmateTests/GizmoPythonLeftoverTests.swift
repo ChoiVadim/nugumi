@@ -19,8 +19,9 @@ final class GizmoPythonLeftoverTests: XCTestCase {
         platform = GizmoPlatform(root: directory)
         platform.authorize = { _, _ in true }
         let home = directory!
+        let environments = platform.pythonEnvironments
         platform.pythonExecutor = { context in
-            try await GizmoPythonExecutor.execute(context, uv: URL(fileURLWithPath: uv), environment: [
+            try await GizmoPythonExecutor.execute(context, uv: URL(fileURLWithPath: uv), environments: environments, environment: [
                 "PATH": "/opt/homebrew/bin:/usr/bin:/bin", "HOME": home.path,
                 "UV_CACHE_DIR": home.appendingPathComponent("cache").path,
                 "UV_PYTHON": "/opt/homebrew/bin/python3", "UV_PYTHON_DOWNLOADS": "never",

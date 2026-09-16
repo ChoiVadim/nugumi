@@ -10,11 +10,13 @@ import GizmateToolAgentCore
 final class GizmoPythonInstallOutputTests: XCTestCase {
     private var directory: URL!
     private var platform: GizmoPlatform!
+    private var environments: URL!
     private var calls: URL { directory.appendingPathComponent("calls") }
 
     override func setUpWithError() throws {
         directory = try GizmoDisk.ensure(FileManager.default.temporaryDirectory.appendingPathComponent("python-install-\(UUID().uuidString)"))
         platform = GizmoPlatform(root: directory.appendingPathComponent("Platform"))
+        environments = platform.pythonEnvironments
     }
 
     override func tearDown() { if let directory { try? FileManager.default.removeItem(at: directory) } }
@@ -53,7 +55,7 @@ final class GizmoPythonInstallOutputTests: XCTestCase {
 
     func testTheRefusalIsWhatTheScriptWroteAndSaysHowLongTheInstallTook() async throws {
         let uv = try fakeUV(sync: progress + "; sleep 1.2", run: refusal)
-        platform.pythonExecutor = { try await GizmoPythonExecutor.execute($0, uv: uv, environment: [:]) }
+        platform.pythonExecutor = { try await GizmoPythonExecutor.execute($0, uv: uv, environments: self.environments, environment: [:]) }
         let id = try install(header)
         let message = await failure(id)
         // The seconds are the wall clock's, so only their place is fixed.
@@ -62,13 +64,13 @@ final class GizmoPythonInstallOutputTests: XCTestCase {
         XCTAssertFalse(message.contains("Downloading"), message)
         let invoked = try String(contentsOf: calls, encoding: .utf8).split(separator: "\n").map { $0.split(separator: " ").prefix(3).joined(separator: " ") }
         XCTAssertEqual(invoked.count, 2)
-        XCTAssertTrue(invoked.first?.hasPrefix("sync --script ") ?? false, "the environment is installed on its own: \(invoked)")
+        XCTAssertEqual(invoked.first, "sync --active --script", "the environment is installed on its own: \(invoked)")
         XCTAssertEqual(invoked.last, "run --quiet --no-project", "then the script runs with uv quiet")
     }
 
     func testAQuickInstallLeavesTheRefusalAsItWasAndTheProgressStaysInTheLogs() async throws {
         var uv = try fakeUV(sync: progress, run: refusal)
-        platform.pythonExecutor = { try await GizmoPythonExecutor.execute($0, uv: uv, environment: [:]) }
+        platform.pythonExecutor = { try await GizmoPythonExecutor.execute($0, uv: uv, environments: self.environments, environment: [:]) }
         let id = try install(header)
         let message = await failure(id)
         XCTAssertEqual(message, "Script exited with status 1.\nNone of the selected files is a photo: select photos in Finder and try again.")
@@ -82,7 +84,7 @@ final class GizmoPythonInstallOutputTests: XCTestCase {
 
     func testAScriptWithoutAHeaderIsNeverSyncedAndAFailedInstallSaysSo() async throws {
         var uv = try fakeUV(sync: #"echo "error: does not contain a PEP 723 metadata tag" >&2; exit 2"#, run: refusal)
-        platform.pythonExecutor = { try await GizmoPythonExecutor.execute($0, uv: uv, environment: [:]) }
+        platform.pythonExecutor = { try await GizmoPythonExecutor.execute($0, uv: uv, environments: self.environments, environment: [:]) }
         let plain = try install("import sys\n")
         let message = await failure(plain)
         XCTAssertEqual(message, "Script exited with status 1.\nNone of the selected files is a photo: select photos in Finder and try again.")

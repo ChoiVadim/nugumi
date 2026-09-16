@@ -485,8 +485,9 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         let draft = try platform.packages.stage(python, files: ["main.py": Data("print('hello from the script')\n".utf8)])
         platform.authorize = { _, _ in true }
         let root = directory!
+        let environments = platform.pythonEnvironments
         platform.pythonExecutor = { context in
-            try await GizmoPythonExecutor.execute(context, uv: URL(fileURLWithPath: uv), environment: [
+            try await GizmoPythonExecutor.execute(context, uv: URL(fileURLWithPath: uv), environments: environments, environment: [
                 "PATH": "/opt/homebrew/bin:/usr/bin:/bin", "HOME": root.path,
                 "UV_CACHE_DIR": root.appendingPathComponent("cache").path,
                 "UV_PYTHON": "/opt/homebrew/bin/python3", "UV_PYTHON_DOWNLOADS": "never",
