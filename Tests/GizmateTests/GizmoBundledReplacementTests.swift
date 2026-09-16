@@ -34,7 +34,7 @@ final class GizmoBundledReplacementTests: XCTestCase {
     }
 
     private func listed(_ id: String) async throws -> [GizmoValueV2] {
-        try await call("gizmos.list", [:]).arrayValue?.filter { $0["id"] == .string(id) } ?? []
+        try await call("gizmos.list", ["includeDeleted": .bool(true)])["gizmos"]?.arrayValue?.filter { $0["id"] == .string(id) } ?? []
     }
 
     func testAReplacedShippedExampleIsMarkedRecordedAndRestoredToWhatShipped() async throws {

@@ -153,7 +153,7 @@ final class GizmoPlacementContractTests: XCTestCase {
             "gizmoID": .string("stranger.tool"), "edge": .string("left"),
             "reason": .string("stranger.tool is a tool, and an edge draws only apps, so the left edge lists it and shows nothing. Call workspace_apply with setEdge left leaving it out, and setRingSlot {\"kind\": \"gizmo\", \"id\": \"stranger.tool\"} at a free index of the ring or a folder."),
         ])]))
-        let list = try await host.handle("gizmos.list", params: .object([:]), sessionID: "mcp").arrayValue ?? []
+        let list = try await host.handle("gizmos.list", params: .object([:]), sessionID: "mcp")["gizmos"]?.arrayValue ?? []
         XCTAssertEqual(list.first { $0["id"] == .string("stranger.tool") }?["reachable"], .bool(false))
         XCTAssertEqual(list.first { $0["id"] == .string("stranger.app") }?["reachable"], .bool(true))
 

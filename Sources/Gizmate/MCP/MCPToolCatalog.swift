@@ -37,8 +37,8 @@ enum MCPToolCatalog {
         .init(
             method: "gizmos.list",
             title: "List gizmos",
-            description: "List every gizmo at a glance: id, name, summary, origin, experience, revision, each operation's runtime, capability and ports (with an output's delivery and an input's retain), and an app's lifecycle, which says when it runs by itself; replacedBundled true marks a bundled gizmo that is no longer what shipped. Full manifests, files and revisions come from gizmos_inspect.",
-            inputSchema: Schema.object([:], required: [])
+            description: "List every gizmo at a glance, under gizmos: id, name, summary, origin, experience, revision, each operation's runtime, capability and ports (with an output's delivery and an input's retain), and an app's lifecycle, which says when it runs by itself; replacedBundled true marks a bundled gizmo that is no longer what shipped. Deleted gizmos are left out and counted in deletedOmitted; includeDeleted true lists them too, each with deleted true and the availableRevisions gizmos_restore takes. Full manifests, files and revisions come from gizmos_inspect.",
+            inputSchema: Schema.object(["includeDeleted": Schema.boolean], required: [])
         ),
         .init(
             method: "gizmos.inspect",

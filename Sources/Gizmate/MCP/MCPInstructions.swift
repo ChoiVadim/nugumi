@@ -32,6 +32,10 @@ enum MCPInstructions {
     exact revision with setRingSlot, setEdge, setShortcut and the other operations. A \
     gizmo that is on no ring slot and no edge is installed but unreachable.
 
+    gizmos_list answers with the installed gizmos under gizmos. A deleted gizmo keeps its \
+    revisions but is left out of that list, counted in deletedOmitted; gizmos_list with \
+    includeDeleted true lists it with the availableRevisions gizmos_restore takes.
+
     Settings are yours to read and change too: settings_inspect returns every value on \
     the Settings pages (General, Models, Providers, Shortcuts, Style, Languages, About \
     you, Dictionary, Snippets) with its type and allowed values under one revision, and \

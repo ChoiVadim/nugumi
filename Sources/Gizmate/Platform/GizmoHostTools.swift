@@ -80,11 +80,18 @@ final class GizmoHostTools {
             }
             // A deleted gizmo is still restorable; a later session has to be
             // able to find its id here (tester1 F19). A bundled one restored to
-            // what shipped is listed once, as itself.
+            // what shipped is listed once, as itself. Tombstones come only when
+            // asked for: an eval run leaves fifteen, and they were 89% of an
+            // 87K list every stranger's agent reads first (tester1 round 10 N6).
+            // The reply counts what it left out, so a restore knows to ask.
             let listed = Set(platform.catalog.map(\.id))
+            let includeDeleted = params["includeDeleted"]?.boolValue ?? false
+            var omitted = 0
             for id in platform.packages.deletedIDs() where !listed.contains(id) {
                 let retained = platform.packages.retainedRevisions(for: id)
-                guard let latest = retained.last, let manifest = try? platform.packages.package(id, revision: latest).manifest else { continue }
+                guard let latest = retained.last else { continue }
+                guard includeDeleted else { omitted += 1; continue }
+                guard let manifest = try? platform.packages.package(id, revision: latest).manifest else { continue }
                 var entry = Self.listEntry(manifest, reachable: false, enabled: false).objectValue ?? [:]
                 entry["deleted"] = .bool(true)
                 entry["availableRevisions"] = .array(retained.map(GizmoValueV2.string))
@@ -95,7 +102,12 @@ final class GizmoHostTools {
             for stranded in platform.packages.unavailable {
                 entries.append(Self.unavailableEntry(stranded, reachable: workspace.places(stranded.id), workspaceRevision: workspace.revision))
             }
-            return .array(entries)
+            var reply: [String: GizmoValueV2] = ["gizmos": .array(entries)]
+            if omitted > 0 {
+                reply["deletedOmitted"] = .number(Double(omitted))
+                reply["next"] = .string("\(omitted) deleted gizmo\(omitted == 1 ? " is" : "s are") not listed. gizmos_list with includeDeleted true lists \(omitted == 1 ? "it" : "them") with the revisions gizmos_restore can bring back.")
+            }
+            return .object(reply)
         case "gizmos.inspect":
             let gizmoID = try string("gizmoID", in: params)
             if let stranded = platform.packages.unavailable.first(where: { $0.id == gizmoID }) {

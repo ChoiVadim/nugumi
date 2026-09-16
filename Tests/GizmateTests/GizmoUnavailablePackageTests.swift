@@ -98,7 +98,7 @@ final class GizmoUnavailablePackageTests: XCTestCase {
         ])]), sessionID: session)
 
         let listed = try await host.handle("gizmos.list", params: .object([:]), sessionID: session)
-        let entry = try XCTUnwrap(listed.arrayValue?.first { $0["id"] == .string("user.briefing") })
+        let entry = try XCTUnwrap(listed["gizmos"]?.arrayValue?.first { $0["id"] == .string("user.briefing") })
         XCTAssertEqual(entry["unavailable"], .string(reason))
         XCTAssertEqual(entry["enabled"], .bool(false))
         XCTAssertEqual(entry["reachable"], .bool(true))
@@ -125,7 +125,7 @@ final class GizmoUnavailablePackageTests: XCTestCase {
         XCTAssertEqual(deleted["workspace"]?["ring"]?["slots"]?.arrayValue?.first, .object(["kind": .string("empty")]), "delete clears the slot")
         XCTAssertTrue(platform.packages.unavailable.isEmpty)
         let after = try await host.handle("gizmos.list", params: .object([:]), sessionID: session)
-        XCTAssertFalse(after.arrayValue?.contains { $0["id"] == .string("user.briefing") } ?? true)
+        XCTAssertFalse(after["gizmos"]?.arrayValue?.contains { $0["id"] == .string("user.briefing") } ?? true)
     }
 
     func testAnUnavailableToolKeepsItsRingSlotAndSaysSo() {

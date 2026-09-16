@@ -403,7 +403,7 @@ final class GizmoHostToolsManagementTests: XCTestCase {
         _ = try platform.packages.save(installed.id)
 
         let listed = try await host.handle("gizmos.list", params: .object([:]), sessionID: "mcp")
-        let entry = try XCTUnwrap(listed.arrayValue?.first)
+        let entry = try XCTUnwrap(listed["gizmos"]?.arrayValue?.first)
         XCTAssertEqual(entry["id"], .string("user.listed"))
         XCTAssertEqual(entry["name"], .string("Managed"))
         XCTAssertEqual(entry["summary"], .string("Counts words"))

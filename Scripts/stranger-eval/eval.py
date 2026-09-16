@@ -689,9 +689,9 @@ def reconnect(mcp):
 
 def delete_eval_gizmos(mcp):
     deleted, failed = [], []
-    for entry in mcp.call("gizmos_list"):
+    for entry in mcp.call("gizmos_list")["gizmos"]:
         gizmo_id = entry.get("id", "")
-        if not gizmo_id.startswith("eval.") or entry.get("deleted"):
+        if not gizmo_id.startswith("eval."):
             continue
         last = ""
         for attempt in range(3):
@@ -710,7 +710,7 @@ def delete_eval_gizmos(mcp):
 
 
 def installed_ids(mcp):
-    return {entry["id"] for entry in mcp.call("gizmos_list") if not entry.get("deleted") and not entry.get("unavailable")}
+    return {entry["id"] for entry in mcp.call("gizmos_list")["gizmos"] if not entry.get("unavailable")}
 
 
 def apply_one(mcp, operations):

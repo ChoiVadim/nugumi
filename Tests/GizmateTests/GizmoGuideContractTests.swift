@@ -359,7 +359,14 @@ final class GizmoGuideContractTests: XCTestCase {
         _ = try await host.handle("gizmos.delete", params: .object(["gizmoID": .string("user.gone"), "expectedActiveRevision": .string("1"), "expectedWorkspaceRevision": .number(1)]), sessionID: "mcp")
 
         let listed = try await host.handle("gizmos.list", params: .object([:]), sessionID: "mcp")
-        let entries = Dictionary(uniqueKeysWithValues: (listed.arrayValue ?? []).map { ($0["id"]?.stringValue ?? "", $0) })
+        XCTAssertEqual(listed["gizmos"]?.arrayValue?.compactMap { $0["id"]?.stringValue }, ["user.explain"],
+                       "a deleted gizmo is left out unless asked for: tombstones were 89% of an 87K list (tester1 round 10 N6)")
+        XCTAssertEqual(listed["deletedOmitted"], .number(1))
+        XCTAssertEqual(listed["next"], .string("1 deleted gizmo is not listed. gizmos_list with includeDeleted true lists it with the revisions gizmos_restore can bring back."))
+        let everything = try await host.handle("gizmos.list", params: .object(["includeDeleted": .bool(true)]), sessionID: "mcp")
+        XCTAssertNil(everything["deletedOmitted"])
+        XCTAssertNil(everything["next"])
+        let entries = Dictionary(uniqueKeysWithValues: (everything["gizmos"]?.arrayValue ?? []).map { ($0["id"]?.stringValue ?? "", $0) })
         let language = try XCTUnwrap(entries["user.explain"]?["operations"]?.arrayValue?.first?["inputs"]?.arrayValue?.last)
         XCTAssertEqual(language["required"], .bool(false), "a default makes the input optional in practice")
         XCTAssertEqual(language["defaultValue"], .string("English"))
@@ -383,6 +390,8 @@ final class GizmoGuideContractTests: XCTestCase {
             "onClipboardChange runs once per change of the clipboard while the app is installed and placed on the ring or an edge, shown or not, with the capabilities already approved for it; its operation's inputs named text (the copied text) and changeCount (a number) are filled when declared",
             "config.timeoutSeconds is the one python config key: the seconds before the script is stopped, default 120, from 5 to at most 900",
             "config.titleKey", "config.emptyText", "config.placeholder", "gizmos_activate installs the exact draft",
+            // tester1 round 10 N6: tombstones are left out of the list unless asked for.
+            "counted in deletedOmitted; gizmos_list with includeDeleted true lists it",
             // tester1 round 3, request 7: a clipboard list keeps passwords too, and nothing said so.
             "keeps everything the person copies or shows, passwords included; its name or summary must say so with the word \"passwords\", and staging refuses one that does not",
         ] {

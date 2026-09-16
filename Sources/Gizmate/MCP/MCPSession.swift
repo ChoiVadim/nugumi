@@ -151,8 +151,7 @@ final class MCPSession {
         ])
     }
 
-    /// Text only, as the sidecar does. `gizmos_list` returns an array, so
-    /// `structuredContent` (an object by contract) cannot be added uniformly.
+    /// Text only, as the sidecar does.
     private static func toolResult(text: String, isError: Bool) -> GizmoValueV2 {
         .object([
             "content": .array([.object(["type": .string("text"), "text": .string(text)])]),

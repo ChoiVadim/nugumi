@@ -52,7 +52,7 @@ Protocol subset:
 | `notifications/initialized` | Ignored.                                                                                                                                                                                                                                                       |
 | `ping`                      | `{}`.                                                                                                                                                                                                                                                          |
 | `tools/list`                | The catalog. `cursor` is ignored; `nextCursor` is never set.                                                                                                                                                                                                   |
-| `tools/call`                | Maps the tool name to its host method, passes `arguments` verbatim as params (missing means `{}`), returns `content: [{type: "text", text: <JSON>}]`. Results are text-only: `gizmos_list` returns an array, so `structuredContent` cannot be added uniformly. |
+| `tools/call`                | Maps the tool name to its host method, passes `arguments` verbatim as params (missing means `{}`), returns `content: [{type: "text", text: <JSON>}]`. Results are text-only. |
 | anything else               | `-32601`.                                                                                                                                                                                                                                                      |
 
 There is no `initialize` gate: a hand-written `nc` session may call `tools/list` directly.
