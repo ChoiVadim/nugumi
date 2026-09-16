@@ -373,6 +373,15 @@ final class GizmoLibraryService {
         closer(request.gizmoID)
     }
 
+    /// The launch sweep: every tombstone past its week goes, with where it
+    /// lived. Says which, for the log.
+    @discardableResult
+    func purgeExpired(now: Date = Date()) -> [String] {
+        let purged = packages.purgeExpired(now: now)
+        for id in purged { forgetPlacement(of: id) }
+        return purged
+    }
+
     private var placementsDirectory: URL { workspace.fileURL.deletingLastPathComponent().appendingPathComponent("RemovedPlacements", isDirectory: true) }
     private func placementFile(of id: String) -> URL { placementsDirectory.appendingPathComponent(GizmoDisk.key(id) + ".json") }
 

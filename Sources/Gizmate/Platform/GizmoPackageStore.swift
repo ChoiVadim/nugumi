@@ -45,9 +45,18 @@ final class GizmoPackageStore: ObservableObject {
     /// Told the id after every delete, whichever caller made it: the platform
     /// prunes the python environments nothing references any more.
     var didDelete: (String) -> Void = { _ in }
+    /// Told the id after a purge: the platform drops what only that gizmo
+    /// referenced (its state, its runs, the artifacts nothing else took).
+    var didPurge: (String) -> Void = { _ in }
+    /// Deletion keeps revisions so a person can undo; it was never an
+    /// archive. One day of testing left 160 deleted gizmos, 104 KB of
+    /// gizmos_list with includeDeleted, so a tombstone expires a week after
+    /// the delete and the launch sweep purges it.
+    static let tombstoneLifetime: TimeInterval = 7 * 24 * 60 * 60
     let root: URL
 
     private struct Active: Codable { let id: String; let revision: String; let fingerprint: String }
+    private struct Deleted: Codable { let deletedAt: String }
     private struct Revision: Codable { let fingerprint: String }
     private struct Draft: Codable { let id: String; let fingerprint: String; var previewRunID: String? = nil; var previewSucceeded: Bool? = nil }
     private var packagesRoot: URL { root.appendingPathComponent("Packages", isDirectory: true) }
@@ -136,8 +145,7 @@ final class GizmoPackageStore: ObservableObject {
                 throw error
             }
         }
-        try GizmoDisk.write(Active(id: manifest.id, revision: manifest.revision, fingerprint: draft.fingerprint),
-                            to: packageDirectory(manifest.id).appendingPathComponent("active.json"))
+        try writeActive(Active(id: manifest.id, revision: manifest.revision, fingerprint: draft.fingerprint))
         discardDraft(draftID)
         consumedDrafts[draftID] = (manifest.id, manifest.revision)
         reload()
@@ -160,13 +168,63 @@ final class GizmoPackageStore: ObservableObject {
     func delete(_ id: String) throws {
         // Keep revisions because existing run/artifact references still name
         // them. Removing the active pointer is a recoverable catalog removal.
-        let pointer = packageDirectory(id).appendingPathComponent("active.json")
+        let directory = packageDirectory(id)
+        let pointer = directory.appendingPathComponent("active.json")
         if FileManager.default.fileExists(atPath: pointer.path) { try FileManager.default.removeItem(at: pointer) }
+        if FileManager.default.fileExists(atPath: directory.path) {
+            try GizmoDisk.write(Deleted(deletedAt: ISO8601DateFormatter().string(from: Date())), to: directory.appendingPathComponent("deleted.json"))
+        }
         var seeded = (try? GizmoDisk.read(Set<String>.self, from: seedRecord)) ?? []
         seeded.insert(id)
         try GizmoDisk.write(seeded, to: seedRecord)
         reload()
         didDelete(id)
+    }
+
+    /// When a deleted gizmo was deleted; nil for one that is installed or
+    /// unknown. A tombstone from before the record was written (every one
+    /// of 2026-09-17's) dates from its directory: removing active.json was
+    /// the last thing that touched it.
+    func deletedAt(for id: String) -> Date? {
+        let directory = packageDirectory(id)
+        guard !FileManager.default.fileExists(atPath: directory.appendingPathComponent("active.json").path),
+              !retainedRevisions(for: id).isEmpty else { return nil }
+        if let record = try? GizmoDisk.read(Deleted.self, from: directory.appendingPathComponent("deleted.json")),
+           let date = ISO8601DateFormatter().date(from: record.deletedAt) { return date }
+        return try? directory.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+    }
+
+    /// When a deleted gizmo's retained revisions go; nil for an installed one.
+    func expiry(for id: String) -> Date? {
+        deletedAt(for: id).map { $0.addingTimeInterval(Self.tombstoneLifetime) }
+    }
+
+    /// Removes a deleted gizmo's retained revisions, its record, and the
+    /// approvals of those exact bytes, which nothing else can share: the
+    /// approval key holds the manifest's id and revision. Refuses an
+    /// installed gizmo; a delete comes first.
+    func purge(_ id: String) throws {
+        let directory = packageDirectory(id)
+        if let installed = activeRevision(for: id) ?? unavailable.first(where: { $0.id == id })?.revision {
+            throw GizmoPlatformError.execution("\(id) is installed at revision \"\(installed)\"; only a deleted gizmo can be purged. Call gizmos_delete with purge true.")
+        }
+        for revision in retainedRevisions(for: id) {
+            guard let snapshot = try? package(id, revision: revision),
+                  let approval = try? GizmoPackagePermission.file(snapshot, root: root) else { continue }
+            try? FileManager.default.removeItem(at: approval)
+        }
+        guard FileManager.default.fileExists(atPath: directory.path) else { throw GizmoPlatformError.missingPackage(id) }
+        try FileManager.default.removeItem(at: directory)
+        didPurge(id)
+    }
+
+    /// Purges every tombstone past its expiry, and says which.
+    @discardableResult
+    func purgeExpired(now: Date = Date()) -> [String] {
+        deletedIDs().filter { id in
+            guard let expiry = expiry(for: id), expiry <= now else { return false }
+            return (try? purge(id)) != nil
+        }
     }
 
     /// Gizmos with retained revisions and no active pointer: deleted, and
@@ -205,12 +263,17 @@ final class GizmoPackageStore: ObservableObject {
         guard try Self.fingerprint(snapshot.directory) == metadata.fingerprint else {
             throw GizmoPlatformError.immutableRevision
         }
-        try GizmoDisk.write(
-            Active(id: id, revision: revision, fingerprint: metadata.fingerprint),
-            to: packageDirectory(id).appendingPathComponent("active.json")
-        )
+        try writeActive(Active(id: id, revision: revision, fingerprint: metadata.fingerprint))
         reload()
         return try package(id)
+    }
+
+    /// The one way an active pointer is written: a gizmo with one is no
+    /// tombstone, so the delete record goes with it.
+    private func writeActive(_ active: Active) throws {
+        let directory = packageDirectory(active.id)
+        try GizmoDisk.write(active, to: directory.appendingPathComponent("active.json"))
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent("deleted.json"))
     }
 
     /// Why a draft is not in `drafts`: consumed by activation, or never staged.

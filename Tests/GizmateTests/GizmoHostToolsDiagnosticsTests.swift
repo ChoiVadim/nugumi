@@ -295,7 +295,8 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         XCTAssertEqual(inspected["activeRevision"], .null)
         XCTAssertEqual(inspected["availableRevisions"], .array([.string("1")]))
         XCTAssertEqual(inspected["workspaceRevision"], .number(2))
-        XCTAssertEqual(inspected["next"], .string("user.diag is deleted. Call gizmos_restore with one of availableRevisions at workspaceRevision to bring it back."))
+        let expires = try XCTUnwrap(inspected["expiresAt"]?.stringValue)
+        XCTAssertEqual(inspected["next"], .string("user.diag is deleted, and its revisions are kept until \(expires). Call gizmos_restore with one of availableRevisions at workspaceRevision to bring it back before then."))
         let unknown = await message("gizmos.inspect", .object(["gizmoID": .string("user.never")]))
         XCTAssertEqual(unknown, "No gizmo user.never exists. gizmos_list names the installed ones.")
 

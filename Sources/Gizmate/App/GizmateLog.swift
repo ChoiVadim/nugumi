@@ -16,4 +16,7 @@ enum GizmateLog {
     /// The python runtime's housekeeping: what the launch prune of uv
     /// environments kept and removed, so a tester can read the count.
     static let python = Logger(subsystem: subsystem, category: "python")
+    /// The library's housekeeping: which deleted gizmos the launch sweep
+    /// purged because their week was up.
+    static let library = Logger(subsystem: subsystem, category: "library")
 }

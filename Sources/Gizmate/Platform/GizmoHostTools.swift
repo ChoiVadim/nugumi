@@ -95,6 +95,7 @@ final class GizmoHostTools {
                 var entry = Self.listEntry(manifest, reachable: false, enabled: false).objectValue ?? [:]
                 entry["deleted"] = .bool(true)
                 entry["availableRevisions"] = .array(retained.map(GizmoValueV2.string))
+                if let expiry = platform.packages.expiry(for: id) { entry["expiresAt"] = .string(Self.timestamp(expiry)) }
                 entries.append(.object(entry))
             }
             // Never silently absent (tester1 F39): the slot it holds is the
@@ -118,13 +119,16 @@ final class GizmoHostTools {
             // a later session learns which one to restore (tester1 F19).
             if (try? platform.package(gizmoID)) == nil, case let retained = platform.packages.retainedRevisions(for: gizmoID), !retained.isEmpty {
                 let latest = try platform.packages.package(gizmoID, revision: retained[retained.count - 1])
+                // A tombstone always has an expiry; the map is for the type.
+                let expires = platform.packages.expiry(for: gizmoID).map(Self.timestamp) ?? "its expiry"
                 return .object([
                     "manifest": try .init(encoding: latest.manifest),
                     "deleted": .bool(true),
                     "activeRevision": .null,
                     "availableRevisions": .array(retained.map(GizmoValueV2.string)),
+                    "expiresAt": .string(expires),
                     "workspaceRevision": .number(Double(library.workspace.snapshot().revision)),
-                    "next": .string("\(gizmoID) is deleted. Call gizmos_restore with one of availableRevisions at workspaceRevision to bring it back."),
+                    "next": .string("\(gizmoID) is deleted, and its revisions are kept until \(expires). Call gizmos_restore with one of availableRevisions at workspaceRevision to bring it back before then."),
                 ])
             }
             let snapshot = try platform.package(gizmoID)
@@ -792,6 +796,9 @@ extension GizmoHostTools {
             "next": .string("Nothing but gizmos_delete acts on \(stranded.id): call it with expectedActiveRevision \"\(stranded.revision)\" and expectedWorkspaceRevision \(workspaceRevision)."),
         ])
     }
+
+    /// The wire form of a moment, the one run and artifact records use.
+    static func timestamp(_ date: Date) -> String { ISO8601DateFormatter().string(from: date) }
 
     static func listEntry(_ manifest: GizmoManifestV2, reachable: Bool, enabled: Bool) -> GizmoValueV2 {
         // Enough to call the operation without inspecting: a default makes an

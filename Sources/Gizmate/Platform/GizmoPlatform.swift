@@ -137,7 +137,32 @@ final class GizmoPlatform: ObservableObject {
             publisher.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &subscriptions)
         }
         packages.didDelete = { [weak self] _ in self?.prunePythonEnvironments() }
+        packages.didPurge = { [weak self] id in self?.forget(id) }
         scrubRecordedInputs()
+    }
+
+    /// What only a purged gizmo referenced goes with it: the state of its
+    /// instances and its draft previews, its run records with the input
+    /// files they kept, and the artifacts its runs made that no remaining
+    /// run took as input and no remaining artifact was derived from. One
+    /// another gizmo took stays: that gizmo's run still names it. Its
+    /// python environment went with the delete, so nothing is pruned here.
+    func forget(_ id: String) {
+        for key in states.instanceIDs(prefix: "") where Self.gizmoID(ofInstanceKey: key) == id {
+            states.remove(instanceID: key)
+        }
+        for run in runs.runs where run.gizmoID == id {
+            runs.remove(run.id)
+            try? FileManager.default.removeItem(at: inputsDirectory(runID: run.id))
+        }
+        var referenced: Set<String> = []
+        for run in runs.runs { referenced.formUnion(run.inputs.values.compactMap { $0.artifact?.id }) }
+        for artifact in artifacts.artifacts where artifact.producer.gizmoID != id {
+            referenced.formUnion(artifact.derivedFrom.map(\.id))
+        }
+        for artifact in artifacts.artifacts where artifact.producer.gizmoID == id && !referenced.contains(artifact.id) {
+            artifacts.remove(artifact.id)
+        }
     }
 
     /// Records written before a run's inputs were withheld on disk still hold
@@ -195,6 +220,13 @@ final class GizmoPlatform: ObservableObject {
         let name = key.dropFirst(prefix.count)
         guard !name.contains(":") else { return nil }  // a draft preview's key
         return name.replacingOccurrences(of: "%3A", with: ":").replacingOccurrences(of: "%25", with: "%")
+    }
+
+    /// The gizmo a state key belongs to, whichever session or draft made it.
+    static func gizmoID(ofInstanceKey key: String) -> String? {
+        let components = key.split(separator: ":", omittingEmptySubsequences: false)
+        guard components.count >= 3 else { return nil }
+        return components[1].replacingOccurrences(of: "%3A", with: ":").replacingOccurrences(of: "%25", with: "%")
     }
 
     static func appInstanceID(sessionID: String, gizmoID: String, instanceID: String = "default", draftID: String? = nil) -> String {

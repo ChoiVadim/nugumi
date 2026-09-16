@@ -45,6 +45,12 @@ final class GizmoRunStore: ObservableObject {
         else { runs.append(next) }
     }
 
+    /// Drops a record, on disk and in memory. Nothing to say for an unknown id.
+    func remove(_ runID: String) {
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(GizmoDisk.key(runID) + ".json"))
+        runs.removeAll { $0.id == runID }
+    }
+
     private func persist(_ run: GizmoRunV2) throws {
         var written = run
         if let record = recordInputs[run.id] { written.inputs = record(run.inputs) }

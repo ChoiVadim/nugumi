@@ -416,6 +416,8 @@ final class GizmoGuideContractTests: XCTestCase {
             "config.titleKey", "config.emptyText", "config.placeholder", "gizmos_activate installs the exact draft",
             // tester1 round 10 N6: tombstones are left out of the list unless asked for.
             "counted in deletedOmitted; gizmos_list with includeDeleted true lists it",
+            // A tombstone was forever: 160 of them after one day of testing.
+            "A deleted gizmo keeps its revisions for seven days (expiresAt, on the list and on inspect, says until when)",
             // tester1 round 3, request 7: a clipboard list keeps passwords too, and nothing said so.
             "keeps everything the person copies or shows, passwords included; its name or summary must say so with the word \"passwords\", and staging refuses one that does not",
         ] {

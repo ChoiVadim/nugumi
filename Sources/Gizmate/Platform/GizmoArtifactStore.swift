@@ -63,6 +63,12 @@ final class GizmoArtifactStore: ObservableObject {
         return directory.appendingPathComponent(GizmoDisk.key(reference.id), isDirectory: true)
     }
 
+    /// Drops an artifact with its files, on disk and in memory.
+    func remove(_ artifactID: String) {
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(GizmoDisk.key(artifactID), isDirectory: true))
+        artifacts.removeAll { $0.id == artifactID }
+    }
+
     @discardableResult
     func publish(type: GizmoDataTypeV2, value: GizmoValueV2, multiple: Bool = false,
                  schema: GizmoValueV2? = nil,

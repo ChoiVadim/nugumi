@@ -90,6 +90,12 @@ final class GizmoStateStore: ObservableObject {
         return next
     }
 
+    /// Drops an instance's state, on disk and in memory.
+    func remove(instanceID: String) {
+        try? FileManager.default.removeItem(at: path(instanceID))
+        states[instanceID] = nil
+    }
+
     func exists(instanceID: String) -> Bool {
         states[instanceID] != nil || FileManager.default.fileExists(atPath: path(instanceID).path)
     }

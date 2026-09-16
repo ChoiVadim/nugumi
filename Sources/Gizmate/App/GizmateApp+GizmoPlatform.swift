@@ -96,6 +96,11 @@ extension GizmateApp {
 
     func startGizmoPlatform() {
         FrontApplicationTracker.shared.start()
+        // The other half of the launch sweep that prunes environments in
+        // makeGizmoPlatform: a deleted gizmo's revisions expire a week after
+        // the delete, and what only they referenced goes with them.
+        let purged = gizmoLibrary.purgeExpired()
+        GizmateLog.library.notice("deleted gizmos: purged \(purged.count, privacy: .public) whose revisions expired\(purged.isEmpty ? "" : ": " + purged.joined(separator: ", "), privacy: .public)")
         refreshLegacyGizmoCatalog()
         migrateLegacyUserGizmos()
         do { try GizmoExamples.seed(into: gizmoPlatform.packages) }
