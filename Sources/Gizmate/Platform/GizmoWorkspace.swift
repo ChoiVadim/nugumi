@@ -1,0 +1,192 @@
+import Foundation
+
+enum GizmoWorkspaceRingItem: Codable, Equatable, Sendable {
+    case empty
+    case gizmo(String)
+    case folder(String)
+}
+
+struct GizmoWorkspaceRingFolder: Codable, Equatable, Sendable, Identifiable {
+    var id: String
+    var name: String
+    var icon: String
+    var slots: [GizmoWorkspaceRingItem]
+
+    init(id: String, name: String, icon: String, slots: [GizmoWorkspaceRingItem] = []) {
+        self.id = id
+        self.name = name
+        self.icon = icon
+        self.slots = slots
+    }
+}
+
+struct GizmoWorkspaceRing: Codable, Equatable, Sendable {
+    var slots: [GizmoWorkspaceRingItem]
+    var folders: [GizmoWorkspaceRingFolder]
+
+    init(slots: [GizmoWorkspaceRingItem] = [], folders: [GizmoWorkspaceRingFolder] = []) {
+        self.slots = slots
+        self.folders = folders
+    }
+}
+
+enum GizmoWorkspaceEdge: String, Codable, Equatable, Sendable, CaseIterable {
+    case top
+    case left
+    case right
+}
+
+enum GizmoWorkspaceDismissal: String, Codable, Equatable, Sendable {
+    case pinned
+    case autoHide
+}
+
+struct GizmoWorkspaceEdges: Codable, Equatable, Sendable {
+    var top: [String]
+    var left: [String]
+    var right: [String]
+    var dismissalByGizmo: [String: GizmoWorkspaceDismissal]
+
+    init(
+        top: [String] = [],
+        left: [String] = [],
+        right: [String] = [],
+        dismissalByGizmo: [String: GizmoWorkspaceDismissal] = [:]
+    ) {
+        self.top = top
+        self.left = left
+        self.right = right
+        self.dismissalByGizmo = dismissalByGizmo
+    }
+
+    subscript(edge: GizmoWorkspaceEdge) -> [String] {
+        get {
+            switch edge {
+            case .top: top
+            case .left: left
+            case .right: right
+            }
+        }
+        set {
+            switch edge {
+            case .top: top = newValue
+            case .left: left = newValue
+            case .right: right = newValue
+            }
+        }
+    }
+
+    var allGizmoIDs: [String] { top + left + right }
+}
+
+struct GizmoWorkspaceShortcut: Codable, Equatable, Hashable, Sendable {
+    enum Kind: String, Codable, Equatable, Sendable {
+        case combo
+        case doubleTap
+        case mouseButton
+        case trackpadTap
+    }
+
+    var kind: Kind
+    var keyCode: UInt32
+    var modifiers: UInt
+    var keyEquivalent: String
+    var keyDisplay: String
+
+    init(kind: Kind, keyCode: UInt32, modifiers: UInt = 0, keyEquivalent: String = "", keyDisplay: String = "") {
+        self.kind = kind
+        self.keyCode = keyCode
+        self.modifiers = modifiers
+        self.keyEquivalent = keyEquivalent
+        self.keyDisplay = keyDisplay
+    }
+}
+
+struct GizmoWorkspaceOverride: Codable, Equatable, Sendable {
+    var name: String?
+    var icon: String?
+    var instruction: String?
+    var usesVoice: Bool
+    var usesNotes: Bool
+
+    init(name: String? = nil, icon: String? = nil, instruction: String? = nil, usesVoice: Bool = true, usesNotes: Bool = true) {
+        self.name = name
+        self.icon = icon
+        self.instruction = instruction
+        self.usesVoice = usesVoice
+        self.usesNotes = usesNotes
+    }
+}
+
+struct GizmoWorkspaceV1: Codable, Equatable, Sendable {
+    var schemaVersion: Int
+    var revision: Int
+    var ring: GizmoWorkspaceRing
+    var edges: GizmoWorkspaceEdges
+    var shortcuts: [String: GizmoWorkspaceShortcut]
+    var overrides: [String: GizmoWorkspaceOverride]
+    var disabledBundledGizmos: [String]
+
+    init(
+        schemaVersion: Int = 1,
+        revision: Int = 0,
+        ring: GizmoWorkspaceRing = .init(),
+        edges: GizmoWorkspaceEdges = .init(),
+        shortcuts: [String: GizmoWorkspaceShortcut] = [:],
+        overrides: [String: GizmoWorkspaceOverride] = [:],
+        disabledBundledGizmos: [String] = []
+    ) {
+        self.schemaVersion = schemaVersion
+        self.revision = revision
+        self.ring = ring
+        self.edges = edges
+        self.shortcuts = shortcuts
+        self.overrides = overrides
+        self.disabledBundledGizmos = disabledBundledGizmos
+    }
+
+    static let empty = GizmoWorkspaceV1()
+}
+
+enum GizmoWorkspaceOperation: Equatable, Sendable {
+    case setRingSlot(path: [String], index: Int, item: GizmoWorkspaceRingItem)
+    case upsertFolder(GizmoWorkspaceRingFolder)
+    case removeFolder(String)
+    case setEdge(edge: GizmoWorkspaceEdge, gizmoIDs: [String])
+    case setDismissal(gizmoID: String, dismissal: GizmoWorkspaceDismissal?)
+    case setShortcut(gizmoID: String, shortcut: GizmoWorkspaceShortcut?)
+    case setOverride(gizmoID: String, override: GizmoWorkspaceOverride?)
+    case setBundledEnabled(gizmoID: String, enabled: Bool)
+}
+
+enum GizmoWorkspaceError: Error, Equatable, LocalizedError {
+    case staleRevision(expected: Int, actual: Int)
+    case unsupportedSchemaVersion(Int)
+    case invalidRingPath([String])
+    case invalidRingIndex(Int)
+    case missingFolder(String)
+    case duplicateFolder(String)
+    case duplicateRingPlacement(String)
+    case duplicateEdgePlacement(String)
+    case multipleTopEdgeResidents
+    case dismissalWithoutEdge(String)
+    case shortcutCollision(String, String)
+    case invalidLayout(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .staleRevision: "The workspace changed while the operation was running."
+        case .unsupportedSchemaVersion: "The workspace uses an unsupported schema version."
+        case .invalidRingPath: "The Ring path is invalid."
+        case .invalidRingIndex: "The Ring slot index is invalid."
+        case .missingFolder: "The Ring folder is unavailable."
+        case .duplicateFolder: "The Ring contains duplicate folder identifiers."
+        case .duplicateRingPlacement: "The Ring contains the same item more than once."
+        case .duplicateEdgePlacement: "A gizmo can be placed on only one Edge."
+        case .multipleTopEdgeResidents: "The Top Edge can contain only one gizmo."
+        case .dismissalWithoutEdge: "Only an Edge gizmo can have a dismissal mode."
+        case .shortcutCollision: "Two gizmos cannot use the same shortcut."
+        case .invalidLayout(let message): message
+        }
+    }
+}

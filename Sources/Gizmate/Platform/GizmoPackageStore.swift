@@ -141,6 +141,39 @@ final class GizmoPackageStore: ObservableObject {
         reload()
     }
 
+    func activeRevision(for id: String) -> String? {
+        packages.first(where: { $0.manifest.id == id })?.manifest.revision
+    }
+
+    func retainedRevisions(for id: String) -> [String] {
+        let root = packageDirectory(id).appendingPathComponent("revisions", isDirectory: true)
+        let directories = (try? FileManager.default.contentsOfDirectory(
+            at: root,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: .skipsHiddenFiles
+        )) ?? []
+        return directories.compactMap { directory in
+            try? GizmoDisk.read(GizmoManifestV2.self, from: directory.appendingPathComponent("manifest.json")).revision
+        }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// Restores an active pointer to an already verified immutable revision.
+    /// No package bytes are copied or rewritten.
+    @discardableResult
+    func activateRetained(id: String, revision: String) throws -> GizmoPackageSnapshot {
+        let snapshot = try package(id, revision: revision)
+        let metadata = try GizmoDisk.read(Revision.self, from: snapshot.directory.appendingPathComponent(".revision.json"))
+        guard try Self.fingerprint(snapshot.directory) == metadata.fingerprint else {
+            throw GizmoPlatformError.immutableRevision
+        }
+        try GizmoDisk.write(
+            Active(id: id, revision: revision, fingerprint: metadata.fingerprint),
+            to: packageDirectory(id).appendingPathComponent("active.json")
+        )
+        reload()
+        return try package(id)
+    }
+
     func discardDraft(_ id: String) {
         guard let draft = drafts.first(where: { $0.id == id }) else { return }
         try? FileManager.default.removeItem(at: draft.directory)
