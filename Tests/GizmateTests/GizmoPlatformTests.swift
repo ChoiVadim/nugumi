@@ -133,6 +133,32 @@ final class GizmoPlatformTests: XCTestCase {
         XCTAssertThrowsError(try restarted.update(instanceID: "inbox", expectedRevision: initial.revision, value: .object([:])))
     }
 
+    /// tester1 round 3, request 7: a refresh that found nothing new still
+    /// bumped the revision, so an agent's `state_update` at the revision it
+    /// had just read lost to a two-second poller every time.
+    @MainActor func testStateUpdateThatChangesNothingKeepsTheRevision() throws {
+        let directory = try root()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = GizmoStateStore(directory: directory)
+        let definition = GizmoStateDefinitionV2(defaultValue: .object(["items": .array([])]))
+        let list: GizmoValueV2 = .object(["items": .array([.string("first")])])
+
+        let first = try store.update(instanceID: "clip", expectedRevision: 0, value: list, definition: definition)
+        XCTAssertEqual(first.revision, 1)
+        let same = try store.update(instanceID: "clip", expectedRevision: 1, value: list, definition: definition)
+        XCTAssertEqual(same, first, "an equal value changes nothing, revision included")
+        XCTAssertEqual(try GizmoStateStore(directory: directory).state(instanceID: "clip"), first, "and nothing else reached disk")
+
+        // The agent that read revision 1 still wins with revision 1.
+        let cleared = try store.update(instanceID: "clip", expectedRevision: 1, value: .object(["items": .array([])]), definition: definition)
+        XCTAssertEqual(cleared.revision, 2)
+        // A run's item-scoped write follows the same rule.
+        _ = try store.beginRequest(instanceID: "clip", itemID: "$app", requestID: "r1", definition: definition)
+        let unchanged = try store.update(instanceID: "clip", expectedRevision: 2, value: .object(["items": .array([])]),
+                                         itemID: "$app", requestID: "r1", definition: definition)
+        XCTAssertEqual(unchanged.revision, 2)
+    }
+
     @MainActor func testCancellationPropagatesToExecutorAndPersistsCancelledRun() async throws {
         let directory = try root()
         defer { try? FileManager.default.removeItem(at: directory) }

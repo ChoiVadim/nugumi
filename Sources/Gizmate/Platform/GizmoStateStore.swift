@@ -62,6 +62,12 @@ final class GizmoStateStore: ObservableObject {
         try value.validate()
         if let schema = definition?.schema { try value.validate(as: .record, schema: schema) }
         else if let shape = definition?.defaultValue { try Self.validate(value, like: shape) }
+        // A value equal to the current one is a no-op: no write, no new
+        // revision. A resident polling the clipboard every two seconds wrote
+        // the same list back each time and bumped the revision each time, so
+        // an agent's state_update with the revision it had just read was stale
+        // within seconds (tester1 round 3, request 7).
+        if value == current.value { return current }
         let next = GizmoStateSnapshot(instanceID: instanceID, version: current.version, revision: current.revision + 1,
                                      value: value, requests: current.requests)
         if definition?.persistence != .session { try GizmoDisk.write(next, to: path(instanceID)) }
