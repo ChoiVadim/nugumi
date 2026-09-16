@@ -13,6 +13,10 @@ enum DockGeometry {
     /// How close to a side edge the pointer must come before that dock reveals.
     static let revealThickness: CGFloat = 4
     static let tabSize: CGFloat = 34
+    /// The gutter either side of a badge wider than the tab (DESIGN.md §21):
+    /// a tab grows across the strip to hold its badge, and the strip with it.
+    /// Two points, so a reading like 16°C, 29pt wide, still fits the plain tab.
+    static let badgeInset: CGFloat = 2
     /// A side tab is taller than it is wide, so it reads as something to pull
     /// out of the bezel rather than a button that happens to be there.
     static let sideTabHeight: CGFloat = tabSize * 1.5
@@ -139,11 +143,18 @@ enum DockGeometry {
         return 1 - distance / proximityRange
     }
 
-    /// Thickness of a strip at a given closeness. Padded on one side only: the
-    /// other faces the bezel, where the tab sits flush.
-    static func stripBreadth(proximity: CGFloat) -> CGFloat {
+    /// How much of the strip's breadth one tab takes: its own size, or its
+    /// badge with a gutter either side when the badge is wider.
+    static func tabBreadth(badgeWidth: CGFloat?) -> CGFloat {
+        max(tabSize, (badgeWidth ?? 0) + 2 * badgeInset)
+    }
+
+    /// Thickness of a strip at a given closeness, for tabs `tabBreadth`
+    /// across. Padded on one side only: the other faces the bezel, where the
+    /// tab sits flush.
+    static func stripBreadth(proximity: CGFloat, tabBreadth: CGFloat = tabSize) -> CGFloat {
         let clamped = min(max(proximity, 0), 1)
-        return stripMinBreadth + (stripMaxBreadth - stripMinBreadth) * clamped
+        return stripMinBreadth + (tabBreadth + stripPadding - stripMinBreadth) * clamped
     }
 
     /// Where a panel starts its slide in: pushed fully past its own bezel, so it
@@ -168,14 +179,21 @@ enum DockGeometry {
 
     // MARK: - Strip
 
-    /// Length of a strip holding `tabCount` tabs, along its long axis. The ends
-    /// clear `inverseCornerRadius` rather than `stripPadding`, because that is
-    /// where the flare eats into the shape.
+    /// Length of a strip holding `tabCount` tabs of the plain size, along its
+    /// long axis. The ends clear `inverseCornerRadius` rather than
+    /// `stripPadding`, because that is where the flare eats into the shape.
     static func stripLength(tabCount: Int, edge: DockEdge) -> CGFloat {
-        let count = CGFloat(max(tabCount, 1))
-        return count * tabExtent(for: edge)
-            + (count - 1) * tabSpacing
-            + inverseCornerRadius * 2
+        stripLength(tabBreadths: Array(repeating: tabSize, count: tabCount), edge: edge)
+    }
+
+    /// Length of a strip holding one tab per breadth. Along the top the
+    /// breadths are the tabs' widths and add up; down a side every tab is
+    /// `sideTabHeight` tall whatever it holds, and the breadths set the
+    /// strip's thickness instead (`stripFrame`).
+    static func stripLength(tabBreadths: [CGFloat], edge: DockEdge) -> CGFloat {
+        let count = CGFloat(max(tabBreadths.count, 1))
+        let tabs = edge == .top ? max(tabBreadths.reduce(0, +), tabSize) : count * sideTabHeight
+        return tabs + (count - 1) * tabSpacing + inverseCornerRadius * 2
     }
 
     /// How much of the long axis one tab takes. Side tabs are the tall ones.
@@ -286,8 +304,25 @@ enum DockGeometry {
         auxLeft: NSRect?,
         auxRight: NSRect?
     ) -> NSRect {
-        let length = stripLength(tabCount: tabCount, edge: edge)
-        let breadth = stripBreadth(proximity: proximity)
+        stripFrame(for: edge, tabBreadths: Array(repeating: tabSize, count: tabCount), proximity: proximity,
+                   screenFrame: screenFrame, menuBarHeight: menuBarHeight, auxLeft: auxLeft, auxRight: auxRight)
+    }
+
+    /// The strip's window for one tab per breadth: a side strip is as thick
+    /// as its widest tab, and the top strip as long as its tabs laid end to
+    /// end; the top strip's thickness is the tab's, since a badge sits
+    /// under the icon inside it.
+    static func stripFrame(
+        for edge: DockEdge,
+        tabBreadths: [CGFloat],
+        proximity: CGFloat = 1,
+        screenFrame: NSRect,
+        menuBarHeight: CGFloat,
+        auxLeft: NSRect?,
+        auxRight: NSRect?
+    ) -> NSRect {
+        let length = stripLength(tabBreadths: tabBreadths, edge: edge)
+        let breadth = stripBreadth(proximity: proximity, tabBreadth: edge == .top ? tabSize : tabBreadths.max() ?? tabSize)
         switch edge {
         case .top:
             let notch = notchRect(
@@ -315,13 +350,13 @@ enum DockGeometry {
 
     static func stripFrame(
         _ edge: DockEdge,
-        tabCount: Int,
+        tabBreadths: [CGFloat],
         proximity: CGFloat = 1,
         on screen: NSScreen
     ) -> NSRect {
         stripFrame(
             for: edge,
-            tabCount: tabCount,
+            tabBreadths: tabBreadths,
             proximity: proximity,
             screenFrame: screen.frame,
             menuBarHeight: menuBarHeight(of: screen),

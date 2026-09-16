@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Panel that may hang off the screen edges and over the menu bar.
@@ -84,6 +85,15 @@ final class EdgeDockController {
     private var state: DockState = .hidden
     private var pointerLeftTimer: Timer?
     private var dismissMonitors: [Any] = []
+    /// A tab grows across the strip to hold its badge (DESIGN.md §21), so
+    /// a badge that changes width while the dock shows re-lays the strip
+    /// or the rail out: the state store every resident writes, watched
+    /// while the dock is up, and the rail's width when a panel is open.
+    private var badgeObservation: AnyCancellable?
+    private var railBreadth: NSLayoutConstraint?
+    /// The closeness the strip was last sized for, so a badge change keeps
+    /// the strip at the pointer's reach rather than snapping it fully out.
+    private var stripProximity: CGFloat = 1
     /// Where the pointer and the panel were when a drag on the handle started.
     private var dragStart: NSPoint?
     private var dragStartFrame: NSRect = .zero
@@ -250,14 +260,54 @@ final class EdgeDockController {
             edge: edge,
             screenFrame: screen.frame
         )
+        stripProximity = nearness
         let frame = DockGeometry.stripFrame(
             edge,
-            tabCount: items.count,
+            tabBreadths: items.map(\.tabBreadth),
             proximity: nearness,
             on: screen
         )
         guard abs(frame.width - panel.frame.width) > 0.5 else { return }
         panel.setFrame(frame, display: true)
+    }
+
+    /// Re-lays the dock out for its tabs' badges as they are now: the strip's
+    /// window, or the rail beside an open resident. Nothing moves when no
+    /// badge changed width.
+    private func relayoutForBadges() {
+        guard let screen = activeScreen else { return }
+        let items = dockItems()
+        switch state {
+        case .hidden:
+            return
+        case .strip:
+            let frame = DockGeometry.stripFrame(edge, tabBreadths: items.map(\.tabBreadth), proximity: stripProximity, on: screen)
+            guard frame != panel.frame else { return }
+            panel.setFrame(frame, display: true)
+        case .expanded:
+            let breadth = Self.railBreadth(edge: edge, items: items)
+            guard let railBreadth, railBreadth.constant != breadth else { return }
+            railBreadth.constant = breadth
+        }
+    }
+
+    /// Watches the store the residents write, for as long as the dock is
+    /// up; one store serves every gizmo, so the first badge's is enough.
+    private func observeBadges(of items: [DockItem]) {
+        badgeObservation = nil
+        guard let states = items.compactMap({ $0.badge?.states }).first else { return }
+        // objectWillChange fires before the write lands; the next turn of the
+        // main queue reads the badge after it.
+        badgeObservation = states.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.relayoutForBadges() }
+    }
+
+    /// How thick the rail beside an open resident is: the top rail hangs
+    /// under the notch at the tab's height, a side rail is as wide as its
+    /// widest tab.
+    private static func railBreadth(edge: DockEdge, items: [DockItem]) -> CGFloat {
+        edge == .top ? DockGeometry.stripMaxBreadth : (items.map(\.tabBreadth).max() ?? DockGeometry.tabSize) + DockGeometry.stripPadding
     }
 
     private func schedulePointerLeftClose() {
@@ -487,6 +537,8 @@ final class EdgeDockController {
             pointerLeftTimer = nil
             fadeOut()
             removeDismissMonitors()
+            badgeObservation = nil
+            railBreadth = nil
             state = .hidden
             activeScreen = nil
 
@@ -500,11 +552,13 @@ final class EdgeDockController {
                     self?.transition(to: .expanded(itemID: id))
                 }
             ))
+            stripProximity = 1
             present(
-                frame: DockGeometry.stripFrame(edge, tabCount: items.count, on: screen),
+                frame: DockGeometry.stripFrame(edge, tabBreadths: items.map(\.tabBreadth), on: screen),
                 animateFrame: wasVisible
             )
             state = .strip
+            observeBadges(of: items)
             installDismissMonitors()
 
         case .expanded(let itemID):
@@ -545,6 +599,7 @@ final class EdgeDockController {
                 animateFrame: morph
             )
             state = .expanded(itemID: item.id)
+            observeBadges(of: items)
             installDismissMonitors()
         }
     }
@@ -591,7 +646,7 @@ final class EdgeDockController {
             container.addSubview(view)
         }
 
-        let breadth = DockGeometry.stripMaxBreadth
+        let breadth = Self.railBreadth(edge: edge, items: items)
         var rules: [NSLayoutConstraint] = []
         if edge == .top {
             // The rail hangs under the notch, the content fills the rest.
@@ -607,8 +662,10 @@ final class EdgeDockController {
         } else {
             // The rail hugs the bezel; on a right dock that is the right side.
             let bezelIsTrailing = edge == .right
+            let width = strip.widthAnchor.constraint(equalToConstant: breadth)
+            railBreadth = width
             rules = [
-                strip.widthAnchor.constraint(equalToConstant: breadth),
+                width,
                 bezelIsTrailing
                     ? strip.trailingAnchor.constraint(equalTo: container.trailingAnchor)
                     : strip.leadingAnchor.constraint(equalTo: container.leadingAnchor),

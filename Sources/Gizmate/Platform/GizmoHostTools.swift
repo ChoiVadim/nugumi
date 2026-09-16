@@ -228,10 +228,13 @@ final class GizmoHostTools {
             let draft = try platform.packages.stage(manifest, files: files)
             grant.drafts.insert(draft.id)
             try save(grant, sessionID: sessionID)
-            return .object(["draftID": .string(draft.id), "manifest": try .init(encoding: draft.manifest),
-                            "fingerprint": .string(draft.fingerprint),
-                            "validation": .object(["schema": .bool(true), "components": .bool(true), "executed": .bool(false)]),
-                            "next": .string("Preview with gizmos_run (gizmoID and draftID). Then gizmos_activate with this fingerprint, plus expectedActiveRevision from gizmos_inspect if the gizmo already exists; then workspace_apply to place it.")])
+            var reply: [String: GizmoValueV2] = ["draftID": .string(draft.id), "manifest": try .init(encoding: draft.manifest),
+                                                 "fingerprint": .string(draft.fingerprint),
+                                                 "validation": .object(["schema": .bool(true), "components": .bool(true), "executed": .bool(false)]),
+                                                 "next": .string("Preview with gizmos_run (gizmoID and draftID). Then gizmos_activate with this fingerprint, plus expectedActiveRevision from gizmos_inspect if the gizmo already exists; then workspace_apply to place it.")]
+            let warnings = GizmoComponentCatalog.warnings(manifest)
+            if !warnings.isEmpty { reply["warnings"] = .array(warnings.map(GizmoValueV2.string)) }
+            return .object(reply)
         case "gizmos.activate":
             let expected = params["expectedActiveRevision"]?.stringValue
             let result: GizmoLibrarySnapshot

@@ -93,9 +93,12 @@ private struct DockTab: View {
             .foregroundStyle(tint)
             // Side tabs fill whatever width the strip currently has — the
             // panel resizes with the pointer's closeness, and a fixed width
-            // would leave the glass empty beside it.
+            // would leave the glass empty beside it. A top tab is its own
+            // size, or as wide as its badge (DESIGN.md §21).
+            .padding(.horizontal, item.badge == nil ? 0 : DockGeometry.badgeInset)
             .frame(
-                maxWidth: edge == .top ? DockGeometry.tabSize : .infinity,
+                minWidth: edge == .top ? DockGeometry.tabSize : nil,
+                maxWidth: edge == .top ? nil : .infinity,
                 minHeight: DockGeometry.tabExtent(for: edge),
                 maxHeight: DockGeometry.tabExtent(for: edge)
             )
@@ -162,8 +165,9 @@ private struct DockTab: View {
 }
 
 /// The value under a tab's icon (DESIGN.md §21): the Micro level, 11pt
-/// semibold with monospaced digits, in the tab's own tint, at most five
-/// characters. Observes the state store so a resident's write redraws it
+/// semibold with monospaced digits, in the tab's own tint, up to twelve
+/// characters and an ellipsis past them, the tab and the strip grown to
+/// hold it. Observes the state store so a resident's write redraws it
 /// while the strip is showing; a tab without a badge observes nothing.
 private struct DockTabBadge: View {
     let badge: DockBadge

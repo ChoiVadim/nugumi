@@ -175,6 +175,26 @@ final class DockGeometryTests: XCTestCase {
         XCTAssertEqual(DockGeometry.stripBreadth(proximity: 3), DockGeometry.stripMaxBreadth)
     }
 
+    /// DESIGN.md §21: a tab grows across the strip to hold its badge, and
+    /// the strip with its widest tab; along the top the tabs add up.
+    func testAWideTabThickensASideStripAndLengthensTheTopOne() {
+        XCTAssertEqual(DockGeometry.stripBreadth(proximity: 1, tabBreadth: 68), 68 + DockGeometry.stripPadding)
+        XCTAssertEqual(DockGeometry.stripBreadth(proximity: 0, tabBreadth: 68), DockGeometry.stripMinBreadth, "peeks the same at rest")
+        XCTAssertEqual(DockGeometry.stripLength(tabBreadths: [34, 68], edge: .top), 34 + 68 + DockGeometry.tabSpacing + DockGeometry.inverseCornerRadius * 2)
+        XCTAssertEqual(DockGeometry.stripLength(tabBreadths: [34, 68], edge: .right), DockGeometry.stripLength(tabCount: 2, edge: .right), "a side tab's height never changes")
+        XCTAssertEqual(DockGeometry.stripLength(tabBreadths: [], edge: .top), DockGeometry.stripLength(tabCount: 1, edge: .top))
+        let side = DockGeometry.stripFrame(for: .right, tabBreadths: [34, 68], screenFrame: plainFrame, menuBarHeight: 24, auxLeft: nil, auxRight: nil)
+        XCTAssertEqual(side.width, 68 + DockGeometry.stripPadding)
+        XCTAssertEqual(side.maxX, plainFrame.maxX)
+        let plain = DockGeometry.stripFrame(for: .right, tabCount: 2, screenFrame: plainFrame, menuBarHeight: 24, auxLeft: nil, auxRight: nil)
+        XCTAssertEqual(side.height, plain.height)
+        let top = DockGeometry.stripFrame(for: .top, tabBreadths: [34, 68], screenFrame: notchedFrame, menuBarHeight: 24, auxLeft: nil, auxRight: nil)
+        let plainTop = DockGeometry.stripFrame(for: .top, tabCount: 2, screenFrame: notchedFrame, menuBarHeight: 24, auxLeft: nil, auxRight: nil)
+        XCTAssertEqual(top.height, plainTop.height, "a badge sits under the icon inside the tab's height")
+        XCTAssertEqual(top.width, plainTop.width + 34)
+        XCTAssertEqual(top.midX, plainTop.midX, accuracy: 0.001, "still centred on the notch")
+    }
+
     func testOffscreenFrameSitsFullyPastItsOwnBezel() {
         let frame = NSRect(x: 2180, y: 400, width: 380, height: 520)
         let right = DockGeometry.offscreenFrame(frame, for: .right)

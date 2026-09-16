@@ -61,7 +61,7 @@ enum MCPToolCatalog {
         .init(
             method: "gizmos.stage",
             title: "Stage a draft",
-            description: "Validate an immutable draft package. Does not install. Supply manifest object and files mapping relative paths to text.",
+            description: "Validate an immutable draft package. Does not install. Supply manifest object and files mapping relative paths to text. warnings, when present, lists what staged but will not read as written (a badge whose default is longer than the twelve characters an edge tab shows).",
             inputSchema: Schema.object([
                 "manifest": Schema.any("A GizmoManifestV2 object; the schema comes from capabilities_list."),
                 "files": Schema.record(Schema.string, "Package files by relative path, UTF-8 text."),

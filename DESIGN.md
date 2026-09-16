@@ -1561,16 +1561,23 @@ file had already settled it.
   its own.
 - **Tab badge** (`DockTabBadge`, inside `DockTab`): the one value a tab
   shows while its panel is closed, under the 15pt icon in the Micro level
-  (11pt semibold, monospaced digits) and the tab's own tint, at most five
-  characters, so it fits the 34pt tab on every edge. A resident earns one by
-  binding `badge` in its manifest to a state key, and the strip reads that
-  key live, so a weather resident's tab says 16° and a counter's its count
-  without anyone opening it. Nothing else reaches the tab: a resident still
-  draws no name, and the peek strip and the panel rail draw the badge
-  through the one `DockTab`. Joined the kit when a weather resident on the
-  top edge showed a tab called Weather until opened (tester1 round 15,
-  request 3), the first request where "a tab shows its name, never a
-  value" cost the person the thing they asked for.
+  (11pt semibold, monospaced digits) and the tab's own tint, up to twelve
+  characters and an ellipsis past them. The tab grows across the strip to
+  hold it, a 2pt gutter either side (`DockGeometry.tabBreadth`), and the
+  strip and the panel rail grow with their widest tab: a side strip is as
+  thick as its widest badge, a top tab as wide, and both re-lay out when a
+  badge changes width while the dock shows. It was five characters, the
+  most the 34pt tab held, until a word of the day on the right edge read
+  "ephem" (tester1 round 18, request 4): twelve is a word, a time or a
+  reading, and staging warns when a badge's default is longer. A resident
+  earns one by binding `badge` in its manifest to a state key, and the
+  strip reads that key live, so a weather resident's tab says 16° and a
+  counter's its count without anyone opening it. Nothing else reaches the
+  tab: a resident still draws no name, and the peek strip and the panel
+  rail draw the badge through the one `DockTab`. Joined the kit when a
+  weather resident on the top edge showed a tab called Weather until
+  opened (tester1 round 15, request 3), the first request where "a tab
+  shows its name, never a value" cost the person the thing they asked for.
 - **Meter and sparkline** (`SurfaceMeterBar`, `SurfaceSparkline`, in
   `Dock/Surface/`): the legacy `.surface` renderer's gauges. No catalog
   component reaches them, so an app cannot draw one today; they join the

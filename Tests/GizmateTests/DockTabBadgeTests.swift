@@ -16,9 +16,19 @@ final class DockTabBadgeTests: XCTestCase {
               badge: badge)
     }
 
-    func testAValueIsShortAndAtMostFiveCharacters() {
+    /// Round 18, request 4: a word of the day read "ephem" on the closed
+    /// tab, the five characters a 34pt tab held. Twelve and an ellipsis now,
+    /// and the tab grows to hold them.
+    func testAValueIsShortAndAtMostTwelveCharactersThenAnEllipsis() {
         XCTAssertEqual(GizmoTabBadge.text(from: .string("16°C")), "16°C")
-        XCTAssertEqual(GizmoTabBadge.text(from: .string("  Cloudy  ")), "Cloud", "cut to five, so it fits a 34pt tab")
+        XCTAssertEqual(GizmoTabBadge.text(from: .string("  Cloudy  ")), "Cloudy")
+        XCTAssertEqual(GizmoTabBadge.text(from: .string("ephemeral")), "ephemeral")
+        XCTAssertEqual(GizmoTabBadge.text(from: .string("twelve chars")), "twelve chars", "twelve show whole")
+        XCTAssertEqual(GizmoTabBadge.text(from: .string("serendipitous")), "serendipitou…", "the thirteenth is the ellipsis")
+        XCTAssertEqual(GizmoTabBadge.face(of: .string("serendipitous")), "serendipitous")
+        XCTAssertEqual(GizmoTabBadge.width(of: "16°C"), GizmoTabBadge.width(of: "16°C"))
+        XCTAssertGreaterThan(GizmoTabBadge.width(of: "ephemeral"), DockGeometry.tabSize - 2 * DockGeometry.badgeInset, "wider than the plain tab holds")
+        XCTAssertLessThanOrEqual(GizmoTabBadge.width(of: "16°C"), DockGeometry.tabSize - 2 * DockGeometry.badgeInset, "a reading keeps the plain tab")
         XCTAssertEqual(GizmoTabBadge.text(from: .number(12)), "12")
         XCTAssertEqual(GizmoTabBadge.text(from: .number(12.34)), "12.3")
         XCTAssertEqual(GizmoTabBadge.text(from: .number(12345)), "12345")
@@ -31,7 +41,51 @@ final class DockTabBadgeTests: XCTestCase {
         XCTAssertNil(GizmoTabBadge.text(from: .string("   ")), "nothing to show is no badge")
         XCTAssertNil(GizmoTabBadge.text(from: .object([:])))
         XCTAssertNil(GizmoTabBadge.text(from: nil))
-        XCTAssertEqual(GizmoTabBadge.maximumCharacters, 5)
+        XCTAssertEqual(GizmoTabBadge.maximumCharacters, 12)
+    }
+
+    /// The tab is its own size or its badge's, and the strip and the rail
+    /// are as thick as their widest tab.
+    func testATabAndItsStripGrowToTheBadge() throws {
+        XCTAssertEqual(DockGeometry.tabBreadth(badgeWidth: nil), DockGeometry.tabSize)
+        XCTAssertEqual(DockGeometry.tabBreadth(badgeWidth: 20), DockGeometry.tabSize, "a short badge changes nothing")
+        XCTAssertEqual(DockGeometry.tabBreadth(badgeWidth: 60), 64, "the badge and a gutter either side")
+        let directory = try GizmoDisk.ensure(FileManager.default.temporaryDirectory.appendingPathComponent("tab-breadth-\(UUID().uuidString)"))
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        let manifest = weather()
+        let item = DockItem(id: "weather", title: "Weather", icon: .symbol("cloud"), badge: DockCatalog.badge(for: manifest, platform: platform)) { NSView() }
+        XCTAssertEqual(item.tabBreadth, DockGeometry.tabSize, "no value yet")
+        let instance = GizmoPlatform.installedInstanceID(gizmoID: manifest.id)
+        let state = try platform.states.state(instanceID: instance, definition: manifest.state)
+        _ = try platform.states.update(instanceID: instance, expectedRevision: state.revision,
+                                       value: .object(["temperature": .string("serendipitous"), "summary": .string("")]), definition: manifest.state)
+        XCTAssertEqual(item.tabBreadth, GizmoTabBadge.width(of: "serendipitou…") + 2 * DockGeometry.badgeInset, "read live, after the cut")
+        XCTAssertGreaterThan(item.tabBreadth, DockGeometry.tabSize)
+    }
+
+    /// The default is known at staging, so staging says what the tab would
+    /// read, as a warning: the gizmo works, the word is just long.
+    func testStagingWarnsWhenTheBadgesDefaultIsLongerThanATabShows() async throws {
+        var manifest = weather()
+        manifest.state = .init(defaultValue: .object(["temperature": .string("serendipitous"), "summary": .string("")]))
+        XCTAssertEqual(GizmoComponentCatalog.warnings(manifest), ["badge binds state key temperature, whose default \"serendipitous\" is 13 characters; an edge tab shows up to 12 and an ellipsis past them, so the tab would read \"serendipitou…\". Keep that key to a word or a reading, or accept the cut."])
+        XCTAssertEqual(GizmoComponentCatalog.warnings(weather()), [], "an empty default is no badge yet")
+        manifest.state = .init(defaultValue: .object(["temperature": .string("twelve chars"), "summary": .string("")]))
+        XCTAssertEqual(GizmoComponentCatalog.warnings(manifest), [], "twelve show whole")
+        manifest.state = .init(defaultValue: .object(["temperature": .string("serendipitous"), "summary": .string("")]))
+        let directory = try GizmoDisk.ensure(FileManager.default.temporaryDirectory.appendingPathComponent("badge-warning-\(UUID().uuidString)"))
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        let host = GizmoHostTools(platform: platform, library: GizmoLibraryService(packages: platform.packages, workspace: GizmoWorkspaceStore(root: directory)))
+        let files: GizmoValueV2 = .object(["main.py": .string("print('refreshed')")])
+        let staged = try await host.handle("gizmos.stage", params: .object(["manifest": try .init(encoding: manifest), "files": files]), sessionID: "mcp")
+        XCTAssertEqual(staged["warnings"]?.arrayValue?.count, 1)
+        XCTAssertNotNil(staged["draftID"], "a warning is not a refusal")
+        let plain = try await host.handle("gizmos.stage", params: .object(["manifest": try .init(encoding: weather()), "files": files]), sessionID: "mcp")
+        XCTAssertNil(plain["warnings"], "absent when there is nothing to say")
+        XCTAssertTrue(MCPToolCatalog.tools.first { $0.name == "gizmos_stage" }?.description.contains("warnings, when present") ?? false)
+        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("its warnings, when present, name what staged but will not read as written, such as a badge whose default is longer than the twelve characters a tab shows"))
     }
 
     /// The tab reads the installed instance's state, the one the edge shows
@@ -97,10 +151,11 @@ final class DockTabBadgeTests: XCTestCase {
     }
 
     func testTheKitRuleSaysWhatATabShows() {
-        XCTAssertTrue(GizmoComponentCatalog.kitRule.contains("On an edge a resident is a tab showing its icon, plus one value when the manifest's badge binds a state key ({source: state, path: [temperature]}): a short string or a number, at most five characters, drawn under the icon and kept current as state changes"))
+        XCTAssertTrue(GizmoComponentCatalog.kitRule.contains("On an edge a resident is a tab showing its icon, plus one value when the manifest's badge binds a state key ({source: state, path: [temperature]}): a short string or a number, up to twelve characters, drawn under the icon and kept current as state changes, the tab growing to hold it"))
         XCTAssertFalse(GizmoComponentCatalog.kitRule.contains("never a value"))
-        // Round 16 N10: a 7-character value staged, and nothing said what the tab draws past five.
-        XCTAssertTrue(GizmoComponentCatalog.kitRule.contains("a longer value shows its first five characters, so keep that key short (-40°F, not -40.5°F)"))
+        // Round 16 N10: a 7-character value staged, and nothing said what the tab draws past the limit.
+        XCTAssertTrue(GizmoComponentCatalog.kitRule.contains("a longer value shows its first twelve characters and an ellipsis, so keep that key short (a word or a reading, not a sentence; staging warns when the key's default is longer)"))
+        XCTAssertTrue(GizmoWireSchemaV2.json.contains("up to twelve characters and an ellipsis past them"))
         XCTAssertTrue(MCPInstructions.text.contains(GizmoComponentCatalog.kitRule))
     }
 }

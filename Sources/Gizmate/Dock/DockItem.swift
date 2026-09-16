@@ -30,6 +30,12 @@ struct DockItem {
     /// `badge` has one; the shipped residents show none.
     var badge: DockBadge? = nil
     let makeView: () -> NSView
+
+    /// Across the strip: the tab's own 34pt, or its badge with a gutter
+    /// either side when the badge is wider, read off state now.
+    var tabBreadth: CGFloat {
+        DockGeometry.tabBreadth(badgeWidth: badge?.read().map(GizmoTabBadge.width(of:)))
+    }
 }
 
 /// A tab's value, read from an app's state each time the tab draws, and the
@@ -40,22 +46,40 @@ struct DockBadge {
 }
 
 /// What an edge tab shows of a state value (DESIGN.md §21): a string as
-/// written, a number short, at most five characters, since the tab is
-/// 34pt wide and the value sits under a 15pt icon. tester1 round 15,
-/// request 3: a weather resident on the top edge showed a tab called
-/// Weather until it was opened, and the person wanted the temperature.
+/// written, a number short, up to twelve characters and then an ellipsis,
+/// the tab growing to hold it. tester1 round 15, request 3: a weather
+/// resident on the top edge showed a tab called Weather until it was
+/// opened, and the person wanted the temperature. Round 18, request 4: a
+/// word of the day on the right edge showed its first five characters,
+/// the most a 34pt tab held, so "ephemeral" read "ephem".
 enum GizmoTabBadge {
-    static let maximumCharacters = 5
+    static let maximumCharacters = 12
+    static let ellipsis = "…"
 
     static func text(from value: GizmoValueV2?) -> String? {
+        face(of: value).map { $0.count > maximumCharacters ? String($0.prefix(maximumCharacters)) + ellipsis : $0 }
+    }
+
+    /// The whole value as a tab would word it, before the cut: what the
+    /// staging warning measures.
+    static func face(of value: GizmoValueV2?) -> String? {
         guard let value else { return nil }
         let text: String
         if let string = value.stringValue { text = string.trimmingCharacters(in: .whitespacesAndNewlines) }
         else if let number = value.numberValue, number.isFinite { text = short(number) }
         else if let flag = value.boolValue { text = flag ? "on" : "off" }
         else { return nil }
-        guard !text.isEmpty else { return nil }
-        return String(text.prefix(maximumCharacters))
+        return text.isEmpty ? nil : text
+    }
+
+    /// The badge's face on the tab: the Micro level, 11pt semibold with
+    /// monospaced digits (§3).
+    static let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+
+    /// How wide `text` draws in that face, so the tab and the strip can
+    /// make room for it.
+    static func width(of text: String) -> CGFloat {
+        ceil((text as NSString).size(withAttributes: [.font: font]).width)
     }
 
     /// 12 stays 12, 12.34 is 12.3, 12345 stays, 123456 is 123k, 1.2M above.
