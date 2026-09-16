@@ -145,6 +145,43 @@ final class GizmoInstanceRunSerializationTests: XCTestCase {
         XCTAssertEqual(state.revision, 2)
     }
 
+    /// A write can still lose: an agent's state_update made while the run was
+    /// going is ordered by no lane. Then the run fails, names the revision
+    /// the state is at, and says the state was not written. It never claims a
+    /// kept result: a whole-state run has nothing kept (tester1 round 9, N1,
+    /// the A6 capture whose record held no outputs and no state).
+    func testAWriteThatLosesToAnAgentsUpdateFailsSayingStateNotWritten() async throws {
+        let directory = try root()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        try install(platform)
+        let instance = GizmoPlatform.installedInstanceID(gizmoID: "user.probe")
+        platform.pythonExecutor = { context in
+            // state_update over MCP while the tick runs: revision 0 becomes 1.
+            _ = try await MainActor.run {
+                try platform.states.update(instanceID: instance, expectedRevision: 0,
+                                           value: .object(["ticks": .number(40), "copies": .array([]), "label": .string("agent")]),
+                                           definition: context.package.manifest.state)
+            }
+            return try await Self.advance(context, delay: 0)
+        }
+        var message = ""
+        do {
+            _ = try await platform.run(gizmoID: "user.probe", operationID: "tick",
+                                       scope: .init(capabilities: ["execution.trusted-local"], sessionID: "home"), instanceID: instance)
+            XCTFail("the write lost, so the run fails")
+        } catch { message = error.localizedDescription }
+        XCTAssertTrue(message.contains("state not written"), message)
+        XCTAssertTrue(message.contains("revision 1"), "the current revision, to run again with: \(message)")
+        XCTAssertFalse(message.lowercased().contains("kept"), message)
+        let record = try XCTUnwrap(platform.runs.runs.last)
+        XCTAssertEqual(record.status, .failed)
+        XCTAssertEqual(record.error, message, "the record says the same")
+        let state = try platform.states.state(instanceID: instance)
+        XCTAssertEqual(state.value["ticks"], .number(40), "the agent's write stands")
+        XCTAssertEqual(state.revision, 1)
+    }
+
     /// The guide states the rule, so an agent writing a stateful app need not
     /// merge defensively or fear a tick during a copy.
     func testTheGuideSaysRunsOfOneInstanceGoOneAtATime() {

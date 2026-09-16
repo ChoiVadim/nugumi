@@ -489,8 +489,17 @@ final class GizmoPlatform: ObservableObject {
                 }
                 if let next {
                     guard let state, let instanceID else { throw GizmoPlatformError.execution("This operation returned app state without an app instance.") }
-                    _ = try states.update(instanceID: instanceID, expectedRevision: state.revision, value: next,
-                                           itemID: itemID ?? "$app", requestID: requestID, definition: snapshot.manifest.state)
+                    do {
+                        _ = try states.update(instanceID: instanceID, expectedRevision: state.revision, value: next,
+                                               itemID: itemID ?? "$app", requestID: requestID, definition: snapshot.manifest.state)
+                    } catch GizmoPlatformError.staleState, GizmoPlatformError.staleStateRevision {
+                        // An agent's state_update during the run is ordered by no
+                        // lane. The store's item message promises a kept result;
+                        // a run's state is not kept anywhere, so say what is
+                        // (tester1 round 9, N1: a failed record with no state).
+                        let current = (try? states.state(instanceID: instanceID, definition: snapshot.manifest.state).revision) ?? state.revision
+                        throw GizmoPlatformError.stateNotWritten(read: state.revision, current: current)
+                    }
                 }
                 // An output's delivery is the same native action a delivery
                 // operation runs, on this run's own text: "translate and copy"

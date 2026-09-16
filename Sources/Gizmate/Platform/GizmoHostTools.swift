@@ -55,6 +55,8 @@ final class GizmoHostTools {
             return GizmoPlatformError.execution(error.localizedDescription + " Call gizmos_inspect and retry with its activeRevision as expectedActiveRevision.")
         case GizmoPlatformError.staleStateRevision:
             return GizmoPlatformError.execution(error.localizedDescription + " Call state_read and retry with its revision as expectedRevision.")
+        case GizmoPlatformError.stateNotWritten:
+            return GizmoPlatformError.execution(error.localizedDescription + " Call state_read to see what it holds now.")
         case GizmoPlatformError.stateShape:
             return GizmoPlatformError.execution(error.localizedDescription + " Call state_update again with a value shaped like the app's default state.")
         default:
