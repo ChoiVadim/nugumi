@@ -15,7 +15,9 @@ enum ClipboardAcquisition {
     static let shape = "{text, changeCount}"
 
     static func value(for port: GizmoPortV2, from pasteboard: NSPasteboard = .general) throws -> GizmoAcquiredInput {
-        let text = pasteboard.string(forType: .string)
+        // A copy marked concealed by a password manager is read as no text:
+        // the mark asks every clipboard tool not to keep it (tester1 round 12 N4).
+        let text = ClipboardWatcher.isConcealed(pasteboard) ? nil : pasteboard.string(forType: .string)
         if port.type == .record {
             var record: [String: GizmoValueV2] = ["changeCount": .number(Double(pasteboard.changeCount))]
             if let text { record["text"] = .string(text) }

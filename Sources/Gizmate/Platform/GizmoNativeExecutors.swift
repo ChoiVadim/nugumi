@@ -93,11 +93,19 @@ enum GizmoNativeExecutors {
         return .init(outputs: ["file": file], receipt: ["path": .string(path)])
     }
 
+    /// A sensitive output's copy carries the concealed mark password
+    /// managers use, so clipboard history tools skip it and Gizmate's own
+    /// residents do too (tester1 round 12 N4).
     static func copy(_ context: GizmoExecutionContext, to pasteboard: NSPasteboard = .general) throws -> GizmoExecutionResult {
         let text = try deliveryText(context)
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
-        return delivered(text, context: context, receipt: ["bytes": .number(Double(text.utf8.count))])
+        var receipt: [String: GizmoValueV2] = ["bytes": .number(Double(text.utf8.count))]
+        if context.sensitive {
+            pasteboard.setData(Data(), forType: ClipboardWatcher.concealedTypes[0])
+            receipt["concealed"] = .bool(true)
+        }
+        return delivered(text, context: context, receipt: receipt)
     }
 
     static func captureExtract(_ context: GizmoExecutionContext) async throws -> GizmoExecutionResult {

@@ -45,6 +45,9 @@ struct GizmoExecutionContext: Sendable {
     let workspace: URL
     let scope: GizmoRunScope
     let state: GizmoStateSnapshot?
+    /// The value being delivered is a sensitive output: a clipboard delivery
+    /// marks its copy concealed, so clipboard managers skip it.
+    var sensitive = false
 }
 
 struct GizmoExecutionResult: Sendable {
@@ -589,7 +592,7 @@ final class GizmoPlatform: ObservableObject {
                     let action = GizmoOperationV2(id: operation.id, inputs: [.init(name: input, type: port.type)],
                                                   execution: .init(runtime: .native, capability: capability))
                     let delivered = try await deliver(.init(package: snapshot, operation: action, runID: runID, inputs: [input: value],
-                                                            workspace: workspace, scope: runScope, state: nil))
+                                                            workspace: workspace, scope: runScope, state: nil, sensitive: port.sensitive))
                     receipts.append(Self.receipt(capability, output: port.name, result: delivered, scope: runScope))
                 }
                 if !receipts.isEmpty { deliveries[runID] = receipts }

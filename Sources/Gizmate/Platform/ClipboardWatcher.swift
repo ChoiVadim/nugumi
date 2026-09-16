@@ -28,6 +28,21 @@ struct ClipboardChange: Equatable, Sendable {
 final class ClipboardWatcher {
     static let shared = ClipboardWatcher()
 
+    /// The types a password manager puts beside a copy to say "do not keep
+    /// this" (the nspasteboard.org convention: concealed for a secret,
+    /// transient for a copy that will be gone soon). A copy so marked is no
+    /// change to a resident, and the clipboard acquisition reads it as
+    /// empty; Gizmate's own clipboard delivery of a sensitive output marks
+    /// its copy the same way (tester1 round 12 N4).
+    nonisolated static let concealedTypes: [NSPasteboard.PasteboardType] = [
+        .init("org.nspasteboard.ConcealedType"), .init("org.nspasteboard.TransientType"),
+    ]
+
+    nonisolated static func isConcealed(_ pasteboard: NSPasteboard) -> Bool {
+        let types = pasteboard.types ?? []
+        return concealedTypes.contains { types.contains($0) }
+    }
+
     var onChange: ((ClipboardChange) -> Void)?
 
     private let pasteboard: NSPasteboard
@@ -92,6 +107,9 @@ final class ClipboardWatcher {
         for missed in max(previous + 1, count - Self.missedChangeLimit)..<max(previous + 1, count) {
             onChange?(ClipboardChange(changeCount: missed, text: nil))
         }
+        // A copy the person's password manager marked is not reported at
+        // all: a resident that records copies must not record this one.
+        guard !Self.isConcealed(pasteboard) else { return }
         onChange?(ClipboardChange(changeCount: count, text: pasteboard.string(forType: .string)))
     }
 }
