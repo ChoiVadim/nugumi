@@ -120,9 +120,10 @@
         "speak",
         "notes",
         "notification",
-        "calendar"
+        "calendar",
+        "reveal"
       ],
-      "description": "Where an output also goes once its operation succeeds, in the same run: clipboard copies its text, replace types it over the selection the run started from (a run from the Ring or a shortcut has one; a run over MCP skips it), speak reads it aloud, notes saves it as a note titled with the gizmo's name, notification shows it as a macOS notification titled with the gizmo's name, calendar adds the event a record output describes (calendar.createEvent's shape)."
+      "description": "Where an output also goes once its operation succeeds, in the same run: clipboard copies its text, replace types it over the selection the run started from (a run from the Ring or a shortcut has one; a run over MCP skips it), speak reads it aloud, notes saves it as a note titled with the gizmo's name, notification shows it as a macOS notification titled with the gizmo's name, calendar adds the event a record output describes (calendar.createEvent's shape), reveal shows the file or folder a file output or a text output's path names in Finder."
     },
     "GizmoManifestV2": {
       "type": "object",
@@ -282,7 +283,7 @@
         },
         "delivery": {
           "$ref": "#/$defs/GizmoDeliveryV2",
-          "description": "Outputs only: a single text or markdown output of any runtime, or a single record output for calendar. The value is delivered after the run's outputs are published."
+          "description": "Outputs only: a single text or markdown output of any runtime, a single record output for calendar, or a single file, image, audio, video or text (a path) output for reveal. The value is delivered after the run's outputs are published."
         }
       },
       "required": [

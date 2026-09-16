@@ -83,17 +83,17 @@ final class GizmoOriginalPathTests: XCTestCase {
 
     func testRevealIsInTheCatalogAndFinderSelectionIsAnAcquisition() async throws {
         let catalog = try await host.handle("capabilities.list", params: .object([:]), sessionID: "mcp")
-        XCTAssertEqual(catalog["native"]?["delivery.reveal"]?["inputs"], .array([.object(["name": .string("file"), "types": .array(["file", "image", "audio", "video"].map(GizmoValueV2.string))])]))
+        XCTAssertEqual(catalog["native"]?["delivery.reveal"]?["inputs"], .array([.object(["name": .string("file"), "types": .array(["file", "image", "audio", "video", "text"].map(GizmoValueV2.string))])]))
         XCTAssertTrue(catalog["acquisitions"]?.arrayValue?.contains(.string("finderSelection")) == true)
         XCTAssertNotNil(catalog["permissions"]?["input.finderSelection"])
         XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("path is that copy, and originalPath is where the person's file is"))
 
-        // A text input is not a file to show.
+        // A number is not a file to show; a text is, as a path (round 15, request 5).
         let wrong = GizmoManifestV2(id: "stranger.wrong", revision: "1", name: "Wrong", origin: .user,
-            operations: [.init(id: "run", inputs: [.init(name: "file", type: .text)],
+            operations: [.init(id: "run", inputs: [.init(name: "file", type: .number)],
                                execution: .init(runtime: .native, capability: "delivery.reveal"), capabilities: ["delivery.reveal"])])
         XCTAssertThrowsError(try GizmoComponentCatalog.validate(wrong)) { error in
-            XCTAssertEqual(error.localizedDescription, "operation \"run\": input \"file\" of delivery.reveal is file or image or audio or video, not text")
+            XCTAssertEqual(error.localizedDescription, "operation \"run\": input \"file\" of delivery.reveal is file or image or audio or video or text, not number")
         }
     }
 }

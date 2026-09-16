@@ -67,7 +67,7 @@ enum GizmoScriptScan {
         .init(markers: ["the clipboard"],
               says: "the clipboard is the acquisition clipboard on an input and delivery clipboard on an output", entries: ["clipboard", "delivery.clipboard"]),
         .init(markers: ["reveal"],
-              says: "showing a file in Finder is delivery reveal on a file output", entries: ["delivery.reveal"]),
+              says: "showing a file or folder in Finder is delivery reveal on a file output, or on a text output holding its path", entries: ["delivery.reveal"]),
         .init(markers: ["get selection", "selection as alias"],
               says: "the files selected in Finder are the acquisition finderSelection on a file input", entries: ["finderSelection"]),
         .init(markers: ["display dialog", "display alert", "choose from list"],

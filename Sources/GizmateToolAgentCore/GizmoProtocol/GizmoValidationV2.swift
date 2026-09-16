@@ -155,10 +155,22 @@ extension GizmoOperationV2 {
                 throw GizmoProtocolErrorV2("\(path).outputs.\(port.name).sensitive", "output \"\(port.name)\" is sensitive and has no delivery, so its value would reach nobody: it is kept nowhere, so give it delivery clipboard, notes, speak or replace")
             }
             if let delivery = port.delivery {
-                // calendar adds the event a record describes; every other delivery carries text.
-                let record = delivery == .calendar
-                if port.multiple || (record ? port.type != .record : ![.text, .markdown].contains(port.type)) {
-                    let takes = record ? "one record {title, start, end or durationMinutes, notes, location, calendar}" : "one text or markdown value"
+                // calendar adds the event a record describes, reveal shows a
+                // file or a path in Finder; every other delivery carries text.
+                let accepted: [GizmoDataTypeV2]
+                let takes: String
+                switch delivery {
+                case .calendar:
+                    accepted = [.record]
+                    takes = "one record {title, start, end or durationMinutes, notes, location, calendar}"
+                case .reveal:
+                    accepted = [.file, .image, .audio, .video, .text]
+                    takes = "one file, image, audio or video value, or one text holding the path of a file or folder"
+                default:
+                    accepted = [.text, .markdown]
+                    takes = "one text or markdown value"
+                }
+                if port.multiple || !accepted.contains(port.type) {
                     throw GizmoProtocolErrorV2("\(path).outputs.\(port.name).delivery", "delivery \(delivery.rawValue) takes \(takes); output \"\(port.name)\" is \(port.multiple ? "multiple " : "")\(port.type.rawValue)")
                 }
             }

@@ -80,14 +80,28 @@ enum GizmoNativeExecutors {
     }
 
     /// Shows the person's file, not Gizmate's copy of it: `originalPath` when
-    /// the file came in as an input, `path` for a file a gizmo made.
+    /// the file came in as an input, `path` for a file a gizmo made. A text
+    /// value is a path a script wrote somewhere the person asked for (a
+    /// dated folder on the Desktop), which a file output cannot hold, since
+    /// a file output must be under the workspace (tester1 round 15,
+    /// request 5).
     static func reveal(_ context: GizmoExecutionContext,
                        select: ([URL]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0) }) throws -> GizmoExecutionResult {
-        guard let file = context.inputs["file"], let path = file["originalPath"]?.stringValue ?? file["path"]?.stringValue else {
-            throw GizmoPlatformError.missingInput("file")
-        }
-        guard FileManager.default.fileExists(atPath: path) else {
-            throw GizmoPlatformError.execution("\(path) no longer exists, so there is nothing to show in Finder.")
+        guard let file = context.inputs["file"] else { throw GizmoPlatformError.missingInput("file") }
+        let path: String
+        if let text = file.stringValue {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { throw GizmoPlatformError.execution("The path to show in Finder is empty.") }
+            path = (trimmed as NSString).expandingTildeInPath
+            guard FileManager.default.fileExists(atPath: path) else {
+                throw GizmoPlatformError.execution("\(trimmed) is not a file or folder on this Mac, so there is nothing to show in Finder.")
+            }
+        } else {
+            guard let named = file["originalPath"]?.stringValue ?? file["path"]?.stringValue else { throw GizmoPlatformError.missingInput("file") }
+            path = named
+            guard FileManager.default.fileExists(atPath: path) else {
+                throw GizmoPlatformError.execution("\(path) no longer exists, so there is nothing to show in Finder.")
+            }
         }
         select([URL(fileURLWithPath: path)])
         return .init(outputs: ["file": file], receipt: ["path": .string(path)])

@@ -580,7 +580,13 @@ final class GizmoPlatform: ObservableObject {
                 // operation runs, on this run's own text: "translate and copy"
                 // is one run (tester1 round 3 F1).
                 for port in operation.outputs {
-                    guard let delivery = port.delivery, let value = produced[port.name] else { continue }
+                    guard let delivery = port.delivery, var value = produced[port.name] else { continue }
+                    // A file output is shown where Gizmate keeps it: the
+                    // workspace it was written to is gone once the run ends,
+                    // and a text path is the person's own place, shown as is.
+                    if delivery == .reveal, port.type != .text, let reference = run.outputs[port.name], let kept = try? artifacts.value(reference) {
+                        value = kept
+                    }
                     let capability = Self.capability(of: delivery)
                     guard !Self.skipsDelivery(capability, scope: runScope) else {
                         receipts.append(Self.receipt(capability, output: port.name, result: nil, scope: runScope))
