@@ -77,6 +77,20 @@ in another account. They are aliases, so they exist only in the pane's zsh,
 not in this session's Bash tool; from here, spell it out:
 `CLAUDE_CONFIG_DIR="$HOME/.claude-2025" claude ...`.
 
+## Context hygiene
+
+A Claude pane's status line shows its context: `ctx: [█████████░]`. A full
+one stops working silently (dev1 sat idle at 90% with a task queued). Rules:
+
+- Tasks live in files, so a session holds nothing worth keeping between
+  tasks. Before handing a pane a new task that does not continue the
+  previous one, send `/clear`, then the one-line pointer.
+- Read the bar when you read the pane. Above about 70% with more work
+  queued: let the current task land, then `/clear` before the next.
+- After `/clear` the agent has no memory of earlier messages: repeat the
+  role line ("You are dev1. Read CLAUDE.md 'Panes and roles'") and say
+  whether anything is in progress in the worktree.
+
 ## Attach Gizmate to the agent
 
 Gizmate is an MCP server on `~/Library/Application Support/Gizmate/mcp.sock`;

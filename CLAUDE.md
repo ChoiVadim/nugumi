@@ -469,6 +469,11 @@ is that there is always someone to hand the next thing to.
   a report, not a fix; the fix is a dev's task. A test that needs real clicks
   or eyes (an edge tab, a ring press, a screenshot of what appeared) goes to
   a Codex session: it has computer use and Claude Code does not.
+- **A pane's context is a resource main manages.** Tasks reach a pane as a
+  file plus a one-line pointer, so nothing worth keeping lives in the
+  session. Main sends `/clear` before a task that does not continue the
+  previous one, and whenever the status line's `ctx` bar is past about
+  70%. A full session stops silently; dev1 did, with a task queued.
 - **The app is shared.** A dev that restarts Gizmate says so in its reply;
   the testers' MCP sessions lose the socket and reconnect with `/mcp`. Main
   does not count that as a finding.
