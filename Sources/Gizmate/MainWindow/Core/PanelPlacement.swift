@@ -32,11 +32,20 @@ enum PanelPlacement {
             && !DockCatalog.residentBuiltIns.contains(action)
     }
 
-    /// The gizmo half of the same rule: an output `ToolEditorPanel` says
-    /// something about that is not one `DockCatalog` will give a waiting tab.
+    /// Every gizmo output that has a placement control somewhere: `.panel`
+    /// gets a real `DockPlacementPicker` in its placement panel, `.surface`
+    /// gets a pointer to the Edges figure, where a resident's edge is chosen
+    /// beside the neighbours it shares that edge with. Checked against
+    /// `DockCatalog.dockableGizmoOutputs` by `DockPlacementParityTests`: a
+    /// gizmo the catalog will list has to be one this set says something about,
+    /// or nobody placing it can ever discover it is dockable.
+    static let outputsWithPlacementControl: Set<ToolOutput> = [.panel, .surface]
+
+    /// The gizmo half of the same rule: an output this file says something
+    /// about that is not one `DockCatalog` will give a waiting tab.
     /// `.panel` is the only member today; `.surface` is the one subtracted.
     static func offersPicker(for output: ToolOutput) -> Bool {
-        ToolEditorPanel.outputsWithPlacementControl
+        outputsWithPlacementControl
             .subtracting(DockCatalog.dockableGizmoOutputs)
             .contains(output)
     }

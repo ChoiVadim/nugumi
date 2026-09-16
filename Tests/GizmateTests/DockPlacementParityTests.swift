@@ -1,292 +1,6 @@
 import GizmateToolAgentCore
 import XCTest
-
 @testable import Gizmate
-
-/// `ToolAgentLiveBuilder` converts a saved gizmo into the builder protocol's
-/// shape by raw string, falling back to `.notify` / `.none` when the string is
-/// unknown (`ToolAgentLiveBuilder.swift:135-136`, and the reverse at 478-479).
-/// The fallback is right for a gizmo written by a newer version, and silently
-/// destructive for a case someone added on only one side: the user opens their
-/// Read-aloud gizmo in the chat builder and it comes back as Notify.
-///
-/// Nothing else fails when the two enums drift — not the build, not a run — so
-/// this is the check.
-final class ToolProtocolEnumParityTests: XCTestCase {
-    func testEveryOutputSurvivesTheRoundTripToTheBuilderProtocol() {
-        for output in ToolOutput.allCases {
-            let encoded = ToolAgentCandidateOutputV1(rawValue: output.rawValue)
-            XCTAssertNotNil(
-                encoded,
-                "ToolOutput.\(output.rawValue) has no ToolAgentCandidateOutputV1 case; "
-                    + "editing such a gizmo in the builder would silently turn it into Notify."
-            )
-            XCTAssertEqual(encoded.flatMap { ToolOutput(rawValue: $0.rawValue) }, output)
-        }
-    }
-
-    func testEveryInputSurvivesTheRoundTripToTheBuilderProtocol() {
-        for input in ToolInput.allCases {
-            let encoded = ToolAgentCandidateInputV1(rawValue: input.rawValue)
-            XCTAssertNotNil(
-                encoded,
-                "ToolInput.\(input.rawValue) has no ToolAgentCandidateInputV1 case; "
-                    + "editing such a gizmo in the builder would silently turn it into Nothing."
-            )
-            XCTAssertEqual(encoded.flatMap { ToolInput(rawValue: $0.rawValue) }, input)
-        }
-    }
-
-    /// The exact defect class this file exists for, on the two booleans instead
-    /// of the enums: `usesNotes`/`usesVoice` shipped on `GizmateTool` without a
-    /// wire field, so every chat edit silently reset them to off. The contract
-    /// now: the installed snapshot carries them in, a candidate that omits them
-    /// keeps what the tool had, and only an explicit false turns them off.
-    func testNotesAndVoiceFlagsSurviveAChatEditThatNeverMentionedThem() throws {
-        var existing = GizmateTool(name: "Digest", kind: .prompt, prompt: "Summarize.")
-        existing.usesNotes = true
-        existing.usesVoice = true
-
-        let snapshot = try ToolAgentLiveBuilder.installedTool(from: existing, script: "")
-        XCTAssertEqual(snapshot.usesNotes, true, "an edit session must see the current value")
-        XCTAssertEqual(snapshot.usesVoice, true)
-
-        func candidate(usesNotes: Bool?, usesVoice: Bool?) throws -> ToolAgentCandidateV1 {
-            try ToolAgentCandidateV1(
-                kind: .prompt,
-                name: "Digest",
-                brief: "Summarizes the notes.",
-                symbolName: "sparkles",
-                input: .none,
-                output: .panel,
-                trigger: .always,
-                prompt: "Summarize.",
-                usesNotes: usesNotes,
-                usesVoice: usesVoice
-            )
-        }
-        let silent = ToolAgentLiveBuilder.generatedTool(
-            from: try candidate(usesNotes: nil, usesVoice: nil),
-            preserving: existing
-        )
-        XCTAssertEqual(silent.tool.usesNotes, true, "nil is \"didn't say\", not \"turn it off\"")
-        XCTAssertEqual(silent.tool.usesVoice, true)
-
-        let cleared = ToolAgentLiveBuilder.generatedTool(
-            from: try candidate(usesNotes: false, usesVoice: false),
-            preserving: existing
-        )
-        XCTAssertEqual(cleared.tool.usesNotes, false, "an explicit false must still win")
-        XCTAssertEqual(cleared.tool.usesVoice, false)
-
-        let fresh = ToolAgentLiveBuilder.generatedTool(
-            from: try candidate(usesNotes: true, usesVoice: nil)
-        )
-        XCTAssertEqual(fresh.tool.usesNotes, true, "a new build takes the candidate's word")
-        XCTAssertEqual(fresh.tool.usesVoice, false, "and nil on a new build means off")
-    }
-
-    /// The same contract for a script, which got notes later than prompts and
-    /// agents did — and for a while carried the flag on `GizmateTool` while
-    /// `installedTool(from:)` nilled it out for `.python`, so a chat edit reset
-    /// it exactly the way the test above guards against.
-    func testAScriptsNotesFlagSurvivesAChatEditToo() throws {
-        var existing = GizmateTool(name: "Export", kind: .python, input: .none, output: .notify)
-        existing.usesNotes = true
-
-        let snapshot = try ToolAgentLiveBuilder.installedTool(from: existing, script: "print('ok')")
-        XCTAssertEqual(snapshot.usesNotes, true, "an edit session must see the current value")
-        XCTAssertNil(snapshot.usesVoice, "a script has no voice to carry")
-
-        func candidate(usesNotes: Bool?) throws -> ToolAgentCandidateV1 {
-            try ToolAgentCandidateV1(
-                kind: .python,
-                name: "Export",
-                brief: "Writes the notes to a file.",
-                symbolName: "doc.text",
-                input: .none,
-                output: .notify,
-                trigger: .always,
-                usesNotes: usesNotes,
-                source: "print('ok')",
-                timeoutSeconds: 30
-            )
-        }
-        let silent = ToolAgentLiveBuilder.generatedTool(
-            from: try candidate(usesNotes: nil),
-            preserving: existing
-        )
-        XCTAssertEqual(silent.tool.usesNotes, true, "nil is \"didn't say\", not \"turn it off\"")
-
-        let cleared = ToolAgentLiveBuilder.generatedTool(
-            from: try candidate(usesNotes: false),
-            preserving: existing
-        )
-        XCTAssertEqual(cleared.tool.usesNotes, false, "an explicit false must still win")
-
-        let fresh = ToolAgentLiveBuilder.generatedTool(from: try candidate(usesNotes: true))
-        XCTAssertEqual(fresh.tool.usesNotes, true, "a new build takes the candidate's word")
-    }
-
-    /// The same round trip for a surface's cadence: the installed snapshot
-    /// carries it into an edit session, and an edit that never mentioned it
-    /// keeps it rather than silently turning a live monitor into a
-    /// once-per-reveal one.
-    func testASurfacesCadenceSurvivesAChatEditThatNeverMentionedIt() throws {
-        let layout = ToolAgentLayoutV1.list(
-            row: .text(.key("name")), empty: "No readings yet"
-        )
-        var existing = GizmateTool(
-            name: "Readings", kind: .python, input: .none, output: .surface,
-            layout: layout
-        )
-        existing.refreshSeconds = 5
-
-        let snapshot = try ToolAgentLiveBuilder.installedTool(
-            from: existing, script: "print('{\"rows\":[]}')"
-        )
-        XCTAssertEqual(snapshot.refreshSeconds, 5, "an edit session must see the current value")
-
-        func candidate(refreshSeconds: Int?) throws -> ToolAgentCandidateV1 {
-            try ToolAgentCandidateV1(
-                kind: .python,
-                name: "Readings",
-                brief: "Shows machine readings.",
-                symbolName: "brain",
-                input: .none,
-                output: .surface,
-                trigger: .always,
-                source: "print('{\"rows\":[]}')",
-                timeoutSeconds: 30,
-                layout: layout,
-                refreshSeconds: refreshSeconds
-            )
-        }
-        let silent = ToolAgentLiveBuilder.generatedTool(
-            from: try candidate(refreshSeconds: nil),
-            preserving: existing
-        )
-        XCTAssertEqual(silent.tool.refreshSeconds, 5, "nil is \"didn't say\", not \"stop refreshing\"")
-
-        let retuned = ToolAgentLiveBuilder.generatedTool(
-            from: try candidate(refreshSeconds: 30),
-            preserving: existing
-        )
-        XCTAssertEqual(retuned.tool.refreshSeconds, 30, "an explicit value must still win")
-
-        let fresh = ToolAgentLiveBuilder.generatedTool(from: try candidate(refreshSeconds: 8))
-        XCTAssertEqual(fresh.tool.refreshSeconds, 8, "a new build takes the candidate's word")
-    }
-
-    /// The editor is what the user picks from, and the protocol is what the chat
-    /// builder validates against. When the editor offers more than the protocol
-    /// accepts, saving works and opening that gizmo in the builder throws
-    /// `invalidCandidate` — a gizmo the user can create but not edit.
-    func testTheEditorOffersActionGizmosExactlyWhatTheProtocolAccepts() {
-        let offered = Set(
-            ToolEditorPanel.outputs(for: .native).compactMap {
-                ToolAgentCandidateOutputV1(rawValue: $0.rawValue)
-            }
-        )
-        XCTAssertEqual(offered, ToolAgentCandidateOutputV1.nativeDeliverable)
-        XCTAssertFalse(offered.contains(.panel), "an Action has no model to write a panel's answer")
-        XCTAssertFalse(offered.contains(.annotate), "an Action has no model to decide what to draw")
-    }
-
-    /// An Agent finishes with text, so files are the one thing it cannot hand
-    /// over — `runAgentTool` always delivers `producedFiles: []`, and the pill
-    /// would report "nothing produced" every run.
-    func testAgentGizmosAreOfferedEveryResultButFiles() {
-        let offered = Set(
-            ToolEditorPanel.outputs(for: .agent).compactMap {
-                ToolAgentCandidateOutputV1(rawValue: $0.rawValue)
-            }
-        )
-        XCTAssertEqual(offered, ToolAgentCandidateOutputV1.agentDeliverable)
-        XCTAssertFalse(offered.contains(.files))
-        XCTAssertTrue(offered.contains(.annotate))
-    }
-
-    /// Script used to be the unrestricted kind. It no longer is: `.surface`
-    /// needs a layout tree, and this editor has no control that writes one —
-    /// that's composed by the build-time agent alone (Task 10), so a hand-
-    /// built gizmo can never carry one. `.python` and `.prompt` end up
-    /// excluding `.surface` for two unrelated reasons that happen to agree —
-    /// `.python` because the editor can't author the layout it would need,
-    /// `.prompt` because a model can't run on every pointer hover over a
-    /// screen edge even if it had one — so no kind reaches this editor able
-    /// to offer `.surface`, not even the one kind whose script could
-    /// actually serve one at runtime.
-    func testNoKindCanBeGivenSurfaceByHandInTheEditor() {
-        XCTAssertFalse(ToolEditorPanel.outputs(for: .python).contains(.surface))
-        XCTAssertFalse(ToolEditorPanel.outputs(for: .prompt).contains(.surface))
-        XCTAssertFalse(ToolEditorPanel.outputs(for: .agent).contains(.surface))
-        XCTAssertFalse(ToolEditorPanel.outputs(for: .native).contains(.surface))
-        XCTAssertEqual(
-            ToolEditorPanel.outputs(for: .python),
-            ToolOutput.allCases.filter { $0 != .surface }
-        )
-        XCTAssertEqual(
-            ToolEditorPanel.outputs(for: .prompt),
-            ToolOutput.allCases.filter { $0 != .surface }
-        )
-    }
-
-    /// The eval suite is the only thing that drives a real build end to end, so
-    /// an input or result no case asks for ships having never been generated
-    /// once. That is exactly how `drawnScreen` reached a user before it reached
-    /// a test. Cheap to keep honest: adding a case to `ToolEvalSuite` is one
-    /// literal, and this fails the moment the enum grows without one.
-    func testTheEvalSuiteAsksForEveryInputAndEveryResult() {
-        let missingInputs = Set(ToolInput.allCases)
-            .subtracting(ToolEvalSuite.all.compactMap(\.input))
-        let missingOutputs = Set(ToolOutput.allCases)
-            .subtracting(ToolEvalSuite.all.compactMap(\.output))
-        XCTAssertEqual(
-            missingInputs.map(\.rawValue).sorted(), [],
-            "no eval case asks for a gizmo with these inputs"
-        )
-        XCTAssertEqual(
-            missingOutputs.map(\.rawValue).sorted(), [],
-            "no eval case asks for a gizmo with these results"
-        )
-    }
-
-    /// Every input the editor offers a prompt gizmo has to survive the builder's
-    /// own validation.
-    ///
-    /// This has now failed twice for the same reason: a case was added to the
-    /// enum, to the sidecar schema and to the capability description, while the
-    /// allowlist inside `ToolAgentCandidateV1.validate` stayed where it was.
-    /// Both times the model wrote exactly the candidate it had been told to
-    /// write and the user saw "The model returned an invalid agent action",
-    /// which names neither the field nor the value that was refused.
-    func testEveryPromptPairingTheEditorOffersPassesCandidateValidation() throws {
-        for input in ToolInput.allCases {
-            for output in ToolEditorPanel.outputs(for: .prompt) {
-                guard let wireInput = ToolAgentCandidateInputV1(rawValue: input.rawValue),
-                      let wireOutput = ToolAgentCandidateOutputV1(rawValue: output.rawValue)
-                else {
-                    return XCTFail("\(input.rawValue)/\(output.rawValue) has no protocol case")
-                }
-                XCTAssertNoThrow(
-                    try ToolAgentCandidateV1(
-                        kind: .prompt,
-                        name: "Explain",
-                        brief: "Explains the thing.",
-                        symbolName: "sparkles",
-                        input: wireInput,
-                        output: wireOutput,
-                        trigger: .always,
-                        prompt: "Explain what this is."
-                    ),
-                    "a prompt gizmo the editor offers as \(input.rawValue) → "
-                        + "\(output.rawValue) is rejected by the builder"
-                )
-            }
-        }
-    }
-}
 
 /// The builder refuses a native candidate whose app it cannot find, so what it
 /// can find has to be exactly what a run can open. When the two disagreed, the
@@ -305,12 +19,10 @@ final class InstalledApplicationResolutionTests: XCTestCase {
         )
         XCTAssertEqual(NativeToolRunner.applicationURL(for: "FindMy")?.path, onDisk)
         XCTAssertEqual(NativeToolRunner.applicationURL(for: "Find My")?.path, onDisk)
-        XCTAssertTrue(ToolAgentHostCandidateValidator.installedApplicationExists("Find My"))
     }
 
     func testAnAppThatIsNotInstalledStillResolvesToNothing() {
         XCTAssertNil(NativeToolRunner.applicationURL(for: "Definitely Not An App \(UUID())"))
-        XCTAssertFalse(ToolAgentHostCandidateValidator.installedApplicationExists(""))
     }
 }
 
@@ -332,7 +44,7 @@ final class DockPlacementParityTests: XCTestCase {
     /// future output joins one side without the other.
     func testEveryDockableGizmoOutputHasAPlacementControlInTheEditor() {
         let undockable = DockCatalog.dockableGizmoOutputs
-            .subtracting(ToolEditorPanel.outputsWithPlacementControl)
+            .subtracting(PanelPlacement.outputsWithPlacementControl)
         XCTAssertTrue(
             undockable.isEmpty,
             "DockCatalog.gizmos would list a gizmo whose output — "
@@ -420,7 +132,7 @@ final class DockPlacementParityTests: XCTestCase {
     /// picker in its editor *and* a tile on the figure.
     ///
     /// Built against the live sets — `DockCatalog.dockableBuiltIns`/
-    /// `residentBuiltIns` for the built-in half, `ToolEditorPanel.outputsWithPlacementControl`
+    /// `residentBuiltIns` for the built-in half, `PanelPlacement.outputsWithPlacementControl`
     /// minus `DockCatalog.dockableGizmoOutputs` for the gizmo half — rather
     /// than a literal `[.explain, .reply, .summarize]` or `.panel`, so a
     /// future change to any of those four sets is what this test actually
@@ -449,7 +161,7 @@ final class DockPlacementParityTests: XCTestCase {
         let nonResidentBuiltIns = DockCatalog.dockableBuiltIns
             .filter { !DockCatalog.residentBuiltIns.contains($0) }
             .map { ToolRef.builtIn($0).storageID }
-        let gizmoOnlyOutputs = ToolEditorPanel.outputsWithPlacementControl
+        let gizmoOnlyOutputs = PanelPlacement.outputsWithPlacementControl
             .subtracting(DockCatalog.dockableGizmoOutputs)
         let panelOnlyGizmos = host.tools.usableTools()
             .filter { gizmoOnlyOutputs.contains($0.output) }
@@ -458,7 +170,7 @@ final class DockPlacementParityTests: XCTestCase {
 
         XCTAssertEqual(
             PanelPlacement.placeableIDs(host: host), editorsPointAt,
-            "PanelPlacement disagrees with the sets BuiltInEditor and ToolEditorPanel are "
+            "PanelPlacement disagrees with the sets BuiltInEditor and PanelPlacement are "
                 + "gated on — either an id promised a picker gets none, or one gets a picker "
                 + "nothing points at"
         )
@@ -776,7 +488,6 @@ private final class StubBuiltInResidentsHost: SettingsHost {
     var dock: DockStore { fatalError("unused by DockPlacementParityTests") }
     var folderHub: FolderHubStore { fatalError("unused by DockPlacementParityTests") }
     var askConversation: AskConversationStore { fatalError("unused by DockPlacementParityTests") }
-    var gizmoBuilder: GizmoBuilder { fatalError("unused by DockPlacementParityTests") }
     var surfaceRows: SurfaceRowsCache { fatalError("unused by DockPlacementParityTests") }
     func refreshSurface(_ tool: GizmateTool) async -> SurfaceRefreshOutcome {
         fatalError("unused by DockPlacementParityTests")
@@ -787,45 +498,6 @@ private final class StubBuiltInResidentsHost: SettingsHost {
     func runTool(_ tool: GizmateTool, selection: String) { fatalError("unused by DockPlacementParityTests") }
     func performBuiltIn(_ id: RingActionID) { fatalError("unused by DockPlacementParityTests") }
     func presentMainWindow(section: MainWindowSection?) { fatalError("unused by DockPlacementParityTests") }
-    var uvIsReady: Bool { fatalError("unused by DockPlacementParityTests") }
-    func testScriptTool(
-        _ tool: GizmateTool,
-        script: String,
-        onOutput: @escaping @Sendable (String) -> Void
-    ) async -> ToolTestState {
-        fatalError("unused by DockPlacementParityTests")
-    }
-    func generateScriptTool(
-        description: String,
-        onPartial: @escaping @Sendable (String) -> Void,
-        clarification: @escaping ToolBuildClarificationHandlerV1,
-        clarificationCancellation: @escaping @Sendable () async -> Void,
-        secretRequest: @escaping ToolAgentLiveBuilder.SecretRequest
-    ) async -> Result<GeneratedTool, Error> {
-        fatalError("unused by DockPlacementParityTests")
-    }
-    func reviseScriptTool(
-        tool: GizmateTool,
-        script: String,
-        instruction: String,
-        onPartial: @escaping @Sendable (String) -> Void,
-        clarification: @escaping ToolBuildClarificationHandlerV1,
-        clarificationCancellation: @escaping @Sendable () async -> Void,
-        secretRequest: @escaping ToolAgentLiveBuilder.SecretRequest
-    ) async -> Result<GeneratedTool, Error> {
-        fatalError("unused by DockPlacementParityTests")
-    }
-    func repairScriptTool(
-        tool: GizmateTool,
-        script: String,
-        failure: String,
-        onPartial: @escaping @Sendable (String) -> Void,
-        clarification: @escaping ToolBuildClarificationHandlerV1,
-        clarificationCancellation: @escaping @Sendable () async -> Void,
-        secretRequest: @escaping ToolAgentLiveBuilder.SecretRequest
-    ) async -> Result<GeneratedTool, Error> {
-        fatalError("unused by DockPlacementParityTests")
-    }
     func cloudProviderHasCredentials(_ provider: CloudProvider) -> Bool {
         fatalError("unused by DockPlacementParityTests")
     }
@@ -874,7 +546,6 @@ private final class StubEdgesUnplacedHost: SettingsHost {
     var dock: DockStore { fatalError("unused by DockPlacementParityTests") }
     var folderHub: FolderHubStore { fatalError("unused by DockPlacementParityTests") }
     var askConversation: AskConversationStore { fatalError("unused by DockPlacementParityTests") }
-    var gizmoBuilder: GizmoBuilder { fatalError("unused by DockPlacementParityTests") }
     var surfaceRows: SurfaceRowsCache { fatalError("unused by DockPlacementParityTests") }
     func refreshSurface(_ tool: GizmateTool) async -> SurfaceRefreshOutcome {
         fatalError("unused by DockPlacementParityTests")
@@ -885,45 +556,6 @@ private final class StubEdgesUnplacedHost: SettingsHost {
     func runTool(_ tool: GizmateTool, selection: String) { fatalError("unused by DockPlacementParityTests") }
     func performBuiltIn(_ id: RingActionID) { fatalError("unused by DockPlacementParityTests") }
     func presentMainWindow(section: MainWindowSection?) { fatalError("unused by DockPlacementParityTests") }
-    var uvIsReady: Bool { fatalError("unused by DockPlacementParityTests") }
-    func testScriptTool(
-        _ tool: GizmateTool,
-        script: String,
-        onOutput: @escaping @Sendable (String) -> Void
-    ) async -> ToolTestState {
-        fatalError("unused by DockPlacementParityTests")
-    }
-    func generateScriptTool(
-        description: String,
-        onPartial: @escaping @Sendable (String) -> Void,
-        clarification: @escaping ToolBuildClarificationHandlerV1,
-        clarificationCancellation: @escaping @Sendable () async -> Void,
-        secretRequest: @escaping ToolAgentLiveBuilder.SecretRequest
-    ) async -> Result<GeneratedTool, Error> {
-        fatalError("unused by DockPlacementParityTests")
-    }
-    func reviseScriptTool(
-        tool: GizmateTool,
-        script: String,
-        instruction: String,
-        onPartial: @escaping @Sendable (String) -> Void,
-        clarification: @escaping ToolBuildClarificationHandlerV1,
-        clarificationCancellation: @escaping @Sendable () async -> Void,
-        secretRequest: @escaping ToolAgentLiveBuilder.SecretRequest
-    ) async -> Result<GeneratedTool, Error> {
-        fatalError("unused by DockPlacementParityTests")
-    }
-    func repairScriptTool(
-        tool: GizmateTool,
-        script: String,
-        failure: String,
-        onPartial: @escaping @Sendable (String) -> Void,
-        clarification: @escaping ToolBuildClarificationHandlerV1,
-        clarificationCancellation: @escaping @Sendable () async -> Void,
-        secretRequest: @escaping ToolAgentLiveBuilder.SecretRequest
-    ) async -> Result<GeneratedTool, Error> {
-        fatalError("unused by DockPlacementParityTests")
-    }
     func cloudProviderHasCredentials(_ provider: CloudProvider) -> Bool {
         fatalError("unused by DockPlacementParityTests")
     }

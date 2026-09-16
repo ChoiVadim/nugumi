@@ -39,19 +39,4 @@ final class ToolPlacementTests: XCTestCase {
         XCTAssertTrue(ToolHome.nowhere.howToUse(tool, ringShortcut: "Mouse 3").contains("Nowhere"))
     }
 
-    /// Saving asks; placing answers; the next message clears the card.
-    func testSessionOffersThenSettlesThenResets() {
-        let session = ToolBuilderChatSession()
-        let tool = GizmateTool(name: "Prices")
-        XCTAssertNil(session.placement)
-
-        session.offerPlacement(tool)
-        XCTAssertEqual(session.placement, .choosing(tool))
-
-        session.settlePlacement(tool, note: "Done.", section: .ring)
-        XCTAssertEqual(session.placement, .settled(tool: tool, note: "Done.", section: .ring))
-
-        session.reset()
-        XCTAssertNil(session.placement)
-    }
 }

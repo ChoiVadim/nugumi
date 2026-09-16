@@ -38,11 +38,11 @@ struct RingSheetOverlay: View {
             case .slot(let address):
                 RingSlotPickerPanel(toolsStore: bridge.tools, address: address)
             case .toolEditor(let id):
+                // Every usable legacy tool is migrated into a package at launch
+                // (`migrateLegacyUserGizmos`), so a tool without a manifest has
+                // nothing to place.
                 if let manifest = bridge.placementManifest(for: id) {
                     GizmoPlacementPanel(manifest: manifest)
-                } else if let builder = bridge.host?.gizmoBuilder {
-                    // Legacy edits share the builder's draft with Home.
-                    ToolEditorPanel(gizmo: builder.draft(for: .existing(id)), builder: builder)
                 }
             case .folderEditor(let id, let assignTo):
                 RingFolderEditorPanel(folderID: id, assignTo: assignTo)

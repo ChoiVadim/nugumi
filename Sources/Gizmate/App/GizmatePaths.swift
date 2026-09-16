@@ -81,7 +81,10 @@ enum GizmatePaths {
     /// interpreters, its package cache, and two run-scratch directories. Together
     /// they are most of the folder's bytes and none of its value.
     static let regenerable: Set<String> = [
-        "bin", "python", "cache", "ToolAgentRuns", "ToolWorkerGate",
+        "bin", "python", "cache", "ToolWorkerGate",
+        // Left behind by the Node sidecar and its chat, both removed on
+        // 2026-09-16. An older install still has them; nothing reads them.
+        "ToolAgentRuns", "AgentCore",
     ]
 
     /// Gizmate installs *beside* an existing Nugumi rather than over it, which
@@ -101,9 +104,6 @@ enum GizmatePaths {
     }
 
     static var tools: URL { ensure(root.appending(path: "Tools", directoryHint: .isDirectory)) }
-    static var toolAgentRuns: URL {
-        ensure(root.appending(path: "ToolAgentRuns", directoryHint: .isDirectory))
-    }
     static var bin: URL { ensure(root.appending(path: "bin", directoryHint: .isDirectory)) }
     static var pythonInstall: URL { ensure(root.appending(path: "python", directoryHint: .isDirectory)) }
     static var cache: URL { ensure(root.appending(path: "cache", directoryHint: .isDirectory)) }

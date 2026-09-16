@@ -119,10 +119,6 @@ protocol SettingsHost: AnyObject {
     var builtInOverrides: BuiltInOverridesStore { get }
     var dock: DockStore { get }
     var folderHub: FolderHubStore { get }
-    /// Every gizmo being edited or built. On the host rather than the bridge
-    /// because the bridge dies with the main window, and a build outliving that
-    /// window is the point of moving it off a view in the first place.
-    var gizmoBuilder: GizmoBuilder { get }
     var gizmoPlatformService: GizmoPlatform? { get }
     var gizmoUIContext: GizmoUIContext? { get }
     var placementTools: [GizmateTool] { get }
@@ -153,48 +149,6 @@ protocol SettingsHost: AnyObject {
     /// Already implemented on `GizmateApp`; exposed here so a surface outside
     /// the main window (the dock) can lead back into it.
     func presentMainWindow(section: MainWindowSection?)
-    /// Whether the uv runtime script tools need is present.
-    var uvIsReady: Bool { get }
-    /// Installs uv if needed, then runs `script` once on the current context and
-    /// reports what happened — the editor's Install & test button. `onOutput`
-    /// receives stdout/stderr as they arrive, so a long run isn't a silent spinner.
-    func testScriptTool(
-        _ tool: GizmateTool,
-        script: String,
-        onOutput: @escaping @Sendable (String) -> Void
-    ) async -> ToolTestState
-    /// Writes a tool from a plain-language description. Never runs it.
-    ///
-    /// - Parameter secretRequest: called with the name of a credential the
-    ///   candidate declared and the user has not stored, before anything tries
-    ///   to run it. Answering false lets the run fail on the missing key.
-    func generateScriptTool(
-        description: String,
-        onPartial: @escaping @Sendable (String) -> Void,
-        clarification: @escaping ToolBuildClarificationHandlerV1,
-        clarificationCancellation: @escaping @Sendable () async -> Void,
-        secretRequest: @escaping ToolAgentLiveBuilder.SecretRequest
-    ) async -> Result<GeneratedTool, Error>
-    /// Amends an existing tool from one instruction. Never runs it.
-    func reviseScriptTool(
-        tool: GizmateTool,
-        script: String,
-        instruction: String,
-        onPartial: @escaping @Sendable (String) -> Void,
-        clarification: @escaping ToolBuildClarificationHandlerV1,
-        clarificationCancellation: @escaping @Sendable () async -> Void,
-        secretRequest: @escaping ToolAgentLiveBuilder.SecretRequest
-    ) async -> Result<GeneratedTool, Error>
-    /// Repairs the complete tool after a failed run.
-    func repairScriptTool(
-        tool: GizmateTool,
-        script: String,
-        failure: String,
-        onPartial: @escaping @Sendable (String) -> Void,
-        clarification: @escaping ToolBuildClarificationHandlerV1,
-        clarificationCancellation: @escaping @Sendable () async -> Void,
-        secretRequest: @escaping ToolAgentLiveBuilder.SecretRequest
-    ) async -> Result<GeneratedTool, Error>
     func cloudProviderHasCredentials(_ provider: CloudProvider) -> Bool
     func runCloudTest(for provider: CloudProvider) async -> CloudTestResult
     var bootstrapState: BootstrapState { get }

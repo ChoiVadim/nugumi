@@ -68,7 +68,7 @@ enum DockCatalog {
     /// Which gizmo outputs `gizmos(host:)` is willing to list. `.surface` is
     /// the only member today, for the same reason `residentBuiltIns` above is
     /// just Note — but this is its own named set, not an inline filter,
-    /// because `ToolEditorPanel.outputsWithPlacementControl` has to be
+    /// because `PanelPlacement.outputsWithPlacementControl` has to be
     /// checked against it: an output added here without a matching entry
     /// there is a gizmo the dock will list and no control can ever dock.
     static let dockableGizmoOutputs: Set<ToolOutput> = [.surface]

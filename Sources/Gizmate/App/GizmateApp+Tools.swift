@@ -164,9 +164,6 @@ extension GizmateApp {
         case .native:
             runNativeTool(tool, selection: selection)
             return
-        case .agent:
-            runAgentTool(tool, selection: selection, screenshot: screenshot)
-            return
         case .prompt:
             break
         }

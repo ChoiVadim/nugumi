@@ -73,7 +73,7 @@ final class ToolAgentRuntimeLocationTests: XCTestCase {
                 sourceRoot: sourceRoot
             )
         ) { error in
-            guard case ToolAgentLiveBuilderError.runtimeUnavailable = error else {
+            guard case ToolAgentRuntimeError.runtimeUnavailable = error else {
                 return XCTFail("Expected runtimeUnavailable, received \(error)")
             }
         }

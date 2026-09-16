@@ -12,18 +12,23 @@ enum ToolKind: String, Codable, CaseIterable {
     case native
     /// A self-contained PEP 723 Python script run through `uv`.
     case python
-    /// An instruction carried out by an agent that decides as it goes, writing
-    /// and running Python until it has an answer. The only kind whose behavior
-    /// is not fixed before it runs — which is the point, and the risk.
-    case agent
 
     var displayName: String {
         switch self {
         case .prompt: return "Prompt"
         case .native: return "Action"
         case .python: return "Script"
-        case .agent: return "Agent"
         }
+    }
+
+    /// A kind that was retired keeps its tools instead of deleting them:
+    /// `ToolsStore` decodes each tool with `try?`, and a migrated legacy tool
+    /// carries its definition inside a package that is decoded at run time.
+    /// The retired `agent` kind was its instruction, so it degrades to the one
+    /// kind that is also just an instruction.
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = ToolKind(rawValue: raw) ?? .prompt
     }
 }
 
@@ -315,14 +320,9 @@ struct GizmateTool: Codable, Equatable, Identifiable {
     /// background poller.
     var refreshSeconds: Int?
 
-    // MARK: .agent
-    /// How many scripts a `.agent` tool may run before it has to answer. The
-    /// only bound on a tool whose behavior nobody can read in advance, so it is
-    /// part of what the user approves.
-    var maxSteps: Int
-    /// The plain-language request the tool was generated from. Kept so a saved
-    /// tool can still be regenerated or repaired later, and empty for a tool the
-    /// user wrote by hand.
+    /// The plain-language description of what the tool does — its summary on
+    /// a tile, the first line of its approval alert, `manifest.summary` when a
+    /// legacy tool is projected into a package. Empty for a tool written by hand.
     var brief: String
 
     // MARK: Context
@@ -361,7 +361,6 @@ struct GizmateTool: Codable, Equatable, Identifiable {
         secretNames: [String] = [],
         layout: ToolAgentLayoutV1? = nil,
         refreshSeconds: Int? = nil,
-        maxSteps: Int = 8,
         brief: String = "",
         usesVoice: Bool = false,
         usesNotes: Bool = false,
@@ -386,8 +385,6 @@ struct GizmateTool: Codable, Equatable, Identifiable {
         self.secretNames = secretNames
         self.layout = layout
         self.refreshSeconds = refreshSeconds.map(Self.clampedRefreshSeconds)
-        self.maxSteps = maxSteps
-
         self.brief = brief
         self.usesVoice = usesVoice
         self.usesNotes = usesNotes
@@ -402,8 +399,7 @@ struct GizmateTool: Codable, Equatable, Identifiable {
         // offers: it would dock cleanly and then sit empty forever.
         if output == .surface, layout == nil { return false }
         switch kind {
-        // An agent tool is its instruction: there is nothing else to run.
-        case .prompt, .agent:
+        case .prompt:
             return !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case .native:
             guard nativeAction.targetLabel != nil else { return true }
@@ -435,7 +431,6 @@ struct GizmateTool: Codable, Equatable, Identifiable {
         case outputDirectory, timeoutSeconds, declaresNetwork, secretNames, brief
         case layout
         case refreshSeconds
-        case maxSteps
         case usesVoice, usesNotes
         case createdAt
     }
@@ -478,7 +473,6 @@ struct GizmateTool: Codable, Equatable, Identifiable {
         layout = try? c.decodeIfPresent(ToolAgentLayoutV1.self, forKey: .layout)
         refreshSeconds = (try? c.decodeIfPresent(Int.self, forKey: .refreshSeconds))
             .flatMap { $0 }.map(Self.clampedRefreshSeconds)
-        maxSteps = max(1, min(24, try c.decodeIfPresent(Int.self, forKey: .maxSteps) ?? 8))
         brief = try c.decodeIfPresent(String.self, forKey: .brief) ?? ""
         // Absent in every gizmo saved before this existed, and false is what
         // those gizmos have always behaved like.

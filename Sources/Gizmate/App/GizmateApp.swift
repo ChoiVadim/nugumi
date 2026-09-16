@@ -82,49 +82,6 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     /// through `send`, the floating capsule through `record` while it still
     /// runs its own submit path. `askHistory` reads through it so neither can
     /// answer with the other's context missing.
-    /// Outlives the main window on purpose: a build takes minutes, and its
-    /// result exists nowhere else until it is saved.
-    lazy var gizmoBuilder = GizmoBuilder(
-        tools: toolsStore,
-        runner: { [weak self] tool, script, onOutput in
-            guard let self else { return .failed("Not available.") }
-            return await self.testScriptTool(tool, script: script, onOutput: onOutput)
-        },
-        agent: GizmoBuilder.Agent(
-            generate: { [weak self] description, images, onPartial, clarification, cancelled, secret in
-                guard let self else { return .failure(ToolGeneratorError.emptyDescription) }
-                return await self.generateScriptTool(
-                    description: description, images: images, onPartial: onPartial,
-                    clarification: clarification, clarificationCancellation: cancelled,
-                    secretRequest: secret
-                )
-            },
-            revise: { [weak self] tool, script, instruction, images, onPartial, clarification, cancelled, secret in
-                guard let self else { return .failure(ToolGeneratorError.emptyDescription) }
-                return await self.reviseScriptTool(
-                    tool: tool, script: script, instruction: instruction, images: images,
-                    onPartial: onPartial,
-                    clarification: clarification, clarificationCancellation: cancelled,
-                    secretRequest: secret
-                )
-            },
-            repair: { [weak self] tool, script, failure, onPartial, clarification, cancelled, secret in
-                guard let self else { return .failure(ToolGeneratorError.emptyDescription) }
-                return await self.repairScriptTool(
-                    tool: tool, script: script, failure: failure, onPartial: onPartial,
-                    clarification: clarification, clarificationCancellation: cancelled,
-                    secretRequest: secret
-                )
-            },
-            // The Deep model, because that is the one a build runs on — see
-            // `generateScriptTool`. Read at call time rather than captured: the
-            // user may switch models between two messages.
-            seesPictures: { [weak self] in
-                guard let self else { return false }
-                return LLMModel.option(id: self.deepModelID).supportsImages
-            }
-        )
-    )
     lazy var askConversation = AskConversationStore(engine: makeAskEngine())
     /// One durable conversational core serves Home and saved agent operations.
     lazy var gizmoPlatform = makeGizmoPlatform()
@@ -353,26 +310,6 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     }
 
     static func main() {
-        if let evalMode = ToolEvalMode.parse(
-            arguments: ProcessInfo.processInfo.arguments
-        ) {
-            _ = NSApplication.shared
-            Task { @MainActor in
-                let status = await evalMode.run()
-                exit(status)
-            }
-            dispatchMain()
-        }
-        if let gateMode = ToolAgentGateMode.parse(
-            arguments: ProcessInfo.processInfo.arguments
-        ) {
-            _ = NSApplication.shared
-            Task {
-                let status = await gateMode.run()
-                exit(status)
-            }
-            dispatchMain()
-        }
         let app = NSApplication.shared
         let delegate = GizmateApp()
         app.delegate = delegate

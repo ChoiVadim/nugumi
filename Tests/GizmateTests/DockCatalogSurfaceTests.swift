@@ -116,7 +116,6 @@ private final class StubSettingsHost: SettingsHost {
     var dock: DockStore { fatalError("unused by DockCatalogSurfaceTests") }
     var folderHub: FolderHubStore { fatalError("unused by DockCatalogSurfaceTests") }
     var askConversation: AskConversationStore { fatalError("unused by DockCatalogSurfaceTests") }
-    var gizmoBuilder: GizmoBuilder { fatalError("unused by DockCatalogSurfaceTests") }
     var surfaceRows: SurfaceRowsCache { fatalError("unused by DockCatalogSurfaceTests") }
     func refreshSurface(_ tool: GizmateTool) async -> SurfaceRefreshOutcome {
         fatalError("unused by DockCatalogSurfaceTests")
@@ -127,45 +126,6 @@ private final class StubSettingsHost: SettingsHost {
     func runTool(_ tool: GizmateTool, selection: String) { fatalError("unused by DockCatalogSurfaceTests") }
     func performBuiltIn(_ id: RingActionID) { fatalError("unused by DockCatalogSurfaceTests") }
     func presentMainWindow(section: MainWindowSection?) { fatalError("unused by DockCatalogSurfaceTests") }
-    var uvIsReady: Bool { fatalError("unused by DockCatalogSurfaceTests") }
-    func testScriptTool(
-        _ tool: GizmateTool,
-        script: String,
-        onOutput: @escaping @Sendable (String) -> Void
-    ) async -> ToolTestState {
-        fatalError("unused by DockCatalogSurfaceTests")
-    }
-    func generateScriptTool(
-        description: String,
-        onPartial: @escaping @Sendable (String) -> Void,
-        clarification: @escaping ToolBuildClarificationHandlerV1,
-        clarificationCancellation: @escaping @Sendable () async -> Void,
-        secretRequest: @escaping ToolAgentLiveBuilder.SecretRequest
-    ) async -> Result<GeneratedTool, Error> {
-        fatalError("unused by DockCatalogSurfaceTests")
-    }
-    func reviseScriptTool(
-        tool: GizmateTool,
-        script: String,
-        instruction: String,
-        onPartial: @escaping @Sendable (String) -> Void,
-        clarification: @escaping ToolBuildClarificationHandlerV1,
-        clarificationCancellation: @escaping @Sendable () async -> Void,
-        secretRequest: @escaping ToolAgentLiveBuilder.SecretRequest
-    ) async -> Result<GeneratedTool, Error> {
-        fatalError("unused by DockCatalogSurfaceTests")
-    }
-    func repairScriptTool(
-        tool: GizmateTool,
-        script: String,
-        failure: String,
-        onPartial: @escaping @Sendable (String) -> Void,
-        clarification: @escaping ToolBuildClarificationHandlerV1,
-        clarificationCancellation: @escaping @Sendable () async -> Void,
-        secretRequest: @escaping ToolAgentLiveBuilder.SecretRequest
-    ) async -> Result<GeneratedTool, Error> {
-        fatalError("unused by DockCatalogSurfaceTests")
-    }
     func cloudProviderHasCredentials(_ provider: CloudProvider) -> Bool {
         fatalError("unused by DockCatalogSurfaceTests")
     }

@@ -96,23 +96,12 @@ final class ToolsStore: ObservableObject {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    /// What the user's approval is *of*, which differs by kind. A script tool is
-    /// approved for its exact code; an agent tool has no code to approve, so the
-    /// approval covers the three things that decide what it may do — its
-    /// instruction, how many scripts it may run, and which keys it is handed.
-    /// A prompt or native tool needs no approval at all.
+    /// What the user's approval is *of*: a script tool is approved for its
+    /// exact code. A prompt or native tool needs no approval at all.
     func approvalHash(for tool: GizmateTool) -> String? {
         switch tool.kind {
         case .python:
             return scriptHash(for: tool.id)
-        case .agent:
-            var hasher = SHA256()
-            hasher.update(data: Data(tool.prompt.utf8))
-            hasher.update(data: Data("\nsteps:\(tool.maxSteps)".utf8))
-            hasher.update(
-                data: Data("\nsecrets:\(tool.secretNames.sorted().joined(separator: ","))".utf8)
-            )
-            return hasher.finalize().map { String(format: "%02x", $0) }.joined()
         case .prompt, .native:
             return nil
         }

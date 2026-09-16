@@ -36,13 +36,6 @@ final class GizmoLegacyExecutionTests: XCTestCase {
         XCTAssertNotEqual(captured, GizmateApp.legacyApprovalHash(noNotes, script: script))
     }
 
-    @MainActor func testAgentApprovalIncludesNotesGrant() {
-        let original = GizmateTool(name: "Agent", kind: .agent, prompt: "Research this.")
-        var withNotes = original
-        withNotes.usesNotes = true
-        XCTAssertNotEqual(GizmateApp.legacyApprovalHash(original, script: nil), GizmateApp.legacyApprovalHash(withNotes, script: nil))
-    }
-
     @MainActor func testBoundOCRTextIsReusedWithoutInventingAnImage() throws {
         let root = try directory()
         defer { try? FileManager.default.removeItem(at: root) }

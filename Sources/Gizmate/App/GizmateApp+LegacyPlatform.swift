@@ -76,25 +76,6 @@ extension GizmateApp {
             output.logs = result.stdout + result.stderr
             return output
 
-        case .agent:
-            // Credentials stay in explicitly authorized execution adapters. They
-            // must never be placed in the agent's prompt or its readable workspace.
-            guard tool.secretNames.isEmpty else {
-                throw GizmoPlatformError.execution("This saved agent needs secret-backed actions. Convert those actions to approved script tools before running it with AgentCore.")
-            }
-            let hash = Self.legacyApprovalHash(tool, script: nil)
-            try approveLegacyExecution(tool, script: nil, hash: hash, mayRequest: context.scope.mayRequestPermission)
-            let composition = compositionSettings(for: .custom(tool), appCategory: AppCategoryClassifier.frontmostCategory())
-            var instruction = tool.resolvingOption(tool.prompt)
-            if tool.appliesTargetLanguage { instruction += "\n\nWrite the output in \(targetLanguage.promptName)." }
-            instruction += TranslationMode.contextSections(for: tool, targetLanguage: targetLanguage, composition: composition)
-            var operation = context.operation
-            operation.execution = .init(runtime: .agent, instruction: instruction,
-                config: ["timeoutSeconds": .number(Double(tool.timeoutSeconds)), "maxSteps": .number(Double(tool.maxSteps))])
-            let adapted = GizmoExecutionContext(package: context.package, operation: operation, runID: context.runID,
-                inputs: context.inputs, workspace: context.workspace, scope: context.scope, state: context.state)
-            return try await executeAgentGizmo(adapted)
-
         case .native:
             var nativeTool = tool
             if nativeTool.input == .screenshotText { nativeTool.input = .selection }
@@ -388,7 +369,6 @@ extension GizmateApp {
             if tool.usesNotes { hasher.update(data: Data("\nnotes:on".utf8)) }
         } else {
             hasher.update(data: Data(tool.prompt.utf8))
-            hasher.update(data: Data("\nsteps:\(tool.maxSteps)".utf8))
             hasher.update(data: Data("\nsecrets:\(tool.secretNames.sorted().joined(separator: ","))".utf8))
             // Older agent approval hashes omitted Notes. Ask once before adding
             // it to the new core, instead of inheriting that accidental grant.

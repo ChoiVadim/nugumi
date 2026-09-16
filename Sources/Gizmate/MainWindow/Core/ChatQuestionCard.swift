@@ -1,39 +1,6 @@
 import GizmateToolAgentCore
 import SwiftUI
 
-/// The builder's questions, asked as something you answer rather than something
-/// you read.
-///
-/// A clarification used to arrive as an ordinary assistant message and be
-/// answered in the main composer, which had two costs. The cheap one is typing:
-/// "Safari" is a word somebody has to spell to a machine that already knew the
-/// three apps worth naming. The expensive one is that a question drawn as prose
-/// is a question that scrolls away, and a build waiting on an answer nobody can
-/// see any more waits forever.
-///
-/// So the card is a stop, not a paragraph: it owns the bottom of the transcript,
-/// says how many questions are left, and offers the choices the agent can act
-/// on. A person can always hand the decision back to Gizmate.
-struct ChatQuestionCard: View {
-    let questions: ToolBuilderQuestions
-    let onAnswer: (String) -> Void
-    let onSkip: () -> Void
-
-    var body: some View {
-        if let question = questions.current {
-            ChatChoiceCard(
-                step: questions.step,
-                total: questions.total,
-                question: question.question,
-                options: question.options,
-                onAnswer: onAnswer,
-                onDecide: onSkip
-            )
-            .id(questions.answers.count)
-        }
-    }
-}
-
 /// The shared option-only question surface used by the legacy builder and
 /// AgentCore Home. It never needs a free-form submission control because the
 /// protocol makes every answer a concrete choice.

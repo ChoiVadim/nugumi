@@ -1,5 +1,9 @@
 import Foundation
 
+enum ToolAgentRuntimeError: Error {
+    case runtimeUnavailable
+}
+
 /// Where the Node runtime and a sidecar entry point live. `entry` is the file
 /// name inside `dist`: `agent.mjs` builds a tool, `run.mjs` runs an agent tool.
 /// Both ship in the same place and are found the same way.
@@ -40,7 +44,7 @@ struct ToolAgentRuntimeLocation {
         // A real app bundle must be self-contained. The source-tree fallback is
         // only for local `swift run` and XCTest development.
         guard bundleURL.pathExtension.lowercased() != "app" else {
-            throw ToolAgentLiveBuilderError.runtimeUnavailable
+            throw ToolAgentRuntimeError.runtimeUnavailable
         }
         for root in [currentDirectory, sourceRoot] {
             let runtime = root
@@ -69,7 +73,7 @@ struct ToolAgentRuntimeLocation {
                 }
             }
         }
-        throw ToolAgentLiveBuilderError.runtimeUnavailable
+        throw ToolAgentRuntimeError.runtimeUnavailable
     }
 
     private var isUsable: Bool {
