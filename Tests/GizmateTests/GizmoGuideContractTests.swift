@@ -225,6 +225,8 @@ final class GizmoGuideContractTests: XCTestCase {
             "onMount runs when the app is shown", "onRefresh every refreshIntervalSeconds (1…86400)", "only an app can be placed on an edge",
             "config.timeoutSeconds is the one python config key: default 120, clamped to 5…900",
             "config.titleKey", "config.emptyText", "config.placeholder", "gizmos_activate installs the exact draft",
+            // tester1 round 3, request 7: a clipboard list keeps passwords too, and nothing said so.
+            "keeps everything the person copies or shows, passwords included; its name and description must say so",
         ] {
             XCTAssertTrue(guide.contains(sentence), "initialize instructions say: \(sentence)")
         }
