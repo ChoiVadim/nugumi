@@ -82,34 +82,73 @@ final class GizmoPlacementContractTests: XCTestCase {
         XCTAssertEqual(refused, "Folder \"Big\" (id \"big\") holds 16 slots here, and its slots put an item at index 17. Move the rest into a folder inside it: upsertFolder a new folder, and make one of these slots {\"kind\": \"folder\", \"id\": <its id>}.")
     }
 
-    func testAToolOnlyOnAnEdgeIsNotReachableAndAnAppIs() async throws {
+    // tester2: three tools sat in the edge arrays, the dock drew none of them,
+    // and the agent believed them placed. An edge takes apps only.
+    func testAToolIsRefusedOnAnEdgeWithTheRingAsTheFix() async throws {
         try install("stranger.tool")
         try install("stranger.app", experience: .app)
-        _ = await apply([.object(["op": .string("setEdge"), "edge": .string("right"), "gizmoIDs": .array([.string("stranger.tool"), .string("stranger.app")])])])
+        let refused = await apply([.object(["op": .string("setEdge"), "edge": .string("right"), "gizmoIDs": .array([.string("stranger.app"), .string("stranger.tool")])])])
+        XCTAssertEqual(refused, "setEdge right: stranger.tool is a tool, and an edge draws only apps (experience app), so it would be listed there and shown nowhere. Leave it out of gizmoIDs and put it on the ring: setRingSlot {\"kind\": \"gizmo\", \"id\": \"stranger.tool\"} at a free root index, or at path [folderID] in a folder.")
+        XCTAssertEqual(host.library.workspace.snapshot().edges.right, [], "the batch changed nothing")
+        let accepted = await apply([.object(["op": .string("setEdge"), "edge": .string("right"), "gizmoIDs": .array([.string("stranger.app")])])])
+        XCTAssertEqual(accepted, "applied")
+    }
+
+    func testAToolLeftOnAnEdgeIsReportedUnrenderableAndUnreachable() async throws {
+        try install("stranger.tool")
+        try install("stranger.app", experience: .app)
+        // Written before the rule, straight into the store the way tester2's were.
+        let store = host.library.workspace
+        _ = try store.apply(expectedRevision: store.snapshot().revision, operations: [.setEdge(edge: .left, gizmoIDs: ["stranger.tool", "stranger.app"])])
+
+        let inspected = try await host.handle("workspace.inspect", params: .object([:]), sessionID: "mcp")
+        XCTAssertEqual(inspected["unrenderable"], .array([.object([
+            "gizmoID": .string("stranger.tool"), "edge": .string("left"),
+            "reason": .string("stranger.tool is a tool, and an edge draws only apps, so the left edge lists it and shows nothing. Call workspace_apply with setEdge left leaving it out, and setRingSlot {\"kind\": \"gizmo\", \"id\": \"stranger.tool\"} at a free index of the ring or a folder."),
+        ])]))
         let list = try await host.handle("gizmos.list", params: .object([:]), sessionID: "mcp").arrayValue ?? []
-        func reachable(_ id: String) -> GizmoValueV2? { list.first { $0["id"] == .string(id) }?["reachable"] }
-        XCTAssertEqual(reachable("stranger.tool"), .bool(false))
-        XCTAssertEqual(reachable("stranger.app"), .bool(true))
+        XCTAssertEqual(list.first { $0["id"] == .string("stranger.tool") }?["reachable"], .bool(false))
+        XCTAssertEqual(list.first { $0["id"] == .string("stranger.app") }?["reachable"], .bool(true))
 
-        let workspace = host.library.workspace.snapshot()
-        let snapshot = GizmoLibrarySnapshot(items: [try host.library.snapshot(id: "stranger.tool").items[0]], workspace: workspace)
-        let response = try GizmoHostTools.libraryResponse(snapshot, isPackage: true)
-        XCTAssertEqual(response["next"], .string("stranger.tool is a tool on the right edge and on no ring slot. An edge shows a tool's result when it runs but no tab to start it, so nobody can reach it. Call workspace_inspect, then workspace_apply at its revision with setRingSlot."))
+        // Following the reason clears the report.
+        let revision = store.snapshot().revision
+        let moved = try await host.handle("workspace.apply", params: .object(["expectedRevision": .number(Double(revision)), "operations": .array([
+            .object(["op": .string("setEdge"), "edge": .string("left"), "gizmoIDs": .array([.string("stranger.app")])]),
+            .object(["op": .string("setRingSlot"), "path": .array([]), "index": .number(0), "item": .object(["kind": .string("gizmo"), "id": .string("stranger.tool")])]),
+        ])]), sessionID: "mcp")
+        XCTAssertNil(moved["unrenderable"])
+        let after = try await host.handle("workspace.inspect", params: .object([:]), sessionID: "mcp")
+        XCTAssertNil(after["unrenderable"])
+    }
 
-        _ = await apply([slot([], 0, gizmo: "stranger.tool")])
-        let after = try await host.handle("gizmos.list", params: .object([:]), sessionID: "mcp").arrayValue ?? []
-        XCTAssertEqual(after.first { $0["id"] == .string("stranger.tool") }?["reachable"], .bool(true))
+    func testRestoringADeletedToolDoesNotPutItBackOnItsEdge() async throws {
+        try install("stranger.tool")
+        let store = host.library.workspace
+        _ = try store.apply(expectedRevision: 0, operations: [
+            .setRingSlot(path: [], index: 1, item: .gizmo("stranger.tool")),
+            .setEdge(edge: .right, gizmoIDs: ["stranger.tool"]),
+            .setDismissal(gizmoID: "stranger.tool", dismissal: .pinned),
+        ])
+        _ = try await host.handle("gizmos.delete", params: .object(["gizmoID": .string("stranger.tool"), "expectedActiveRevision": .string("1"), "expectedWorkspaceRevision": .number(1)]), sessionID: "mcp")
+        let restored = try await host.handle("gizmos.restore", params: .object(["gizmoID": .string("stranger.tool"), "revision": .string("1"), "expectedWorkspaceRevision": .number(2)]), sessionID: "mcp")
+        let workspace = try XCTUnwrap(restored["workspace"]).decode(GizmoWorkspaceV1.self)
+        XCTAssertEqual(workspace.ring.slots[1], .gizmo("stranger.tool"))
+        XCTAssertEqual(workspace.edges.right, [])
+        XCTAssertNil(workspace.edges.dismissalByGizmo["stranger.tool"])
+        XCTAssertEqual(restored["reachable"], .bool(true))
     }
 
     func testTheGuideAndTheToolDescriptionStateTheContract() throws {
         let guide = GizmoComponentCatalog.authoringGuide
         for sentence in ["the root ring holds 8 slots", "a folder in a root slot holds 16", "a folder inside that folder holds 24",
                          "path is folder ids from the root, never names", "it never inserts or shifts", "top holds one gizmo, left and right any number",
-                         "A tool on an edge gets no tab"] {
+                         "An edge takes apps only", "setEdge with a tool is refused"] {
             XCTAssertTrue(guide.contains(sentence), sentence)
         }
         let apply = try XCTUnwrap(MCPToolCatalog.tools.first { $0.method == "workspace.apply" })
         XCTAssertTrue(apply.description.contains("a folder in a root slot 16"))
         XCTAssertTrue(apply.description.contains("setRingSlot replaces the item at index and never inserts"))
+        XCTAssertTrue(apply.description.contains("setEdge with a tool is refused"))
+        XCTAssertTrue(try XCTUnwrap(MCPToolCatalog.tools.first { $0.method == "workspace.inspect" }).description.contains("unrenderable"))
     }
 }

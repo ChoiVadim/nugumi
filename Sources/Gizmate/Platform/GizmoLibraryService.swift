@@ -8,6 +8,13 @@ struct GizmoLibraryItemSnapshot: Codable, Equatable, Sendable {
     var enabled: Bool
 }
 
+/// A gizmo an edge lists and draws nowhere, and what to do about it.
+struct GizmoUnrenderablePlacement: Codable, Equatable, Sendable {
+    var gizmoID: String
+    var edge: GizmoWorkspaceEdge
+    var reason: String
+}
+
 /// What shipped under a bundled gizmo's id.
 enum GizmoShippedOriginal: Equatable, Sendable {
     /// A package seeded from Resources/Gizmos at this revision.
@@ -113,6 +120,29 @@ final class GizmoLibraryService {
         self.workspaceObserver = workspaceObserver
         self.fallbackPackage = fallbackPackage
         self.shippedOriginal = shippedOriginal
+    }
+
+    /// The installed package an edge cannot draw: an edge is a row of tabs
+    /// that open an app's views, and a tool has none. tester2 found three
+    /// tools in the edge arrays that the dock skipped, so the agent believed
+    /// them placed and the person saw nothing. Compatibility entries (a
+    /// shipped action docked from the Edges page) keep what that page gives.
+    func edgeCannotShow(_ id: String) -> GizmoManifestV2? {
+        guard let manifest = packages.packages.first(where: { $0.manifest.id == id })?.manifest,
+              manifest.experience != .app else { return nil }
+        return manifest
+    }
+
+    /// Every such gizmo left on an edge, for workspace_inspect to report.
+    func unrenderable(in workspace: GizmoWorkspaceV1) -> [GizmoUnrenderablePlacement] {
+        GizmoWorkspaceEdge.allCases.flatMap { edge in
+            workspace.edges[edge].compactMap { id in
+                edgeCannotShow(id).map { manifest in
+                    .init(gizmoID: id, edge: edge, reason: "\(id) is a \(manifest.experience.rawValue), and an edge draws only apps, so the \(edge.rawValue) edge lists it and shows nothing. "
+                        + "Call workspace_apply with setEdge \(edge.rawValue) leaving it out, and setRingSlot {\"kind\": \"gizmo\", \"id\": \"\(id)\"} at a free index of the ring or a folder.")
+                }
+            }
+        }
     }
 
     /// Whether a bundled gizmo is no longer what shipped: its seeded revision
@@ -233,7 +263,18 @@ final class GizmoLibraryService {
             throw GizmoPlatformError.unavailable(request.gizmoID, reason: stranded.reason)
         }
 
-        let placement = rememberedPlacement(of: request.gizmoID)?.restoreOperations(for: request.gizmoID, in: before) ?? []
+        var placement = rememberedPlacement(of: request.gizmoID)?.restoreOperations(for: request.gizmoID, in: before) ?? []
+        // A tool that was on an edge before this rule is put back on its ring
+        // slots only; an edge would list it and draw nothing.
+        let retainedManifest = request.revision.flatMap { try? packages.package(request.gizmoID, revision: $0).manifest }
+        if ((try? packages.package(request.gizmoID).manifest) ?? retainedManifest).map({ $0.experience != .app }) == true {
+            placement.removeAll { operation in
+                switch operation {
+                case .setEdge, .setDismissal: return true
+                default: return false
+                }
+            }
+        }
         if let active = (try? packages.package(request.gizmoID)) ?? fallbackPackage(request.gizmoID),
            active.manifest.origin == .bundled {
             // Without a revision, a replaced bundled gizmo gets what shipped
@@ -360,7 +401,11 @@ final class GizmoLibraryService {
                 for case .gizmo(let id) in folder.slots { ids.insert(id) }
             case .setRingSlot, .removeFolder:
                 break
-            case .setEdge(_, let gizmoIDs):
+            case .setEdge(let edge, let gizmoIDs):
+                if let tool = gizmoIDs.lazy.compactMap({ self.edgeCannotShow($0) }).first {
+                    throw GizmoPlatformError.execution("setEdge \(edge.rawValue): \(tool.id) is a \(tool.experience.rawValue), and an edge draws only apps (experience app), so it would be listed there and shown nowhere. "
+                        + "Leave it out of gizmoIDs and put it on the ring: setRingSlot {\"kind\": \"gizmo\", \"id\": \"\(tool.id)\"} at a free root index, or at path [folderID] in a folder.")
+                }
                 ids.formUnion(gizmoIDs)
             case .setDismissal(let id, _), .setShortcut(let id, _), .setOverride(let id, _):
                 ids.insert(id)

@@ -9,13 +9,16 @@ final class GizmoHostToolsManagementTests: XCTestCase {
         )
     }
 
-    private func manifest(id: String = "user.managed", revision: String = "1") -> GizmoManifestV2 {
+    private func manifest(id: String = "user.managed", revision: String = "1", experience: GizmoExperienceV2 = .tool) -> GizmoManifestV2 {
         .init(
             id: id,
             revision: revision,
             name: "Managed",
             origin: .user,
-            operations: [.init(id: "run", execution: .init(runtime: .prompt, instruction: "Run"))]
+            experience: experience,
+            operations: [.init(id: "run", execution: .init(runtime: .prompt, instruction: "Run"))],
+            // An edge takes apps only.
+            views: experience == .app ? [.init(id: "v", component: "text")] : []
         )
     }
 
@@ -29,7 +32,7 @@ final class GizmoHostToolsManagementTests: XCTestCase {
             platform: platform,
             library: GizmoLibraryService(packages: platform.packages, workspace: workspace)
         )
-        let installed = try platform.packages.stage(manifest(), files: [:])
+        let installed = try platform.packages.stage(manifest(experience: .app), files: [:])
         _ = try platform.packages.save(installed.id)
 
         let initial = try await host.handle("workspace.inspect", params: .object([:]), sessionID: "home")
@@ -78,7 +81,7 @@ final class GizmoHostToolsManagementTests: XCTestCase {
             platform: platform,
             library: GizmoLibraryService(packages: platform.packages, workspace: workspace)
         )
-        let installed = try platform.packages.stage(manifest(), files: [:])
+        let installed = try platform.packages.stage(manifest(experience: .app), files: [:])
         _ = try platform.packages.save(installed.id)
 
         let applied = try await host.handle(

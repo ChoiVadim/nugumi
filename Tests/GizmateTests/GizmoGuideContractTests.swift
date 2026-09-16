@@ -315,7 +315,7 @@ final class GizmoGuideContractTests: XCTestCase {
             "id is yours to choose and the server never renames it", "revision is a label you choose", "origin is \"user\" for anything you make",
             "execution.trusted-local is implied by runtime python", "input.<acquisition> by an input's acquisition list", "network.http) is informational",
             "screenshotText = a screen area read by OCR, as text", "A run over MCP is headless: nothing is acquired and nothing is shown",
-            "onMount runs when the app is shown", "onRefresh every refreshIntervalSeconds (1…86400)", "on an edge an app is a tab and a tool is not",
+            "onMount runs when the app is shown", "onRefresh every refreshIntervalSeconds (1…86400)", "only an app can be placed on an edge",
             "onClipboardChange runs on every change of the clipboard while the app is installed and placed on the ring or an edge, shown or not",
             "config.timeoutSeconds is the one python config key: the seconds before the script is stopped, default 120, from 5 to at most 900",
             "config.titleKey", "config.emptyText", "config.placeholder", "gizmos_activate installs the exact draft",

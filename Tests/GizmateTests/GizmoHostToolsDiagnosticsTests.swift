@@ -238,8 +238,13 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
     // tester1 F19 and F20: after delete nothing said which revision was restorable, a
     // wrong one leaked a Foundation file error, and restore left the slots empty.
     func testDeletedGizmoCanBeInspectedAndRestoredToWhereItWas() async throws {
-        try install(manifest())
-        try install(manifest(id: "user.other"))
+        // Apps, because an edge takes apps only.
+        for id in ["user.diag", "user.other"] {
+            var app = manifest(id: id)
+            app.experience = .app
+            app.views = [.init(id: "v", component: "text")]
+            try install(app)
+        }
         let combo: GizmoValueV2 = .object(["kind": .string("combo"), "keyCode": .number(1), "modifiers": .number(0)])
         _ = try await host.handle("workspace.apply", params: .object(["expectedRevision": .number(0), "operations": .array([
             .object(["op": .string("setRingSlot"), "path": .array([]), "index": .number(2), "item": .object(["kind": .string("gizmo"), "id": .string("user.diag")])]),
@@ -287,9 +292,7 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         let after = try XCTUnwrap(partial["workspace"]).decode(GizmoWorkspaceV1.self)
         XCTAssertEqual(after.ring.slots[2], .gizmo("user.other"))
         XCTAssertEqual(after.edges.right, ["user.other", "user.diag"])
-        // A tool with only an edge has no tab to start it (tester1 round 3 F7).
-        XCTAssertEqual(partial["reachable"], .bool(false))
-        XCTAssertEqual(partial["next"]?.stringValue?.hasPrefix("user.diag is a tool on the right edge and on no ring slot."), true)
+        XCTAssertEqual(partial["reachable"], .bool(true))
     }
 
     // tester1 F25: a draft of another gizmo read as a revision collision, a missing

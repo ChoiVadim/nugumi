@@ -212,7 +212,7 @@ final class GizmoHostTools {
             try library.open(.init(gizmoID: try string("gizmoID", in: params)))
             return .object(["opened": .bool(true)])
         case "workspace.inspect":
-            return try .init(encoding: library.workspace.snapshot())
+            return try withUnrenderable(library.workspace.snapshot())
         case "workspace.apply":
             guard let raw = params["operations"]?.arrayValue else {
                 throw GizmoPlatformError.execution("Supply operations.")
@@ -227,7 +227,7 @@ final class GizmoHostTools {
                 expectedRevision: try integer("expectedRevision", in: params),
                 operations: operations
             ))
-            return try .init(encoding: result)
+            return try withUnrenderable(result)
         case "gizmos.run":
             let gizmoID = try string("gizmoID", in: params)
             let draftID = params["draftID"]?.stringValue
@@ -319,6 +319,15 @@ final class GizmoHostTools {
             return try .init(encoding: platform.states.update(instanceID: instanceID, expectedRevision: expectedRevision, value: value, definition: definition))
         default: throw GizmoPlatformError.unsupportedCapability(method)
         }
+    }
+
+    /// The workspace, with any gizmo an edge lists and cannot draw named
+    /// under unrenderable so an agent can move it.
+    private func withUnrenderable(_ workspace: GizmoWorkspaceV1) throws -> GizmoValueV2 {
+        var value = try GizmoValueV2(encoding: workspace).objectValue ?? [:]
+        let leftovers = library.unrenderable(in: workspace)
+        if !leftovers.isEmpty { value["unrenderable"] = try .init(encoding: leftovers) }
+        return .object(value)
     }
 
     private func requiredSettings() throws -> GizmateSettingsBridge {
@@ -565,7 +574,7 @@ extension GizmoHostTools {
         let reachable = reachable(manifest, in: snapshot.workspace, isPackage: isPackage)
         value["reachable"] = .bool(reachable)
         if !reachable, let edge = GizmoWorkspaceEdge.allCases.first(where: { snapshot.workspace.edges[$0].contains(gizmoID) }) {
-            value["next"] = .string("\(gizmoID) is a tool on the \(edge.rawValue) edge and on no ring slot. An edge shows a tool's result when it runs but no tab to start it, so nobody can reach it. Call workspace_inspect, then workspace_apply at its revision with setRingSlot.")
+            value["next"] = .string("\(gizmoID) is a tool on the \(edge.rawValue) edge and on no ring slot. An edge draws only apps, so nobody can reach it. Call workspace_inspect, then workspace_apply at its revision with setEdge \(edge.rawValue) leaving it out and setRingSlot.")
         } else if !reachable {
             value["next"] = .string("\(gizmoID) is installed but on no ring slot and no edge, so nobody can reach it. Call workspace_inspect, then workspace_apply at its revision with setRingSlot or setEdge.")
         }
@@ -573,9 +582,9 @@ extension GizmoHostTools {
     }
 
     /// Whether a person can start the gizmo. An installed package on an edge
-    /// is a tab only when it is an app; a tool there has its result open on
-    /// that edge and nothing to click, so the edge alone does not reach it
-    /// (tester1 round 3 F7). Legacy entries keep the edge's own catalog.
+    /// is a tab only when it is an app; a tool left there from before edges
+    /// refused one is drawn nowhere (tester1 round 3 F7, tester2). Legacy
+    /// entries keep the edge's own catalog.
     static func reachable(_ manifest: GizmoManifestV2, in workspace: GizmoWorkspaceV1, isPackage: Bool) -> Bool {
         guard isPackage, manifest.experience == .tool else { return workspace.places(manifest.id) }
         return workspace.onRing(manifest.id)
