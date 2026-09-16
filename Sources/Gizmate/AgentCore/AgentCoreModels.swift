@@ -35,8 +35,11 @@ public struct AgentCoreQuestionItem: Equatable, Identifiable {
     }
 }
 public struct AgentCoreQuestion: Equatable, Identifiable {
+    public static let decideAnswer = "Use your best judgment and continue."
     public var id: String
     public var items: [AgentCoreQuestionItem]
+    public internal(set) var answers: [String] = []
+    public var current: AgentCoreQuestionItem? { items.dropFirst(answers.count).first }
     /// Keeps existing non-home permission presenters source-compatible while
     /// cards migrate to the structured question items.
     public var questions: [String] { items.map(\.question) }

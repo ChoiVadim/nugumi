@@ -450,7 +450,7 @@ export class CoreAgent {
       if (
         event.type === "message_end" &&
         event.message.role === "assistant" &&
-        event.message.stopReason === "stop"
+        (event.message.stopReason === "stop" || event.message.stopReason === "length")
       ) {
         const text = textContent(event.message.content);
         if (text) options.emit({ type: "text", delta: text });
@@ -527,6 +527,8 @@ export class CoreAgent {
       await active;
       if (this.controller.signal.aborted) throw Error("Cancelled");
       const last = this.session.messages.at(-1);
+      if (last?.role === "assistant" && last.stopReason === "length")
+        throw Error("The model reached its output limit. The partial answer is saved; ask it to continue or request a shorter response.");
       if (
         last?.role === "assistant" &&
         (last.stopReason === "error" || last.stopReason === "aborted")
@@ -555,7 +557,7 @@ export class CoreAgent {
   transcript(): { role: string; text: string }[] {
     return this.session.messages.flatMap((message) => {
       if (message.role !== "user" && message.role !== "assistant") return [];
-      if (message.role === "assistant" && message.stopReason !== "stop")
+      if (message.role === "assistant" && message.stopReason !== "stop" && message.stopReason !== "length")
         return [];
       const text = textContent(message.content);
       return [{ role: message.role, text }];

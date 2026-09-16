@@ -88,7 +88,9 @@ struct HomeChatPane: View {
                         .padding(.top, 8)
                 }
                 if let question = conversation.pendingQuestion {
-                    CoreQuestionView(question: question) { answers in Task { await conversation.answer(answers) } }
+                    CoreQuestionView(question: question) { answer in
+                        Task { await conversation.selectAnswer(answer, questionID: question.id, index: question.answers.count) }
+                    }
                         .id(question.id)
                         .padding(20)
                 } else { composer }
@@ -282,27 +284,21 @@ struct HomeChatPane: View {
 
 struct CoreQuestionView: View {
     let question: AgentCoreQuestion
-    var onAnswer: ([String]) -> Void
-    @State private var answers: [String] = []
+    var onAnswer: (String) -> Void
 
     var body: some View {
-        if let current = question.items.dropFirst(answers.count).first {
+        if let current = question.current {
             ChatChoiceCard(
-                step: answers.count + 1,
+                step: question.answers.count + 1,
                 total: question.items.count,
                 question: current.question,
                 options: current.options,
-                onAnswer: append,
-                onDecide: { append("Use your best judgment and continue.") }
+                onAnswer: onAnswer,
+                onDecide: { onAnswer(AgentCoreQuestion.decideAnswer) }
             )
         }
     }
 
-    private func append(_ answer: String) {
-        let updated = answers + [answer]
-        if updated.count == question.items.count { onAnswer(updated) }
-        else { answers = updated }
-    }
 }
 
 private struct HomeRunStatus: View {

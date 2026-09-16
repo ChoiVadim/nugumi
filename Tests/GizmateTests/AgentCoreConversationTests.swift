@@ -124,6 +124,80 @@ final class AgentCoreConversationTests: XCTestCase {
         XCTAssertEqual(diagnostic, "accessTokenOrKey=[REDACTED]")
     }
 
+    func testSidecarDiagnosticRedactsQuotedJSONCredentialValuesBeforeBounding() {
+        let diagnostics = [
+            #"{"api_key":"secret-api-key","accessTokenOrKey":"secret-access-key","message":"Request failed"}"#,
+            #"{"password":"secret-prefix\"secret-suffix","token":"secret-token"}"#,
+            "{\"api_key\":\"secret-prefix-" + String(repeating: "x", count: 8_192) + "-secret-suffix\"}"
+        ]
+        for raw in diagnostics {
+            let diagnostic = AgentCoreConversation.sanitizedDiagnostic(Data(raw.utf8))
+            XCTAssertTrue(diagnostic.contains("[REDACTED]"), diagnostic)
+            XCTAssertFalse(diagnostic.contains("secret"), diagnostic)
+            XCTAssertFalse(diagnostic.contains(String(repeating: "x", count: 100)), diagnostic)
+            XCTAssertLessThanOrEqual(diagnostic.utf8.count, 4_096)
+        }
+        XCTAssertTrue(AgentCoreConversation.sanitizedDiagnostic(Data(diagnostics[0].utf8)).contains("Request failed"))
+    }
+
+    func testPartialQuestionAnswersSurviveReacquiringConversationAndSubmitOnlyWhenComplete() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let service = AgentCoreService(dataRoot: root) { _, _, _ in .null }
+        let home = service.conversation()
+        home.handle(.object(["type": .string("host_request"), "requestID": .string("multi"), "method": .string("ask_user"), "params": .object(["questions": .array([
+            .object(["question": .string("Which source?"), "options": .array([.string("Local notes"), .string("Web")])]),
+            .object(["question": .string("Which format?"), "options": .array([.string("Brief"), .string("Detailed")])])
+        ])])]))
+        await Task.yield()
+        await home.answer(["Local notes"])
+        XCTAssertEqual(home.pendingQuestion?.id, "multi")
+        XCTAssertEqual(home.pendingQuestion?.current?.question, "Which format?")
+        XCTAssertEqual(home.pendingQuestion?.answers, ["Local notes"])
+        XCTAssertTrue(home.messages.isEmpty, "A partial answer must not be submitted to the agent")
+
+        _ = service.conversation(id: "ring")
+        let returnedHome = service.conversation()
+        XCTAssertTrue(returnedHome === home)
+        XCTAssertEqual(returnedHome.pendingQuestion?.current?.question, "Which format?")
+        await returnedHome.answer(["Brief"])
+
+        XCTAssertNil(returnedHome.pendingQuestion)
+        XCTAssertEqual(returnedHome.messages.map(\.text), ["Local notes\nBrief"])
+        returnedHome.cancel()
+        await Task.yield()
+    }
+
+    func testStaleQuestionChoiceCannotAnswerAnotherItemOrReplacementQuestion() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let conversation = AgentCoreService(dataRoot: root) { _, _, _ in .null }.conversation()
+        let params = GizmoValueV2.object(["questions": .array([
+            .object(["question": .string("First?"), "options": .array([.string("A"), .string("B")])]),
+            .object(["question": .string("Second?"), "options": .array([.string("A"), .string("B")])])
+        ])])
+        func ask(_ id: String) async {
+            conversation.handle(.object(["type": .string("host_request"), "requestID": .string(id), "method": .string("ask_user"), "params": params]))
+            await Task.yield()
+        }
+        await ask("first")
+        await conversation.selectAnswer("A", questionID: "first", index: 0)
+        await conversation.selectAnswer("A", questionID: "first", index: 0)
+        XCTAssertEqual(conversation.pendingQuestion?.answers, ["A"])
+        XCTAssertTrue(conversation.messages.isEmpty)
+        await ask("replacement")
+        await conversation.selectAnswer("B", questionID: "first", index: 1)
+        XCTAssertEqual(conversation.pendingQuestion?.answers, [])
+        XCTAssertEqual(conversation.pendingQuestion?.current?.question, "First?")
+        await conversation.selectAnswer("Not offered", questionID: "replacement", index: 0)
+        XCTAssertEqual(conversation.pendingQuestion?.answers, [])
+        await conversation.selectAnswer(AgentCoreQuestion.decideAnswer, questionID: "replacement", index: 0)
+        XCTAssertEqual(conversation.pendingQuestion?.answers, [AgentCoreQuestion.decideAnswer])
+        conversation.cancel()
+        XCTAssertNil(conversation.pendingQuestion)
+        await Task.yield()
+    }
+
     func testSidecarDiagnosticRedactsCredentialBeforeApplyingItsByteLimit() {
         let credential = "credential-start-" + String(repeating: "x", count: 8_192)
         let diagnostic = AgentCoreConversation.sanitizedDiagnostic(Data("api_key=\(credential)".utf8))

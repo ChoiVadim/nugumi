@@ -79,7 +79,7 @@ private enum AgentCoreSidecarDiagnostic {
         let patterns = [
             #"(?i)(authorization\s*:\s*bearer\s+)[^\s]+"#,
             #"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+"#,
-            #"(?i)((?:api[_-]?key|access[_-]?token(?:or[_-]?key)?|token|password|secret|credential)\s*[:=]\s*)(?:\"[^\"]*\"|'[^']*'|\S+)"#
+            #"(?i)((?:["']?)(?:api[_-]?key|access[_-]?token(?:or[_-]?key)?|token|password|secret|credential)["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*(?:"|$)|'(?:\\.|[^'\\])*(?:'|$)|\S+)"#
         ]
         var redacted = printable
         for pattern in patterns {
@@ -278,11 +278,25 @@ public final class AgentCoreConversation: ObservableObject {
         do { try await ensureOpen(modelID: modelID) } catch { self.error = Self.errorMessage(error) }
     }
     public func answer(_ answers: [String]) async {
-        guard let question = pendingQuestion, answers.count == question.items.count else { return }
+        guard var question = pendingQuestion, !answers.isEmpty else { return }
+        let completedAnswers = answers.count == question.items.count ? answers : question.answers + answers
+        guard completedAnswers.count <= question.items.count,
+              zip(completedAnswers, question.items).allSatisfy({ answer, item in
+                  item.options.contains(answer) || answer == AgentCoreQuestion.decideAnswer
+              }) else { return }
+        question.answers = completedAnswers
+        guard completedAnswers.count == question.items.count else {
+            pendingQuestion = question
+            return
+        }
         pendingQuestion = nil
-        questionContinuation?.resume(returning: .object(["answers": .array(answers.map(GizmoValueV2.string))]))
+        questionContinuation?.resume(returning: .object(["answers": .array(completedAnswers.map(GizmoValueV2.string))]))
         questionContinuation = nil
-        appendMessage(.init(role: "user", text: answers.joined(separator: "\n"))); persist()
+        appendMessage(.init(role: "user", text: completedAnswers.joined(separator: "\n"))); persist()
+    }
+    public func selectAnswer(_ answer: String, questionID: String, index: Int) async {
+        guard let question = pendingQuestion, question.id == questionID, question.answers.count == index else { return }
+        await self.answer([answer])
     }
     private func ensureOpen(modelID: String) async throws {
         if self.modelID != modelID { stopProcess() }

@@ -61,7 +61,10 @@ final class AgentCoreTransportTests: XCTestCase {
         XCTAssertEqual(methods, ["gizmos.list"])
         await conversation.answer(["Local notes"])
         XCTAssertEqual(conversation.pendingQuestion?.id, "question")
-        await conversation.answer(["Local notes", "Brief"])
+        XCTAssertEqual(conversation.pendingQuestion?.current?.question, "Which format?")
+        XCTAssertNil(conversation.outputs)
+        XCTAssertFalse(conversation.messages.contains(where: { $0.text == "Local notes" }))
+        await service.conversation(id: "transport").answer(["Brief"])
         await sending.value
         XCTAssertNil(conversation.error)
         XCTAssertFalse(conversation.isRunning)

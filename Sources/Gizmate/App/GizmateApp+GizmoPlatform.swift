@@ -204,14 +204,11 @@ extension GizmateApp {
         try gizmoHostTools.setScope(scope, for: sessionID)
         let attachments = try Self.agentImageAttachments(context.inputs, operations: context.operation.inputs, roots: context.scope.fileRoots)
         var answered: Set<String> = []
-        var activeSheet: NSAlert?
+        var activeSheet: AgentCoreQuestionSheet?
         let questionSubscription = conversation.$pendingQuestion.sink { [weak self, weak conversation, presentationOwner] question in
             guard let self, let conversation else { return }
             guard let question else {
-                if let sheet = activeSheet, let parent = sheet.window.sheetParent {
-                    parent.endSheet(sheet.window, returnCode: .abort)
-                    sheet.window.orderOut(nil)
-                }
+                activeSheet?.dismiss()
                 activeSheet = nil
                 return
             }
@@ -226,8 +223,7 @@ extension GizmateApp {
                 return
             }
             Task { @MainActor in
-                var answers: [String] = []
-                for text in question.questions {
+                for index in question.answers.count..<question.items.count {
                     guard conversation.pendingQuestion?.id == question.id else { return }
                     let parent: NSWindow
                     if let presentationOwner {
@@ -241,32 +237,19 @@ extension GizmateApp {
                         guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { conversation.cancel(); return }
                         parent = window
                     }
-                    let alert = NSAlert()
-                    alert.messageText = context.package.manifest.name
-                    alert.informativeText = text
-                    alert.addButton(withTitle: "Continue")
-                    alert.addButton(withTitle: "Cancel")
-                    let field = NSTextField(string: "")
-                    field.frame = NSRect(x: 0, y: 0, width: 360, height: 26)
-                    alert.accessoryView = field
-                    activeSheet = alert
-                    let response = await withCheckedContinuation { continuation in
-                        alert.beginSheetModal(for: parent) { continuation.resume(returning: $0) }
-                    }
+                    let sheet = AgentCoreQuestionSheet(title: context.package.manifest.name, question: question, index: index)
+                    activeSheet = sheet
+                    let answer = await sheet.present(on: parent)
                     activeSheet = nil
                     guard conversation.pendingQuestion?.id == question.id else { return }
-                    guard response == .alertFirstButtonReturn else { conversation.cancel(); return }
-                    answers.append(field.stringValue)
+                    guard let answer else { conversation.cancel(); return }
+                    await conversation.selectAnswer(answer, questionID: question.id, index: index)
                 }
-                await conversation.answer(answers)
             }
         }
         defer {
             questionSubscription.cancel()
-            if let sheet = activeSheet, let parent = sheet.window.sheetParent {
-                parent.endSheet(sheet.window, returnCode: .abort)
-                sheet.window.orderOut(nil)
-            }
+            activeSheet?.dismiss()
         }
         let configuredTimeout = execution.config["timeoutSeconds"]?.numberValue ?? 300
         let timeout = configuredTimeout.isFinite ? min(900, max(5, configuredTimeout)) : 300

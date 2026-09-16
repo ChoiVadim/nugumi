@@ -35,6 +35,7 @@ function controlled(
   configuration: {
     supportsReasoning?: boolean;
     observeOptions?: (options: SimpleStreamOptions | undefined) => void;
+    textStopReason?: "stop" | "length";
   } = {},
 ) {
   const model: Model<string> = {
@@ -103,7 +104,7 @@ function controlled(
                     arguments: action.arguments,
                   },
                 ],
-          stopReason: typeof action === "string" ? "stop" : "toolUse",
+          stopReason: typeof action === "string" ? (configuration.textStopReason ?? "stop") : "toolUse",
         };
         if (typeof action === "string" || "tool" in action)
           events.push({
@@ -114,7 +115,7 @@ function controlled(
           });
         events.push({
           type: "done",
-          reason: message.stopReason as "stop" | "toolUse",
+          reason: message.stopReason as "stop" | "toolUse" | "length",
           message,
         });
         events.end();
@@ -317,6 +318,40 @@ test("visible transcript suppresses assistant text that accompanied tool use", a
       { role: "assistant", text: "Here are the available gizmos." },
     ]);
     await agent.dispose();
+  }));
+
+test("output limit preserves partial text in events and resumed transcript and rejects with recovery guidance", async () =>
+  temporary(async (root) => {
+    const events: Record<string, unknown>[] = [];
+    const options = {
+      dataRoot: root,
+      sessionID: "output-limit",
+      model: { provider: "controlled", id: "controlled" },
+      host: noop,
+      emit: (event: Record<string, unknown>) => events.push(event),
+    };
+    const agent = await CoreAgent.create({
+      ...options,
+      provider: controlled(async () => "Useful partial answer", { textStopReason: "length" }),
+    });
+    try {
+      await assert.rejects(agent.prompt("Explain this"), /output limit.*(?:continue|shorter)/i);
+      assert.deepEqual(events.filter((event) => event["type"] === "text").map((event) => event["delta"]), ["Useful partial answer"]);
+      assert.deepEqual(agent.transcript(), [
+        { role: "user", text: "Explain this" },
+        { role: "assistant", text: "Useful partial answer" },
+      ]);
+    } finally {
+      await agent.dispose();
+    }
+    const reopened = await CoreAgent.create({ ...options, provider: controlled(async () => "Continued answer") });
+    try {
+      assert.equal(reopened.transcript().at(-1)?.text, "Useful partial answer");
+      await reopened.prompt("Continue");
+      assert.equal(reopened.transcript().at(-1)?.text, "Continued answer");
+    } finally {
+      await reopened.dispose();
+    }
   }));
 
 test("sessions are independent and preserve native image blocks", async () =>
