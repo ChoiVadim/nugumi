@@ -32,6 +32,25 @@ final class DockContentView: NSView {
 }
 
 final class EdgeDockPanel: NSPanel {
+    override init(
+        contentRect: NSRect,
+        styleMask style: NSWindow.StyleMask,
+        backing backingStoreType: NSWindow.BackingStoreType,
+        defer flag: Bool
+    ) {
+        super.init(contentRect: contentRect, styleMask: style, backing: backingStoreType, defer: flag)
+        // A dock keeps taking clicks while something else in Gizmate runs
+        // modally. AppKit otherwise hands mouse events to the modal window
+        // alone, and a modal here can be a consent card for some other
+        // gizmo's run, opened by an agent over MCP and centred on a display
+        // nobody is looking at: every tab on every edge went dead for as long
+        // as that card waited, which read as "the edge does not open"
+        // (tester2, `docs/qa/reports/2026-09-16-tester2-round2.md`). What is
+        // on an edge has nothing to do with that question, so it answers to
+        // the pointer regardless — the case `worksWhenModal` exists for.
+        worksWhenModal = true
+    }
+
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         frameRect
     }
@@ -261,8 +280,19 @@ final class EdgeDockController {
         // A question this dock asked is still on screen (Rename… is one). The
         // pointer is on the alert by definition, and a shelf that closes
         // under the dialog about one of its files is answering nothing.
-        if NSApp.modalWindow != nil { return }
+        if NSApp.modalWindow != nil, Self.waitsForModal(in: state) { return }
         transition(to: .hidden)
+    }
+
+    /// Whether a dock in `state` may have asked a question of its own, and so
+    /// waits while a modal runs rather than closing under it. Only an expanded
+    /// dock asks (Rename… comes from an open folder hub); a strip is a peek
+    /// and has nothing to wait for. Before this the strip waited on *any*
+    /// modal, and a consent card for some other gizmo's run left a 14pt sliver
+    /// on the bezel that neither opened nor went away (tester2, round 2).
+    static func waitsForModal(in state: DockState) -> Bool {
+        if case .expanded = state { return true }
+        return false
     }
 
     // MARK: - Hosting a result
