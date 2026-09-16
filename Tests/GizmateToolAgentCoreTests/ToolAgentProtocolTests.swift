@@ -495,7 +495,7 @@ final class ToolAgentProtocolTests: XCTestCase {
                 question: "Which app should receive the selected text?",
                 options: ["Notes", "Mail"]
             ),
-            .init(question: "What should it be called?"),
+            .init(question: "What should it be called?", options: ["Use the suggested name", "Use a short descriptive name"]),
         ])
         let response = try ToolAgentAskUserResponseV1(answers: ["Notes", ""])
         let requestEnvelope = ToolAgentToolRequestEnvelopeV1(
@@ -537,15 +537,21 @@ final class ToolAgentProtocolTests: XCTestCase {
             #"{"questions":[{"question":"Which?","hint":"none"}]}"#.utf8
         )
         let tooMany = (0...ToolAgentProtocolLimitsV1.askUserQuestionsPerRequest)
-            .map { try! ToolAgentAskUserQuestionV1(question: "Question \($0)?") }
+            .map { try! ToolAgentAskUserQuestionV1(question: "Question \($0)?", options: ["One", "Two"]) }
         let tooManyOptions = Array(
             repeating: "pick me",
             count: ToolAgentProtocolLimitsV1.askUserOptionsPerQuestion + 1
         )
 
         // Then
-        XCTAssertThrowsError(try ToolAgentAskUserQuestionV1(question: ""))
-        XCTAssertThrowsError(try ToolAgentAskUserQuestionV1(question: oversized))
+        XCTAssertThrowsError(try ToolAgentAskUserQuestionV1(question: "", options: ["One", "Two"]))
+        XCTAssertThrowsError(try ToolAgentAskUserQuestionV1(question: oversized, options: ["One", "Two"]))
+        XCTAssertThrowsError(
+            try ToolAgentAskUserQuestionV1(question: "Which?", options: [])
+        )
+        XCTAssertThrowsError(
+            try ToolAgentAskUserQuestionV1(question: "Which?", options: ["One"])
+        )
         XCTAssertThrowsError(
             try ToolAgentAskUserQuestionV1(question: "Which?", options: [""])
         )

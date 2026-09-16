@@ -448,9 +448,9 @@ final class ToolAgentLiveBuilderTests: XCTestCase {
     func testModelActionValidatorRewrapsAToolNameWrittenIntoAction() {
         XCTAssertEqual(
             ToolAgentModelActionValidator.normalized(
-                #"{"version":1,"action":"ask_user","questions":[{"question":"Which app?","options":["Notes"]}]}"#
+                #"{"version":1,"action":"ask_user","questions":[{"question":"Which app?","options":["Notes","Mail"]}]}"#
             ),
-            #"{"action":"toolCall","arguments":{"questions":[{"options":["Notes"],"question":"Which app?"}]},"name":"ask_user","version":1}"#
+            #"{"action":"toolCall","arguments":{"questions":[{"options":["Notes","Mail"],"question":"Which app?"}]},"name":"ask_user","version":1}"#
         )
         // No arguments at all, which is the correct shape for this one.
         XCTAssertTrue(ToolAgentModelActionValidator.isValid(
@@ -462,7 +462,7 @@ final class ToolAgentLiveBuilderTests: XCTestCase {
         ))
         // Fenced and wrapped wrong at once, which is what a weak model does.
         XCTAssertTrue(ToolAgentModelActionValidator.isValid(
-            "```json\n" + #"{"version":1,"action":"ask_user","questions":[{"question":"Where?"}]}"# + "\n```"
+            "```json\n" + #"{"version":1,"action":"ask_user","questions":[{"question":"Where?","options":["Here","There"]}]}"# + "\n```"
         ))
         // The rewrap buys no leniency about the arguments themselves.
         XCTAssertFalse(ToolAgentModelActionValidator.isValid(
@@ -785,7 +785,7 @@ private actor ToolAgentLiveBuilderClarificationProcess {
                 .init(
                     callID: UUID(),
                     request: .askUser(
-                        try .init(questions: [.init(question: "Which app should receive the text?")])
+                        try .init(questions: [.init(question: "Which app should receive the text?", options: ["Notes", "Mail"])])
                     )
                 )
             ),

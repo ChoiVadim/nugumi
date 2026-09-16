@@ -135,6 +135,9 @@ public final class AgentCoreConversation: ObservableObject {
     @Published public private(set) var pendingQuestion: AgentCoreQuestion?
     @Published public private(set) var drafts: [AgentCoreDraft] = []
     @Published public private(set) var isRunning = false
+    /// Owned by the conversation rather than a view, so an elapsed status
+    /// survives moving away from Home and returning during the same turn.
+    @Published public private(set) var runningSince: Date?
     @Published public private(set) var error: String?
     public private(set) var outputs: [String: GizmoValueV2]?
     private let instruction: String?
@@ -210,7 +213,7 @@ public final class AgentCoreConversation: ObservableObject {
         guard ["off", "low", "medium", "high"].contains(reasoning) else { throw AgentCoreError.failure("Unsupported agent reasoning level") }
         if let maxSteps, !(1...100).contains(maxSteps) { throw AgentCoreError.failure("Agent maxSteps must be between 1 and 100") }
         guard !isRunning else { throw AgentCoreError.failure("This conversation is already running") }
-        isRunning = true; error = nil; outputs = nil; currentTurnID = UUID(); turnCancelled = false
+        markRunning(); error = nil; outputs = nil; currentTurnID = UUID(); turnCancelled = false
         defer { assistantID = nil; currentTurnID = nil; persist(); markIdle() }
         try Task.checkCancellation()
         restoreTranscriptBeforePendingMessage = messages.isEmpty
@@ -270,7 +273,7 @@ public final class AgentCoreConversation: ObservableObject {
     }
     public func resume() async {
         guard !isRunning, let modelID else { return }
-        isRunning = true
+        markRunning()
         defer { markIdle() }
         do { try await ensureOpen(modelID: modelID) } catch { self.error = Self.errorMessage(error) }
     }
@@ -447,8 +450,13 @@ public final class AgentCoreConversation: ObservableObject {
     }
     private func markIdle() {
         isRunning = false
+        runningSince = nil
         let waiters = idleWaiters; idleWaiters.removeAll()
         for waiter in waiters { waiter.resume() }
+    }
+    private func markRunning() {
+        isRunning = true
+        runningSince = Date()
     }
     private func persist() {
         do {

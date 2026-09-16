@@ -12,103 +12,71 @@ import SwiftUI
 /// see any more waits forever.
 ///
 /// So the card is a stop, not a paragraph: it owns the bottom of the transcript,
-/// it says how many questions are left, and it cannot be scrolled past without
-/// noticing. `options` are a shortcut and never a constraint, which is why the
-/// free-text field is always there, and why ✕ skips rather than cancels. A
-/// question the user cannot answer must not be the reason the gizmo is never
-/// made.
+/// says how many questions are left, and offers the choices the agent can act
+/// on. A person can always hand the decision back to Gizmate.
 struct ChatQuestionCard: View {
     let questions: ToolBuilderQuestions
     let onAnswer: (String) -> Void
     let onSkip: () -> Void
 
-    @State private var typed = ""
-    @FocusState private var typing: Bool
+    var body: some View {
+        if let question = questions.current {
+            ChatChoiceCard(
+                step: questions.step,
+                total: questions.total,
+                question: question.question,
+                options: question.options,
+                onAnswer: onAnswer,
+                onDecide: onSkip
+            )
+            .id(questions.answers.count)
+        }
+    }
+}
+
+/// The shared option-only question surface used by the legacy builder and
+/// AgentCore Home. It never needs a free-form submission control because the
+/// protocol makes every answer a concrete choice.
+struct ChatChoiceCard: View {
+    let step: Int
+    let total: Int
+    let question: String
+    let options: [String]
+    let onAnswer: (String) -> Void
+    let onDecide: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
-            if let question = questions.current {
-                Text(question.question)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(FlowTheme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 14)
-                ForEach(Array(question.options.enumerated()), id: \.offset) { index, option in
-                    Divider().background(FlowTheme.hairline)
-                    ChatOptionRow(number: index + 1, label: option) { answer(option) }
-                }
-                Divider().background(FlowTheme.hairline)
-                freeText
-            }
-        }
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(FlowTheme.subtleFill)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(FlowTheme.hairline, lineWidth: 1)
-        )
-        // The step is the identity, so moving to the next question rebuilds the
-        // field rather than carrying the last answer's text into it.
-        .id(questions.answers.count)
-        .onAppear { typing = true }
-    }
-
-    private var header: some View {
-        HStack(alignment: .top) {
-            // Silent for a single question: "1 of 1" is a progress bar for a
-            // journey of one step, and it makes one question look like a form.
-            if questions.total > 1 {
-                Text("\(questions.step) of \(questions.total)")
+            if total > 1 {
+                Text("\(step) of \(total)")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(FlowTheme.inkTertiary)
+                    .padding(.top, 12)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 10)
             }
-            Spacer(minLength: 8)
-            Button(action: onSkip) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(FlowTheme.inkSecondary)
-                    .frame(width: 20, height: 20)
-                    .contentShape(Rectangle())
-            }
-            .plainButton()
-            .help(
-                questions.total > 1
-                    ? "Skip these and let Gizmate decide"
-                    : "Skip this and let Gizmate decide"
-            )
-        }
-        .padding(.top, 12)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 10)
-    }
-
-    private var freeText: some View {
-        HStack(spacing: 8) {
-            TextField("Type your own answer...", text: $typed)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
+            Text(question)
+                .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(FlowTheme.ink)
-                .focused($typing)
-                .onSubmit { answer(typed) }
-            ChatSendDisc(idle: isBlank(typed)) { answer(typed) }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.top, total > 1 ? 0 : 16)
+                .padding(.bottom, 14)
+            ForEach(Array(options.enumerated()), id: \.offset) { index, option in
+                Divider().background(FlowTheme.hairline)
+                ChatOptionRow(number: index + 1, label: option) { onAnswer(option) }
+            }
+            Divider().background(FlowTheme.hairline)
+            Button("Let Gizmate decide", action: onDecide)
+                .plainButton()
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(FlowTheme.inkSecondary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-    }
-
-    private func answer(_ text: String) {
-        guard !isBlank(text) else { return }
-        typed = ""
-        onAnswer(text)
-    }
-
-    private func isBlank(_ text: String) -> Bool {
-        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(FlowTheme.subtleFill))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(FlowTheme.hairline, lineWidth: 1))
     }
 }
 

@@ -253,8 +253,8 @@ enum ToolAgentModelActionDiagnosis {
                 + "returned>\"}}."
         case .askUser:
             return "ask_user takes exactly {\"questions\": [{\"question\": \"...\", "
-                + "\"options\": [\"...\"]}]} with one to 6 questions. "
-                + "\"options\" is optional and holds up to 6 short labels."
+                + "\"options\": [\"...\", \"...\"]}]} with one to 6 questions. "
+                + "Every question needs two to four nonempty short choices."
         case .writeCandidate:
             return candidateProblem(arguments)
         }

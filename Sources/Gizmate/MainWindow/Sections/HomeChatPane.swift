@@ -2,6 +2,51 @@ import AppKit
 import SwiftUI
 import GizmateToolAgentCore
 
+enum HomeChatVisibleProjection {
+    enum Item: Equatable, Identifiable {
+        case message(String)
+        case draft(String)
+        case toolArtifacts(String)
+        case toolError(String)
+        case conversationError(String)
+
+        var id: String {
+            switch self {
+            case .message(let id): "message:\(id)"
+            case .draft(let id): "draft:\(id)"
+            case .toolArtifacts(let id): "tool-artifacts:\(id)"
+            case .toolError(let id): "tool-error:\(id)"
+            case .conversationError(let message): "conversation-error:\(message)"
+            }
+        }
+    }
+
+    static func items(
+        timeline: [AgentCoreTimelineItem],
+        events: [AgentCoreToolEvent],
+        error: String?
+    ) -> [Item] {
+        var visible: [Item] = []
+        for entry in timeline {
+            switch entry.kind {
+            case .message: visible.append(.message(entry.referenceID))
+            case .draft: visible.append(.draft(entry.referenceID))
+            case .tool:
+                guard let event = events.first(where: { $0.id == entry.referenceID }) else { continue }
+                if event.status == "failed" { visible.append(.toolError(event.id)) }
+                else if hasArtifacts(event.result) { visible.append(.toolArtifacts(event.id)) }
+            }
+        }
+        if let error, !error.isEmpty { visible.append(.conversationError(error)) }
+        return visible
+    }
+
+    static func hasArtifacts(_ result: GizmoValueV2?) -> Bool {
+        let value = result?["details"] ?? result
+        return !(value?["artifacts"]?.arrayValue?.isEmpty ?? true)
+    }
+}
+
 /// The main conversation and saved agent profiles share AgentCore. A mention
 /// contributes context; intent is decided by the agent within this transcript.
 struct HomeChatPane: View {
@@ -37,12 +82,15 @@ struct HomeChatPane: View {
                 Spacer(minLength: 24)
             } else {
                 transcript
+                if conversation.isRunning {
+                    HomeRunStatus(runningSince: conversation.runningSince, stop: conversation.cancel)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 8)
+                }
                 if let question = conversation.pendingQuestion {
-                    VStack(alignment: .leading, spacing: 8) {
-                        CoreQuestionView(question: question) { answers in Task { await conversation.answer(answers) } }
-                            .id(question.id)
-                        Button("Stop") { conversation.cancel() }.plainButton().font(.system(size: 12))
-                    }.padding(20)
+                    CoreQuestionView(question: question) { answers in Task { await conversation.answer(answers) } }
+                        .id(question.id)
+                        .padding(20)
                 } else { composer }
             }
         }
@@ -55,22 +103,19 @@ struct HomeChatPane: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
-                    ForEach(conversation.timeline) { entry in
-                        switch entry.kind {
-                        case .message:
-                            if let message = conversation.messages.first(where: { $0.id == entry.referenceID }) { messageView(message) }
-                        case .tool:
-                            if let event = conversation.events.first(where: { $0.id == entry.referenceID }) {
-                                CoreToolEventView(event: event, platform: platform, ui: ui)
-                            }
-                        case .draft:
-                            if let draft = conversation.drafts.first(where: { $0.id == entry.referenceID }) {
+                    ForEach(HomeChatVisibleProjection.items(timeline: conversation.timeline, events: conversation.events, error: conversation.error)) { entry in
+                        switch entry {
+                        case .message(let id):
+                            if let message = conversation.messages.first(where: { $0.id == id }) { messageView(message) }
+                        case .toolArtifacts(let id), .toolError(let id):
+                            if let event = conversation.events.first(where: { $0.id == id }) { CoreToolEventView(event: event, platform: platform, ui: ui) }
+                        case .draft(let id):
+                            if let draft = conversation.drafts.first(where: { $0.id == id }) {
                                 CoreDraftCard(draft: draft, packages: platform.packages, platform: platform, ui: ui)
                             }
+                        case .conversationError(let message): ChatProblemText(message: message)
                         }
                     }
-                    if conversation.isRunning, conversation.pendingQuestion == nil { ChatThinkingText(text: "Working") }
-                    if let error = conversation.error { ChatProblemText(message: error) }
                     Color.clear.frame(height: 1).id(Self.bottomAnchor)
                 }.padding(20)
             }
@@ -128,9 +173,6 @@ struct HomeChatPane: View {
                 } label: { Image(systemName: "paperclip").frame(width: 22, height: 22) }
                     .plainButton().help("Attach files or images. You can also drag or paste them.")
                 Spacer()
-                if conversation.isRunning {
-                    Button("Stop") { conversation.cancel() }.plainButton().font(.system(size: 12))
-                }
                 ChatSendDisc(idle: draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && ui.attachments.isEmpty && ui.mentions.isEmpty, action: send)
             }.foregroundStyle(FlowTheme.inkSecondary)
         }
@@ -241,19 +283,48 @@ struct HomeChatPane: View {
 struct CoreQuestionView: View {
     let question: AgentCoreQuestion
     var onAnswer: ([String]) -> Void
-    @State private var answers: [String: String] = [:]
+    @State private var answers: [String] = []
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(question.questions.enumerated()), id: \.offset) { index, prompt in
-                Text(prompt).font(.system(size: 12, weight: .medium))
-                TextField("Your answer", text: Binding(get: { answers[String(index)] ?? "" }, set: { answers[String(index)] = $0 }), axis: .vertical)
-                    .textFieldStyle(.roundedBorder).font(.system(size: 12)).lineLimit(1...4)
+        if let current = question.items.dropFirst(answers.count).first {
+            ChatChoiceCard(
+                step: answers.count + 1,
+                total: question.items.count,
+                question: current.question,
+                options: current.options,
+                onAnswer: append,
+                onDecide: { append("Use your best judgment and continue.") }
+            )
+        }
+    }
+
+    private func append(_ answer: String) {
+        let updated = answers + [answer]
+        if updated.count == question.items.count { onAnswer(updated) }
+        else { answers = updated }
+    }
+}
+
+private struct HomeRunStatus: View {
+    let runningSince: Date?
+    let stop: () -> Void
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.mini)
+                Text("Working \(elapsed(at: context.date))")
+                    .font(.system(size: 11))
+                    .foregroundStyle(FlowTheme.inkSecondary)
+                Spacer()
+                Button("Stop", action: stop).plainButton().font(.system(size: 12))
             }
-            HStack {
-                SecondaryButton(title: "Continue") { onAnswer(question.questions.indices.map { answers[String($0)] ?? "" }) }
-                Button("Let Gizmate decide") { onAnswer(question.questions.map { _ in "Use your best judgment and continue." }) }.plainButton().font(.system(size: 11))
-            }
-        }.padding(12).background(FlowTheme.subtleFill, in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    private func elapsed(at date: Date) -> String {
+        let seconds = max(0, Int(date.timeIntervalSince(runningSince ?? date)))
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 }
 
@@ -263,12 +334,6 @@ private struct CoreToolEventView: View {
     let ui: GizmoUIContext
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 7) {
-                if event.status == "running" { ProgressView().controlSize(.mini) }
-                else { Image(systemName: event.status == "failed" ? "exclamationmark.circle" : "checkmark").font(.system(size: 10)) }
-                Text(title).font(.system(size: 11)).foregroundStyle(FlowTheme.inkSecondary)
-                Spacer()
-            }
             if let artifacts = (event.result?["details"] ?? event.result)?["artifacts"]?.arrayValue {
                 ForEach(artifacts.compactMap { try? $0.decode(GizmoArtifactV2.self) }, id: \.id) { artifact in
                     GizmoArtifactView(artifact: artifact, platform: platform, ui: ui)
@@ -277,20 +342,6 @@ private struct CoreToolEventView: View {
             if event.status == "failed", let result = event.result {
                 ChatProblemText(message: result["content"]?.arrayValue?.compactMap { $0["text"]?.stringValue }.joined(separator: "\n") ?? result.platformText)
             }
-        }
-    }
-    private var title: String {
-        switch event.name.replacingOccurrences(of: ".", with: "_") {
-        case "gizmos_list": return "Looking through your gizmos"
-        case "gizmos_inspect": return "Reading a gizmo"
-        case "gizmos_stage": return "Preparing a preview"
-        case "gizmos_run": return event.status == "running" ? "Running a gizmo" : "Gizmo run"
-        case "components_list", "capabilities_list": return "Checking available components"
-        case "artifacts_read", "artifacts_list": return "Reading saved results"
-        case "workspace_write", "workspace_edit": return "Writing files"
-        case "workspace_read", "workspace_list": return "Reading project files"
-        case "agent_finish": return "Results ready"
-        default: return event.name.replacingOccurrences(of: "_", with: " ").capitalized
         }
     }
 }

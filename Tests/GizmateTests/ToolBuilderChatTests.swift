@@ -51,7 +51,7 @@ final class ToolBuilderChatTests: XCTestCase {
             beforeAnswerWaitRegistration: { await gate.pause() }
         )
         let request = try ToolAgentAskUserRequestV1(
-            questions: [.init(question: "Which app should receive the text?")]
+            questions: [.init(question: "Which app should receive the text?", options: ["Notes", "Mail"])]
         )
         let responseTask = Task { try await session.ask(request) }
         await gate.waitUntilPaused()
@@ -96,8 +96,8 @@ final class ToolBuilderChatTests: XCTestCase {
         )
         let request = try ToolAgentAskUserRequestV1(questions: [
             .init(question: "What should it read?", options: ["My selection", "A screenshot"]),
-            .init(question: "Where should the answer go?", options: ["A panel"]),
-            .init(question: "What should it be called?"),
+            .init(question: "Where should the answer go?", options: ["A panel", "The clipboard"]),
+            .init(question: "What should it be called?", options: ["Use the suggested name", "Use a descriptive name"]),
         ])
         let responseTask = Task { try await session.ask(request) }
         await gate.waitUntilPaused()
@@ -150,7 +150,7 @@ final class ToolBuilderChatTests: XCTestCase {
             beforeAnswerWaitRegistration: { await gate.pause() }
         )
         let request = try ToolAgentAskUserRequestV1(
-            questions: [.init(question: "Where should I save it?")]
+            questions: [.init(question: "Where should I save it?", options: ["Desktop", "Documents"])]
         )
         let responseTask = Task { try await session.ask(request) }
         await gate.waitUntilPaused()
@@ -172,7 +172,7 @@ final class ToolBuilderChatTests: XCTestCase {
             beforeAnswerWaitRegistration: { await gate.pause() }
         )
         let firstRequest = try ToolAgentAskUserRequestV1(
-            questions: [.init(question: "Where should I save it?")]
+            questions: [.init(question: "Where should I save it?", options: ["Desktop", "Documents"])]
         )
         let firstTask = Task { try await session.ask(firstRequest) }
         await gate.waitUntilPaused()
@@ -183,7 +183,7 @@ final class ToolBuilderChatTests: XCTestCase {
         await gate.reset()
 
         let retryRequest = try ToolAgentAskUserRequestV1(
-            questions: [.init(question: "Which folder should I use?")]
+            questions: [.init(question: "Which folder should I use?", options: ["Desktop", "Documents"])]
         )
         let retryTask = Task { try await session.ask(retryRequest) }
         await gate.waitUntilPaused()

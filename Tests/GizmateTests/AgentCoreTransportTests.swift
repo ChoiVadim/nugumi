@@ -57,6 +57,7 @@ final class AgentCoreTransportTests: XCTestCase {
         XCTAssertEqual(conversation.pendingQuestion?.questions, ["Which source?", "Which format?"])
         XCTAssertEqual(conversation.pendingQuestion?.items.map(\.options), [["Local notes", "Web"], ["Brief", "Detailed"]])
         XCTAssertTrue(conversation.isRunning)
+        XCTAssertNotNil(conversation.runningSince)
         XCTAssertEqual(methods, ["gizmos.list"])
         await conversation.answer(["Local notes"])
         XCTAssertEqual(conversation.pendingQuestion?.id, "question")
@@ -64,6 +65,7 @@ final class AgentCoreTransportTests: XCTestCase {
         await sending.value
         XCTAssertNil(conversation.error)
         XCTAssertFalse(conversation.isRunning)
+        XCTAssertNil(conversation.runningSince)
         XCTAssertEqual(conversation.outputs?["count"], .number(2))
         XCTAssertEqual(conversation.outputs?["report"], .string("Local notes / Brief"))
         XCTAssertEqual(conversation.events.first?.status, "completed")
@@ -73,6 +75,7 @@ final class AgentCoreTransportTests: XCTestCase {
         await cancelled.value
         XCTAssertNil(conversation.pendingQuestion)
         XCTAssertFalse(conversation.isRunning)
+        XCTAssertNil(conversation.runningSince)
         XCTAssertEqual(conversation.error, "Cancelled")
         for _ in 0..<200 where conversation.events.first(where: { $0.id == "question" })?.status != "failed" { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(conversation.events.first(where: { $0.id == "question" })?.result?["content"]?.arrayValue?.first?["text"], .string("Cancelled"))

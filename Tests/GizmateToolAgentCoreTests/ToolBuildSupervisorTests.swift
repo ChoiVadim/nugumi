@@ -771,7 +771,7 @@ private actor ClarificationProcess {
             .init(
                 callID: UUID(),
                 request: .askUser(
-                    try! .init(questions: [.init(question: "Which app should receive the text?")])
+                    try! .init(questions: [.init(question: "Which app should receive the text?", options: ["Notes", "Mail"])])
                 )
             )
         )
