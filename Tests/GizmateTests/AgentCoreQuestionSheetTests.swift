@@ -52,4 +52,24 @@ final class AgentCoreQuestionSheetTests: XCTestCase {
         XCTAssertNil(answer)
         XCTAssertNil(parent.attachedSheet)
     }
+
+    func testEscapeKeyEquivalentCancelsPendingSheetWithoutAnAnswer() async throws {
+        let parent = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+        defer { parent.orderOut(nil) }
+        let sheet = AgentCoreQuestionSheet(title: "Saved agent", question: .init(id: "saved", items: [.init(question: "Where?", options: ["Notes", "Mail"])]), index: 0)
+        let cancel = try XCTUnwrap(sheet.alert.buttons.first)
+        let escape = String(UnicodeScalar(27)!)
+        XCTAssertEqual(cancel.keyEquivalent.unicodeScalars.map(\.value), [27])
+        let result = Task { await sheet.present(on: parent) }
+        for _ in 0..<50 where sheet.alert.window.sheetParent == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: sheet.alert.window.windowNumber, context: nil, characters: escape, charactersIgnoringModifiers: escape,
+            isARepeat: false, keyCode: 53))
+        XCTAssertTrue(sheet.alert.window.performKeyEquivalent(with: event))
+        for _ in 0..<100 where parent.attachedSheet != nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNil(parent.attachedSheet, "Escape must dismiss the pending sheet")
+        sheet.dismiss() // Always release the continuation if the regression recurs.
+        let answer = await result.value
+        XCTAssertNil(answer)
+    }
 }

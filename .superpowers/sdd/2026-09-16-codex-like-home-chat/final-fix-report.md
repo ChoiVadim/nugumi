@@ -31,3 +31,11 @@ Progress is retained for the lifetime of the active service conversation, includ
 ## Review limits
 
 The real AppKit sheet was exercised by focused tests, but this dispatch did not rebuild/package the app or visually inspect its final layout in the running preview. Parent integration can perform that final packaged-surface check. The pre-existing plan-file modification is intentionally left out of this commit.
+
+## Escape re-review verification
+
+The reported six-character Escape literal was not present in commit `5db2b9d`: the source has the ordinary Swift Unicode escape, and the runtime button contains the single scalar `[27]`. A new behavioral test passed against unchanged production code by sending a real Escape `NSEvent` through `sheet.alert.window.performKeyEquivalent`, observing the sheet close, and receiving a nil answer.
+
+To prove the regression test detects the reported failure, temporarily assigned the six literal characters to the button in the test only. The test then failed on all three relevant assertions: scalars were `[92, 117, 123, 49, 98, 125]`, the Escape event was unhandled, and the sheet stayed attached. Log: `/tmp/gizmate-sheet-escape-mutation-red.log`. The temporary mutation was removed; no production edit was necessary.
+
+Final check: `swift test --filter 'AgentCoreQuestionSheetTests|AgentCoreConversationTests|AgentCoreTransportTests|HomeChatPaneTests'` — 20 passed, 0 failures, including all four sheet tests. Log: `/tmp/gizmate-sheet-escape-focused-green.log`. Only the regression test and this report changed in this verification follow-up.
