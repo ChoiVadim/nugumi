@@ -84,7 +84,10 @@ final class GizmoPromptOutputTests: XCTestCase {
     /// tester1 round 11 N1: a prompt was not told today's date or weekday, so
     /// "next Friday" landed on a Wednesday, and delivery calendar would have
     /// written it. No instruction an agent writes can supply the weekday.
-    func testEveryPromptIsToldTheLocalDateWeekdayTimeAndZoneBeforeItsInstruction() async throws {
+    /// Round 13 N1: told the weekday, gpt-oss:20b still counted "on Monday"
+    /// to a Saturday nine times in thirteen, so today and the next seven
+    /// days are listed with their weekdays and a relative day is a lookup.
+    func testEveryPromptIsToldTheLocalDateAndTheNextSevenDaysBeforeItsInstruction() async throws {
         let directory = try GizmoDisk.ensure(FileManager.default.temporaryDirectory.appendingPathComponent("prompt-date-\(UUID().uuidString)"))
         defer { try? FileManager.default.removeItem(at: directory) }
         let platform = GizmoPlatform(root: directory)
@@ -102,21 +105,43 @@ final class GizmoPromptOutputTests: XCTestCase {
             try await GizmoPromptExecutor.execute(context, backend: backend, thinking: .low, now: now, timeZone: seoul)
         }
         _ = try await platform.run(gizmoID: manifest.id, inputs: ["text": .inline(.string("tomorrow at 3"))])
-        XCTAssertEqual(backend.calls.first?.system,
-            "The current date and time is Thursday, 2026-09-17 02:07 (Asia/Seoul, UTC+09:00); resolve relative dates such as \"tomorrow\" or \"next Friday\" from it.\n\nSay when the text means.\n\nReturn only the requested text.")
+        XCTAssertEqual(backend.calls.first?.system, """
+            The current date and time is Thursday, 2026-09-17 02:07 (Asia/Seoul, UTC+09:00). Resolve a relative day such as "tomorrow", "next Friday" or "on Monday" by looking it up in this table of today and the next seven days, never by counting:
+            2026-09-17 Thursday (today)
+            2026-09-18 Friday (tomorrow)
+            2026-09-19 Saturday
+            2026-09-20 Sunday
+            2026-09-21 Monday
+            2026-09-22 Tuesday
+            2026-09-23 Wednesday
+            2026-09-24 Thursday
+
+            Say when the text means.
+
+            Return only the requested text.
+            """)
     }
 
-    func testTheDateLineHasOneFixedFormatWhateverTheZone() {
-        func line(_ identifier: String, _ hour: Int, _ minute: Int) -> String {
+    func testTheDateTableHasOneFixedFormatWhateverTheZoneAndCrossesADaylightSavingChange() {
+        func table(_ identifier: String, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int) -> [String] {
             let zone = TimeZone(identifier: identifier)!
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = zone
-            return GizmoPromptExecutor.dateLine(calendar.date(from: DateComponents(year: 2026, month: 9, day: 17, hour: hour, minute: minute))!, in: zone)
+            let now = calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: minute))!
+            return GizmoPromptExecutor.dateTable(now, in: zone).components(separatedBy: "\n")
         }
-        XCTAssertTrue(line("America/Los_Angeles", 14, 5).hasPrefix("The current date and time is Thursday, 2026-09-17 14:05 (America/Los_Angeles, UTC-07:00);"), line("America/Los_Angeles", 14, 5))
-        XCTAssertTrue(line("Asia/Kolkata", 0, 0).hasPrefix("The current date and time is Thursday, 2026-09-17 00:00 (Asia/Kolkata, UTC+05:30);"), line("Asia/Kolkata", 0, 0))
-        XCTAssertTrue(line("Atlantic/Reykjavik", 23, 59).hasPrefix("The current date and time is Thursday, 2026-09-17 23:59 (Atlantic/Reykjavik, UTC+00:00);"), line("Atlantic/Reykjavik", 23, 59))
-        XCTAssertFalse(line("Atlantic/Reykjavik", 23, 59).contains("\n"), "one line")
+        XCTAssertTrue(table("America/Los_Angeles", 9, 17, 14, 5)[0].hasPrefix("The current date and time is Thursday, 2026-09-17 14:05 (America/Los_Angeles, UTC-07:00)."), table("America/Los_Angeles", 9, 17, 14, 5)[0])
+        XCTAssertTrue(table("Asia/Kolkata", 9, 17, 0, 0)[0].hasPrefix("The current date and time is Thursday, 2026-09-17 00:00 (Asia/Kolkata, UTC+05:30)."), table("Asia/Kolkata", 9, 17, 0, 0)[0])
+        XCTAssertTrue(table("Atlantic/Reykjavik", 9, 17, 23, 59)[0].hasPrefix("The current date and time is Thursday, 2026-09-17 23:59 (Atlantic/Reykjavik, UTC+00:00)."), table("Atlantic/Reykjavik", 9, 17, 23, 59)[0])
+        XCTAssertEqual(table("Atlantic/Reykjavik", 9, 17, 23, 59).count, 9, "the header, today and seven more days")
+        XCTAssertEqual(Array(table("Asia/Kolkata", 9, 17, 0, 0).dropFirst()), Array(table("Atlantic/Reykjavik", 9, 17, 23, 59).dropFirst()), "the same eight local days whatever the zone")
+
+        // Daylight saving ends in Los Angeles on Sunday 2026-11-01: eight
+        // consecutive dates, each once, with 11-01 a Sunday.
+        XCTAssertEqual(Array(table("America/Los_Angeles", 10, 29, 14, 5).dropFirst()), [
+            "2026-10-29 Thursday (today)", "2026-10-30 Friday (tomorrow)", "2026-10-31 Saturday", "2026-11-01 Sunday",
+            "2026-11-02 Monday", "2026-11-03 Tuesday", "2026-11-04 Wednesday", "2026-11-05 Thursday",
+        ])
     }
 
     func testAPromptAnswerThatEchoesTheContractIsAskedForAgainWithWhatWasWrong() async throws {

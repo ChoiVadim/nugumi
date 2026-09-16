@@ -25,7 +25,9 @@ enum GizmoPromptExecutor {
         // A model knows the date only when its chat template says so, and
         // none says the weekday: "next Friday" landed on a Wednesday, and
         // delivery calendar would have written it (tester1 round 11 N1).
-        let systemPrompt = dateLine(now, in: timeZone) + "\n\n" + instruction + "\n\n" + contract
+        // Told the weekday, a 20B model still counted to "on Monday" wrong
+        // nine times in thirteen (round 13 N1), so the days are listed.
+        let systemPrompt = dateTable(now, in: timeZone) + "\n\n" + instruction + "\n\n" + contract
         let response = try await backend.complete(systemPrompt: systemPrompt,
             userPrompt: userPrompt, images: images, thinkingLevel: thinking, onPartial: onPartial)
         try Task.checkCancellation()
@@ -60,17 +62,31 @@ enum GizmoPromptExecutor {
         }
     }
 
-    /// The current local date, weekday, time and time zone, one line in one
-    /// format whatever the person's locale. No instruction an agent writes
-    /// can supply the weekday, so every prompt gets it from here.
-    static func dateLine(_ now: Date, in zone: TimeZone) -> String {
+    /// The current local date, weekday, time and time zone, then today and
+    /// the next seven days each with its weekday, in one format whatever the
+    /// person's locale. No instruction an agent writes can supply the
+    /// weekday, and a model told only today's still had to count to "next
+    /// Friday": here a relative day is a lookup, and every weekday is in
+    /// the table exactly once (today's twice, today and a week on).
+    static func dateTable(_ now: Date, in zone: TimeZone) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = zone
         formatter.dateFormat = "EEEE, yyyy-MM-dd HH:mm"
         let offset = zone.secondsFromGMT(for: now)
         let utc = String(format: "UTC%@%02d:%02d", offset < 0 ? "-" : "+", abs(offset) / 3600, abs(offset) % 3600 / 60)
-        return "The current date and time is \(formatter.string(from: now)) (\(zone.identifier), \(utc)); resolve relative dates such as \"tomorrow\" or \"next Friday\" from it."
+        let header = "The current date and time is \(formatter.string(from: now)) (\(zone.identifier), \(utc)). Resolve a relative day such as \"tomorrow\", \"next Friday\" or \"on Monday\" by looking it up in this table of today and the next seven days, never by counting:"
+        // Days are added on the calendar, not as 86400 s, so a table across
+        // a daylight-saving change still lists eight consecutive dates.
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        formatter.dateFormat = "yyyy-MM-dd EEEE"
+        let rows = (0...7).map { ahead -> String in
+            let date = calendar.date(byAdding: .day, value: ahead, to: now) ?? now.addingTimeInterval(TimeInterval(ahead) * 86400)
+            let label = ahead == 0 ? " (today)" : ahead == 1 ? " (tomorrow)" : ""
+            return formatter.string(from: date) + label
+        }
+        return ([header] + rows).joined(separator: "\n")
     }
 
     private struct Rejection: Error { let reason: String }
