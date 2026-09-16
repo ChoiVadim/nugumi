@@ -6,7 +6,7 @@ import Foundation
 /// bindings, the Python file protocol, state rules) is returned by
 /// `capabilities_list` and `components_list`, not repeated here.
 enum MCPInstructions {
-    static let text = """
+    static let text: String = """
     Gizmate makes gizmos: small tools that live on this Mac, on a ring under the cursor \
     or on a screen edge. You build them by calling these tools; Gizmate validates, runs, \
     installs and places them.
@@ -43,5 +43,11 @@ enum MCPInstructions {
 
     Draft and artifact grants are shared by every connected agent under one session, so \
     a draft staged earlier is still previewable after a restart until it is activated.
-    """
+
+    Authoring guide (capabilities_list and components_list return the catalogs; this is \
+    the one copy of the rules):
+    """ + "\n" + GizmoComponentCatalog.authoringGuide
+
+    /// Where the guide is, for the two catalog calls that used to repeat it.
+    static let guidePointer = "The authoring guide is in this server's initialize instructions: identity, runtimes, capabilities, acquisition, lifecycle, values, bindings and the workflow."
 }

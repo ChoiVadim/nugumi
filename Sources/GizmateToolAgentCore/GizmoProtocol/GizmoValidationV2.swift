@@ -153,7 +153,7 @@ extension GizmoExecutionV2 {
         case .python:
             guard entry != nil, instruction == nil, capability == nil else { throw GizmoProtocolErrorV2(path, "Python requires only an entry path") }
         case .prompt:
-            guard (entry != nil) != (instruction != nil), capability == nil else { throw GizmoProtocolErrorV2(path, "Prompt requires exactly one of instruction or entry") }
+            guard (entry != nil) != (instruction != nil), capability == nil else { throw GizmoProtocolErrorV2(path, "Prompt requires instruction (the system prompt) or entry (a package file holding it), not both") }
         case .native:
             guard capability != nil, entry == nil, instruction == nil else { throw GizmoProtocolErrorV2(path, "Native execution requires only a capability") }
         }

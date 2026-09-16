@@ -441,6 +441,8 @@ final class GizmoHostToolsManagementTests: XCTestCase {
         XCTAssertEqual(extract["inputs"]?.arrayValue?.map { $0["name"] }, [.string("image")])
         XCTAssertEqual(extract["outputs"]?.arrayValue?.map { $0["name"] }, [.string("image"), .string("text"), .string("annotations")])
         XCTAssertNil(listed["native"]?["legacy.execute"], "nothing new is built on the compatibility executor")
-        XCTAssertTrue(listed["guide"]?.stringValue?.contains("Runtime native:") == true)
+        XCTAssertEqual(listed["guide"], .string(MCPInstructions.guidePointer), "the guide travels once, in initialize")
+        XCTAssertTrue(MCPInstructions.text.contains("Runtime native:"))
+        XCTAssertNotNil(listed["permissions"]?["execution.trusted-local"])
     }
 }

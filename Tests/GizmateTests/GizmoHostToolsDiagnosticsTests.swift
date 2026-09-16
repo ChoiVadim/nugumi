@@ -349,7 +349,7 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         var noInstruction = manifest()
         noInstruction.operations[0].execution = .init(runtime: .prompt)
         let noInstructionText1 = try await staged(noInstruction)
-        XCTAssertEqual(noInstructionText1, "$.operations.run.execution: Prompt requires exactly one of instruction or entry")
+        XCTAssertEqual(noInstructionText1, "$.operations.run.execution: Prompt requires instruction (the system prompt) or entry (a package file holding it), not both")
 
         var unknownOperation = manifest()
         unknownOperation.views = [.init(id: "v", component: "markdown", bindings: ["content": .init(source: .output, operation: "nope", name: "result")])]

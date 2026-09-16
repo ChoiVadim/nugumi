@@ -36,15 +36,17 @@ final class GizmoHostTools {
 
     func handle(_ method: String, params: GizmoValueV2, sessionID: String) async throws -> GizmoValueV2 {
         do { return try await dispatch(method, params: params, sessionID: sessionID) }
-        catch { throw Self.actionable(error) }
+        catch { throw Self.actionable(error, method: method) }
     }
 
     /// A conflict names the revision the caller must fetch and the call that
     /// fetches it. The stores say what is; only this layer knows the tools.
-    private static func actionable(_ error: Error) -> Error {
+    private static func actionable(_ error: Error, method: String) -> Error {
         switch error {
         case GizmoWorkspaceError.staleRevision:
-            return GizmoPlatformError.execution(error.localizedDescription + " Call workspace_inspect and retry with its revision as expectedRevision.")
+            // workspace_apply calls it expectedRevision; delete and restore, expectedWorkspaceRevision.
+            let parameter = method == "workspace.apply" ? "expectedRevision" : "expectedWorkspaceRevision"
+            return GizmoPlatformError.execution(error.localizedDescription + " Call workspace_inspect and retry with its revision as \(parameter).")
         case GizmoLibraryError.staleActiveRevision(.some, .some):
             return GizmoPlatformError.execution(error.localizedDescription + " Call gizmos_inspect and retry with its activeRevision as expectedActiveRevision.")
         case GizmoPlatformError.staleStateRevision:
@@ -115,12 +117,13 @@ final class GizmoHostTools {
                 "workspace": try .init(encoding: librarySnapshot.workspace),
             ])
         case "components.list":
-            return .object(["components": try .init(encoding: GizmoComponentCatalog.components), "guide": .string(GizmoComponentCatalog.authoringGuide)])
+            return .object(["components": try .init(encoding: GizmoComponentCatalog.components), "guide": .string(MCPInstructions.guidePointer)])
         case "capabilities.list":
             return .object(["native": try .init(encoding: GizmoComponentCatalog.nativeCapabilities),
                             "acquisitions": try .init(encoding: GizmoComponentCatalog.acquisitions),
                             "runtimes": .array(GizmoRuntimeV2.allCases.map { .string($0.rawValue) }),
-                            "guide": .string(GizmoComponentCatalog.authoringGuide)])
+                            "permissions": try .init(encoding: GizmoComponentCatalog.permissions),
+                            "guide": .string(MCPInstructions.guidePointer)])
         case "gizmos.stage":
             guard let payload = params["manifest"] else { throw GizmoPlatformError.execution("Supply manifest and files.") }
             let manifest: GizmoManifestV2
@@ -150,7 +153,7 @@ final class GizmoHostTools {
             return .object(["draftID": .string(draft.id), "manifest": try .init(encoding: draft.manifest),
                             "fingerprint": .string(draft.fingerprint),
                             "validation": .object(["schema": .bool(true), "components": .bool(true), "executed": .bool(false)]),
-                            "next": .string("Preview with gizmos.run and draftID. Saving is available on the ready card.")])
+                            "next": .string("Preview with gizmos_run (gizmoID and draftID). Then gizmos_activate with this fingerprint, plus expectedActiveRevision from gizmos_inspect if the gizmo already exists; then workspace_apply to place it.")])
         case "gizmos.activate":
             let expected = params["expectedActiveRevision"]?.stringValue
             let result = try library.activate(.init(

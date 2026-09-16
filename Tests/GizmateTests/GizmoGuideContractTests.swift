@@ -214,4 +214,43 @@ final class GizmoGuideContractTests: XCTestCase {
         XCTAssertEqual(entries["user.gone"]?["availableRevisions"], .array([.string("1")]))
         XCTAssertNil(entries["user.explain"]?["deleted"])
     }
+
+    // F3–F7, F10: what the guide and the results must say, read the way a stranger reads them.
+    func testTheGuideAnswersWhatAStrangerHadToGuess() async throws {
+        let guide = MCPInstructions.text
+        for sentence in [
+            "id is yours to choose and the server never renames it", "revision is a label you choose", "origin is \"user\" for anything you make",
+            "execution.trusted-local is implied by runtime python", "input.<acquisition> by an input's acquisition list", "network.http) is informational",
+            "screenshotText = a screen area read by OCR, as text", "a run waiting on the Mac blocks your call",
+            "onMount runs when the app is shown", "onRefresh every refreshIntervalSeconds (1…86400)", "only an app can be placed on an edge",
+            "config.timeoutSeconds is the one python config key: default 120, clamped to 5…900",
+            "config.titleKey", "config.emptyText", "config.placeholder", "gizmos_activate installs the exact draft",
+        ] {
+            XCTAssertTrue(guide.contains(sentence), "initialize instructions say: \(sentence)")
+        }
+        XCTAssertFalse(guide.contains("ready card"), "the removed builder's language is gone (F5)")
+        XCTAssertFalse(guide.contains("agent_finish"))
+
+        let capabilities = try await host.handle("capabilities.list", params: .object([:]), sessionID: "mcp")
+        let components = try await host.handle("components.list", params: .object([:]), sessionID: "mcp")
+        XCTAssertEqual(capabilities["guide"], .string(MCPInstructions.guidePointer), "sent once, referenced twice (F7)")
+        XCTAssertEqual(components["guide"], capabilities["guide"])
+        XCTAssertEqual(capabilities["permissions"]?["input.selection"]?.stringValue?.hasPrefix("Read the text selected"), true, "F4")
+
+        let staged = try await host.handle("gizmos.stage", params: .object(["manifest": try .init(encoding: GizmoManifestV2(
+            id: "user.next", revision: "1", name: "Next", origin: .user,
+            operations: [.init(id: "run", execution: .init(runtime: .prompt, instruction: "x"))])), "files": .object([:])]), sessionID: "mcp")
+        let next = try XCTUnwrap(staged["next"]?.stringValue)
+        XCTAssertTrue(next.contains("gizmos_run") && next.contains("gizmos_activate") && next.contains("expectedActiveRevision") && next.contains("workspace_apply"), next)
+        XCTAssertFalse(next.contains("ready card") || next.contains("gizmos.run"), "F10: \(next)")
+    }
+
+    // F18 nit: on delete and restore the parameter is expectedWorkspaceRevision.
+    func testStaleWorkspaceOnDeleteNamesItsOwnParameter() async throws {
+        try install("user.x")
+        let text = await message("gizmos.delete", .object(["gizmoID": .string("user.x"), "expectedActiveRevision": .string("1"), "expectedWorkspaceRevision": .number(9)]))
+        XCTAssertEqual(text, "The workspace is at revision 0, not 9. Call workspace_inspect and retry with its revision as expectedWorkspaceRevision.")
+        let apply = await message("workspace.apply", .object(["expectedRevision": .number(9), "operations": .array([])]))
+        XCTAssertEqual(apply, "The workspace is at revision 0, not 9. Call workspace_inspect and retry with its revision as expectedRevision.")
+    }
 }
