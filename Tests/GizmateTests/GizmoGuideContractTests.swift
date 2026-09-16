@@ -420,6 +420,7 @@ final class GizmoGuideContractTests: XCTestCase {
             // A tombstone was forever: 160 of them after one day of testing.
             "A deleted gizmo keeps its revisions for seven days (expiresAt, on the list and on inspect, says until when)",
             "gizmos_delete with purge true removes the revisions at once, for a gizmo nobody will restore",
+            "On a gizmo already deleted, or staged and never activated, purge takes gizmoID alone",
             // tester1 round 12, request 2: the Wi-Fi name needs Location permission, which a menu bar tool does not ask for.
             "Not in the catalog, on purpose: the Wi-Fi network's name, which macOS gives only to an app holding Location permission",
             "a request for it is not built, and the reply says so by name",

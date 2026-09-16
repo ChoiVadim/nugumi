@@ -199,26 +199,38 @@ final class GizmoPackageStore: ObservableObject {
         deletedAt(for: id).map { $0.addingTimeInterval(Self.tombstoneLifetime) }
     }
 
-    /// Removes a deleted gizmo's retained revisions, its record, and the
-    /// approvals of those exact bytes, which nothing else can share: the
-    /// approval key holds the manifest's id and revision. Refuses an
-    /// installed gizmo; a delete comes first.
+    /// Removes everything kept under the id of a gizmo that is not
+    /// installed: a deleted one's retained revisions and its record, every
+    /// draft staged for it and never activated (tester1 round 13 N2: nothing
+    /// removed a draft's previews), and the approvals of all those exact
+    /// bytes, which nothing else can share: the approval key holds the
+    /// manifest's id. Refuses an installed gizmo; a delete comes first.
     func purge(_ id: String) throws {
         let directory = packageDirectory(id)
         if let installed = activeRevision(for: id) ?? unavailable.first(where: { $0.id == id })?.revision {
             throw GizmoPlatformError.execution("\(id) is installed at revision \"\(installed)\"; only a deleted gizmo can be purged. Call gizmos_delete with purge true.")
         }
-        for revision in retainedRevisions(for: id) {
-            guard let snapshot = try? package(id, revision: revision),
-                  let approval = try? GizmoPackagePermission.file(snapshot, root: root) else { continue }
+        let staged = stagedDrafts(for: id)
+        let hasRevisions = FileManager.default.fileExists(atPath: directory.path)
+        guard hasRevisions || !staged.isEmpty else { throw GizmoPlatformError.missingPackage(id) }
+        let snapshots = retainedRevisions(for: id).compactMap { try? package(id, revision: $0) }
+            + staged.map { GizmoPackageSnapshot(manifest: $0.manifest, directory: $0.directory) }
+        for snapshot in snapshots {
+            guard let approval = try? GizmoPackagePermission.file(snapshot, root: root) else { continue }
             try? FileManager.default.removeItem(at: approval)
         }
-        guard FileManager.default.fileExists(atPath: directory.path) else { throw GizmoPlatformError.missingPackage(id) }
-        try FileManager.default.removeItem(at: directory)
+        if hasRevisions { try FileManager.default.removeItem(at: directory) }
+        for draft in staged { discardDraft(draft.id) }
         didPurge(id)
     }
 
-    /// Purges every tombstone past its expiry, and says which.
+    /// Drafts staged for this gizmo id and not yet activated.
+    func stagedDrafts(for id: String) -> [GizmoStagedPackage] {
+        drafts.filter { $0.manifest.id == id }
+    }
+
+    /// Purges every tombstone past its expiry, drafts staged for it included,
+    /// and says which.
     @discardableResult
     func purgeExpired(now: Date = Date()) -> [String] {
         deletedIDs().filter { id in

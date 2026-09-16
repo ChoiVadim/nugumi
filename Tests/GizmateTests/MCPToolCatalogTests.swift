@@ -179,6 +179,9 @@ final class MCPToolCatalogTests: XCTestCase {
         XCTAssertEqual(properties?["purge"]?["type"], .string("boolean"))
         XCTAssertFalse(delete.inputSchema["required"]?.arrayValue?.contains(.string("purge")) ?? false, "optional: the default keeps the week")
         XCTAssertTrue(delete.description.contains("purge true removes them at once"), delete.description)
+        // tester1 round 13 N2: a tombstone has no active revision to supply.
+        XCTAssertEqual(delete.inputSchema["required"], .array([.string("gizmoID")]))
+        XCTAssertTrue(delete.description.contains("A gizmo already deleted, or only staged and never activated, is purged by gizmoID and purge true alone."), delete.description)
         XCTAssertTrue(try hostToolsSource.contains("params[\"purge\"]"), "the host reads what the catalog advertises")
     }
 

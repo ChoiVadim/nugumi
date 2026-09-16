@@ -193,6 +193,95 @@ final class GizmoTombstoneExpiryTests: XCTestCase {
         XCTAssertEqual(platform.packages.deletedIDs(), ["user.kept"])
     }
 
+    private func refusal(_ method: String, _ params: [String: GizmoValueV2]) async -> String {
+        do {
+            _ = try await host.handle(method, params: .object(params), sessionID: "mcp")
+            return "no error"
+        } catch { return MCPSession.errorText(error) }
+    }
+
+    /// A run of `id` with one artifact, and the state of one draft preview.
+    private func leaveTraces(of id: String, run: String, draftID: String) throws -> GizmoArtifactV2 {
+        let artifact = try platform.artifacts.publish(type: .text, value: .string("copied secret"),
+                                                     producer: .init(runID: run, gizmoID: id, gizmoRevision: "1", outputName: "result"))
+        try platform.runs.put(.init(id: run, gizmoID: id, gizmoRevision: "1", operationID: "run", status: .succeeded,
+                                    outputs: ["result": .init(id: artifact.id, revision: artifact.revision)]))
+        _ = try platform.states.state(instanceID: GizmoPlatform.appInstanceID(sessionID: "mcp", gizmoID: id, draftID: draftID))
+        return artifact
+    }
+
+    /// tester1 round 13 N2: purge on a tombstone asked for an active revision
+    /// it does not have, then said the gizmo inspect had just found did not
+    /// exist. "Forget that clipboard logger and everything it kept" had no call.
+    func testPurgeOfADeletedGizmoTakesItsIDAlone() async throws {
+        let gone = try install("user.gone")
+        let approval = try GizmoPackagePermission.file(gone, root: directory)
+        try GizmoPackagePermission.approve(["network.http"], for: gone, root: directory)
+        let artifact = try leaveTraces(of: "user.gone", run: "r1", draftID: "d1")
+        try await deleteThroughHost("user.gone")
+        let expiry = ISO8601DateFormatter().string(from: try XCTUnwrap(platform.packages.expiry(for: "user.gone")))
+
+        let kept = await refusal("gizmos.delete", ["gizmoID": .string("user.gone"), "expectedActiveRevision": .null, "expectedWorkspaceRevision": .number(0)])
+        XCTAssertEqual(kept, "user.gone is not installed, so there is nothing to delete; it holds revision \"1\" until \(expiry). Call gizmos_delete with purge true to remove it now, with every run, artifact and state of user.gone, or gizmos_restore to bring the gizmo back.")
+        let stale = await refusal("gizmos.delete", ["gizmoID": .string("user.gone"), "expectedActiveRevision": .string("1"), "purge": .bool(true)])
+        XCTAssertEqual(stale, "The gizmo is not installed; omit expectedActiveRevision.", "a retained revision is not an active one")
+        XCTAssertEqual(platform.packages.deletedIDs(), ["user.gone"], "refusals remove nothing")
+
+        // What inspect reports for a tombstone, passed straight back.
+        _ = try await host.handle("gizmos.delete", params: .object(["gizmoID": .string("user.gone"), "expectedActiveRevision": .string(""), "purge": .bool(true)]), sessionID: "mcp")
+
+        XCTAssertFalse(exists(packageDirectory("user.gone")))
+        XCTAssertFalse(exists(approval))
+        XCTAssertEqual(platform.packages.deletedIDs(), [])
+        XCTAssertEqual(platform.runs.runs.map(\.id), [])
+        XCTAssertNil(platform.artifacts.artifacts.first { $0.id == artifact.id })
+        XCTAssertEqual(platform.states.instanceIDs(prefix: ""), [])
+        let again = await refusal("gizmos.delete", ["gizmoID": .string("user.gone"), "purge": .bool(true)])
+        XCTAssertEqual(again, "No gizmo user.gone exists. gizmos_list names the installed ones.", "now it really is gone")
+    }
+
+    /// The same wall for a gizmo that was only staged: fourteen preview runs
+    /// and their artifacts, and nothing over MCP removed them.
+    func testPurgeOfAGizmoNeverActivatedDiscardsItsDraftsAndPreviews() async throws {
+        let first = try platform.packages.stage(manifest("user.draft"), files: ["notes.txt": Data("a".utf8)])
+        let second = try platform.packages.stage(manifest("user.draft"), files: ["notes.txt": Data("b".utf8)])
+        let other = try platform.packages.stage(manifest("user.other"), files: [:])
+        let draftApproval = try GizmoPackagePermission.file(.init(manifest: first.manifest, directory: first.directory), root: directory)
+        try GizmoPackagePermission.approve(["network.http"], for: .init(manifest: first.manifest, directory: first.directory), root: directory)
+        let artifact = try leaveTraces(of: "user.draft", run: "r1", draftID: first.id)
+        let othersArtifact = try leaveTraces(of: "user.other", run: "r2", draftID: other.id)
+
+        let kept = await refusal("gizmos.delete", ["gizmoID": .string("user.draft")])
+        XCTAssertEqual(kept, "user.draft is not installed, so there is nothing to delete; it holds 2 drafts never activated. Call gizmos_delete with purge true to remove them now, with every run, artifact and state of user.draft.")
+        XCTAssertEqual(platform.packages.stagedDrafts(for: "user.draft").count, 2)
+
+        let purged = try await host.handle("gizmos.delete", params: .object(["gizmoID": .string("user.draft"), "purge": .bool(true)]), sessionID: "mcp")
+        XCTAssertEqual(purged["items"], .array([]))
+
+        XCTAssertEqual(platform.packages.drafts.map(\.id), [other.id], "another gizmo's draft stays")
+        XCTAssertFalse(exists(first.directory))
+        XCTAssertFalse(exists(second.directory))
+        XCTAssertFalse(exists(draftApproval))
+        XCTAssertEqual(platform.runs.runs.map(\.id), ["r2"])
+        XCTAssertEqual(platform.artifacts.artifacts.map(\.id), [othersArtifact.id])
+        XCTAssertNotEqual(artifact.id, othersArtifact.id)
+        XCTAssertEqual(platform.states.instanceIDs(prefix: ""), [GizmoPlatform.appInstanceID(sessionID: "mcp", gizmoID: "user.other", draftID: other.id)])
+        XCTAssertEqual(GizmoPackageStore(root: directory).drafts.map(\.id), [other.id], "and a relaunch finds none of them")
+    }
+
+    /// Only a delete that changes something takes the revisions, and an
+    /// installed gizmo's delete that leaves one out says which it needs.
+    func testAnInstalledGizmoStillNeedsBothRevisions() async throws {
+        try install("user.live")
+        let noActive = await refusal("gizmos.delete", ["gizmoID": .string("user.live"), "expectedWorkspaceRevision": .number(0), "purge": .bool(true)])
+        XCTAssertEqual(noActive, "user.live is installed at active revision \"1\"; pass expectedActiveRevision \"1\" to delete it.")
+        let noWorkspace = await refusal("gizmos.delete", ["gizmoID": .string("user.live"), "expectedActiveRevision": .string("1"), "purge": .bool(true)])
+        XCTAssertEqual(noWorkspace, "Supply expectedWorkspaceRevision: deleting user.live takes it off the ring and the edges. Call workspace_inspect and pass its revision.")
+        let stale = await refusal("gizmos.delete", ["gizmoID": .string("user.live"), "expectedActiveRevision": .string("1"), "expectedWorkspaceRevision": .number(4)])
+        XCTAssertTrue(stale.contains("Call workspace_inspect and retry with its revision as expectedWorkspaceRevision."), stale)
+        XCTAssertEqual(try platform.packages.package("user.live").manifest.revision, "1", "still installed")
+    }
+
     /// A bundled gizmo is disabled, never purged: what shipped is the app's.
     func testPurgeOnABundledGizmoOnlyDisablesIt() async throws {
         var shipped = manifest("bundled.explain")

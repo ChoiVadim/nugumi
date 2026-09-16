@@ -256,10 +256,15 @@ final class GizmoHostTools {
             }
             return .object(reply)
         case "gizmos.delete":
+            // Optional here: a gizmo already deleted or only staged has no
+            // active revision to pass (inspect reports null) and no placement.
+            // The library asks an installed gizmo's delete for both.
+            let expectedWorkspaceRevision = (params["expectedWorkspaceRevision"] ?? .null) == .null
+                ? nil : try integer("expectedWorkspaceRevision", in: params)
             let result = try library.delete(.init(
                 gizmoID: try string("gizmoID", in: params),
-                expectedActiveRevision: try string("expectedActiveRevision", in: params),
-                expectedWorkspaceRevision: try integer("expectedWorkspaceRevision", in: params),
+                expectedActiveRevision: params["expectedActiveRevision"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 },
+                expectedWorkspaceRevision: expectedWorkspaceRevision,
                 purge: params["purge"]?.boolValue ?? false
             ))
             return try .init(encoding: result)

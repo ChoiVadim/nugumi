@@ -36,7 +36,9 @@ enum MCPInstructions {
     revisions for seven days (expiresAt, on the list and on inspect, says until when) but is \
     left out of that list, counted in deletedOmitted; gizmos_list with includeDeleted true \
     lists it with the availableRevisions gizmos_restore takes. gizmos_delete with purge true \
-    removes the revisions at once, for a gizmo nobody will restore.
+    removes the revisions at once, for a gizmo nobody will restore, with its runs, artifacts, \
+    state and drafts. On a gizmo already deleted, or staged and never activated, purge \
+    takes gizmoID alone.
 
     Settings are yours to read and change too: settings_inspect returns every value on \
     the Settings pages (General, Models, Providers, Shortcuts, Style, Languages, About \

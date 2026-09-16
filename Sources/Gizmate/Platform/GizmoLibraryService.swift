@@ -37,8 +37,12 @@ struct GizmoActivateRequest: Equatable, Sendable {
 
 struct GizmoDeleteRequest: Equatable, Sendable {
     var gizmoID: String
-    var expectedActiveRevision: String
-    var expectedWorkspaceRevision: Int
+    /// Both revisions guard what a delete changes, the active pointer and
+    /// the workspace, so an installed gizmo needs them. A purge of one that
+    /// is already deleted or was only staged changes neither and takes
+    /// neither; an expectedActiveRevision there is refused as stale.
+    var expectedActiveRevision: String?
+    var expectedWorkspaceRevision: Int?
     /// For a gizmo nobody will restore (the eval's cleanup): its revisions
     /// go now rather than in a week. A bundled gizmo is disabled either way.
     var purge = false
@@ -215,23 +219,15 @@ final class GizmoLibraryService {
             return try deleteUnavailable(stranded, request)
         }
         let package = (try? packages.package(request.gizmoID)) ?? fallbackPackage(request.gizmoID)
-        guard let package else { throw GizmoPlatformError.missingPackage(request.gizmoID) }
-        guard package.manifest.revision == request.expectedActiveRevision else {
-            throw GizmoLibraryError.staleActiveRevision(
-                expected: request.expectedActiveRevision,
-                actual: package.manifest.revision
-            )
-        }
+        guard let package else { return try purgeUninstalled(request) }
+        let expectedWorkspaceRevision = try requireRevisions(request, active: package.manifest.revision)
         let before = workspace.snapshot()
-        guard before.revision == request.expectedWorkspaceRevision else {
-            throw GizmoWorkspaceError.staleRevision(expected: request.expectedWorkspaceRevision, actual: before.revision)
-        }
         let operations = cleanupOperations(for: request.gizmoID, workspace: before)
         let placement = GizmoRemovedPlacement(of: request.gizmoID, in: before)
 
         if package.manifest.origin == .bundled {
             _ = try workspace.apply(
-                expectedRevision: request.expectedWorkspaceRevision,
+                expectedRevision: expectedWorkspaceRevision,
                 operations: operations + [.setBundledEnabled(gizmoID: request.gizmoID, enabled: false)]
             )
             workspaceObserver(workspace.snapshot())
@@ -241,7 +237,7 @@ final class GizmoLibraryService {
 
         try packages.delete(request.gizmoID)
         do {
-            _ = try workspace.apply(expectedRevision: request.expectedWorkspaceRevision, operations: operations)
+            _ = try workspace.apply(expectedRevision: expectedWorkspaceRevision, operations: operations)
             workspaceObserver(workspace.snapshot())
         } catch {
             _ = try? packages.activateRetained(id: request.gizmoID, revision: package.manifest.revision)
@@ -251,25 +247,65 @@ final class GizmoLibraryService {
         return .init(items: [], workspace: workspace.snapshot())
     }
 
-    /// Everything a tombstone keeps for gizmos_restore, gone now.
+    /// Everything a tombstone keeps for gizmos_restore, and every draft
+    /// staged for the id, gone now.
     private func purge(_ id: String) throws {
         try packages.purge(id)
         forgetPlacement(of: id)
+    }
+
+    /// The two revisions a delete of an installed gizmo acts at, checked
+    /// against what is; answers the workspace revision to apply at.
+    private func requireRevisions(_ request: GizmoDeleteRequest, active: String) throws -> Int {
+        guard let expected = request.expectedActiveRevision else {
+            throw GizmoPlatformError.execution("\(request.gizmoID) is installed at active revision \"\(active)\"; pass expectedActiveRevision \"\(active)\" to delete it.")
+        }
+        guard expected == active else { throw GizmoLibraryError.staleActiveRevision(expected: expected, actual: active) }
+        let actual = workspace.snapshot().revision
+        guard let expectedWorkspace = request.expectedWorkspaceRevision else {
+            throw GizmoPlatformError.execution("Supply expectedWorkspaceRevision: deleting \(request.gizmoID) takes it off the ring and the edges. Call workspace_inspect and pass its revision.")
+        }
+        guard expectedWorkspace == actual else { throw GizmoWorkspaceError.staleRevision(expected: expectedWorkspace, actual: actual) }
+        return expectedWorkspace
+    }
+
+    /// A gizmo that is not installed can only be purged: a tombstone and a
+    /// draft never activated changed nothing on the workspace and have no
+    /// active pointer. It used to ask for an active revision a tombstone
+    /// does not have, then say the gizmo inspect had just found did not
+    /// exist (tester1 round 13 N2). Without purge, one wording says what the
+    /// id still holds, for either.
+    private func purgeUninstalled(_ request: GizmoDeleteRequest) throws -> GizmoLibrarySnapshot {
+        let id = request.gizmoID
+        let retained = packages.retainedRevisions(for: id)
+        let staged = packages.stagedDrafts(for: id)
+        guard !retained.isEmpty || !staged.isEmpty else { throw GizmoPlatformError.missingPackage(id) }
+        guard request.purge else {
+            var held: [String] = []
+            if !retained.isEmpty {
+                let expiry = packages.expiry(for: id).map { " until " + ISO8601DateFormatter().string(from: $0) } ?? ""
+                held.append((retained.count == 1 ? "revision " : "revisions ") + retained.map { "\"\($0)\"" }.joined(separator: ", ") + expiry)
+            }
+            if !staged.isEmpty { held.append("\(staged.count) \(staged.count == 1 ? "draft" : "drafts") never activated") }
+            let them = retained.count + staged.count == 1 ? "it" : "them"
+            let restore = retained.isEmpty ? "" : ", or gizmos_restore to bring the gizmo back"
+            throw GizmoPlatformError.execution("\(id) is not installed, so there is nothing to delete; it holds \(held.joined(separator: " and ")). Call gizmos_delete with purge true to remove \(them) now, with every run, artifact and state of \(id)\(restore).")
+        }
+        if let expected = request.expectedActiveRevision {
+            throw GizmoLibraryError.staleActiveRevision(expected: expected, actual: nil)
+        }
+        try purge(id)
+        return .init(items: [], workspace: workspace.snapshot())
     }
 
     /// The one call that acts on an unavailable gizmo: the same revision
     /// checks as any delete, the workspace first because an active pointer
     /// this build cannot decode cannot be put back if the write fails.
     private func deleteUnavailable(_ stranded: GizmoUnavailablePackage, _ request: GizmoDeleteRequest) throws -> GizmoLibrarySnapshot {
-        guard stranded.revision == request.expectedActiveRevision else {
-            throw GizmoLibraryError.staleActiveRevision(expected: request.expectedActiveRevision, actual: stranded.revision)
-        }
+        let expectedWorkspaceRevision = try requireRevisions(request, active: stranded.revision)
         let before = workspace.snapshot()
-        guard before.revision == request.expectedWorkspaceRevision else {
-            throw GizmoWorkspaceError.staleRevision(expected: request.expectedWorkspaceRevision, actual: before.revision)
-        }
         let placement = GizmoRemovedPlacement(of: request.gizmoID, in: before)
-        _ = try workspace.apply(expectedRevision: request.expectedWorkspaceRevision, operations: cleanupOperations(for: request.gizmoID, workspace: before))
+        _ = try workspace.apply(expectedRevision: expectedWorkspaceRevision, operations: cleanupOperations(for: request.gizmoID, workspace: before))
         workspaceObserver(workspace.snapshot())
         try packages.delete(request.gizmoID)
         if request.purge { try purge(request.gizmoID) } else { try rememberPlacement(placement, of: request.gizmoID) }
