@@ -333,14 +333,13 @@ extension GizmateApp {
         controller.presentAndFocus(section: section)
     }
 
-    /// The entry point for "setup" — the Providers tab hosts the full backend
+    /// The entry point for "setup" — the Providers page hosts the full backend
     /// setup flow that used to live in a standalone window. Every programmatic
     /// jump there means "set up a provider", so it lands on Providers rather
-    /// than the General tab a bare `.settings` jump would show.
+    /// than the General page a bare "open settings" would show.
     @MainActor
     func presentEngineSetup() {
-        presentMainWindow(section: .settings)
-        mainWindowController?.bridge.settingsTab = 2
+        presentMainWindow(section: .providers)
     }
 
     @MainActor

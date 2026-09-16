@@ -354,9 +354,9 @@ extension GizmateApp: SettingsHost {
         case .signInCloud(let provider):
             presentCredentialPrompt(for: provider) { [weak self] saved in
                 guard let self else { return }
-                // Just connected from the Providers tab → take the user to
+                // Just connected from the Providers page → take the user to
                 // Models so they can pick one of the newly-available models.
-                if saved { self.mainWindowController?.bridge.settingsTab = 1 }
+                if saved { self.mainWindowController?.bridge.section = .models }
                 self.mainWindowController?.bridge.refreshFromHost()
             }
         case .signOutCloud(let provider):

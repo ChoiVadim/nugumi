@@ -1,49 +1,87 @@
 // MARK: - Sections
 
 /// The three ways to power Gizmate, as offered on the onboarding finale. Used
-/// to float the picked group to the top of the Providers tab.
+/// to float the picked group to the top of the Providers page.
 enum EngineSetupFocus: String, CaseIterable, Hashable {
     case local, subscription, apiKeys
 }
 
-/// Sidebar destinations. Related settings live together behind one entry with a
-/// tab bar rather than as separate rows — `voice` covers how Gizmate writes plus
-/// the words it reuses, `settings` behaviour plus hotkeys.
+/// A run of settings pages under one label in the settings sidebar. `nil`
+/// title means "no heading, draw a divider before this group instead".
+struct SettingsGroup: Identifiable {
+    let title: String?
+    let pages: [MainWindowSection]
+    var id: String { title ?? "ungrouped" }
+}
+
+/// Sidebar destinations, on two levels.
 ///
-/// `home` is the front door: every tool in one list, shipped actions and
-/// generated gizmos together, each row saying where it lives. `ring` is the
-/// radial menu on its own, split out from `home` by Task 4 of the navigation
-/// restructure — before that, `home` rendered the ring directly.
+/// `primary` is the root sidebar: the three places, one per question a person
+/// actually has (see CLAUDE.md "Two kinds of tool, three places"). Every other
+/// case is a settings page, reached by the Settings row at the bottom of the
+/// root — pressing it swaps the whole sidebar for `settingsGroups`, with a
+/// Back button where the brand mark was. There is no `.settings` case: the
+/// row is a door, not a destination, and what it opens is whichever page was
+/// visited last (`MainWindowNavigationState`).
+///
+/// Still one flat enum rather than `settings(SettingsPage)`: an associated
+/// value would cost the `String` raw values, `CaseIterable`, and a nested
+/// switch in `DetailRouter`, for no gain — the sidebar mode is the one-line
+/// predicate `isSettingsPage`.
+///
+/// `home` is the front door: chat, and every gizmo in one list. `ring` is the
+/// radial menu on its own; `edges` is what is on the screen borders.
 ///
 /// Nothing restores the sidebar selection across launches today: it lives
-/// only as `GizmateSettingsBridge.section`, an in-memory `@Published` var
-/// that starts every launch at `.home`, and nothing in Sources calls
+/// only in `GizmateSettingsBridge.navigation`, an in-memory `@Published`
+/// struct that starts every launch at `.home`, and nothing in Sources calls
 /// `MainWindowSection(rawValue:)` — the window's autosave covers its frame,
 /// not this. A rename is currently free. Raw values are still cheap to keep
 /// stable, though, and worth not renaming gratuitously — if the selection is
 /// ever persisted, that costs a migration only for whichever case moved.
 enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
-    case home, insights
-    case voice
-    case notes, edges, ring
-    case settings, help
+    // The three places.
+    case home, ring, edges
+    // Settings pages — Gizmate itself.
+    case general, models, providers, shortcuts
+    // Settings pages — how it sounds.
+    case style, languages, aboutYou, dictionary, snippets
+    // Settings pages — what happened, and where to get help.
+    case insights, help
 
     var id: String { rawValue }
 
-    static var primary: [MainWindowSection] {
-        [.home, .ring, .edges, .notes, .voice, .insights]
-    }
-    static var secondary: [MainWindowSection] { [.settings, .help] }
+    /// The root sidebar, in order. Home stays first: it is the front door.
+    static let primary: [MainWindowSection] = [.home, .ring, .edges]
+
+    /// The settings sidebar, in order. Grouping is data here rather than
+    /// layout in the view so a test can check that every case is listed
+    /// exactly once.
+    static let settingsGroups: [SettingsGroup] = [
+        SettingsGroup(title: "Gizmate", pages: [.general, .models, .providers, .shortcuts]),
+        SettingsGroup(title: "Voice", pages: [.style, .languages, .aboutYou, .dictionary, .snippets]),
+        SettingsGroup(title: nil, pages: [.insights, .help]),
+    ]
+
+    /// Which sidebar shows this section. Anything that is not one of the three
+    /// places is a settings page.
+    var isSettingsPage: Bool { !Self.primary.contains(self) }
 
     var title: String {
         switch self {
         case .home: return "Home"
-        case .insights: return "Insights"
-        case .voice: return "Voice"
-        case .notes: return "Notes"
-        case .edges: return "Edges"
         case .ring: return "Ring"
-        case .settings: return "Settings"
+        case .edges: return "Edges"
+        case .general: return "General"
+        case .models: return "Models"
+        case .providers: return "Providers"
+        case .shortcuts: return "Shortcuts"
+        case .style: return "Style"
+        case .languages: return "Languages"
+        case .aboutYou: return "About you"
+        case .dictionary: return "Dictionary"
+        case .snippets: return "Snippets"
+        case .insights: return "Insights"
         case .help: return "Help"
         }
     }
@@ -51,13 +89,54 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
     var symbol: String {
         switch self {
         case .home: return "house"
-        case .insights: return "chart.bar"
-        case .voice: return "textformat"
-        case .notes: return "note.text"
-        case .edges: return "rectangle.lefthalf.inset.filled"
         case .ring: return "circle.grid.cross"
-        case .settings: return "gearshape"
+        case .edges: return "rectangle.lefthalf.inset.filled"
+        case .general: return "slider.horizontal.3"
+        case .models: return "cpu"
+        case .providers: return "key"
+        case .shortcuts: return "keyboard"
+        case .style: return "textformat"
+        case .languages: return "globe"
+        case .aboutYou: return "person"
+        case .dictionary: return "character.book.closed"
+        case .snippets: return "text.quote"
+        case .insights: return "chart.bar"
         case .help: return "questionmark.circle"
         }
     }
+}
+
+// MARK: - Navigation state
+
+/// Where the main window is, and the two things it remembers about where it
+/// was. A value type on purpose: the rules for Back and for the Settings row
+/// are testable without a bridge, a host, or a window.
+///
+/// - `lastPrimarySection` is where Back returns to. Someone who opened
+///   Settings from Ring goes back to Ring, not to Home.
+/// - `lastSettingsPage` is where the Settings row lands: General the first
+///   time, then whichever page was open when the user left.
+///
+/// Both are in-memory only, like `section`. Nothing persists across launches.
+struct MainWindowNavigationState: Equatable {
+    private(set) var section: MainWindowSection = .home
+    private(set) var lastPrimarySection: MainWindowSection = .home
+    private(set) var lastSettingsPage: MainWindowSection = .general
+
+    /// The one way `section` moves. A deep link straight to a settings page
+    /// goes through here too, so Back works after it.
+    mutating func select(_ section: MainWindowSection) {
+        self.section = section
+        if section.isSettingsPage {
+            lastSettingsPage = section
+        } else {
+            lastPrimarySection = section
+        }
+    }
+
+    /// The Settings row.
+    mutating func openSettings() { select(lastSettingsPage) }
+
+    /// The Back button.
+    mutating func leaveSettings() { select(lastPrimarySection) }
 }

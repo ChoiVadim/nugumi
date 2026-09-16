@@ -16,14 +16,24 @@ final class GizmateSettingsBridge: ObservableObject {
     let ringLayout: RingLayoutStore
     let builtInOverrides: BuiltInOverridesStore
 
-    @Published var section: MainWindowSection = .home
-    /// Active tab inside Voice (0 = Style, 1 = Languages, 2 = About you,
-    /// 3 = Dictionary, 4 = Snippets).
-    @Published var voiceTab: Int = 0
-    /// Active tab inside Settings (0 = General, 1 = Models, 2 = Providers,
-    /// 3 = Shortcuts). Programmatic "go set up a provider" deep links land on 2
-    /// via `presentEngineSetup()`.
-    @Published var settingsTab: Int = 0
+    /// Where the window is. One published struct rather than three published
+    /// vars: the sidebar level, the current page and the two memories move
+    /// together, and a view that observes one of them observes all of them.
+    @Published var navigation = MainWindowNavigationState()
+
+    /// The current section. Setting it goes through `navigation.select`, so
+    /// every caller — the sidebar, a deep link, a "Choose a Ring slot" button —
+    /// updates the memories Back and the Settings row depend on.
+    var section: MainWindowSection {
+        get { navigation.section }
+        set { navigation.select(newValue) }
+    }
+
+    /// The Settings row in the root sidebar.
+    func openSettings() { navigation.openSettings() }
+
+    /// The Back button in the settings sidebar.
+    func leaveSettings() { navigation.leaveSettings() }
     /// Engine picked on the onboarding finale — that group's card leads the
     /// Providers tab. `nil` keeps the default order.
     @Published var engineSetupFocus: EngineSetupFocus?
