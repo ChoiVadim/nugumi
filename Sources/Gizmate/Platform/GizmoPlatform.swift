@@ -277,7 +277,7 @@ final class GizmoPlatform: ObservableObject {
             let names = declared.isEmpty ? "it has no inputs" : "its inputs are " + declared.joined(separator: ", ")
             throw GizmoPlatformError.execution("operation \"\(operationID)\" of \(gizmoID) has no input \"\(unknown)\"; \(names). Call gizmos_run again with those names.")
         }
-        if scope.headless, case let unbound = operation.inputs.filter({ inputs[$0.name] == nil && $0.defaultValue == nil && $0.required }),
+        if scope.headless, case let unbound = operation.inputs.filter({ inputs[$0.name] == nil && $0.defaultValue == nil && $0.required && !Self.acquiresHeadless($0) }),
            !unbound.isEmpty {
             throw GizmoPlatformError.execution(Self.unboundInputsMessage(unbound, operationID: operationID, gizmoID: gizmoID))
         }
@@ -372,8 +372,8 @@ final class GizmoPlatform: ObservableObject {
                         }
                     } else if let value = port.defaultValue { values[port.name] = value }
                     else {
-                        // A headless run acquires nothing; its required inputs were checked above.
-                        for provider in port.acquisition where !runScope.headless && !runScope.triedAcquisitions.contains(provider) {
+                        // A headless run acquires only what asks nobody; its other required inputs were checked above.
+                        for provider in port.acquisition where (!runScope.headless || Self.headlessAcquisitions.contains(provider)) && !runScope.triedAcquisitions.contains(provider) {
                             try await permit(["input." + provider], package: snapshot, scope: &runScope)
                             try Task.checkCancellation()
                             run.status = .awaitingInput
@@ -770,6 +770,19 @@ final class GizmoPlatform: ObservableObject {
     static let pythonRuntimeWaitMessage = "Waiting for consent in Gizmate: python gizmos run on the uv runtime, which is not installed yet. "
         + "A card on the Mac asks the person to install it, and this call does not wait for the answer; call gizmos_run again once they have."
 
+    /// The acquisitions a run over MCP still performs: what is read off the
+    /// Mac and asks nobody. Every other one waits for the person (ask,
+    /// dictation, files), shows something (screenshot, drawnScreen) or reads
+    /// their screen (selection, clipboard, finderSelection, frontWindow),
+    /// and a headless run fails at once for those instead. tester1 round 16
+    /// N8: an agent guessed ko_KR for a Mac set to en_KR, since no call
+    /// answered with the locale and the guide said nothing is acquired.
+    static let headlessAcquisitions: Set<String> = [LocaleAcquisition.acquisition]
+
+    static func acquiresHeadless(_ port: GizmoPortV2) -> Bool {
+        !headlessAcquisitions.isDisjoint(with: port.acquisition)
+    }
+
     /// Every input a headless run is missing, where a person's run would have
     /// found each one, and the bindings that supply them.
     static func unboundInputsMessage(_ ports: [GizmoPortV2], operationID: String, gizmoID: String) -> String {
@@ -778,7 +791,7 @@ final class GizmoPlatform: ObservableObject {
             return "\"\(port.name)\" (\(portType(port))\(source))"
         }.joined(separator: ", ")
         let bindings = ports.map { "\"\($0.name)\": {\"kind\":\"inline\",\"value\":<\(portType($0))>}" }.joined(separator: ", ")
-        return "operation \"\(operationID)\" of \(gizmoID) needs input\(ports.count == 1 ? "" : "s") \(names), and a run over MCP acquires nothing. "
+        return "operation \"\(operationID)\" of \(gizmoID) needs input\(ports.count == 1 ? "" : "s") \(names), and a run over MCP acquires nothing but \(headlessAcquisitions.sorted().joined(separator: ", ")). "
             + "Call gizmos_run again with inputs {\(bindings)}; an artifact binds as {\"kind\":\"artifact\",\"artifact\":{\"id\":<artifact id>}}."
     }
 

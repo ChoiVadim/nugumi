@@ -77,6 +77,10 @@ final class GizmoLocaleAcquisitionTests: XCTestCase {
         let guide = GizmoComponentCatalog.authoringGuide
         XCTAssertTrue(guide.contains("locale = the Mac's Language & Region settings, as one record \(LocaleAcquisition.shape)"))
         XCTAssertTrue(guide.contains("It says nothing about where the person is, since Gizmate holds no location: a request that needs a place (the weather for my city) asks the person once through an ask port and keeps the answer in state."))
-        XCTAssertTrue(guide.contains("a record for frontWindow and for locale"))
+        // Round 16 N8: the one acquisition that asks nobody is read over MCP too.
+        XCTAssertTrue(guide.contains("locale, which asks nobody, is read as on the Mac"))
+        XCTAssertTrue(guide.contains("a record for frontWindow (and one for locale only to run as another Mac would)"))
+        XCTAssertFalse(guide.contains("a record for frontWindow and for locale"))
+        XCTAssertTrue(permission.contains("a run over MCP acquires it too, alone among the acquisitions"), permission)
     }
 }

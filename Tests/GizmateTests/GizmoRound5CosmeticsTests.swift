@@ -49,7 +49,7 @@ final class GizmoRound5CosmeticsTests: XCTestCase {
     // N10: a reveal preview opens Finder, which "nothing is shown" denied.
     func testTheGuideSaysWhatAPreviewShows() {
         let guide = GizmoComponentCatalog.authoringGuide
-        XCTAssertTrue(guide.contains("nothing is acquired and no result window or panel opens"))
+        XCTAssertTrue(guide.contains("nothing that needs the person or their screen is acquired and no result window or panel opens"))
         XCTAssertTrue(guide.contains("a delivery.reveal operation opens Finder on the person's screen"))
         XCTAssertFalse(guide.contains("nothing is shown"))
     }
