@@ -83,6 +83,18 @@ extension GizmateApp {
         }
         platform.unavailability["dictation"] = { Self.microphoneUnavailableReason }
         platform.unavailability[FrontWindowReader.acquisition] = { FrontWindowReader.unavailableReason(accessibilityTrusted: AXIsProcessTrusted()) }
+        platform.unavailability[WindowPlacement.capability] = { WindowPlacement.unavailableReason(accessibilityTrusted: AXIsProcessTrusted()) }
+        platform.nativeExecutors[WindowPlacement.capability] = { [weak self] context in
+            guard let self else { throw CancellationError() }
+            guard self.accessibilityIsTrusted() else {
+                self.requestAccessibilityPermissionInteractively()
+                throw GizmoPlatformError.permissionRequired("Accessibility")
+            }
+            // The front app is taken here, past Gizmate's own activation; the
+            // AX reads and writes block and go off the main thread.
+            let driver = AccessibilityWindowPlacementDriver(front: FrontApplicationTracker.shared.current())
+            return try await Task.detached { try GizmoNativeExecutors.placeWindow(context, driver: driver) }.value
+        }
         platform.nativeExecutors["delivery.clipboard"] = { context in try GizmoNativeExecutors.copy(context) }
         platform.nativeExecutors["delivery.reveal"] = { context in try GizmoNativeExecutors.reveal(context) }
         for capability in ["delivery.notes", "delivery.speak", "delivery.replace"] {
