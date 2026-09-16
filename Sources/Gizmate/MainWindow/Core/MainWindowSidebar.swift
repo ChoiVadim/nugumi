@@ -72,11 +72,13 @@ struct SidebarView: View {
     }
 
     /// The same small-caps treatment `TagEditorRow` gives its heading, so a
-    /// label reads as a label and never as a row you could press.
+    /// label reads as a label and never as a row you could press. Row ink
+    /// dimmed rather than `inkTertiary`: the sidebar sits on the window's
+    /// vibrancy material, not the dark card, and 0.55 white vanished into it.
     private func groupLabel(_ title: String) -> some View {
         Text(title)
             .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(FlowTheme.inkTertiary)
+            .foregroundStyle(Color(white: 0.82).opacity(0.75))
             .textCase(.uppercase)
             .kerning(0.6)
             .padding(.horizontal, 10)
