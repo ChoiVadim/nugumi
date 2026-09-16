@@ -84,6 +84,11 @@ extension GizmateApp {
         platform.unavailability["dictation"] = { Self.microphoneUnavailableReason }
         platform.unavailability[FrontWindowReader.acquisition] = { FrontWindowReader.unavailableReason(accessibilityTrusted: AXIsProcessTrusted()) }
         platform.unavailability[WindowPlacement.capability] = { WindowPlacement.unavailableReason(accessibilityTrusted: AXIsProcessTrusted()) }
+        // Always available: the one prompt it can raise is the Automation
+        // prompt for System Events, Gizmate's own, once.
+        platform.nativeExecutors[SystemAppearance.capability] = { context in
+            try GizmoNativeExecutors.setAppearance(context, run: SystemAppearance.run)
+        }
         platform.nativeExecutors[WindowPlacement.capability] = { [weak self] context in
             guard let self else { throw CancellationError() }
             guard self.accessibilityIsTrusted() else {
