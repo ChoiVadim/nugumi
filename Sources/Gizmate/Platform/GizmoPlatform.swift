@@ -435,9 +435,21 @@ final class GizmoPlatform: ObservableObject {
                 }
                 for port in operation.outputs {
                     guard let value = produced[port.name] else { continue }
-                    let artifact = try artifacts.publish(type: port.type, value: value, multiple: port.multiple, schema: port.schema,
-                        producer: .init(runID: runID, gizmoID: gizmoID, gizmoRevision: snapshot.manifest.revision, outputName: port.name),
-                        derivedFrom: references, fileRoots: runScope.fileRoots)
+                    let artifact: GizmoArtifactV2
+                    do {
+                        artifact = try artifacts.publish(type: port.type, value: value, multiple: port.multiple, schema: port.schema,
+                            producer: .init(runID: runID, gizmoID: gizmoID, gizmoRevision: snapshot.manifest.revision, outputName: port.name),
+                            derivedFrom: references, fileRoots: runScope.fileRoots)
+                    } catch GizmoPlatformError.fileOutsideRun {
+                        // Which output, which file and what to do, not "the
+                        // result file is outside this run's allowed files"
+                        // (tester1 round 8 N6).
+                        let paths = Self.filePaths(in: value, type: port.type, multiple: port.multiple)
+                        let outside = paths.first { url in
+                            !runScope.fileRoots.contains { GizmoDisk.contained(url.resolvingSymlinksInPath().standardizedFileURL, in: $0) }
+                        } ?? paths.first
+                        throw GizmoPlatformError.execution("output \"\(port.name)\" of operation \"\(operationID)\" is a file at \(outside?.path ?? "a path"), outside this run's workspace, so Gizmate cannot keep it as the output. Create an output file under GIZMO_WORKSPACE and return that path. A file made for the person somewhere else (their Desktop) stays where the script wrote it; return its path in a text output instead.")
+                    }
                     run.outputs[port.name] = .init(id: artifact.id, revision: artifact.revision)
                     try runs.put(run)
                 }
