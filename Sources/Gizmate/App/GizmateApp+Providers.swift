@@ -207,7 +207,7 @@ extension GizmateApp {
             else { continue }
             if !force {
                 let untouchedDefault = UserDefaults.standard.string(forKey: scope.defaultsKey) == nil
-                guard untouchedDefault || !isModelUsableNow(modelID(for: scope)) else { continue }
+                guard untouchedDefault || isModelKnownBroken(modelID(for: scope)) else { continue }
             }
             setModelID(presetID, for: scope)
             analyticsClient.track(.modelChanged, properties: [
@@ -221,6 +221,19 @@ extension GizmateApp {
         translationCache = TranslationCache()
         updateMenuState()
         mainWindowController?.bridge.refreshFromHost()
+    }
+
+    /// Whether a healing preset may take this model's slot: only once the
+    /// model is known not to work. Launch and every refresh set each model's
+    /// status in turn, and each step runs `handleBootstrapStateChange`; while
+    /// gpt-oss:20b had answered and gemma4 was still being checked, "not
+    /// usable now" handed a person's gemma4 fast slot back to gpt-oss:20b, and
+    /// an agent's settings_apply read as reverted seconds later (tester1
+    /// round 3, request 11).
+    private func isModelKnownBroken(_ modelID: String) -> Bool {
+        let model = LLMModel.option(id: modelID)
+        if let provider = model.cloudProvider { return !provider.hasCredentials }
+        return bootstrap.state.isKnownBroken(modelID, requiresAccount: model.isCloud)
     }
 
     /// True when the model can serve a request right now: its cloud provider

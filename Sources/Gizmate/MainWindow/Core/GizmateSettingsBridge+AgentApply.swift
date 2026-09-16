@@ -29,7 +29,10 @@ extension GizmateSettingsBridge {
             }
         }
         NotificationCenter.default.post(name: .settingsChangedByBridge, object: self)
-        return inspectSettings()
+        // The values and the new revision; the option lists are settings_inspect's.
+        refreshFromHost()
+        let after = settingsPages()
+        return .object(["revision": .string(Self.settingsRevision(of: after)), "pages": after])
     }
 
     // MARK: Operations
@@ -157,7 +160,11 @@ extension GizmateSettingsBridge {
             }
             return .setAboutYou(text)
         case ("languages", _):
-            let language = TranslationLanguage.language(id: try enumValue())
+            let ids = TranslationLanguage.all.map(\.id)
+            guard let chosen = value.stringValue, ids.contains(chosen) else {
+                throw reject("\(field) expects one of \(ids.joined(separator: ", ")); got \(value.stringValue.map { "\"\($0)\"" } ?? value.kindName)")
+            }
+            let language = TranslationLanguage.language(id: chosen)
             switch key {
             case "targetLanguage": return .setTargetLanguage(language)
             case "draftTargetLanguage": return .setDraftTargetLanguage(language)
@@ -168,7 +175,12 @@ extension GizmateSettingsBridge {
                 return .setThinkingLevel(ThinkingLevel(rawValue: try enumValue())!, scope)
             }
             guard key.hasSuffix("Model"), let scope = Self.scope(named: String(key.dropLast("Model".count))) else { break }
-            let id = try enumValue()
+            guard let id = value.stringValue else { throw reject("\(field) expects a model id from settings_inspect's options.models; got \(value.kindName)") }
+            guard Self.modelIDs(offeredFor: scope).contains(id) else {
+                let elsewhere = ModelUseScope.allCases.filter { Self.modelIDs(offeredFor: $0).contains(id) }.map(Self.agentName(of:))
+                guard !elsewhere.isEmpty else { throw reject("no model \"\(id)\"; settings_inspect lists every model under options.models") }
+                throw reject("\(field) takes a model whose scopes include \(Self.agentName(of: scope)); \"\(id)\" is offered for \(elsewhere.joined(separator: ", "))")
+            }
             let model = LLMModel.option(id: id)
             if let provider = model.cloudProvider, !hasCredentials(provider) {
                 throw reject("model \"\(id)\" needs a credential for \(provider.displayName); call settings_apply with setCredential {provider: \"\(provider.rawValue)\", apiKey} first, or choose a model whose option says ready")

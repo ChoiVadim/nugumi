@@ -27,6 +27,15 @@ enum BootstrapStepStatus: Equatable {
         if case .ok = self { return true }
         return false
     }
+
+    /// Checked and found wanting. `.unknown`, `.checking` and `.working` are
+    /// no answer yet, and a model that is merely not answered yet is not broken.
+    var isKnownBroken: Bool {
+        switch self {
+        case .needsAction, .failed: return true
+        case .unknown, .checking, .ok, .working: return false
+        }
+    }
 }
 
 /// Detects when a model *newly* reaches a ready state across bootstrap polls, so
@@ -83,6 +92,16 @@ struct BootstrapState: Equatable {
 
     func isCloudReady(for provider: CloudProvider) -> Bool {
         cloudKey(for: provider).isTerminalOK
+    }
+
+    /// A local model a refresh has checked and found unable to run. Not the
+    /// negation of `isReady`: while `runRefresh` walks the models one by one,
+    /// every model after the current one reads `.checking`, and "not ready
+    /// yet" is exactly when a preset used to take a working choice's slot.
+    func isKnownBroken(_ modelID: String, requiresAccount: Bool) -> Bool {
+        if ollamaInstalled.isKnownBroken || serverRunning.isKnownBroken { return true }
+        if requiresAccount, ollamaSignedIn.isKnownBroken { return true }
+        return modelReady(for: modelID).isKnownBroken
     }
 }
 

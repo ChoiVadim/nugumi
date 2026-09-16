@@ -41,7 +41,7 @@ final class AgentSettingsAccessTests: XCTestCase {
         XCTAssertEqual(Set(pages.keys), Set(sidebar), "every settings page with values is a page here")
         XCTAssertEqual(Set(pages.keys), Set(GizmateSettingsBridge.agentSettingsPages))
 
-        let types: Set<String> = ["boolean", "enum", "text", "secret", "shortcut", "shortcuts", "apps", "list"]
+        let types: Set<String> = ["boolean", "enum", "model", "language", "text", "secret", "shortcut", "shortcuts", "apps", "list"]
         for (page, cells) in pages {
             let cells = try XCTUnwrap(cells.objectValue, page)
             XCTAssertFalse(cells.isEmpty, "\(page) has values")
@@ -56,16 +56,18 @@ final class AgentSettingsAccessTests: XCTestCase {
         XCTAssertEqual(pages["general"]?["selectionDisplayMode"]?["options"], .array([.string("floatingBar"), .string("off")]))
         XCTAssertEqual(pages["general"]?["launchAtLogin"]?["available"], .bool(false), "no app bundle in tests")
         XCTAssertEqual(pages["models"]?["standardThinking"]?["value"], .string("medium"))
-        let model = try XCTUnwrap(pages["models"]?["fastModel"]?["options"]?.arrayValue?.first)
+        XCTAssertEqual(pages["models"]?["fastModel"]?["scope"], .string("fast"))
+        let model = try XCTUnwrap(document["options"]?["models"]?.arrayValue?.first)
         XCTAssertNotNil(model["id"]?.stringValue); XCTAssertNotNil(model["name"]?.stringValue)
         XCTAssertNotNil(model["provider"]?.stringValue); XCTAssertNotNil(model["ready"]?.boolValue)
+        XCTAssertNotNil(model["vision"]?.boolValue); XCTAssertNotNil(model["scopes"]?.arrayValue)
         XCTAssertEqual(pages["providers"]?["openAI"]?["value"], .string("not set"))
         XCTAssertEqual(pages["providers"]?["openAI"]?["auth"], .string("apiKey"))
         XCTAssertEqual(pages["providers"]?["openAICodex"]?["auth"], .string("oauth"))
         XCTAssertEqual(pages["shortcuts"]?["askGizmate"]?["value"]?["display"], .string(GlobalShortcutAction.askGizmate.defaultShortcut.displayString))
         XCTAssertEqual(pages["style"]?["emailStyle"]?["options"], .array([.string("formal"), .string("polite"), .string("casual")]))
         XCTAssertEqual(pages["languages"]?["targetLanguage"]?["value"], .string("ko"))
-        XCTAssertEqual(pages["languages"]?["targetLanguage"]?["options"]?.arrayValue?.first?["id"], .string("ru"))
+        XCTAssertEqual(document["options"]?["languages"]?.arrayValue?.first?["id"], .string("ru"))
         XCTAssertEqual(pages["aboutYou"]?["text"]?["value"], .string("I test things."))
         XCTAssertEqual(pages["aboutYou"]?["text"]?["maxLength"], .number(1000))
         XCTAssertEqual(pages["dictionary"]?["terms"]?["value"]?.arrayValue?.first?["term"], .string("Gizmate"))
@@ -129,6 +131,47 @@ extension AgentSettingsAccessTests {
 
         let idempotent = try await apply(after["revision"], [set("general", "invisibilityEnabled", .bool(true))])
         XCTAssertEqual(idempotent["pages"]?["general"]?["invisibilityEnabled"]?["value"], .bool(true), "setting a toggle to its value does not flip it")
+    }
+
+    // tester1 round 3, request 11: 92.7K characters, every model listed three
+    // times, for a three-value change; and a revision that moved while no value did.
+    func testOptionListsComeOnceAndReadinessDoesNotMoveTheRevision() async throws {
+        let document = try await inspect()
+        let models = try XCTUnwrap(document["options"]?["models"]?.arrayValue)
+        let ids = models.compactMap { $0["id"]?.stringValue }
+        XCTAssertEqual(ids.count, Set(ids).count, "each model once")
+        let offered = ModelUseScope.allCases.reduce(into: Set<String>()) { $0.formUnion(GizmateSettingsBridge.modelIDs(offeredFor: $1)) }
+        XCTAssertEqual(Set(ids), offered)
+        for model in models {
+            let scopes = Set(model["scopes"]?.arrayValue?.compactMap(\.stringValue) ?? [])
+            XCTAssertEqual(scopes.contains("standard"), model["vision"] == .bool(true), "standard takes vision models only: \(model)")
+        }
+        let pages = try XCTUnwrap(document["pages"]?.objectValue)
+        for (page, cells) in pages {
+            for (key, cell) in cells.objectValue ?? [:] {
+                XCTAssertLessThanOrEqual(cell["options"]?.arrayValue?.count ?? 0, 10, "\(page).\(key) carries no long list")
+            }
+        }
+        stub.bootstrap.ollamaInstalled = .ok
+        stub.bootstrap.serverRunning = .ok
+        stub.bootstrap.modelReady["gemma4"] = .ok
+        let ready = try await inspect()
+        XCTAssertNotEqual(ready["options"], document["options"], "gemma4 turned ready")
+        XCTAssertEqual(ready["revision"], document["revision"], "and no value changed")
+
+        let applied = try await apply(ready["revision"], [set("models", "fastModel", .string("gemma4"))])
+        XCTAssertNil(applied["options"], "apply answers with the values and the new revision")
+        XCTAssertEqual(applied["pages"]?["models"]?["fastModel"]?["value"], .string("gemma4"))
+    }
+
+    func testAModelCellNamesTheScopesAModelFills() async throws {
+        let revision = try await inspect()["revision"]
+        let noVision = try XCTUnwrap(LLMModel.all.first { $0.id == "gpt-oss:20b" })
+        XCTAssertFalse(noVision.supportsImages)
+        let wrongScope = await failure(revision, [set("models", "standardModel", .string(noVision.id))])
+        XCTAssertEqual(wrongScope, "operations[0]: models.standardModel takes a model whose scopes include standard; \"gpt-oss:20b\" is offered for fast, deep")
+        let unknown = await failure(revision, [set("models", "fastModel", .string("nope:1b"))])
+        XCTAssertEqual(unknown, "operations[0]: no model \"nope:1b\"; settings_inspect lists every model under options.models")
     }
 
     func testStaleApplyIsRejectedWithBothRevisionsAndTheNextCall() async throws {
@@ -278,7 +321,8 @@ final class AgentSettingsStubHost: SettingsHost {
     }
 
     func cloudProviderHasCredentials(_ provider: CloudProvider) -> Bool { credentials.contains(provider) }
-    var bootstrapState: BootstrapState { BootstrapState() }
+    var bootstrap = BootstrapState()
+    var bootstrapState: BootstrapState { bootstrap }
     func refreshBootstrap() {}
     var ollamaModels: [OllamaModelOption] { [] }
     var appVersionString: String { "0.0" }

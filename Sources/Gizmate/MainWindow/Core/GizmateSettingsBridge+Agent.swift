@@ -19,7 +19,40 @@ extension GizmateSettingsBridge {
     func inspectSettings() -> GizmoValueV2 {
         refreshFromHost()
         let pages = settingsPages()
-        return .object(["revision": .string(Self.settingsRevision(of: pages)), "pages": pages])
+        return .object(["revision": .string(Self.settingsRevision(of: pages)), "options": settingsOptions(), "pages": pages])
+    }
+
+    /// The two long option lists, once each. Every model cell used to carry
+    /// every model it could take, and every language cell every language, so
+    /// a three-value change read and returned 92.7K characters (tester1 round
+    /// 3, request 11). They stay out of the revision too: a model turning
+    /// ready is not a change to Settings, and it moved the revision under an
+    /// agent that had changed nothing.
+    func settingsOptions() -> GizmoValueV2 {
+        let offered = Dictionary(uniqueKeysWithValues: ModelUseScope.allCases.map { scope in
+            (scope, Set(ModelGrouping.offered(for: scope).flatMap(\.models).map(\.id)))
+        })
+        var seen: Set<String> = []
+        var models: [GizmoValueV2] = []
+        for scope in ModelUseScope.allCases {
+            for group in ModelGrouping.offered(for: scope) {
+                for model in group.models where seen.insert(model.id).inserted {
+                    let scopes = ModelUseScope.allCases.filter { offered[$0]?.contains(model.id) == true }
+                    models.append(.object([
+                        "id": .string(model.id), "name": .string(model.displayName), "provider": .string(group.title),
+                        "ready": .bool(modelIsUsable(model)), "vision": .bool(model.supportsImages),
+                        "scopes": .array(scopes.map { .string(Self.agentName(of: $0)) }),
+                    ]))
+                }
+            }
+        }
+        let languages = TranslationLanguage.all.map { GizmoValueV2.object(["id": .string($0.id), "name": .string($0.displayName)]) }
+        return .object(["models": .array(models), "languages": .array(languages)])
+    }
+
+    /// The models a scope's cell takes: its picker's list.
+    static func modelIDs(offeredFor scope: ModelUseScope) -> Set<String> {
+        Set(ModelGrouping.offered(for: scope).flatMap(\.models).map(\.id))
     }
 
     /// A fingerprint of the whole document rather than a counter: settings
@@ -53,10 +86,6 @@ extension GizmateSettingsBridge {
         cell(.string(value), type: "enum", ["options": .array(options.map(GizmoValueV2.string))])
     }
 
-    private func enumCell(_ value: String, options: [GizmoValueV2]) -> GizmoValueV2 {
-        cell(.string(value), type: "enum", ["options": .array(options)])
-    }
-
     // MARK: Pages
 
     private func generalPage() -> GizmoValueV2 {
@@ -87,20 +116,11 @@ extension GizmateSettingsBridge {
         return bootstrap.isReady(for: model.id, requiresAccount: model.isCloud)
     }
 
-    func modelOptions(for scope: ModelUseScope) -> [GizmoValueV2] {
-        ModelGrouping.offered(for: scope).flatMap { group in
-            group.models.map { model in
-                .object(["id": .string(model.id), "name": .string(model.displayName), "provider": .string(group.title),
-                         "ready": .bool(modelIsUsable(model))])
-            }
-        }
-    }
-
     private func modelsPage() -> GizmoValueV2 {
         var page: [String: GizmoValueV2] = [:]
         for scope in ModelUseScope.allCases {
             let name = Self.agentName(of: scope)
-            page[name + "Model"] = enumCell(settings.modelID(for: scope), options: modelOptions(for: scope))
+            page[name + "Model"] = cell(.string(settings.modelID(for: scope)), type: "model", ["scope": .string(name)])
             page[name + "Thinking"] = enumCell(settings.thinkingLevel(for: scope).rawValue, options: ThinkingLevel.allCases.map(\.rawValue))
         }
         return .object(page)
@@ -152,11 +172,10 @@ extension GizmateSettingsBridge {
     }
 
     private func languagesPage() -> GizmoValueV2 {
-        let options = TranslationLanguage.all.map { GizmoValueV2.object(["id": .string($0.id), "name": .string($0.displayName)]) }
-        return .object([
-            "targetLanguage": enumCell(settings.targetLanguage.id, options: options),
-            "draftTargetLanguage": enumCell(settings.draftTargetLanguage.id, options: options),
-            "writingToggleAlternate": enumCell(settings.writingToggleAlternate.id, options: options),
+        .object([
+            "targetLanguage": cell(.string(settings.targetLanguage.id), type: "language"),
+            "draftTargetLanguage": cell(.string(settings.draftTargetLanguage.id), type: "language"),
+            "writingToggleAlternate": cell(.string(settings.writingToggleAlternate.id), type: "language"),
         ])
     }
 

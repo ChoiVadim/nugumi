@@ -29,9 +29,19 @@ enum MCPInstructions {
     Settings are yours to read and change too: settings_inspect returns every value on \
     the Settings pages (General, Models, Providers, Shortcuts, Style, Languages, About \
     you, Dictionary, Snippets) with its type and allowed values under one revision, and \
-    settings_apply changes them with typed operations at that revision. "Use that model", \
-    "switch the style", "add this about me" and "add a snippet" are settings_apply calls. \
-    Secrets are write-only: setCredential stores an API key; inspect only says set or not set.
+    settings_apply changes them with typed operations at that revision and answers with the \
+    new revision and values. "Use that model", "switch the style", "add this about me" and \
+    "add a snippet" are settings_apply calls. Secrets are write-only: setCredential stores \
+    an API key; inspect only says set or not set. The long option lists come once, in \
+    options: options.models gives each model's id, name, provider, ready, vision and the \
+    scopes it can fill, and options.languages the language ids. A model cell takes a model \
+    whose scopes include the cell's scope; a language cell takes a language id. The Models \
+    page has three slots: fastModel runs every prompt gizmo and the shipped text actions \
+    (translate, rewrite, replies, summaries); standardModel runs Ask and the screen tools, \
+    so only vision models fill it; deepModel runs nothing today, so changing it changes no \
+    gizmo. Each *Thinking value is the reasoning effort of that slot's model. When a \
+    person says "my model" about their gizmos they mean fastModel; if the request does not \
+    settle which slot, ask.
 
     Revisions are optimistic-concurrency tokens. Every expectedRevision, \
     expectedActiveRevision and expectedWorkspaceRevision must come from a prior inspect; \

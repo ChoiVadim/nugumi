@@ -10,8 +10,8 @@
 
 ## 2. Decisions
 
-1. **One inspect/apply pair, shaped like the workspace pair.** `settings_inspect` returns every value with its type and, where the set is closed, its allowed values, under one revision. `settings_apply` takes ordered typed operations at an expected revision and returns the new snapshot. Nothing is a separate tool per page.
-2. **The revision is a fingerprint of the snapshot, not a counter.** Settings are written from many places (the window, the status-bar menu, a credential sheet, the About you editor), and a counter would have to be threaded through all of them or miss some. The revision is the first 16 hex characters of the SHA-256 of the canonical inspect document. Any change anywhere, by anyone, changes it; a stale apply is rejected with both revisions and the call to make, exactly as `workspace_apply` does.
+1. **One inspect/apply pair, shaped like the workspace pair.** `settings_inspect` returns every value with its type and, where the set is closed, its allowed values, under one revision. `settings_apply` takes ordered typed operations at an expected revision and returns the new revision and values. Nothing is a separate tool per page.
+2. **The revision is a fingerprint of the snapshot, not a counter.** Settings are written from many places (the window, the status-bar menu, a credential sheet, the About you editor), and a counter would have to be threaded through all of them or miss some. The revision is the first 16 hex characters of the SHA-256 of the canonical `pages` document: the values, not the option lists, so a model turning ready does not move it (tester1 round 3 read two revisions a second apart with nothing changed). Any change of a value anywhere, by anyone, changes it; a stale apply is rejected with both revisions and the call to make, exactly as `workspace_apply` does.
 3. **Secrets are write-only.** `setCredential` stores an API key; inspect reports `"set"` or `"not set"` and never the key. A subscription provider (Codex, Claude Code) signs in through OAuth on the Mac and cannot be set from a string: apply says so and names the page.
 4. **Read and write through the bridge contract.** `GizmateSettingsBridge` already mirrors every page as a `SettingsSnapshot` and writes through `SettingsIntent`, so the window and the agent see the same values by construction. The window's bridge dies with the window, so the app owns a second, long-lived bridge for agents (`GizmateApp.agentSettingsBridge`) over the same `SettingsHost`. A value a page shows that the snapshot does not carry is added to the snapshot, never read from UserDefaults inside the tool. Writes that today exist only as interactive intents (recording a shortcut, an open panel for an app, a credential sheet) get value-taking siblings: `setShortcut`, `setToolShortcut`, `addApp`, `setCredential`, `clearCredential`, `setAboutYou`.
 5. **An apply that changes anything refreshes every bridge.** After applying, the agent bridge posts `.settingsChangedByBridge`; every bridge re-reads the host, so an open Settings window shows the change without a click.
@@ -25,13 +25,17 @@ Arguments: none. Result:
 ```json
 {
   "revision": "5f2a9c1e0b7d4a3c",
+  "options": {
+    "models":    [{"id":"gemma4","name":"Gemma 4 (vision)","provider":"Ollama (local)","ready":true,"vision":true,"scopes":["fast","standard","deep"]}, …],
+    "languages": [{"id":"ko","name":"Korean"}, …]
+  },
   "pages": {
     "general":   { "selectionDisplayMode": {"value":"floatingBar","type":"enum","options":["floatingBar","off"]},
                    "floatingDefaultMode":  {"value":"translate","type":"enum","options":["translate","smartReply"]},
                    "invisibilityEnabled":  {"value":false,"type":"boolean"},
                    "notesAccessEnabled":   {"value":true,"type":"boolean"},
                    "launchAtLogin":        {"value":false,"type":"boolean","available":true} },
-    "models":    { "fastModel":     {"value":"gemma4:e4b","type":"enum","options":[{"id":"gemma4:e4b","name":"Gemma 4 E4B","provider":"Ollama (local)","ready":true}, …]},
+    "models":    { "fastModel":     {"value":"gemma4","type":"model","scope":"fast"},
                    "fastThinking":  {"value":"low","type":"enum","options":["low","medium","high"]},
                    "standardModel": …, "standardThinking": …, "deepModel": …, "deepThinking": … },
     "providers": { "openAI":    {"value":"not set","type":"secret","auth":"apiKey"},
@@ -40,7 +44,7 @@ Arguments: none. Result:
                    "gizmos": {"value":{"<gizmo uuid>":{…}},"type":"shortcuts"} },
     "style":     { "personalMessagesStyle": {"value":"casual","type":"enum","options":["formal","polite","casual"]},
                    "personalMessagesApps":  {"value":[{"bundleID":"com.apple.MobileSMS","name":"Messages"}],"type":"apps"}, … per category },
-    "languages": { "targetLanguage":         {"value":"ko","type":"enum","options":[{"id":"ko","name":"Korean"}, …]},
+    "languages": { "targetLanguage":         {"value":"ko","type":"language"},
                    "draftTargetLanguage":    …, "writingToggleAlternate": … },
     "aboutYou":  { "text": {"value":"…","type":"text","maxLength":1000} },
     "dictionary":{ "terms":    {"value":[{"id":"<uuid>","term":"Gizmate"}],"type":"list"} },
@@ -49,11 +53,11 @@ Arguments: none. Result:
 }
 ```
 
-Every cell is `{value, type, …}`. `type` is one of `boolean`, `enum`, `text`, `secret`, `shortcut`, `shortcuts`, `apps`, `list`. An `enum` cell carries `options`; an option is a string or `{id, name, …}` whose `id` is what `set` takes.
+Every cell is `{value, type, …}`. `type` is one of `boolean`, `enum`, `model`, `language`, `text`, `secret`, `shortcut`, `shortcuts`, `apps`, `list`. An `enum` cell carries its few `options`. The two long lists come once, under `options`: a `model` cell takes the `id` of a model whose `scopes` include the cell's `scope`, and a `language` cell the `id` of a language. They used to sit in every cell, which made one inspect 92.7K characters (every model three times). What each slot drives: `fastModel` runs every prompt gizmo and the shipped text actions; `standardModel` runs Ask and the screen tools, so only vision models fill it; `deepModel` runs nothing since the builder was removed.
 
 ## 4. `settings_apply`
 
-Arguments: `expectedRevision` (string, from inspect) and `operations` (ordered array). All operations are checked first, then applied in order; the result is the new inspect document. Operations:
+Arguments: `expectedRevision` (string, from inspect) and `operations` (ordered array). All operations are checked first, then applied in order; the result is `{revision, pages}`, the inspect document without `options`. Operations:
 
 | op | fields | what it does |
 | --- | --- | --- |

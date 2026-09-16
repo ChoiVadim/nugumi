@@ -160,7 +160,7 @@ enum MCPToolCatalog {
         .init(
             method: "settings.inspect",
             title: "Inspect Settings",
-            description: "Every value on the Settings pages (General, Models, Providers, Shortcuts, Style, Languages, About you, Dictionary, Snippets) with its type and allowed values, under one revision. Secrets report only set or not set.",
+            description: "Every value on the Settings pages (General, Models, Providers, Shortcuts, Style, Languages, About you, Dictionary, Snippets) with its type and allowed values, under one revision. Long option lists come once, under options: options.models (id, name, provider, ready, vision, scopes) for the model cells and options.languages for the language cells. The revision covers values only. Secrets report only set or not set.",
             inputSchema: Schema.object([:], required: [])
         ),
         .init(
