@@ -1,5 +1,9 @@
 # Lessons
 
+- Treat section-switch reports as lifecycle and observability bugs even when the child PID survives. Agent sessions must be owned outside transient SwiftUI views, and the UI must preserve transcript plus show a compact background status and explicit abnormal exit so users can distinguish continued work from a dead sidecar.
+- A Codex-like transcript requires enforcement in the event pipeline, not prompt wording alone. Buffer assistant text and publish only final response messages; keep reasoning, pre-tool narration, and routine tool events out of the visible conversation.
+- Agent clarification contracts must encode choices at the protocol boundary. If the product promises option-only questions, require 2–4 options in the tool schema and reuse one choice UI everywhere instead of accepting strings and compensating with free-text fields.
+
 - After merging a feature worktree, rebuild every ignored runtime and `.app` from the destination checkout before telling the user to launch it. Git only transfers tracked source; a working preview in another worktree does not prove `main` has current Node/Python runtimes or a current packaged binary. Run the packaging guard and one real AgentCore request from the rebuilt `dist/Gizmate.app`.
 - When building onboarding or setup UI, include a repeatable entry point before calling it done. A permission window that only appears on first-run is hard to QA and prevents users from reviewing instructions later.
 - Keep first-run setup mode separate from manual review mode. If a setup window can be reopened after everything is complete, its primary CTA must have an explicit complete-state action like closing the window instead of recomputing the setup path.
