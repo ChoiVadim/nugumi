@@ -485,7 +485,13 @@
         "onClipboardChange": {
           "type": "string"
         },
+        "onInterval": {
+          "type": "string"
+        },
         "refreshIntervalSeconds": {
+          "type": "number"
+        },
+        "intervalSeconds": {
           "type": "number"
         }
       },

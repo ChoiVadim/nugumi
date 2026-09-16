@@ -27,11 +27,16 @@ extension GizmoManifestV2 {
             }
         }
         if let lifecycle {
-            for operationID in [lifecycle.onMount, lifecycle.onUnmount, lifecycle.onRefresh, lifecycle.onClipboardChange].compactMap({ $0 }) {
+            for operationID in [lifecycle.onMount, lifecycle.onUnmount, lifecycle.onRefresh, lifecycle.onClipboardChange, lifecycle.onInterval].compactMap({ $0 }) {
                 guard operation(id: operationID) != nil else { throw GizmoProtocolErrorV2("$.lifecycle", "Unknown lifecycle operation \(operationID)") }
             }
             if let interval = lifecycle.refreshIntervalSeconds {
                 guard interval.isFinite, interval >= 1, interval <= 86_400, lifecycle.onRefresh != nil else { throw GizmoProtocolErrorV2("$.lifecycle", "Refresh intervals require onRefresh and must be 1...86400 seconds") }
+            }
+            if lifecycle.onInterval != nil || lifecycle.intervalSeconds != nil {
+                guard let interval = lifecycle.intervalSeconds, interval.isFinite, interval >= 1, interval <= 86_400, lifecycle.onInterval != nil else {
+                    throw GizmoProtocolErrorV2("$.lifecycle", "onInterval and intervalSeconds go together, and intervalSeconds must be 1...86400 seconds")
+                }
             }
         }
         var ids = Set<String>()

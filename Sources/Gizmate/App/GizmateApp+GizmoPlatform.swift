@@ -72,6 +72,13 @@ extension GizmateApp {
         }
         gizmoClipboardTrigger = trigger
         trigger.refresh()
+        let clock = GizmoIntervalTrigger(platform: gizmoPlatform) { [weak self] id in
+            guard let self else { return false }
+            let workspace = self.gizmoWorkspace.snapshot()
+            return workspace.places(id) && !workspace.disabledBundledGizmos.contains(id)
+        }
+        gizmoIntervalTrigger = clock
+        clock.refresh()
         gizmoPlatform.packages.$packages.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
             guard let self else { return }
             self.dockStore.prune(keeping: DockCatalog.placeableIDs(host: self))
@@ -79,6 +86,7 @@ extension GizmateApp {
             ToolShortcutStore.prune(keeping: Set(self.runnableGizmoTools.map(\.id)))
             self.setupGlobalHotKeys()
             self.gizmoClipboardTrigger?.refresh()
+            self.gizmoIntervalTrigger?.refresh()
             self.mainWindowController?.bridge.refreshFromHost()
         }.store(in: &gizmoSubscriptions)
     }
@@ -138,6 +146,7 @@ extension GizmateApp {
         dockControllers.forEach { $0.rebuild() }
         setupGlobalHotKeys()
         gizmoClipboardTrigger?.refresh()
+        gizmoIntervalTrigger?.refresh()
         mainWindowController?.bridge.refreshFromHost()
     }
 

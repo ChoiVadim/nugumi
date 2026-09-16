@@ -420,24 +420,30 @@ public struct GizmoLifecycleV2: Codable, Equatable, Sendable {
     public var onUnmount: String?
     public var onRefresh: String?
     public var onClipboardChange: String?
+    public var onInterval: String?
     public var refreshIntervalSeconds: Double?
+    public var intervalSeconds: Double?
 
     public init(
         onMount: String? = nil,
         onUnmount: String? = nil,
         onRefresh: String? = nil,
         onClipboardChange: String? = nil,
-        refreshIntervalSeconds: Double? = nil
+        onInterval: String? = nil,
+        refreshIntervalSeconds: Double? = nil,
+        intervalSeconds: Double? = nil
     ) {
         self.onMount = onMount
         self.onUnmount = onUnmount
         self.onRefresh = onRefresh
         self.onClipboardChange = onClipboardChange
+        self.onInterval = onInterval
         self.refreshIntervalSeconds = refreshIntervalSeconds
+        self.intervalSeconds = intervalSeconds
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case onMount, onUnmount, onRefresh, onClipboardChange, refreshIntervalSeconds
+        case onMount, onUnmount, onRefresh, onClipboardChange, onInterval, refreshIntervalSeconds, intervalSeconds
     }
 
     public init(from decoder: Decoder) throws {
@@ -447,7 +453,9 @@ public struct GizmoLifecycleV2: Codable, Equatable, Sendable {
         self.onUnmount = container.contains(.onUnmount) ? try container.decode(String.self, forKey: .onUnmount) : nil
         self.onRefresh = container.contains(.onRefresh) ? try container.decode(String.self, forKey: .onRefresh) : nil
         self.onClipboardChange = container.contains(.onClipboardChange) ? try container.decode(String.self, forKey: .onClipboardChange) : nil
+        self.onInterval = container.contains(.onInterval) ? try container.decode(String.self, forKey: .onInterval) : nil
         self.refreshIntervalSeconds = container.contains(.refreshIntervalSeconds) ? try container.decode(Double.self, forKey: .refreshIntervalSeconds) : nil
+        self.intervalSeconds = container.contains(.intervalSeconds) ? try container.decode(Double.self, forKey: .intervalSeconds) : nil
     }
 }
 
