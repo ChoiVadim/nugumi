@@ -92,6 +92,10 @@ final class GizmoClipboardTrigger {
     /// What the operation asked to be told, by the two names the guide
     /// gives: the copied text (absent when the pasteboard holds no text) and
     /// the change count.
+    /// The operation inputs a clipboard change fills when declared; the
+    /// surface draws no field for them (`GizmoSurfaceModel.uncoveredInputs`).
+    static let filledInputs: Set<String> = ["text", "changeCount"]
+
     static func inputs(for change: ClipboardChange, operation: GizmoOperationV2) -> [String: GizmoInputBindingV2] {
         var bound: [String: GizmoInputBindingV2] = [:]
         if operation.inputs.contains(where: { $0.name == "text" }), let text = change.text { bound["text"] = .inline(.string(text)) }

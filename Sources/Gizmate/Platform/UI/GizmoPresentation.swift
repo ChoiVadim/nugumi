@@ -210,6 +210,13 @@ final class GizmoSurfaceModel: ObservableObject {
         manifest.operation(id: manifest.lifecycle?.onMount ?? "run") ?? manifest.operations.first
     }
 
+    /// The operation's inputs nothing in the manifest supplies, which the
+    /// surface draws a field for. A control bound to the port supplies it;
+    /// so does an action that runs the operation with the port in its
+    /// inputs, and so does the clipboard trigger for the `text` and
+    /// `changeCount` it fills. A resident drew an empty "Scratchpad" field
+    /// over its own form, and a clipboard resident an empty "Copied text"
+    /// field with no Run button to go with it (tester1 round 8, N3).
     func uncoveredInputs(_ operation: GizmoOperationV2) -> [GizmoPortV2] {
         var covered: Set<String> = []
         func visit(_ views: [GizmoViewV2]) {
@@ -220,10 +227,16 @@ final class GizmoSurfaceModel: ObservableObject {
                            binding.operation == operation.id, let name = binding.name { covered.insert(name) }
                     }
                 }
+                for action in view.actions where action.operation == operation.id {
+                    covered.formUnion(action.inputs.keys)
+                }
                 visit(view.children)
             }
         }
         visit(manifest.views)
+        if manifest.lifecycle?.onClipboardChange == operation.id {
+            covered.formUnion(GizmoClipboardTrigger.filledInputs)
+        }
         return operation.inputs.filter { !covered.contains($0.name) }
     }
 
