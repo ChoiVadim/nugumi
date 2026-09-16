@@ -4,244 +4,150 @@
 
 # Gizmate
 
-**Understand, write, reply, and ask your screen without leaving the Mac app you are using.**
-
-Gizmate is a native macOS assistant for people who work across languages every day. It sits next to your cursor, understands the action you are trying to take, and helps with selected text, screen captures, replies, writing tone, and live captions.
+**Your agent builds it. Gizmate keeps it.**
 
 <br>
 
-<a href="https://github.com/ChoiVadim/nugumi/releases/latest">
+<a href="https://github.com/ChoiVadim/nugumi/releases">
   <img src="https://img.shields.io/badge/Download-Gizmate.dmg-7C3AED?style=for-the-badge&logo=apple&logoColor=white" alt="Download Gizmate" height="44">
 </a>
 
 <br><br>
 
 <img src="https://img.shields.io/badge/macOS-14%2B-555?style=flat-square" alt="macOS 14+">
-<img src="https://img.shields.io/github/v/release/ChoiVadim/nugumi?style=flat-square&color=7C3AED" alt="Latest release">
+<img src="https://img.shields.io/github/v/release/ChoiVadim/nugumi?include_prereleases&filter=gizmate-*&style=flat-square&color=7C3AED" alt="Latest Gizmate release">
 <img src="https://img.shields.io/github/downloads/ChoiVadim/nugumi/total?style=flat-square&color=4ade80" alt="Total downloads">
 
 </div>
 
 <br>
 
-<img src="assets/intro.gif" alt="Gizmate product overview demo" width="100%">
+Gizmate is where the things your agent makes for you live. You already talk
+to an agent: Claude Code, Codex, or anything that speaks MCP. Ask it for a
+tool, and Gizmate is the runtime that makes it real on your Mac: a ring under
+your cursor, your screen edges, native macOS actions, a Python worker, and the
+MCP server the agent builds through. No editor to learn, no runtime to pick,
+no project to set up. The conversation you already have is the whole interface.
 
-## What Gizmate Does
+Give your agent the one line Home shows:
 
-Gizmate handles the small language gaps that interrupt real work: reading a foreign-language UI, rewriting a rough draft, answering a customer message, translating a selected paragraph, or asking what a warning on your screen means.
+```
+Run ~/.local/bin/gizmo setup
+```
 
-It works in normal Mac apps, not only inside a browser tab: Slack, Gmail, Notion, GitHub, Telegram, Preview, Messages, Discord, code editors, websites, PDFs, and any app where macOS can expose selected text or a screen capture.
+`gizmo setup` prints the registration for the agent you run, with the path of
+the installed app filled in:
 
-## Core Workflows
+```
+Claude Code:    claude mcp add --scope user gizmate -- "/Applications/Gizmate.app/Contents/MacOS/gizmo" mcp
+Codex:          codex mcp add gizmate -- "/Applications/Gizmate.app/Contents/MacOS/gizmo" mcp
+Other clients:  {"mcpServers":{"gizmate":{"command":"/Applications/Gizmate.app/Contents/MacOS/gizmo","args":["mcp"]}}}
+```
 
-### Ask Gizmate
+Reload the agent (in Claude Code, `/mcp`) and ask for something.
 
-Press <kbd>Control</kbd> twice, or use <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>A</kbd>, and ask about what is visible on your screen.
+## What you can ask for
 
-Use it for questions like:
+Eight requests people made through their own agents, worded as they typed
+them. Each one builds today:
 
-- "Where do I click?"
-- "What does this warning mean?"
-- "What should I fill next?"
-- "Can I safely continue?"
+- "Count the words and characters in what I selected."
+- "Turn the selection into Korean and put it on my clipboard."
+- "Open the folder that contains the file I selected in Finder."
+- "Turn a screenshot of a table into CSV on my clipboard."
+- "Keep a running list of everything I copy today, on the right edge."
+- "A tally counter on the left edge that I can click."
+- "Show my next three calendar events on the left edge."
+- "A pomodoro timer on the top edge: 25 minutes, then a note that it ended."
 
-With a vision-capable model, Gizmate captures only the screen area needed for the question, explains the context, and keeps the final decision with you.
+Under the hood a gizmo is one of three things: a prompt over text, a native
+macOS action from a closed catalog, or a Python script. The agent picks. You
+never have to.
 
-<img src="assets/ask_v2.gif" alt="Asking Gizmate about the current screen" width="100%">
+## Where it lives
 
-### Understand Selected Text
+**The ring.** Middle-click anywhere and a ring of eight slots opens under the
+cursor, with folders behind it for more. A gizmo on the ring acts on what is
+in front of you: the selected text, the file selected in Finder, a screen area
+you draw, or a question you type. Its result opens in a panel beside the
+cursor, goes to the clipboard, replaces the selection, is read aloud, or
+becomes a note, whichever the gizmo declares. Explain, Rewrite, Reply, Ask,
+Capture and Dictate ship on the ring already.
 
-Select text and use Gizmate to translate it into your reading language. If the text is already in your language, Gizmate can simplify dense writing, explain jargon, and turn unclear wording into plain language.
+**The edges.** The left, right and top edges of your screen each hold a strip
+of tabs. A gizmo that resides rather than runs sits there showing what it has,
+and you look at it or drag things out of it: a list of what you copied today,
+a tally, your next three events, a pomodoro. Hover an edge to peek, pin it to
+keep it open. Ask, the notes list and a folder shelf ship as residents.
 
-<img src="assets/understand_v2.gif" alt="Using Gizmate to understand selected text" width="100%">
+**Shortcuts.** Any gizmo can take a global key. The shipped ones have defaults
+(double-tap Control for Ask, Control-Option-S for Capture), your agent sets
+one for anything it builds, and Settings › Shortcuts shows them all. A key on
+a ring gizmo runs it; a key on a resident opens its edge.
 
-### Rewrite Your Draft
+## What else the agent can do
 
-Write the thought in the language that feels natural to you, then ask Gizmate to make it clear, professional, and native-sounding in your target language. It can preserve your meaning while improving grammar, tone, formatting, and idioms.
+Everything you can do in the Gizmate window, the agent can do over MCP:
 
-<img src="assets/fix_v2.gif" alt="Using Gizmate to rewrite a draft" width="100%">
+- **Settings.** Every value on every Settings page is readable and writable:
+  the model in each of the fast, standard and deep slots, provider keys, the
+  writing style per app, languages, About you, dictionary terms and snippets.
+  "Use that model" and "add this about me" are one call each. Keys are
+  write-only: the agent can set one, and can only ever see that one is set.
+- **Placement.** The ring, its folders, the edges and the global shortcuts are
+  one revisioned workspace. The agent puts a gizmo on a slot or an edge, moves
+  it, gives it a key, and can open or close an edge panel to check its work.
+- **State and results.** What a resident has collected from your screen and
+  clipboard, and the artifacts a run produced, are readable, so the agent can
+  verify what it built and fix it. A shipped gizmo the agent replaces stays
+  restorable.
 
-### Reply in Your Voice
+## What it is not
 
-Select an incoming message, customer request, recruiting note, or work thread. Gizmate understands the context and drafts a concise reply using your preferred writing style, snippets, and dictionary terms.
-
-<img src="assets/reply_v2.gif" alt="Using Gizmate to draft a reply" width="100%">
-
-## Feature Overview
-
-- **Selected-text translation:** translate selected text in place without opening another app.
-- **Rewrite mode:** polish drafts into the target language while preserving intent.
-- **Smart replies:** generate a reply from selected incoming text or a captured screen area.
-- **Ask Gizmate:** ask natural-language questions about the current screen with a vision model.
-- **Screen-area translation:** capture part of the screen and translate or reply to it.
-- **Live translation captions:** translate microphone or system audio into captions during calls, videos, lectures, or meetings.
-- **Summary and follow-up for captions:** summarize live transcripts and ask follow-up questions grounded in the transcript.
-- **Writing language toggle:** switch the language Gizmate writes in without changing your reading language.
-- **Writing style, snippets, and dictionary terms:** keep recurring phrases, product names, and tone consistent.
-- **Model routing:** use separate models for everyday text actions and Ask Gizmate screen questions.
-- **Local, subscription, and API-key engines:** run text locally with Ollama, sign in with supported subscriptions, or connect your own cloud keys.
-- **Provider model discovery:** discover available models from OpenAI, Anthropic, Google, OpenRouter, Ollama, Codex, and Claude Code where the provider supports it.
-- **Usage history and stats:** review recent text actions, Ask Gizmate turns, and local usage summaries.
-- **Global shortcuts:** customize shortcuts for text, capture, assistant, and app actions.
-- **Invisibility mode:** keep Gizmate windows out of screen sharing when needed.
-- **Sparkle updates:** install signed app updates from the menu bar.
-
-## Default Shortcuts
-
-| Action                    | Default                                               |
-| ------------------------- | ----------------------------------------------------- |
-| Ask Gizmate               | double-tap <kbd>Control</kbd>                         |
-| Ask Gizmate alias         | <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>A</kbd> |
-| Translate selected text   | <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>T</kbd> |
-| Rewrite my text           | <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>R</kbd> |
-| Toggle writing language   | <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>G</kbd> |
-| Translate screen area     | <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>S</kbd> |
-| Live translation captions | <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>L</kbd> |
-| Toggle invisibility mode  | <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>I</kbd> |
-
-Shortcuts can be changed from Gizmate settings.
-
-## Model Options
-
-Gizmate is designed to work with the setup you already prefer:
-
-- **Local Ollama:** run text actions on your Mac with local models. Use this when privacy and predictable cost matter most.
-- **Ollama Cloud:** use Ollama-hosted models when they appear in your Ollama account.
-- **Subscriptions:** sign in to Codex or Claude Code when you want to use supported subscription-backed engines.
-- **API keys:** connect OpenAI, Anthropic, Google, or OpenRouter keys for pay-as-you-go cloud models.
-
-Everyday text actions and Ask Gizmate can use different models. Ask Gizmate needs a vision-capable model because it answers questions about screenshots.
-
-## Privacy
-
-- Gizmate acts on selected text, captured screen areas, or live audio only when you trigger an action.
-- Local Ollama text actions can stay on your Mac.
-- Cloud text, screenshot, or audio-derived requests are sent to the provider backing the model you selected.
-- API keys and OAuth credentials are stored locally on your Mac.
-- Invisibility mode sets Gizmate windows to avoid screen-sharing capture where macOS supports it.
+- **No hosting, no publishing.** Everything runs on this Mac, for the person
+  who asked. There is no account, no gallery and no shared runtime.
+- **No chat of its own.** Gizmate never talks to you and never decides what
+  your agent meant. Home is one line to paste; everything else is a tool call
+  from the agent you already run.
+- **No sandbox.** A gizmo runs as you, with your user's file and network
+  access, the same as anything your agent runs in its own shell. Your
+  harness's permission prompt is the consent: a call that arrives over MCP was
+  approved there, so Gizmate does not ask a second time.
 
 ## Install
 
-Gizmate is in beta, and its builds are published as GitHub pre-releases. If you
-already run Nugumi, Gizmate installs **beside** it rather than replacing it: the
-two are separate apps to macOS, so your Nugumi keeps working and keeps its own
-updates. Quit one of them before using the other, or they will both answer the
-same keyboard shortcuts. Your API keys and gizmos are copied over on first launch.
+Gizmate is in beta. Builds are GitHub pre-releases tagged `gizmate-vX.Y.Z`.
+If you already run Nugumi, Gizmate installs **beside** it rather than replacing
+it: the two are separate apps to macOS, so Nugumi keeps working and keeps its
+own updates. Quit one before using the other, or both will answer the same
+shortcuts. Your API keys and gizmos are copied over on first launch.
 
 1. Download `Gizmate-X.Y.Z.dmg` from the [releases page](https://github.com/ChoiVadim/nugumi/releases).
 2. Open the DMG and drag **Gizmate.app** to **Applications**.
-3. Launch Gizmate from Applications or Spotlight.
-4. Choose an engine: local Ollama, a subscription account, or an API-key provider.
-5. Follow onboarding for macOS permissions.
+3. Launch it, grant the two permissions onboarding asks for, and paste the
+   line from Home into your agent.
 
-Gizmate asks for:
+Updates arrive through Sparkle: Gizmate checks once a day, and **Check for
+Updates** in the menu bar checks now.
 
-- **Accessibility:** to read selected text and place results back into other apps.
-- **Screen Recording:** to answer questions about screen areas you explicitly capture.
-- **Microphone:** to run live translation captions from microphone input.
-
-## Requirements
+### Requirements
 
 - macOS 14 Sonoma or later.
-- Apple Silicon or Intel Mac.
-- One model setup: local Ollama, Ollama Cloud, Codex, Claude Code, OpenAI, Anthropic, Google, or OpenRouter.
-- A vision-capable model for Ask Gizmate screen questions.
-- OpenAI Realtime/API access for live translation captions.
+- Apple silicon. The beta DMG is arm64 only.
+- A model, for gizmos that use one: local Ollama, or a key or sign-in for
+  OpenAI, Anthropic, Google, OpenRouter, Codex or Claude Code. Set it in
+  Settings › Models, or have your agent set it.
+- The first Python gizmo downloads a small runtime (uv) once. Gizmate asks
+  before it does.
 
-## For Contributors
+### Permissions
 
-Gizmate is a native Swift Package, not a web app. The main app lives under `Sources/Gizmate`, tests live under `Tests/GizmateTests`, packaged resources live under `Sources/Gizmate/Resources`, app resources live under `Resources`, and README/demo media lives under `assets` and `docs/screenshots`.
-
-### Local Development
-
-```sh
-swift build
-swift test
-swift run Gizmate
-```
-
-`swift run` is useful for source iteration, but macOS treats it as an unbundled
-executable and its permission/system logs can be noisy. To run the same packaged
-surface users receive, build and open the app bundle:
-
-```sh
-UNIVERSAL=0 SKIP_DMG=1 Scripts/build-app-bundle.sh
-open "dist/Gizmate.app"
-```
-
-For fast iteration, focused tests are usually better than the whole suite:
-
-```sh
-swift test --filter GlobalShortcutsTests
-swift test --filter AskGizmateTests
-swift test --filter OllamaSetupTests
-swift test --filter LiveTranslationTests
-```
-
-### Contribution Guidelines
-
-- Keep changes small and focused. Gizmate touches macOS permissions, global input monitoring, model routing, and provider credentials, so broad refactors need strong justification.
-- Preserve the primary UX: select text, act from the small Gizmate companion, and avoid forcing users into copy-paste loops.
-- Treat provider behavior as user-visible. Surface rejected keys, rate limits, model readiness, and missing vision support clearly.
-- Keep local and cloud paths distinct. Ollama setup, subscription sign-in, and API-key providers should not imply the same privacy or cost model.
-- Add or update focused tests when changing model routing, provider discovery, shortcuts, onboarding, permissions, live translation, or prompt behavior.
-- Check the [maintainability map](docs/maintainability-map.md) before splitting a large source file; several stateful controllers are intentionally kept cohesive.
-- Verify permission-sensitive behavior in a packaged `.app` when the change depends on macOS TCC prompts or relaunch behavior. `swift run` is useful for compilation and UI iteration, but it is not a full permission QA surface.
-- Do not commit generated or unrelated working-tree noise. This repo is often edited in parallel.
-
-### Useful Areas
-
-| Area                                          | Files                                                                                                                                                           |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| App lifecycle, menu actions                   | `Sources/Gizmate/App/GizmateApp.swift`, `Sources/Gizmate/App/GizmateApp+*.swift`                                                                                |
-| Providers, OAuth, LLM clients                 | `Sources/Gizmate/LLM/` (`LLMCore.swift`, `OllamaClient.swift`, `OpenAIChatClient.swift`, `CodexClient.swift`, `ClaudeCodeClient.swift`, `ModelDiscovery.swift`) |
-| MCP server, the `gizmo` shim, Home            | `Sources/Gizmate/MCP/`, `Sources/GizmoCLI/`, `Sources/Gizmate/MainWindow/Sections/AgentConnectView.swift`                                                       |
-| Gizmo runtime and protocol                    | `Sources/Gizmate/Platform/`, `Sources/Gizmate/Tools/`, `Sources/GizmateToolAgentCore/`                                                                          |
-| Modes, prompts, writing styles                | `Sources/Gizmate/Panels/TranslationModes.swift`                                                                                                                 |
-| Result panels and floating button             | `Sources/Gizmate/Panels/` (`TranslationPanel.swift`, `TranslationContentView.swift`, `FloatingButton.swift`)                                                    |
-| Selection capture and text pipeline           | `Sources/Gizmate/Selection/`                                                                                                                                    |
-| Quick-menu ring                               | `Sources/Gizmate/Ring/`                                                                                                                                         |
-| Ask Gizmate prompt behavior                   | `Sources/Gizmate/Ask/` (`AskGizmateResponse.swift`, `AskGizmateConversation.swift`, `AskGizmateLayout.swift`, `AskPrompt.swift`, `AskOverlays.swift`)           |
-| Settings window and AI Engine UI              | `Sources/Gizmate/MainWindow/Core/`, `Sources/Gizmate/MainWindow/Sections/`                                                                                      |
-| Shortcuts                                     | `Sources/Gizmate/App/Shortcuts/`                                                                                                                                |
-| Onboarding and permissions                    | `Sources/Gizmate/App/Onboarding/`                                                                                                                               |
-| Ollama and provider readiness                 | `Sources/Gizmate/App/Bootstrap.swift`                                                                                                                           |
-| Live captions, summaries, follow-up questions | `Sources/Gizmate/Live/`                                                                                                                                         |
-| Chat archives (KakaoTalk, Telegram)           | `Sources/Gizmate/Archive/`                                                                                                                                      |
-| Snippets and reusable writing terms           | `Sources/Gizmate/MainWindow/Snippets.swift`                                                                                                                     |
-| History and usage stats                       | `Sources/Gizmate/Archive/TranslationHistory.swift`, `Sources/Gizmate/App/UsageStats.swift`                                                                      |
-
-### Updating README Media
-
-Use the GIF exports in `assets` for README demos so they render directly on GitHub:
-
-| Workflow                 | Asset                      |
-| ------------------------ | -------------------------- |
-| Product overview         | `assets/intro.gif`         |
-| Ask Gizmate              | `assets/ask_v2.gif`        |
-| Understand selected text | `assets/understand_v2.gif` |
-| Rewrite draft            | `assets/fix_v2.gif`        |
-| Smart reply              | `assets/reply_v2.gif`      |
-
-The `.mov` files remain the source captures. Older non-v2 captures remain in the repo for reference, but the README should use the v2 GIF exports.
-
-## FAQ
-
-### How is Gizmate different from Google Translate or ChatGPT?
-
-Google Translate mostly translates. ChatGPT can help, but it usually lives in another tab and needs a fresh prompt. Gizmate stays next to the cursor and already knows the action: understand, rewrite, reply, capture, ask, or caption.
-
-### Which apps does Gizmate work in?
-
-Any macOS app with selectable text or capturable screen content: Telegram, Slack, Safari, Chrome, Notion, Notes, Mail, VS Code, Preview, Discord, Messages, and more.
-
-### Can Gizmate run locally?
-
-Yes, everyday text actions can run through local Ollama models. Screen questions require a vision-capable model, and live captions require the realtime provider path used by the app.
-
-### Is Gizmate free?
-
-Gizmate is free during early beta. Local Ollama usage can be free on your Mac. Cloud providers, subscription engines, and paid model tiers follow the terms and pricing of the provider you choose.
+- **Accessibility**, at onboarding: to read what you selected and to put a
+  result back in its place.
+- **Screen Recording**, at onboarding: for gizmos that take a screenshot.
+- **Calendar**, **Automation** and **Microphone**, asked the first time a
+  gizmo needs them: to read your next events, to ask Finder which files you
+  selected, and to hear you dictate.
 
 ## License
 
