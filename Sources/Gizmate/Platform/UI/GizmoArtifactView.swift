@@ -128,35 +128,32 @@ struct GizmoDataView: View {
         }
     }
 
+    /// The kit's table (DESIGN.md §21): columns share the width equally,
+    /// headers are section labels, cells wrap, rows are ruled apart, and
+    /// nothing scrolls sideways. Fixed 140pt columns showed two and a half of
+    /// a four-column table on a side edge (tester1 round 5, N6).
     @ViewBuilder private var table: some View {
         if let table = try? value.decode(GizmoTableValueV2.self) {
-            ScrollView(.horizontal) {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(table.columns, id: \.name) { column in
+                        KitSectionLabel(text: column.label ?? column.name).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }.padding(.vertical, 6)
+                KitHairline()
+                ForEach(table.rows, id: \.id) { row in
+                    HStack(alignment: .top, spacing: 8) {
                         ForEach(table.columns, id: \.name) { column in
-                            Text(column.label ?? column.name).font(.system(size: 11, weight: .semibold)).frame(width: 140, alignment: .leading)
+                            Text(row.values[column.name]?.platformText ?? "").font(.system(size: 12)).textSelection(.enabled)
+                                .lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        if let reference {
+                            GizmoReuseMenu(reference: .init(id: reference.id, revision: reference.revision, path: reference.path + ["rows", row.id, "values"]),
+                                           type: .record, platform: platform, ui: ui)
                         }
                     }.padding(.vertical, 8)
-                    Divider()
-                    // The parent scrolls horizontally and the transcript owns
-                    // vertical scrolling. Lazy vertical estimates here feed
-                    // back into the outer lazy list when text wraps/resizes.
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(table.rows, id: \.id) { row in
-                            HStack(alignment: .top, spacing: 12) {
-                                ForEach(table.columns, id: \.name) { column in
-                                    Text(row.values[column.name]?.platformText ?? "").font(.system(size: 12)).textSelection(.enabled)
-                                        .frame(width: 140, alignment: .leading).lineLimit(4)
-                                }
-                                if let reference {
-                                    GizmoReuseMenu(reference: .init(id: reference.id, revision: reference.revision, path: reference.path + ["rows", row.id, "values"]),
-                                                   type: .record, platform: platform, ui: ui)
-                                }
-                            }.padding(.vertical, 8)
-                            Divider().opacity(0.5)
-                        }
-                    }
-                }.fixedSize(horizontal: false, vertical: true)
+                    KitHairline()
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
         }

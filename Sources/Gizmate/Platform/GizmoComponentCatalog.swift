@@ -35,7 +35,7 @@ enum GizmoComponentCatalog {
         .init(id: "stack", summary: "Vertical group of child views, with an optional title drawn as a section label.", bindings: ["title"], events: []),
         .init(id: "text", summary: "Plain text; selectable and reusable.", bindings: ["content"], events: []),
         .init(id: "markdown", summary: "Formatted text using Gizmate's existing markdown presentation.", bindings: ["content"], events: []),
-        .init(id: "table", summary: "Typed columns and rows with stable row IDs.", bindings: ["content"], events: ["select"]),
+        .init(id: "table", summary: "Typed columns and rows with stable row IDs. Columns share the resident's width equally and cells wrap, so three or four columns is what reads on an edge.", bindings: ["content"], events: ["select"]),
         .init(id: "list", summary: "Records or collection items as rows: a title, a second line, the row's actions at its trailing end, rows ruled apart. Child views bind to item.", bindings: ["items", "query"], events: ["select", "click"], config: rowKeys),
         .init(id: "grid", summary: "Records or collection items as cells: children above, the name under them. Child views bind to item.", bindings: ["items", "query"], events: ["select", "click"], config: rowKeys),
         .init(id: "gallery", summary: "Image/file collection with previews, drag and reusable item references.", bindings: ["items"], events: ["select"], config: ["emptyText": rowKeys["emptyText"]!]),

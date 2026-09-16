@@ -54,4 +54,12 @@ final class EdgeKitTests: XCTestCase {
             }
         }
     }
+
+    /// N6: a four-column table on a side edge was clipped, and the kit
+    /// allows no width or column config, so the component says how it
+    /// lays columns out and the agent chooses how many to declare.
+    func testTheTableComponentSaysItsColumnsShareTheWidth() {
+        let table = GizmoComponentCatalog.components.first { $0.id == "table" }
+        XCTAssertTrue(table?.summary.contains("share the resident's width") == true, table?.summary ?? "no table component")
+    }
 }

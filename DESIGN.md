@@ -1520,6 +1520,15 @@ file had already settled it.
   subtitle, the row's own content under them, its controls at the trailing
   end, 12pt inset, rows ruled apart with a `KitHairline`. The app renderer
   drew a list row as one 12pt line with a system `Divider`.
+- **Table** (`GizmoDataView`'s table and the per-row variant in
+  `GizmoComponentView`): the kit's, drawn as rows of the panel: columns
+  share the resident's width equally, headers are section labels, a cell
+  wraps to three lines, rows are ruled apart. A table never scrolls sideways
+  inside a resident (§8: a scroll view inside a scroll view breaks wheel
+  routing), so a table wider than its edge is one with too many columns,
+  and the agent declares fewer; `components_list` says so. Before this a
+  column was 140pt fixed and a four-column table on a side edge showed two
+  and a half of them (tester1 round 5, N6).
 - **Card** (`SubCard`, `MainWindow/Core/MainWindowComponents.swift`): 14pt
   continuous radius, `subtleFill`, hairline stroke, the note card's chrome.
   A grid cell (`KitGridCell`) keeps `SurfaceCard`'s tighter 10pt radius and

@@ -432,20 +432,26 @@ struct GizmoComponentView: View {
         }
     }
 
+    /// The kit's table with a row's actions at its trailing end (DESIGN.md
+    /// §21): columns share the width, cells wrap, nothing scrolls sideways.
     private func selectableTable(_ table: GizmoTableValueV2) -> some View {
-        ScrollView(.horizontal) {
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
-                GridRow {
-                    ForEach(table.columns, id: \.name) { column in KitSectionLabel(text: column.label ?? column.name) }
-                    KitSectionLabel(text: "Actions")
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 8) {
+                ForEach(table.columns, id: \.name) { column in
+                    KitSectionLabel(text: column.label ?? column.name).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                ForEach(table.rows, id: \.id) { row in
-                    GridRow {
-                        ForEach(table.columns, id: \.name) { column in Text(row.values[column.name]?.platformText ?? "").textSelection(.enabled) }
-                        itemActions(.object(["id": .string(row.id), "values": .object(row.values)]))
+            }.padding(.vertical, 6)
+            KitHairline()
+            ForEach(table.rows, id: \.id) { row in
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(table.columns, id: \.name) { column in
+                        Text(row.values[column.name]?.platformText ?? "").font(.system(size: 12)).textSelection(.enabled)
+                            .lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
                     }
-                }
-            }.font(.system(size: 12))
+                    itemActions(.object(["id": .string(row.id), "values": .object(row.values)]))
+                }.padding(.vertical, 8)
+                KitHairline()
+            }
         }
     }
 
