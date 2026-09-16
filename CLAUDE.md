@@ -34,19 +34,27 @@ ones it settles:
   Do not add a chat back, and never add a model whose job is to talk to the
   user or to decide what another model meant. Home is one line to give your
   agent; everything else it does is a tool call.
+- **Runtime and interface, nothing else.** Since 2026-09-16 the app builds
+  nothing and decides nothing: the agent on the other end of the MCP socket
+  stages, previews, activates and places, and Gizmate runs, shows and keeps
+  what arrives. The pi sidecar and the `agent` tool kind that ran through it
+  are going the way of the chat (`delete-pi-sidecar-agent-tools`, in
+  progress); when that lands nothing in `Sources/` spawns a model harness.
+  Anything that needs one belongs in the agent already talking to us, reached
+  through a host method.
 - **One tool surface, every caller.** `GizmoHostTools.handle` is what an
   external agent calls over MCP and what a saved agent gizmo calls at run
   time. A capability that exists for one and not the other is a bug, and
   `MCPToolCatalogTests` fails the build for the external half of it. When you
   add a capability, the first question is which host method carries it.
-- **Four kinds of made thing, one model.** `ToolKind` is `prompt` (a system
+- **Three kinds of made thing, one model.** `ToolKind` is `prompt` (a system
   prompt over text), `native` (a parameterized macOS action from a closed
-  catalog), `python` (a PEP 723 script through `uv`), and `agent` (an
-  instruction carried out by something that writes and runs Python until it has
-  an answer). `ToolInput` says how a gizmo starts, `ToolOutput` says where the
-  result goes, and `.surface` is the case where there is no run at all. New
-  power is a case in these enums plus the places that enumerate them. It is
-  almost never a new bespoke feature beside them.
+  catalog) and `python` (a PEP 723 script through `uv`). A fourth, `agent`,
+  was removed on 2026-09-16 with the builder it needed. `ToolInput` says how
+  a gizmo starts, `ToolOutput` says where the result goes, and `.surface` is
+  the case where there is no run at all. New power is a case in these enums
+  plus the places that enumerate them. It is almost never a new bespoke
+  feature beside them.
 - **Every limit is a product decision, and it is allowed to be one.** Lovable
   does not ask which database you want; it gives you Supabase, and that is why
   the making stays a conversation. Gizmate makes the same call in its own
@@ -87,9 +95,9 @@ sibling to them. Add a gizmo, or add a capability every gizmo can use.
 
 ## Two kinds of tool, three places
 
-A different axis from the four `ToolKind` cases above. That one is how a gizmo
+A different axis from the three `ToolKind` cases above. That one is how a gizmo
 is made; this one is how it behaves once it exists, and the two do not line up:
-a Python gizmo can summon or reside, and so can an agent.
+a Python gizmo can summon or reside.
 
 Gizmate used to have one kind of tool: something you **summon**. Select text,
 invoke it, get an answer, done. The ring was the app, and `case .home:
@@ -130,13 +138,14 @@ Rules that fall out of this, all of them paid for:
   file hub shows belongs in the hub's own panel, beside the folders. A settings
   card whose whole content is "go to Edges" is a signpost, not a setting —
   both such cards existed and both were deleted.
-- **Home is one line, not a form.** It shows the sentence to paste into your
-  agent — `Set up Gizmate: run "…/gizmo setup" and follow what it prints` —
-  the server's status, and one-click Connect for the harnesses Gizmate can
-  find on this Mac. `gizmo setup` prints the registration for every client it
-  knows and where the workflow is; a new harness is a line in that text, not
-  a screen. The rail used to carry a `+` for a builder chat; there is no
-  builder to open, so there is no `+`.
+- **Home is one line, not a form.** It shows `Run ~/.local/bin/gizmo setup`,
+  a Copy button and one status line, and nothing else: the line names no
+  machine because the app keeps that link pointing at its own shim
+  (`MCPShimLink`), and `gizmo setup` prints the registration for every client
+  it knows plus where the workflow is. A new harness is a line in that text,
+  not a screen; a word on Home is a word somebody has to read before pasting.
+  The rail used to carry a `+` for a builder chat; there is no builder to
+  open, so there is no `+`.
 - **Nothing may live nowhere without saying so.** A tool is usable only if it
   has a ring slot or an edge. Creating one no longer requires picking a slot
   first, so "created" and "reachable" became independent; `HomeSection` states
@@ -429,6 +438,44 @@ pane. Rebuild, restart the app, repeat. Invoke the skill before touching cmux
 instead of reading `cmux --help`: the layout rule (this pane stays leftmost,
 the user's spare panes are reused and never closed), the alias trap (they exist only in the
 pane's zsh) and the `--mcp-config` quoting are all in it.
+
+## Panes and roles: main orchestrates
+
+The cmux workspace for this repo has five named panes, and the names are
+jobs: `main`, `dev1`, `dev2`, `tester1`, `tester2`. The session in `main`
+dispatches and watches; it does not take a task itself. A `main` that is
+building something is a `main` nobody can reach, and the point of the layout
+is that there is always someone to hand the next thing to.
+
+- **main** reads every pane, hands out work in one line ("Read
+  docs/qa/mcp-tester-brief.md and follow it. You are tester1."), routes a
+  tester's finding to a free dev, restarts the app, keeps this file and
+  `docs/` current, and deletes merged branches. When every pane is busy it
+  waits; it does not start the task in `main`.
+- **dev1 / dev2** implement. One of them may work on `main` in this worktree.
+  The second, and anyone touching files the first is in, works in a worktree:
+  `git worktree add .worktrees/<task> -b <task>`.
+- **tester1 / tester2** exercise the product through the MCP server only, as
+  a stranger's agent would, and write findings to
+  `docs/qa/reports/<date>-<pane>.md`. They never edit `Sources/`. A defect is
+  a report, not a fix; the fix is a dev's task.
+- **The app is shared.** A dev that restarts Gizmate says so in its reply;
+  the testers' MCP sessions lose the socket and reconnect with `/mcp`. Main
+  does not count that as a finding.
+
+History has to stay something you can roll back to at any commit, so:
+
+- One task, one commit, on `main`, with an imperative subject that names the
+  change. No "wip", no "fixes", no half-built state.
+- A worktree branch lands by `git rebase main` inside the worktree, then
+  `git merge --ff-only <task>` on `main`, then `git worktree remove
+  .worktrees/<task>` and `git branch -d <task>`, in that order and in the same
+  sitting. No merge commits: a merge commit is two histories to read when
+  rolling back. A branch left behind is a worktree someone finds a month
+  later with a diff nobody remembers.
+- A merged branch is deleted the day it merges. `git branch --merged main`
+  should print `main` and the Conductor worktree's branch
+  (`conductor-local-settings`, the user's own tool) and nothing else.
 
 ## Commit when a task is done
 

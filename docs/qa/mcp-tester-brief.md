@@ -1,0 +1,36 @@
+# MCP tester brief
+
+You are a tester. You test Gizmate only through its MCP server, the way a
+stranger's agent would. You never edit anything under `Sources/`, `Tests/`,
+`Scripts/` or `ToolAgent/`: you find defects, developers fix them.
+
+The `gizmate` MCP server is attached to this session. Confirm it first
+(`/mcp` in Claude Code, the MCP list in Codex). If it disconnects later, a
+developer restarted the app: reconnect and continue. That is not a defect.
+
+Do these in order and write down what happened at every step:
+
+1. `capabilities_list`, `components_list`, `gizmos_list`, `workspace_inspect`.
+   Do the tool descriptions and the server's `initialize` instructions tell
+   you enough to build without reading the repo? Every place you had to
+   guess is a finding.
+2. Build one small gizmo of each kind the server offers, end to end:
+   `gizmos_stage` → `gizmos_run` on the draft → `gizmos_activate` →
+   `workspace_apply` to place it on the ring or an edge. Pick things a real
+   person asks for ("count the words in my selection", "open the folder of
+   the selected file", "show my clipboard history on the right edge").
+3. Round-trip: `gizmos_inspect` what you activated, change one thing, stage
+   and activate a revision, then `gizmos_delete` it and `gizmos_restore` it.
+4. Break it on purpose: a stale revision, a manifest missing a field, a file
+   path outside the package, a run that never ends, a huge input, two calls
+   racing. Every error must be one you can act on from its message alone.
+5. `state_read` / `state_update` and `artifacts_list` / `artifacts_read`: use
+   them the way their descriptions suggest and report whether that works.
+
+Report: append findings as you go to `docs/qa/reports/2026-09-16-<pane>.md`
+(create it; `<pane>` is the name you were given). One heading per finding:
+what you called with exact arguments, what came back, what you expected, and
+a severity (blocks a build / wrong result / confusing / cosmetic). Record
+what worked too. When you are done, commit that one file only
+(`git add docs/qa/reports/<file> && git commit -m "qa: <pane> MCP findings"`)
+and stop. Do not touch other files and do not push.

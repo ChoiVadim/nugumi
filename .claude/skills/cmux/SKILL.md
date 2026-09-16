@@ -13,18 +13,20 @@ Prefix every call with `CMUX_QUIET=1` or old command names print a notice.
 ## Layout rule
 
 The user keeps a default layout with named tabs: `main` (this session,
-leftmost) and `1`, `2`, `3`, `4` to its right. Names are pinned with
-`rename-tab`, so they do not change when an agent runs inside. Refer to panes
-by these names when talking to the user ("running it in 2"). It is their
-layout; never `close-surface` any of them, and do not reorder or move them.
+leftmost) and `dev1`, `dev2`, `tester1`, `tester2` to its right. Names are
+pinned with `rename-tab`, so they do not change when an agent runs inside,
+and they are roles (CLAUDE.md "Panes and roles"): `main` dispatches and
+watches and never takes a task itself, devs implement, testers test through
+MCP and write reports. Refer to panes by name ("tester2 found it"). It is the
+user's layout; never `close-surface` any of them, and do not move them.
 
 - `cmux identify --json` → `.caller.surface_ref` is you. Never close, split
   off or move that one.
 - A pane is **free** when the last non-blank line of its `read-screen` ends
   with `%`: an idle zsh prompt. A running agent's screen ends with its own
-  status line, so it never matches. Walk `1` to `4` in order and take the
-  first free one; the user may be using any of them, so a taken `1` and a
-  free `2` is normal.
+  status line, so it never matches. Walk the panes of the role you need
+  (`dev1 dev2` or `tester1 tester2`) and take the first free one; the user
+  may be using any of them, so a taken `dev1` and a free `dev2` is normal.
 - Only when no pane is free: `new-pane --direction right --focus false`, and
   close that one when done. Never `up`/`down`: that splits a column.
 - Done means the agent got `/exit` and the pane is back at its `%` prompt, so
@@ -92,7 +94,7 @@ in a pane sees it. Preconditions, both cheap to check:
 ## The loop
 
 ```sh
-S=""; for n in 1 2 3 4; do                                                        # first free of 1..4
+S=""; for n in tester1 tester2; do                                                # first free pane of the role
   c=$(CMUX_QUIET=1 cmux tree --workspace "$CMUX_WORKSPACE_ID" | grep "\[terminal\] \"$n\"" | grep -o 'surface:[0-9]*' | head -1); [ -n "$c" ] || continue
   CMUX_QUIET=1 cmux read-screen --surface "$c" --lines 3 2>/dev/null | grep -v '^\s*$' | tail -1 | grep -q '% *$' && { S=$c; break; }
 done
@@ -110,8 +112,9 @@ CMUX_QUIET=1 cmux send --surface "$S" "/exit"; sleep 1; CMUX_QUIET=1 cmux send-k
 1. `swift build`, then restart the app per CLAUDE.md ("Restart the app after
    changes"). Restart the app **before** opening the agent pane: killing Gizmate
    kills the socket and an already-open agent loses the server.
-2. Take the first free of `1`..`4`, or open a pane if none is free, and launch
-   the agent.
+2. Take the first free pane of the role, or open a pane if none is free, and
+   launch the agent. Long briefs go in a file (`docs/qa/mcp-tester-brief.md`);
+   the `send` line is one sentence pointing at it plus the pane name.
 3. If a question is on screen (trust this folder, approve a tool), answer it
    with `send` / `send-key`. Claude's own `/mcp` screen needs `escape` before
    anything else is typed.
@@ -119,7 +122,9 @@ CMUX_QUIET=1 cmux send --surface "$S" "/exit"; sleep 1; CMUX_QUIET=1 cmux send-k
    called and what came back, not just the last line.
 5. `/exit`. Close the pane only if you opened it. `cmux tree` should look
    like it did before.
-6. Fix what you found, go to 1.
+6. Route what testers found to a free dev, go to 1. Watch panes with a
+   Monitor that emits new `git log` subjects and any tester pane back at `%`
+   (an agent that quit), not by polling from `main` by hand.
 
 Never leave an agent running in a pane when the task ends, and never start a
 second one for the same request while the first is still answering.
