@@ -128,7 +128,21 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     lazy var askConversation = AskConversationStore(engine: makeAskEngine())
     /// One durable conversational core serves Home and saved agent operations.
     lazy var gizmoPlatform = makeGizmoPlatform()
-    lazy var gizmoHostTools = GizmoHostTools(platform: gizmoPlatform)
+    lazy var gizmoWorkspace = GizmoWorkspaceStore(root: gizmoPlatform.root)
+    lazy var gizmoLibrary = GizmoLibraryService(
+        packages: gizmoPlatform.packages,
+        workspace: gizmoWorkspace,
+        opener: { [weak self] package in
+            self?.presentGizmo(id: package.manifest.id)
+        },
+        workspaceObserver: { [weak self] snapshot in
+            self?.applyGizmoWorkspace(snapshot)
+        },
+        fallbackPackage: { [weak self] id in
+            try? self?.gizmoPlatform.package(id)
+        }
+    )
+    lazy var gizmoHostTools = GizmoHostTools(platform: gizmoPlatform, library: gizmoLibrary)
     lazy var agentCore = AgentCoreService(dataRoot: GizmatePaths.root.appendingPathComponent("AgentCore")) { [weak self] method, params, sessionID in
         guard let self else { throw CancellationError() }
         return try await self.gizmoAgentPermissionOwners.withOwner(for: sessionID) {

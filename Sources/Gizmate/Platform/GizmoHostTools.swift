@@ -10,11 +10,19 @@ final class GizmoHostTools {
         var drafts: Set<String> = []
     }
     let platform: GizmoPlatform
+    let library: GizmoLibraryService
     private var grants: [String: Grants] = [:]
     private var scopes: [String: GizmoRunScope] = [:]
     private var scopeVersions: [String: UUID] = [:]
 
-    init(platform: GizmoPlatform) { self.platform = platform }
+    init(platform: GizmoPlatform, library: GizmoLibraryService? = nil) {
+        self.platform = platform
+        self.library = library ?? GizmoLibraryService(
+            packages: platform.packages,
+            workspace: GizmoWorkspaceStore(root: platform.root),
+            fallbackPackage: { [weak platform] id in try? platform?.package(id) }
+        )
+    }
 
     func attach(_ references: [GizmoArtifactReferenceV2], to sessionID: String) throws {
         var value = try permissions(sessionID)
@@ -44,6 +52,8 @@ final class GizmoHostTools {
             return try .init(encoding: platform.catalog)
         case "gizmos.inspect":
             let snapshot = try platform.package(string("gizmoID", in: params))
+            let librarySnapshot = try library.snapshot(id: snapshot.manifest.id)
+            let item = try requiredLibraryItem(librarySnapshot)
             var files: [String: GizmoValueV2] = [:]
             for operation in snapshot.manifest.operations {
                 if let entry = operation.execution.entry {
@@ -52,7 +62,17 @@ final class GizmoHostTools {
                     files[entry] = .string(try String(contentsOf: url, encoding: .utf8))
                 }
             }
-            return .object(["manifest": try .init(encoding: snapshot.manifest), "files": .object(files)])
+            return .object([
+                "manifest": try .init(encoding: snapshot.manifest),
+                "files": .object(files),
+                "activeRevision": .string(item.activeRevision),
+                "availableRevisions": try .init(encoding: item.availableRevisions),
+                "enabled": .bool(item.enabled),
+                "editable": .bool(true),
+                "deletable": .bool(true),
+                "workspaceRevision": .number(Double(librarySnapshot.workspace.revision)),
+                "workspace": try .init(encoding: librarySnapshot.workspace),
+            ])
         case "components.list":
             return .object(["components": try .init(encoding: GizmoComponentCatalog.components), "guide": .string(GizmoComponentCatalog.authoringGuide)])
         case "capabilities.list":
@@ -65,7 +85,15 @@ final class GizmoHostTools {
             let manifest = try payload.decode(GizmoManifestV2.self)
             try manifest.validate()
             try GizmoComponentCatalog.validate(manifest)
-            guard manifest.origin == .user else { throw GizmoPlatformError.execution("Created gizmos must have origin user.") }
+            if let installed = try? platform.package(manifest.id) {
+                guard manifest.origin == installed.manifest.origin else {
+                    throw GizmoPlatformError.execution("An installed gizmo cannot change its origin.")
+                }
+            } else {
+                guard manifest.origin == .user else {
+                    throw GizmoPlatformError.execution("New gizmos must have origin user.")
+                }
+            }
             var files: [String: Data] = [:]
             for (name, value) in params["files"]?.objectValue ?? [:] {
                 guard let text = value.stringValue else { throw GizmoPlatformError.execution("Package files must be UTF-8 text.") }
@@ -78,6 +106,47 @@ final class GizmoHostTools {
                             "fingerprint": .string(draft.fingerprint),
                             "validation": .object(["schema": .bool(true), "components": .bool(true), "executed": .bool(false)]),
                             "next": .string("Preview with gizmos.run and draftID. Saving is available on the ready card.")])
+        case "gizmos.activate":
+            try requireLibraryManagement(sessionID)
+            let expected = params["expectedActiveRevision"]?.stringValue
+            let result = try library.activate(.init(
+                draftID: try string("draftID", in: params),
+                fingerprint: try string("fingerprint", in: params),
+                expectedActiveRevision: expected
+            ))
+            return try .init(encoding: result)
+        case "gizmos.delete":
+            try requireLibraryManagement(sessionID)
+            let result = try library.delete(.init(
+                gizmoID: try string("gizmoID", in: params),
+                expectedActiveRevision: try string("expectedActiveRevision", in: params),
+                expectedWorkspaceRevision: try integer("expectedWorkspaceRevision", in: params)
+            ))
+            return try .init(encoding: result)
+        case "gizmos.restore":
+            try requireLibraryManagement(sessionID)
+            let result = try library.restore(.init(
+                gizmoID: try string("gizmoID", in: params),
+                revision: params["revision"]?.stringValue,
+                expectedWorkspaceRevision: try integer("expectedWorkspaceRevision", in: params)
+            ))
+            return try .init(encoding: result)
+        case "gizmos.open":
+            try library.open(.init(gizmoID: try string("gizmoID", in: params)))
+            return .object(["opened": .bool(true)])
+        case "workspace.inspect":
+            return try .init(encoding: library.workspace.snapshot())
+        case "workspace.apply":
+            try requireLibraryManagement(sessionID)
+            guard let raw = params["operations"]?.arrayValue else {
+                throw GizmoPlatformError.execution("Supply operations.")
+            }
+            let operations = try raw.map(parseWorkspaceOperation)
+            let result = try library.applyWorkspace(.init(
+                expectedRevision: try integer("expectedRevision", in: params),
+                operations: operations
+            ))
+            return try .init(encoding: result)
         case "gizmos.run":
             let gizmoID = try string("gizmoID", in: params)
             let operationID = params["operationID"]?.stringValue ?? "run"
@@ -137,6 +206,90 @@ final class GizmoHostTools {
     private func string(_ name: String, in value: GizmoValueV2) throws -> String {
         guard let string = value[name]?.stringValue, !string.isEmpty else { throw GizmoPlatformError.execution("Supply \(name).") }
         return string
+    }
+
+    private func integer(_ name: String, in value: GizmoValueV2) throws -> Int {
+        guard let number = value[name]?.numberValue,
+              number >= 0,
+              let integer = Int(exactly: number)
+        else { throw GizmoPlatformError.execution("Supply integer \(name).") }
+        return integer
+    }
+
+    private func requireLibraryManagement(_ sessionID: String) throws {
+        guard sessionID == "home" else {
+            throw GizmoPlatformError.permissionRequired("the global gizmo library")
+        }
+    }
+
+    private func requiredLibraryItem(_ snapshot: GizmoLibrarySnapshot) throws -> GizmoLibraryItemSnapshot {
+        guard let item = snapshot.items.first else {
+            throw GizmoPlatformError.execution("The gizmo is unavailable.")
+        }
+        return item
+    }
+
+    private func parseWorkspaceOperation(_ value: GizmoValueV2) throws -> GizmoWorkspaceOperation {
+        let op = try string("op", in: value)
+        switch op {
+        case "setRingSlot":
+            guard let item = value["item"] else { throw GizmoPlatformError.execution("setRingSlot requires item.") }
+            return .setRingSlot(
+                path: try (value["path"] ?? .array([])).decode([String].self),
+                index: try integer("index", in: value),
+                item: try parseRingItem(item)
+            )
+        case "upsertFolder":
+            guard let folder = value["folder"] else { throw GizmoPlatformError.execution("upsertFolder requires folder.") }
+            return .upsertFolder(try folder.decode(GizmoWorkspaceRingFolder.self))
+        case "removeFolder":
+            return .removeFolder(try string("id", in: value))
+        case "setEdge":
+            guard let edge = GizmoWorkspaceEdge(rawValue: try string("edge", in: value)),
+                  let ids = value["gizmoIDs"]
+            else { throw GizmoPlatformError.execution("setEdge requires a valid edge and gizmoIDs.") }
+            return .setEdge(edge: edge, gizmoIDs: try ids.decode([String].self))
+        case "setDismissal":
+            let dismissal: GizmoWorkspaceDismissal?
+            if let raw = value["dismissal"]?.stringValue {
+                guard let parsed = GizmoWorkspaceDismissal(rawValue: raw) else {
+                    throw GizmoPlatformError.execution("Invalid dismissal.")
+                }
+                dismissal = parsed
+            } else { dismissal = nil }
+            return .setDismissal(gizmoID: try string("gizmoID", in: value), dismissal: dismissal)
+        case "setShortcut":
+            let shortcut = try optionalDecoded(GizmoWorkspaceShortcut.self, named: "shortcut", in: value)
+            return .setShortcut(gizmoID: try string("gizmoID", in: value), shortcut: shortcut)
+        case "setOverride":
+            let override = try optionalDecoded(GizmoWorkspaceOverride.self, named: "override", in: value)
+            return .setOverride(gizmoID: try string("gizmoID", in: value), override: override)
+        case "setBundledEnabled":
+            guard let enabled = value["enabled"]?.boolValue else {
+                throw GizmoPlatformError.execution("setBundledEnabled requires enabled.")
+            }
+            return .setBundledEnabled(gizmoID: try string("gizmoID", in: value), enabled: enabled)
+        default:
+            throw GizmoPlatformError.execution("Unsupported workspace operation \(op).")
+        }
+    }
+
+    private func parseRingItem(_ value: GizmoValueV2) throws -> GizmoWorkspaceRingItem {
+        switch try string("kind", in: value) {
+        case "empty": return .empty
+        case "gizmo": return .gizmo(try string("id", in: value))
+        case "folder": return .folder(try string("id", in: value))
+        default: throw GizmoPlatformError.execution("Invalid Ring item kind.")
+        }
+    }
+
+    private func optionalDecoded<T: Decodable>(
+        _ type: T.Type,
+        named name: String,
+        in value: GizmoValueV2
+    ) throws -> T? {
+        guard let payload = value[name], payload != .null else { return nil }
+        return try payload.decode(T.self)
     }
 
     private func permissions(_ sessionID: String) throws -> Grants {

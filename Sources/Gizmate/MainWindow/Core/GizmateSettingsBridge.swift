@@ -52,7 +52,6 @@ final class GizmateSettingsBridge: ObservableObject {
     /// Closed to begin with: the chat is
     /// what Home is for, and a list of everything you own beside it on first
     /// open is a second thing competing for the same glance.
-    @Published var showsGizmoRail = false
     @Published private(set) var settings: SettingsSnapshot
     @Published private(set) var bootstrap: BootstrapState
     /// True when a background check has found an update — drives the sidebar

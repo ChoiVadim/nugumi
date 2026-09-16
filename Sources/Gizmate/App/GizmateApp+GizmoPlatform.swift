@@ -50,8 +50,10 @@ extension GizmateApp {
 
     func startGizmoPlatform() {
         refreshLegacyGizmoCatalog()
+        migrateLegacyUserGizmos()
         do { try GizmoExamples.seed(into: gizmoPlatform.packages) }
         catch { presentSelectionTranslationError(error.localizedDescription, title: "Gizmos") }
+        bootstrapGizmoWorkspace()
         gizmoPlatform.packages.$packages.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
             guard let self else { return }
             self.dockStore.prune(keeping: DockCatalog.placeableIDs(host: self))
@@ -60,6 +62,63 @@ extension GizmateApp {
             self.setupGlobalHotKeys()
             self.mainWindowController?.bridge.refreshFromHost()
         }.store(in: &gizmoSubscriptions)
+    }
+
+    /// One-time conversion of the old tool.json records into immutable V2
+    /// packages. The legacy definition and script are already embedded in the
+    /// adapter manifest, so the active package remains behaviorally identical.
+    /// The old record is removed only after the package pointer is durable.
+    func migrateLegacyUserGizmos() {
+        let legacy = gizmoPlatform.legacyPackages.filter {
+            $0.manifest.origin == .user && gizmoPlatform.packages.activeRevision(for: $0.manifest.id) == nil
+        }
+        for snapshot in legacy {
+            guard case .generated(let toolID) = GizmoPresentation.placementRef(snapshot.manifest.id) else { continue }
+            do {
+                let draft = try gizmoPlatform.packages.stage(snapshot.manifest, files: [:])
+                _ = try gizmoPlatform.packages.save(draft.id)
+                toolsStore.delete(toolID)
+            } catch {
+                presentSelectionTranslationError(
+                    "\(snapshot.manifest.name): \(error.localizedDescription)",
+                    title: "Gizmo migration"
+                )
+            }
+        }
+        if !legacy.isEmpty { refreshLegacyGizmoCatalog() }
+    }
+
+    /// Imports the existing Ring/Edges settings once, then keeps the versioned
+    /// workspace document as the source of truth for agent and UI mutations.
+    func bootstrapGizmoWorkspace() {
+        if !FileManager.default.fileExists(atPath: gizmoWorkspace.fileURL.path) {
+            let imported = GizmoWorkspaceLegacyProjection.capture(
+                ring: ringLayoutStore,
+                dock: dockStore,
+                overrides: builtInOverridesStore,
+                manifests: gizmoPlatform.catalog
+            )
+            do { try gizmoWorkspace.restore(imported) }
+            catch {
+                presentSelectionTranslationError(error.localizedDescription, title: "Gizmo workspace")
+                return
+            }
+        }
+        applyGizmoWorkspace(gizmoWorkspace.snapshot())
+    }
+
+    func applyGizmoWorkspace(_ snapshot: GizmoWorkspaceV1) {
+        GizmoWorkspaceLegacyProjection.apply(
+            snapshot,
+            ring: ringLayoutStore,
+            dock: dockStore,
+            overrides: builtInOverridesStore,
+            manifests: gizmoPlatform.catalog
+        )
+        refreshLegacyGizmoCatalog()
+        dockControllers.forEach { $0.rebuild() }
+        setupGlobalHotKeys()
+        mainWindowController?.bridge.refreshFromHost()
     }
 
     func refreshLegacyGizmoCatalog() {

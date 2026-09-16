@@ -177,6 +177,17 @@ final class DockStore: ObservableObject {
         onChange?()
     }
 
+    /// Applies the versioned Gizmo workspace projection as one persisted edit.
+    func replaceFromWorkspace(
+        placement: [DockEdge: [String]],
+        dismissals: [String: DockDismissal]
+    ) {
+        self.placement = placement.filter { !$0.value.isEmpty }
+        self.dismissals = dismissals
+        save()
+        onChange?()
+    }
+
     // MARK: - Persistence
 
     private func load() {

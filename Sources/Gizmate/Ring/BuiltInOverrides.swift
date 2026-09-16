@@ -124,6 +124,12 @@ final class BuiltInOverridesStore: ObservableObject {
         persist()
     }
 
+    /// Applies the built-in part of the versioned Gizmo workspace projection.
+    func replaceFromWorkspace(_ overrides: [RingActionID: BuiltInOverride]) {
+        self.overrides = overrides
+        persist()
+    }
+
     // MARK: - Storage
 
     /// Stored keyed by raw value rather than by `RingActionID` so the JSON stays

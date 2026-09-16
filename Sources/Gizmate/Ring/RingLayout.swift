@@ -380,6 +380,14 @@ final class RingLayoutStore: ObservableObject {
         onChange?()
     }
 
+    /// Applies the versioned Gizmo workspace projection as one persisted edit.
+    /// The workspace owns identity; this store remains the renderer-facing cache.
+    func replaceFromWorkspace(layout: RingLayout, folders: [RingFolder]) {
+        self.layout = layout
+        self.folders = folders
+        commit()
+    }
+
     // MARK: - Plumbing
 
     /// Applies `body` to the ring at `path` and commits when it reports a change.
