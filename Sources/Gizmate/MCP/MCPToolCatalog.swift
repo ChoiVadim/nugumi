@@ -20,7 +20,7 @@ struct MCPToolDefinition: Equatable, Sendable {
             "title": .string(title),
             "description": .string(description),
             "inputSchema": inputSchema,
-            "annotations": MCPToolCatalog.annotations(for: AgentCoreOperationRisk.forHostMethod(method)),
+            "annotations": MCPToolCatalog.annotations(for: MCPOperationRisk.forHostMethod(method)),
         ])
     }
 }
@@ -180,7 +180,7 @@ enum MCPToolCatalog {
     /// (`destructiveHint` true, `openWorldHint` true), so every field is set.
     /// A run counts as destructive: a Python gizmo has the user's own file and
     /// network access. Everything here acts on this Mac only.
-    static func annotations(for risk: AgentCoreOperationRisk) -> GizmoValueV2 {
+    static func annotations(for risk: MCPOperationRisk) -> GizmoValueV2 {
         let readOnly = risk == .read
         let destructive: Bool
         switch risk {

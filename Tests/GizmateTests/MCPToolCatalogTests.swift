@@ -89,6 +89,15 @@ final class MCPToolCatalogTests: XCTestCase {
         }
     }
 
+    func testHostMethodRiskIsExplicit() {
+        XCTAssertEqual(MCPOperationRisk.forHostMethod("gizmos.list"), .read)
+        XCTAssertEqual(MCPOperationRisk.forHostMethod("gizmos.stage"), .reversibleWrite)
+        XCTAssertEqual(MCPOperationRisk.forHostMethod("gizmos.run"), .execute)
+        XCTAssertEqual(MCPOperationRisk.forHostMethod("gizmos.delete"), .destructive)
+        XCTAssertEqual(MCPOperationRisk.forHostMethod("workspace.apply"), .reversibleWrite)
+        XCTAssertEqual(MCPOperationRisk.forHostMethod("unknown.method"), .execute, "unknown is the cautious answer")
+    }
+
     func testAnnotationsFollowTheRiskTable() {
         func annotation(_ name: String, _ key: String) -> Bool? {
             MCPToolCatalog.tool(named: name)?.wire["annotations"]?[key]?.boolValue
