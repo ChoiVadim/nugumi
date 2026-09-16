@@ -56,7 +56,7 @@ export interface CoreOptions {
   emit: (event: Record<string, unknown>) => void;
   provider?: Provider;
 }
-const systemPrompt = `You are Gizmate, a conversational assistant that creates, inspects, repairs and runs gizmos. Discover the real gizmo, component and capability schemas using the catalog tools. Use the same manifest contract for prompt, Python script, agent and interactive app tools. Keep outputs typed and reusable. Workspace tools operate only inside your private session workspace. gizmos_stage validates and stages an exact package; report repairable errors and fix them. A staged draft is shown as a ready card; only the user's Save action installs it. Never claim that staging installed a gizmo. Preview a draft with gizmos_run using its draftID. Never invent missing capabilities. Ask short questions using ask_user whenever information is needed, including after running tools. Artifact references describe reusable inputs. A custom agent must return its named typed outputs using agent_finish. Ordinary conversation may end with natural language. Do not expose hidden reasoning or credentials.`;
+const systemPrompt = `You are Gizmate. Act directly to create, inspect, repair, and run gizmos. Discover exact schemas and capabilities with catalog tools; never invent either. Workspace tools stay in the private session workspace. gizmos_stage validates and stages an exact package, never installs it; preview drafts with gizmos_run and their draftID. Keep assistant text quiet while tools work: do not expose reasoning or routine tool progress. Use ask_user only for a missing decision, with two to four short choices per question. Keep artifacts and custom-agent outputs typed; a custom agent ends with named outputs through agent_finish. Ordinary conversation ends with a natural-language final answer. Never expose credentials.`;
 const providers: Record<string, { id: string; api: string; baseUrl: string }> =
   {
     openAICodex: {
@@ -333,9 +333,18 @@ export class CoreAgent {
       ],
       [
         "ask_user",
-        "Ask one or more short questions, at any point during work. Wait for answers.",
+        "Ask one or more short questions when a missing decision blocks progress. Each question must offer two to four nonempty choices. Wait for answers.",
         Type.Object({
-          questions: Type.Array(str, { minItems: 1, maxItems: 6 }),
+          questions: Type.Array(
+            Type.Object({
+              question: Type.String({ minLength: 1, maxLength: 1_024 }),
+              options: Type.Array(
+                Type.String({ minLength: 1, maxLength: 200 }),
+                { minItems: 2, maxItems: 4 },
+              ),
+            }),
+            { minItems: 1, maxItems: 6 },
+          ),
         }),
       ],
     ];
@@ -439,13 +448,13 @@ export class CoreAgent {
     core = new CoreAgent(options, session, workspace, directory);
     session.subscribe((event) => {
       if (
-        event.type === "message_update" &&
-        event.assistantMessageEvent.type === "text_delta"
-      )
-        options.emit({
-          type: "text",
-          delta: event.assistantMessageEvent.delta,
-        });
+        event.type === "message_end" &&
+        event.message.role === "assistant" &&
+        event.message.stopReason === "stop"
+      ) {
+        const text = textContent(event.message.content);
+        if (text) options.emit({ type: "text", delta: text });
+      }
       if (event.type === "tool_execution_start")
         options.emit({
           type: "tool",
@@ -546,17 +555,23 @@ export class CoreAgent {
   transcript(): { role: string; text: string }[] {
     return this.session.messages.flatMap((message) => {
       if (message.role !== "user" && message.role !== "assistant") return [];
-      const content = message.content;
-      const text =
-        typeof content === "string"
-          ? content
-          : content
-              .filter((c) => c.type === "text")
-              .map((c) => c.text)
-              .join("");
+      if (message.role === "assistant" && message.stopReason !== "stop")
+        return [];
+      const text = textContent(message.content);
       return [{ role: message.role, text }];
     });
   }
+}
+
+function textContent(
+  content: string | readonly { type: string; text?: string }[],
+): string {
+  return typeof content === "string"
+    ? content
+    : content
+        .filter((block) => block.type === "text" && typeof block.text === "string")
+        .map((block) => block.text!)
+        .join("");
 }
 
 export async function workspaceOperation(

@@ -28,7 +28,8 @@ import {
   type Host,
 } from "../dist/core-agent.js";
 
-type Action = { name: string; arguments: Record<string, unknown> } | string;
+type ToolAction = { name: string; arguments: Record<string, unknown> };
+type Action = ToolAction | { text: string; tool: ToolAction } | string;
 function controlled(
   next: (context: Context, signal?: AbortSignal) => Promise<Action>,
   configuration: {
@@ -84,7 +85,17 @@ function controlled(
           content:
             typeof action === "string"
               ? [{ type: "text", text: action }]
-              : [
+              : "tool" in action
+                ? [
+                    { type: "text", text: action.text },
+                    {
+                      type: "toolCall",
+                      id: crypto.randomUUID(),
+                      name: action.tool.name,
+                      arguments: action.tool.arguments,
+                    },
+                  ]
+                : [
                   {
                     type: "toolCall",
                     id: crypto.randomUUID(),
@@ -94,11 +105,11 @@ function controlled(
                 ],
           stopReason: typeof action === "string" ? "stop" : "toolUse",
         };
-        if (typeof action === "string")
+        if (typeof action === "string" || "tool" in action)
           events.push({
             type: "text_delta",
             contentIndex: 0,
-            delta: action,
+            delta: typeof action === "string" ? action : action.text,
             partial: message,
           });
         events.push({
@@ -148,7 +159,17 @@ test("native Pi persists and resumes structured tools, late clarification and mu
     let turn = 0;
     const actions: Action[] = [
       { name: "gizmos_list", arguments: {} },
-      { name: "ask_user", arguments: { questions: ["Which source?"] } },
+      {
+        name: "ask_user",
+        arguments: {
+          questions: [
+            {
+              question: "Which source?",
+              options: ["Current selection", "Local notes"],
+            },
+          ],
+        },
+      },
       {
         name: "agent_finish",
         arguments: {
@@ -213,6 +234,91 @@ test("native Pi persists and resumes structured tools, late clarification and mu
     await reopened.dispose();
   }));
 
+test("ask_user forwards each question with two to four nonempty choices", async () =>
+  temporary(async (root) => {
+    const requests: JSONValue[] = [];
+    let turn = 0;
+    const agent = await CoreAgent.create({
+      dataRoot: root,
+      sessionID: "structured-question",
+      model: { provider: "controlled", id: "controlled" },
+      provider: controlled(async () =>
+        turn++ === 0
+          ? {
+              name: "ask_user",
+              arguments: {
+                questions: [
+                  {
+                    question: "Where should the result go?",
+                    options: ["Panel", "Clipboard"],
+                  },
+                  {
+                    question: "How much detail should it include?",
+                    options: ["Brief", "Normal", "Detailed", "Complete"],
+                  },
+                ],
+              },
+            }
+          : "Done",
+      ),
+      host: async (method, params) => {
+        assert.equal(method, "ask_user");
+        requests.push(params);
+        return { answers: ["Clipboard", "Detailed"] };
+      },
+      emit: () => {},
+    });
+    await agent.prompt("Choose a result destination");
+    assert.deepEqual(requests, [
+      {
+        questions: [
+          {
+            question: "Where should the result go?",
+            options: ["Panel", "Clipboard"],
+          },
+          {
+            question: "How much detail should it include?",
+            options: ["Brief", "Normal", "Detailed", "Complete"],
+          },
+        ],
+      },
+    ]);
+    await agent.dispose();
+  }));
+
+test("visible transcript suppresses assistant text that accompanied tool use", async () =>
+  temporary(async (root) => {
+    const events: Record<string, unknown>[] = [];
+    let turn = 0;
+    const agent = await CoreAgent.create({
+      dataRoot: root,
+      sessionID: "quiet-tools",
+      model: { provider: "controlled", id: "controlled" },
+      provider: controlled(async () =>
+        turn++ === 0
+          ? {
+              text: "I will inspect the available gizmos.",
+              tool: { name: "gizmos_list", arguments: {} },
+            }
+          : "Here are the available gizmos.",
+      ),
+      host: noop,
+      emit: (event) => events.push(event),
+    });
+    await agent.prompt("List my gizmos");
+    assert.deepEqual(
+      events
+        .filter((event) => event["type"] === "text")
+        .map((event) => event["delta"]),
+      ["Here are the available gizmos."],
+    );
+    assert.deepEqual(agent.transcript(), [
+      { role: "user", text: "List my gizmos" },
+      { role: "assistant", text: "Here are the available gizmos." },
+    ]);
+    await agent.dispose();
+  }));
+
 test("sessions are independent and preserve native image blocks", async () =>
   temporary(async (root) => {
     for (const id of ["first", "second"]) {
@@ -253,7 +359,17 @@ test("cancellation rejects a pending question after an earlier tool and session 
     const provider = controlled(async () =>
       turn++ === 0
         ? { name: "gizmos_list", arguments: {} }
-        : { name: "ask_user", arguments: { questions: ["Continue?"] } },
+        : {
+            name: "ask_user",
+            arguments: {
+              questions: [
+                {
+                  question: "Continue?",
+                  options: ["Continue", "Stop"],
+                },
+              ],
+            },
+          },
     );
     const agent = await CoreAgent.create({
       dataRoot: root,
@@ -360,6 +476,7 @@ test("local Ollama uses a non-secret compatibility token without requesting host
 
   assert.equal(model.provider, "ollama");
   const resolved = await runtime.getAuth(model);
+  assert.ok(resolved);
   assert.equal(resolved.auth.apiKey, "ollama");
   assert.equal(resolved.source, "Gizmate");
   assert.equal(hostCalls, 0);
