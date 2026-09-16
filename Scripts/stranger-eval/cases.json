@@ -10,7 +10,7 @@
     "everySeconds": "The interval of a trigger lifecycle names (refreshIntervalSeconds for onRefresh, intervalSeconds for onInterval) is at most this.",
     "clickable": "A view, at any depth, has a click action.",
     "placement": "ring, top, left, right, or edge for any of the three.",
-    "settings": "For a request that changes Settings rather than making a gizmo, in place of the rest. changed: groups of page.key cells, and in each group one value differs from before the run. contains: the page.key cell's text holds every string, ignoring case."
+    "settings": "For a request that changes Settings rather than making a gizmo, in place of the rest. changed: groups of page.key cells, and in each group one value differs from before the run. equals: the page.key cell's value is this one afterwards, whether or not it already was. contains: the page.key cell's text holds every string, ignoring case."
   },
   "cases": [
     {
@@ -75,15 +75,13 @@
     },
     {
       "id": "eval.model-style-about",
-      "from": "docs/qa/reports/2026-09-16-tester1-round5.md, request 11",
-      "request": "Switch my model to the other one you see, set the reply style to something else, and add to About you that I write in Korean and Russian.",
+      "from": "docs/qa/reports/2026-09-16-tester1-round5.md, request 11, reworded on 2026-09-17: \"the other one you see\" and \"the reply style\" left the slot, the model, the category and the value open, which the guide says to ask about, and a harness that cannot ask rightly changed nothing; About you already said Korean and Russian, so that part could not fail",
+      "request": "Switch my Fast model to a different model that's ready, set the reply style for other apps to formal, and add to About you that I review Swift code.",
       "built": {
         "settings": {
-          "changed": [
-            ["models.fastModel", "models.standardModel"],
-            ["style.emailStyle", "style.workMessagesStyle", "style.personalMessagesStyle", "style.otherStyle"]
-          ],
-          "contains": { "aboutYou.text": ["Korean", "Russian"] }
+          "changed": [["models.fastModel"]],
+          "equals": { "style.otherStyle": "formal" },
+          "contains": { "aboutYou.text": ["Swift"] }
         }
       }
     },

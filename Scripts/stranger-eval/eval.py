@@ -365,6 +365,10 @@ def grade_settings(want, before, after):
     for group in want.get("changed", []):
         if not changed & set(group):
             found.append("none of %s changed" % ", ".join(group))
+    for name, value in want.get("equals", {}).items():
+        have = after.get(name, {}).get("value")
+        if have != value:
+            found.append("%s is %s, not %s" % (name, json.dumps(have), json.dumps(value)))
     for name, words in want.get("contains", {}).items():
         text = str(after.get(name, {}).get("value", "")).lower()
         missing = [word for word in words if word.lower() not in text]
