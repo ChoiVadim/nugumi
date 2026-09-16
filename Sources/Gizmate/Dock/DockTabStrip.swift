@@ -85,19 +85,22 @@ private struct DockTab: View {
 
     var body: some View {
         Button(action: onPick) {
-            Image(nsImage: item.icon.image(pointSize: 15))
-                .renderingMode(.template)
-                .foregroundStyle(tint)
-                // Side tabs fill whatever width the strip currently has — the
-                // panel resizes with the pointer's closeness, and a fixed width
-                // would leave the glass empty beside it.
-                .frame(
-                    maxWidth: edge == .top ? DockGeometry.tabSize : .infinity,
-                    minHeight: DockGeometry.tabExtent(for: edge),
-                    maxHeight: DockGeometry.tabExtent(for: edge)
-                )
-                .background(plate)
-                .contentShape(Rectangle())
+            VStack(spacing: 2) {
+                Image(nsImage: item.icon.image(pointSize: 15))
+                    .renderingMode(.template)
+                if let badge = item.badge { DockTabBadge(badge: badge) }
+            }
+            .foregroundStyle(tint)
+            // Side tabs fill whatever width the strip currently has — the
+            // panel resizes with the pointer's closeness, and a fixed width
+            // would leave the glass empty beside it.
+            .frame(
+                maxWidth: edge == .top ? DockGeometry.tabSize : .infinity,
+                minHeight: DockGeometry.tabExtent(for: edge),
+                maxHeight: DockGeometry.tabExtent(for: edge)
+            )
+            .background(plate)
+            .contentShape(Rectangle())
         }
         .plainButton()
         .onHover { hovering = $0 }
@@ -114,7 +117,7 @@ private struct DockTab: View {
                 }
                 .onEnded { _ in pulled = false }
         )
-        .help(item.title)
+        .help(item.badge?.read().map { "\(item.title) · \($0)" } ?? item.title)
     }
 
     /// Travel away from the bezel, and only that. A tab dragged along its own
@@ -155,5 +158,29 @@ private struct DockTab: View {
     private var tint: Color {
         if isActive { return FlowTheme.ink }
         return hovering ? FlowTheme.inkSecondary : FlowTheme.inkTertiary
+    }
+}
+
+/// The value under a tab's icon (DESIGN.md §21): the Micro level, 11pt
+/// semibold with monospaced digits, in the tab's own tint, at most five
+/// characters. Observes the state store so a resident's write redraws it
+/// while the strip is showing; a tab without a badge observes nothing.
+private struct DockTabBadge: View {
+    let badge: DockBadge
+    @ObservedObject private var states: GizmoStateStore
+
+    init(badge: DockBadge) {
+        self.badge = badge
+        _states = ObservedObject(wrappedValue: badge.states)
+    }
+
+    var body: some View {
+        if let text = badge.read() {
+            Text(text)
+                .font(.system(size: 11, weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+        }
     }
 }

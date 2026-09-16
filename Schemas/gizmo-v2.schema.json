@@ -176,6 +176,10 @@
         "state": {
           "$ref": "#/$defs/GizmoStateDefinitionV2"
         },
+        "badge": {
+          "$ref": "#/$defs/GizmoViewBindingV2",
+          "description": "Apps only: a state binding ({source: state, path: [key]}) whose value, a short string or a number, the edge tab shows under the resident's icon while its panel is closed, at most five characters, kept current as state changes: a temperature, a count, a time. The one value an edge shows without opening."
+        },
         "capabilities": {
           "type": "array",
           "items": {

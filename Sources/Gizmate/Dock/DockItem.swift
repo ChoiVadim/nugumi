@@ -25,7 +25,52 @@ struct DockItem {
     /// allows, and two rows of cards on a 580pt edge would be a shelf with
     /// its bottom half missing.
     var preferredTopHeight: ((_ contentWidth: CGFloat) -> CGFloat)? = nil
+    /// The one value the tab shows under its icon while the panel is closed,
+    /// read live from the app's state. Only a gizmo whose manifest binds
+    /// `badge` has one; the shipped residents show none.
+    var badge: DockBadge? = nil
     let makeView: () -> NSView
+}
+
+/// A tab's value, read from an app's state each time the tab draws, and the
+/// store the tab observes so it redraws when that state changes.
+struct DockBadge {
+    let states: GizmoStateStore
+    let read: () -> String?
+}
+
+/// What an edge tab shows of a state value (DESIGN.md §21): a string as
+/// written, a number short, at most five characters, since the tab is
+/// 34pt wide and the value sits under a 15pt icon. tester1 round 15,
+/// request 3: a weather resident on the top edge showed a tab called
+/// Weather until it was opened, and the person wanted the temperature.
+enum GizmoTabBadge {
+    static let maximumCharacters = 5
+
+    static func text(from value: GizmoValueV2?) -> String? {
+        guard let value else { return nil }
+        let text: String
+        if let string = value.stringValue { text = string.trimmingCharacters(in: .whitespacesAndNewlines) }
+        else if let number = value.numberValue, number.isFinite { text = short(number) }
+        else if let flag = value.boolValue { text = flag ? "on" : "off" }
+        else { return nil }
+        guard !text.isEmpty else { return nil }
+        return String(text.prefix(maximumCharacters))
+    }
+
+    /// 12 stays 12, 12.34 is 12.3, 12345 stays, 123456 is 123k, 1.2M above.
+    private static func short(_ number: Double) -> String {
+        let magnitude = abs(number)
+        if magnitude >= 1_000_000 { return trimmed(number / 1_000_000, 1) + "M" }
+        if magnitude >= 100_000 { return trimmed(number / 1_000, 0) + "k" }
+        if number == number.rounded() { return String(Int(number)) }
+        return trimmed(number, 1)
+    }
+
+    private static func trimmed(_ number: Double, _ decimals: Int) -> String {
+        let text = String(format: "%.\(decimals)f", number)
+        return decimals == 0 ? text : text.replacingOccurrences(of: #"\.?0+$"#, with: "", options: .regularExpression)
+    }
 }
 
 /// Everything dockable: the shipped actions, then every usable gizmo.
@@ -173,9 +218,23 @@ enum DockCatalog {
 
     private static func nativeItem(manifest: GizmoManifestV2, host: any SettingsHost) -> DockItem {
         DockItem(id: placementID(for: manifest), title: manifest.name,
-                 icon: .symbol(manifest.icon ?? "sparkles")) { [weak host] in
+                 icon: .symbol(manifest.icon ?? "sparkles"),
+                 badge: badge(for: manifest, platform: host.gizmoPlatformService)) { [weak host] in
             guard let platform = host?.gizmoPlatformService, let ui = host?.gizmoUIContext else { return NSView() }
             return hosted(AnyView(GizmoSurfaceView(platform: platform, manifest: manifest, ui: ui)))
+        }
+    }
+
+    /// The tab's value: the manifest's badge binding read off the installed
+    /// instance's state, the same instance the edge shows and state_read
+    /// answers with.
+    static func badge(for manifest: GizmoManifestV2, platform: GizmoPlatform?) -> DockBadge? {
+        guard let binding = manifest.badge, let platform else { return nil }
+        let instanceID = GizmoPlatform.installedInstanceID(gizmoID: manifest.id)
+        let states = platform.states
+        return DockBadge(states: states) {
+            guard let state = try? states.state(instanceID: instanceID, definition: manifest.state) else { return nil }
+            return GizmoTabBadge.text(from: GizmoValuePath.read(state.value, path: binding.path))
         }
     }
 

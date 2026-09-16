@@ -13,7 +13,7 @@ final class GizmoGuideRoundEightTests: XCTestCase {
     }
 
     func testAnEdgeTabShowsNoValueAndAnUnsuppliedInputIsAField() {
-        XCTAssertTrue(guide.contains("On an edge a resident is a tab showing its name, never a value"))
+        XCTAssertTrue(guide.contains("On an edge a resident is a tab showing its icon, plus one value when the manifest's badge binds a state key"))
         XCTAssertTrue(guide.contains("that no control, action input, lifecycle trigger or acquisition supplies is drawn as a field above its views"))
     }
 

@@ -43,6 +43,13 @@ extension GizmoManifestV2 {
         var count = 0
         for view in views { try validateView(view, ids: &ids, count: &count) }
         if experience == .app, views.isEmpty { throw GizmoProtocolErrorV2("$.views", "An app requires at least one view") }
+        if let badge {
+            // The one value an edge tab shows; a tab is an app's, and the
+            // value is state's, kept current as the app writes it.
+            guard experience == .app else { throw GizmoProtocolErrorV2("$.badge", "A badge is shown on an edge tab, and only an app has one: a tool goes on the ring and shows a result when run") }
+            guard badge.source == .state, !badge.path.isEmpty else { throw GizmoProtocolErrorV2("$.badge", "A badge is bound to state: {source: state, path: [key]}, the key whose value the tab shows") }
+            try validateBinding(badge, path: "$.badge")
+        }
     }
 
     private func validateView(_ view: GizmoViewV2, ids: inout Set<String>, count: inout Int) throws {
