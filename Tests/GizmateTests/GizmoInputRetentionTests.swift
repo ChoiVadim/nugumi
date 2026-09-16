@@ -66,8 +66,9 @@ final class GizmoInputRetentionTests: XCTestCase {
 
 extension GizmoInputRetentionTests {
     func testTheGuideAndInitializeTextSayInputsAreNotArtifacts() {
-        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("Inputs are not artifacts: a run leaves an artifact for each output it produced"))
+        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("Inputs are not kept: a run leaves an artifact for each output it produced"))
+        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("the run's record there holds only its size and sha256"))
         XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("An input port with retain true is also kept as an artifact"))
-        XCTAssertTrue(MCPInstructions.text.contains("the inputs you pass a run are not kept as artifacts"))
+        XCTAssertTrue(MCPInstructions.text.contains("the inputs you pass a run are not kept, as artifacts or in the run's record on disk"))
     }
 }

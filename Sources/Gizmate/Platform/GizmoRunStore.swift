@@ -6,6 +6,11 @@ import GizmateToolAgentCore
 final class GizmoRunStore: ObservableObject {
     @Published private(set) var runs: [GizmoRunV2] = []
     let directory: URL
+    /// How a live run's inputs are written to disk, by run id, set by the
+    /// platform for the run's lifetime. The record in `runs` stays whole for
+    /// the window that runs it again; the file never holds what the gizmo
+    /// does not keep.
+    var recordInputs: [String: ([String: GizmoInputBindingV2]) -> [String: GizmoInputBindingV2]] = [:]
 
     init(directory: URL) {
         self.directory = directory
@@ -30,6 +35,8 @@ final class GizmoRunStore: ObservableObject {
     }
 
     private func persist(_ run: GizmoRunV2) throws {
-        try GizmoDisk.write(run, to: directory.appendingPathComponent(GizmoDisk.key(run.id) + ".json"))
+        var written = run
+        if let record = recordInputs[run.id] { written.inputs = record(run.inputs) }
+        try GizmoDisk.write(written, to: directory.appendingPathComponent(GizmoDisk.key(run.id) + ".json"))
     }
 }

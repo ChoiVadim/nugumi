@@ -1,4 +1,5 @@
 import Combine
+import CryptoKit
 import Foundation
 import GizmateToolAgentCore
 
@@ -218,6 +219,10 @@ final class GizmoPlatform: ObservableObject {
         var run = GizmoRunV2(id: runID, gizmoID: gizmoID, gizmoRevision: snapshot.manifest.revision,
                              operationID: operationID, inputs: inputs, sessionID: scope.sessionID, requestID: requestID,
                              createdAt: ISO8601DateFormatter().string(from: Date()))
+        // Every write of this run's record, from the first: the result window
+        // runs again from the record in memory, and disk never holds the value.
+        runs.recordInputs[runID] = { Self.recordedInputs($0, of: operation) }
+        defer { runs.recordInputs[runID] = nil }
         try runs.put(run)
         // Register intent synchronously before acquisition, permission or task
         // scheduling can suspend this invocation. Execution and CAS share it.
@@ -486,6 +491,36 @@ final class GizmoPlatform: ObservableObject {
     /// whose packages predate the declaration.
     static func keepsInput(_ port: GizmoPortV2, of operation: GizmoOperationV2) -> Bool {
         port.retain || operation.execution.capability == GizmoComponentCatalog.legacyCapability
+    }
+
+    /// What a run's record on disk holds for an input the gizmo does not
+    /// keep: its size and SHA-256, never the value. Every copy a clipboard
+    /// watcher saw, a password included, was written to `Runs/` and shown back
+    /// in the resident's window, whatever the gizmo itself kept (tester1
+    /// round 8 N1). A file input stays a path to its copy under
+    /// `Inputs/<run>`, which a script may keep in state and a result window
+    /// runs again.
+    static func recorded(_ value: GizmoValueV2, port: GizmoPortV2) -> GizmoValueV2 {
+        guard ![.file, .image, .audio, .video].contains(port.type) else { return value }
+        let bytes = value.stringValue.map { Data($0.utf8) } ?? (try? JSONEncoder().encode(value)) ?? Data()
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        return .object(["notKept": .object(["bytes": .number(Double(bytes.count)), "sha256": .string(digest)])])
+    }
+
+    static func isNotKept(_ value: GizmoValueV2?) -> Bool {
+        value?.objectValue?.keys.elementsEqual(["notKept"]) == true
+    }
+
+    /// A run's inputs as its record on disk holds them: inline inputs the
+    /// gizmo does not keep as their size and hash. A kept one is published as
+    /// an artifact once the run reaches it, and an artifact binding names
+    /// only its id.
+    static func recordedInputs(_ inputs: [String: GizmoInputBindingV2], of operation: GizmoOperationV2) -> [String: GizmoInputBindingV2] {
+        inputs.reduce(into: [:]) { recorded, entry in
+            guard entry.value.kind == .inline, let value = entry.value.value, let port = operation.input(named: entry.key),
+                  !keepsInput(port, of: operation) else { recorded[entry.key] = entry.value; return }
+            recorded[entry.key] = .inline(Self.recorded(value, port: port))
+        }
     }
 
     /// Everything a package can ask consent for, across every operation:

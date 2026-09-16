@@ -256,6 +256,10 @@ final class GizmoSurfaceModel: ObservableObject {
         case .run:
             let run = binding.operation.flatMap { operationRuns[$0] } ?? operationRuns.values.max { ($0.createdAt ?? "") < ($1.createdAt ?? "") }
             result = run.flatMap { try? GizmoValueV2(encoding: $0) }
+            if manifest.experience == .app, case .object(var fields)? = result {
+                fields["inputs"] = nil
+                result = .object(fields)
+            }
             if let name = binding.name { result = result?[name] }
         }
         return result.flatMap { GizmoValuePath.read($0, path: binding.path) }
@@ -263,7 +267,12 @@ final class GizmoSurfaceModel: ObservableObject {
 
     private func effectiveInputBinding(operation: String, name: String) -> GizmoInputBindingV2? {
         if let explicit = inputBindings[operation + ":" + name] { return explicit }
-        if let restored = operationRuns[operation]?.inputs[name] { return restored }
+        // A resident shows its state and outputs, never what a run was given:
+        // a clipboard watcher showed the last copy above its list (tester1
+        // round 8 N1). A tool's window runs again with what it was given,
+        // unless the record came from disk, which keeps only size and hash.
+        if manifest.experience != .app, let restored = operationRuns[operation]?.inputs[name],
+           !GizmoPlatform.isNotKept(restored.value) { return restored }
         return manifest.operation(id: operation)?.input(named: name)?.defaultValue.map { .inline($0) }
     }
 

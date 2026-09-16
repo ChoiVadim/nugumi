@@ -67,6 +67,55 @@ final class GizmoClipboardTriggerTests: XCTestCase {
         XCTAssertFalse(watcher.isWatching)
     }
 
+    /// tester1 round 8 N1: a watcher that kept only URLs still left every
+    /// copy on disk, in its run records, and showed the last one back in its
+    /// window. An input without retain is gone once the run ends.
+    func testACopyAWatcherDoesNotKeepIsNowhereUnderTheDataRootAfterItsRun() async throws {
+        let directory = try root()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        var watcher = resident(id: "user.urls")
+        watcher.name = "URL titles (passwords you copy pass through it)"
+        watcher.operations = [.init(id: "capture", inputs: [.init(name: "text", type: .text), .init(name: "changeCount", type: .number)],
+                                    outputs: [], execution: .init(runtime: .python, entry: "main.py"))]
+        let draft = try platform.packages.stage(watcher, files: ["main.py": Data("print('keeps urls only')\n".utf8)])
+        _ = try platform.packages.save(draft.id)
+        platform.approvedPackageCapabilities = { _ in ["execution.trusted-local"] }
+        var seen: [String] = []
+        platform.pythonExecutor = { context in
+            seen.append(context.inputs["text"]?.stringValue ?? "")
+            return .init(outputs: [:], state: .object(["count": .number(Double(seen.count))]))
+        }
+        let pasteboard = NSPasteboard(name: .init("gizmate-clipboard-private-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let clipboard = ClipboardWatcher(pasteboard: pasteboard, interval: 0.05)
+        let trigger = GizmoClipboardTrigger(platform: platform, watcher: clipboard) { _ in true }
+        trigger.refresh()
+
+        let secret = "hunter2-\(UUID().uuidString)"
+        pasteboard.clearContents()
+        pasteboard.setString(secret, forType: .string)
+        try await waitUntil { platform.runs.runs.contains { $0.status == .succeeded } }
+        XCTAssertEqual(seen, [secret], "the script was given the copy")
+
+        var holders: [String] = []
+        let files = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.isRegularFileKey])
+        while let url = files?.nextObject() as? URL {
+            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+                  let data = try? Data(contentsOf: url) else { continue }
+            if data.range(of: Data(secret.utf8)) != nil { holders.append(url.path.replacingOccurrences(of: directory.path, with: "")) }
+        }
+        XCTAssertEqual(holders, [], "no file under the data root holds the copy")
+        let run = try XCTUnwrap(platform.runs.runs.last)
+        let file = directory.appendingPathComponent("Runs").appendingPathComponent(GizmoDisk.key(run.id) + ".json")
+        let recorded = try XCTUnwrap(try GizmoDisk.read(GizmoRunV2.self, from: file).inputs["text"]?.value?["notKept"])
+        XCTAssertEqual(recorded["bytes"], .number(Double(secret.utf8.count)), "the record keeps its size")
+        XCTAssertEqual(recorded["sha256"]?.stringValue?.count, 64, "and its hash")
+
+        let model = GizmoSurfaceModel(platform: platform, manifest: watcher, initialRun: platform.runs.runs.last)
+        XCTAssertNil(model.inputValue(operation: "capture", name: "text"), "the resident's window has nothing of the copy to show")
+    }
+
     func testAResidentWithoutTheTriggerLeavesThePasteboardUnread() throws {
         let directory = try root()
         defer { try? FileManager.default.removeItem(at: directory) }
