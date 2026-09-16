@@ -40,9 +40,10 @@ enum MCPInstructions {
     Your call is the user's consent: the permission prompt they answered in your harness \
     covers the capabilities a gizmo declares, so Gizmate shows no consent card for a run or \
     activation you make, now or when the person later runs that gizmo from the ring or an \
-    edge. The one alert left is the Python runtime install, a download Gizmate brings to \
-    the front; a call may wait on that answer. When a decision the request does not settle \
-    blocks you, ask the user in your own chat.
+    edge. The one alert left is the Python runtime install: a python run that needs it \
+    fails at once with "Waiting for consent in Gizmate" while a card on the Mac asks the \
+    person to install it; call again once they have. When a decision the request does not \
+    settle blocks you, ask the user in your own chat.
 
     Draft and artifact grants are shared by every connected agent under one session, so \
     a draft staged earlier is still previewable after a restart until it is activated.

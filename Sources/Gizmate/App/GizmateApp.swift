@@ -121,6 +121,8 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     /// `startGizmoPlatform()`, refreshed with the library and the workspace.
     var gizmoClipboardTrigger: GizmoClipboardTrigger?
     var gizmoForegroundTasks: [String: Task<Void, Never>] = [:]
+    /// The "Install script runtime?" card and its download while either is under way.
+    var pythonRuntimeRequest: Task<URL, Error>?
     var gizmoForegroundTokens: [String: UUID] = [:]
     var askHistory: [AskGizmateTurn] { askConversation.turns }
     /// Screen capture taken the moment Ask Gizmate is summoned, before the

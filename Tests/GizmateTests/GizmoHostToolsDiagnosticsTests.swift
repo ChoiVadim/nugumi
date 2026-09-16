@@ -346,6 +346,32 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         XCTAssertEqual(asked, ["authorize input.selection", "acquire source"])
     }
 
+    // tester1 N9: calls stalled 67, 138 and 182 seconds, each answering a second after the
+    // person clicked a card the agent could not see. Harness consent removed the capability
+    // card from MCP runs; the runtime install is the card left, and it is shown, not waited on.
+    func testHeadlessPythonRunDoesNotWaitForTheRuntimeInstallCard() async throws {
+        let script = GizmoManifestV2(id: "user.script", revision: "1", name: "Script", origin: .user, operations: [
+            .init(id: "run", outputs: [.init(name: "result", type: .text)], execution: .init(runtime: .python, entry: "main.py")),
+        ])
+        let draft = try platform.packages.stage(script, files: ["main.py": Data("print('hi')".utf8)])
+        _ = try platform.packages.save(draft.id)
+        var requested = 0
+        platform.pythonRuntimeReady = { false }
+        platform.requestPythonRuntime = { requested += 1 }
+        platform.pythonExecutor = { _ in XCTFail("the run started before the runtime existed"); return .init(outputs: [:]) }
+
+        let text = await message("gizmos.run", .object(["gizmoID": .string("user.script")]))
+        XCTAssertEqual(text, "Waiting for consent in Gizmate: python gizmos run on the uv runtime, which is not installed yet. A card on the Mac asks the person to install it, and this call does not wait for the answer; call gizmos_run again once they have.")
+        XCTAssertEqual(requested, 1, "the card was asked for")
+        XCTAssertTrue(platform.runs.runs.isEmpty)
+
+        platform.pythonRuntimeReady = { true }
+        platform.pythonExecutor = { _ in .init(outputs: ["result": .string("hi")]) }
+        let retried = try await host.handle("gizmos.run", params: .object(["gizmoID": .string("user.script")]), sessionID: "mcp")
+        XCTAssertEqual(retried["run"]?["status"], .string("succeeded"), "once installed, the same call runs")
+        XCTAssertEqual(requested, 1)
+    }
+
     // tester1 F37: a wrong revision or path said the artifact was gone.
     func testArtifactReadErrorsNameTheRevisionAndThePath() async throws {
         let producer = GizmoArtifactProducerV2(runID: "run", gizmoID: "user.diag", gizmoRevision: "1", outputName: "table")

@@ -362,6 +362,9 @@ final class GizmateAlertController: NSWindowController, NSWindowDelegate {
         nil
     }
 
+    /// The caller of `present()`, while its card waits for an answer.
+    private var answer: ((NSApplication.ModalResponse) -> Void)?
+
     func showModal() -> NSApplication.ModalResponse {
         guard let window else { return .cancel }
         window.center()
@@ -369,9 +372,24 @@ final class GizmateAlertController: NSWindowController, NSWindowDelegate {
         return NSApp.runModal(for: window)
     }
 
+    /// The card as an awaited answer instead of a modal session. The main
+    /// queue does not re-enter from a nested run loop, so `showModal` called
+    /// from a task on the main actor stops every other task and every
+    /// main-queue source until the card is answered: the MCP socket served
+    /// nobody while a consent card waited on a display nobody watched
+    /// (tester1 N9). Anything a run asks goes through here.
+    func present() async -> NSApplication.ModalResponse {
+        guard let window else { return .cancel }
+        return await withCheckedContinuation { continuation in
+            answer = { continuation.resume(returning: $0) }
+            window.center()
+            window.makeKeyAndOrderFront(nil)
+        }
+    }
+
     nonisolated func windowWillClose(_ notification: Notification) {
         Task { @MainActor in
-            NSApp.stopModal(withCode: .cancel)
+            self.finish(.cancel)
         }
     }
 
@@ -512,8 +530,14 @@ final class GizmateAlertController: NSWindowController, NSWindowDelegate {
     }
 
     private func close(with response: NSApplication.ModalResponse) {
-        NSApp.stopModal(withCode: response)
+        finish(response)
         window?.orderOut(nil)
+    }
+
+    private func finish(_ response: NSApplication.ModalResponse) {
+        guard let answer else { NSApp.stopModal(withCode: response); return }
+        self.answer = nil
+        answer(response)
     }
 
     private static func layout(

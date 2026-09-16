@@ -78,6 +78,11 @@ final class GizmoPlatform: ObservableObject {
     /// unchanged and editing still occurs in their source store.
     var legacyPackages: [GizmoPackageSnapshot] = []
     var legacyExecutor: Executor?
+    /// Whether a python operation can run now, and how to ask the person for
+    /// the runtime when it cannot. A person's run waits for that card inside
+    /// the executor; a headless run does not wait (see `run`).
+    var pythonRuntimeReady: @MainActor () -> Bool = { true }
+    var requestPythonRuntime: @MainActor () -> Void = {}
     private var tasks: [String: Task<GizmoRunV2, Error>] = [:]
     private var subscriptions: Set<AnyCancellable> = []
 
@@ -163,6 +168,12 @@ final class GizmoPlatform: ObservableObject {
         if scope.headless, case let unbound = operation.inputs.filter({ inputs[$0.name] == nil && $0.defaultValue == nil && $0.required }),
            !unbound.isEmpty {
             throw GizmoPlatformError.execution(Self.unboundInputsMessage(unbound, operationID: operationID, gizmoID: gizmoID))
+        }
+        // The one card an agent's run can still meet. It is shown, never waited
+        // on: a call that waits on the person is a hang from outside (tester1 N9).
+        if scope.headless, operation.execution.runtime == .python, !pythonRuntimeReady() {
+            requestPythonRuntime()
+            throw GizmoPlatformError.execution(Self.pythonRuntimeWaitMessage)
         }
         let runID = UUID().uuidString
         var run = GizmoRunV2(id: runID, gizmoID: gizmoID, gizmoRevision: snapshot.manifest.revision,
@@ -384,6 +395,9 @@ final class GizmoPlatform: ObservableObject {
         }
         return requested
     }
+
+    static let pythonRuntimeWaitMessage = "Waiting for consent in Gizmate: python gizmos run on the uv runtime, which is not installed yet. "
+        + "A card on the Mac asks the person to install it, and this call does not wait for the answer; call gizmos_run again once they have."
 
     /// Every input a headless run is missing, where a person's run would have
     /// found each one, and the bindings that supply them.

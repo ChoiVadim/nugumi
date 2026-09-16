@@ -23,6 +23,14 @@ extension GizmateApp {
             guard let self else { throw CancellationError() }
             return try await GizmoPromptExecutor.execute(context, backend: self.currentBackend, thinking: self.textThinkingLevel)
         }
+        platform.pythonRuntimeReady = { [weak self] in
+            guard let self else { return false }
+            self.uvBootstrap.refresh()
+            return self.uvBootstrap.executable != nil
+        }
+        platform.requestPythonRuntime = { [weak self] in
+            Task { @MainActor in _ = try? await self?.gizmoPythonRuntime() }
+        }
         platform.pythonExecutor = { [weak self] context in
             guard let self else { throw CancellationError() }
             let uv = try await self.gizmoPythonRuntime()
@@ -152,16 +160,24 @@ extension GizmateApp {
     func gizmoPythonRuntime() async throws -> URL {
         uvBootstrap.refresh()
         if let uv = uvBootstrap.executable { return uv }
-        // A harness's call can arrive while Gizmate is in the background; an
-        // app-modal alert nobody can see is a hang from the harness's side.
-        NSApp.activate(ignoringOtherApps: true)
-        let answer = GizmateAlertController(title: "Install script runtime?",
-            message: "Gizmate needs uv to run Python gizmos. It will download the verified runtime into Gizmate's support folder.",
-            primaryButtonTitle: "Install", secondaryButtonTitle: "Cancel").showModal()
-        guard answer == .alertFirstButtonReturn else { throw CancellationError() }
-        await uvBootstrap.install()
-        guard let uv = uvBootstrap.executable else { throw GizmoPlatformError.execution("The Python runtime could not be installed.") }
-        return uv
+        // One card and one download, however many runs and retries ask meanwhile.
+        if let pending = pythonRuntimeRequest { return try await pending.value }
+        let request = Task { @MainActor [weak self] () throws -> URL in
+            guard let self else { throw CancellationError() }
+            defer { self.pythonRuntimeRequest = nil }
+            // A harness's call can arrive while Gizmate is in the background; a
+            // card nobody can see is a hang from the harness's side.
+            NSApp.activate(ignoringOtherApps: true)
+            let card = GizmateAlertController(title: "Install script runtime?",
+                message: "Gizmate needs uv to run Python gizmos. It will download the verified runtime into Gizmate's support folder.",
+                primaryButtonTitle: "Install", secondaryButtonTitle: "Cancel")
+            guard await card.present() == .alertFirstButtonReturn else { throw CancellationError() }
+            await self.uvBootstrap.install()
+            guard let uv = self.uvBootstrap.executable else { throw GizmoPlatformError.execution("The Python runtime could not be installed.") }
+            return uv
+        }
+        pythonRuntimeRequest = request
+        return try await request.value
     }
 
     private func authorizeGizmo(_ package: GizmoPackageSnapshot, capabilities: Set<String>) async throws -> Bool {
@@ -188,9 +204,12 @@ extension GizmateApp {
         let presentingWindow = GizmoPermissionPresentation.presentingWindow { NSApp.keyWindow }
         // Same reason as the runtime prompt: consent must be seen to be given.
         NSApp.activate(ignoringOtherApps: true)
-        let answer = GizmateAlertController(title: "Allow \(manifest.name)?", message: descriptions,
-            primaryButtonTitle: "Allow", secondaryButtonTitle: "Cancel").showModal()
-        // AppKit finishes restoring its key window after runModal returns.
+        // Awaited, never `showModal`: a modal session here would stop the MCP
+        // socket and every other run until someone answers (tester1 N9).
+        let card = GizmateAlertController(title: "Allow \(manifest.name)?", message: descriptions,
+            primaryButtonTitle: "Allow", secondaryButtonTitle: "Cancel")
+        let answer = await card.present()
+        // AppKit finishes restoring its key window after the card closes.
         // Reassert the originating surface on the next main-queue turn.
         DispatchQueue.main.async { [weak presentingWindow] in
             if let presentingWindow, presentingWindow.isVisible, !presentingWindow.isMiniaturized {
