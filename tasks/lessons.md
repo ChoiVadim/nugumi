@@ -115,3 +115,14 @@
   sweep-in after it was already committed. Unstage what is not yours
   (`git restore --staged <path>`), commit, then `git add` it back so the
   other pane's index is as it was.
+
+## 2026-09-17, from dev1 (round 19)
+
+- **A region read minutes ago may already be someone else's.** Between my
+  first read of `GizmoPlatform.swift`'s confirmation block and my edit,
+  another pane landed a commit that rewrote it (54e93fc), and my planned
+  change was against text that no longer existed. In this shared worktree,
+  before editing a region read earlier in the session, run `git log -1 --
+  <file>` and re-read the region if the commit is newer than the read; an
+  exact-match replace that fails is the cheap way to find out, a plan built
+  on the stale text is the expensive one.
