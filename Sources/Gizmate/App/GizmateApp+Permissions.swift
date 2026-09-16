@@ -105,9 +105,10 @@ extension GizmateApp {
         presentPermissionsWindow(force: false)
     }
 
-    /// Onboarding is the permissions checklist and nothing more. Shown on its
-    /// own only while a required permission is missing; `force` (Help →
-    /// "How to use Gizmate") opens it in review mode regardless.
+    /// Onboarding is one line on what Gizmate is and the permissions
+    /// checklist, nothing more. Shown on its own only while a required
+    /// permission is missing; `force` (Help › Permissions) opens it in review
+    /// mode regardless.
     func presentPermissionsWindow(force: Bool) {
         let axTrusted = AXIsProcessTrusted()
         let scrTrusted = CGPreflightScreenCaptureAccess()

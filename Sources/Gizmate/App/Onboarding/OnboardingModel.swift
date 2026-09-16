@@ -4,12 +4,14 @@ import Foundation
 
 // MARK: - Onboarding state machine
 
-/// The permissions checklist, and nothing else. Onboarding used to be an
-/// intro clip, a four-feature video tour and an engine-choice finale as well;
-/// all of that was Nugumi's, and the main window already does the engine
-/// choice (`showMainWindowOnFirstRunIfNeeded` lands on Providers when no model
-/// is ready). What remains is the one thing a window is needed for: walking
-/// the user through two System Settings round-trips.
+/// One line on what Gizmate is, then the permissions checklist, and nothing
+/// else. Onboarding used to be an intro clip, a four-feature video tour and
+/// an engine-choice finale as well; all of that was Nugumi's, and a model is
+/// optional now (the agent can set one over MCP). What remains is the one
+/// thing a window is needed for: walking the user through two System
+/// Settings round-trips. The last step is not here at all: when this window
+/// closes, `showMainWindowOnFirstRunIfNeeded` opens the main window on Home,
+/// which is the line to give the agent (DESIGN.md §22).
 @MainActor
 final class OnboardingModel: ObservableObject {
     /// `.firstRun` auto-closes once both required permissions land; `.review`

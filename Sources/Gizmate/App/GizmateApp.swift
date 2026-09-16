@@ -497,10 +497,14 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         LaunchAtLogin.set(true)
     }
 
-    /// Opens the main window once after install so users discover it. While the
-    /// onboarding window is up this defers WITHOUT consuming the flag — the
-    /// onboarding close handler calls it again, so the main window appears only
-    /// after the tour, never side by side with it.
+    /// Opens the main window once after install, on Home: the last step of the
+    /// first run is the one line to give the agent, and Home is that line.
+    /// It used to land on Providers when no model was ready, which was the old
+    /// engine-choice finale by another door; a model is optional now, and the
+    /// agent can set one over MCP. While the onboarding window is up this
+    /// defers WITHOUT consuming the flag — the onboarding close handler calls
+    /// it again, so the main window appears only after the permissions, never
+    /// side by side with them.
     @MainActor
     func showMainWindowOnFirstRunIfNeeded() {
         let key = "mainWindowAutoShownV1"
@@ -511,28 +515,16 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
                   self.onboardingWindowController == nil
             else { return }
             UserDefaults.standard.set(true, forKey: key)
-            // Fresh installs have no model ready yet — land on setup directly.
-            if self.bootstrap.isReady(for: self.textModelID) {
-                self.presentMainWindow()
-            } else {
-                self.presentEngineSetup()
-            }
+            self.presentMainWindow(section: .home)
         }
     }
 
+    /// Wires the engine checks and nothing more. This used to also open the
+    /// main window on Providers 800 ms into every launch that had no model
+    /// ready, the same finale as above on every launch instead of the first;
+    /// Settings › Models states the engine's status for whoever goes looking.
     private func setupBootstrap() {
         wireBootstrap()
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 800_000_000)
-            guard let self else { return }
-            // While onboarding is up, don't stack the main window on top of
-            // it — the onboarding close handler opens it (on Settings → Providers when
-            // no model is ready) via showMainWindowOnFirstRunIfNeeded.
-            guard self.onboardingWindowController == nil else { return }
-            if !self.bootstrap.isReady(for: self.textModelID) {
-                self.presentEngineSetup()
-            }
-        }
     }
 
     private func wireBootstrap() {
