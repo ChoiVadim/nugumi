@@ -88,6 +88,36 @@ final class DockTabBadgeTests: XCTestCase {
         XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("its warnings, when present, name what staged but will not read as written, such as a badge whose default is longer than the twelve characters a tab shows"))
     }
 
+    /// Round 18, request 5: a badge bound to the key a timer counts down to
+    /// is the time left, redrawn each second; bound to any other key it is
+    /// the value as written.
+    func testABadgeBoundToTheTimersUntilKeyCountsDown() throws {
+        XCTAssertEqual(GizmoTabBadge.countdown(to: 1_000 + 2_759.4, at: 1_000), "46:00", "rounded up, so it reads 0:00 at the end and not a second early")
+        XCTAssertEqual(GizmoTabBadge.countdown(to: 1_000 + 2_759, at: 1_000), "45:59")
+        XCTAssertEqual(GizmoTabBadge.countdown(to: 1_000 + 3_661, at: 1_000), "1:01:01")
+        XCTAssertEqual(GizmoTabBadge.countdown(to: 1_000, at: 1_005), "0:00")
+        let directory = try GizmoDisk.ensure(FileManager.default.temporaryDirectory.appendingPathComponent("tab-countdown-\(UUID().uuidString)"))
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        func countdown(badge: [String]) -> GizmoManifestV2 {
+            .init(id: "user.top-of-hour", revision: "1", name: "Top of the hour", origin: .user, experience: .app,
+                  operations: [.init(id: "next", execution: .init(runtime: .python, entry: "main.py"))],
+                  views: [.init(id: "clock", component: "timer", bindings: ["until": .init(source: .state, path: ["until"])])],
+                  state: .init(defaultValue: .object(["until": .null, "label": .string("")])),
+                  badge: .init(source: .state, path: badge))
+        }
+        let manifest = countdown(badge: ["until"])
+        let badge = try XCTUnwrap(DockCatalog.badge(for: manifest, platform: platform))
+        XCTAssertTrue(badge.countsDown)
+        XCTAssertNil(badge.read(), "nothing to count down to yet")
+        let instance = GizmoPlatform.installedInstanceID(gizmoID: manifest.id)
+        let state = try platform.states.state(instanceID: instance, definition: manifest.state)
+        _ = try platform.states.update(instanceID: instance, expectedRevision: state.revision,
+                                       value: .object(["until": .number(Date().timeIntervalSince1970 + 90), "label": .string("")]), definition: manifest.state)
+        XCTAssertTrue(["1:30", "1:29"].contains(badge.read() ?? ""), badge.read() ?? "nil")
+        XCTAssertFalse(try XCTUnwrap(DockCatalog.badge(for: countdown(badge: ["label"]), platform: platform)).countsDown, "another key is the value as written")
+    }
+
     /// The tab reads the installed instance's state, the one the edge shows
     /// and state_read answers with, each time it draws.
     func testTheTabReadsTheBadgeOffTheInstalledInstancesStateLive() throws {

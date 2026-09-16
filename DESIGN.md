@@ -1572,7 +1572,9 @@ file had already settled it.
   reading, and staging warns when a badge's default is longer. A resident
   earns one by binding `badge` in its manifest to a state key, and the
   strip reads that key live, so a weather resident's tab says 16° and a
-  counter's its count without anyone opening it. Nothing else reaches the
+  counter's its count without anyone opening it; bound to the key a timer
+  view counts down to, the tab shows the time left, `m:ss` or `h:mm:ss`,
+  redrawn each second (round 18, request 5). Nothing else reaches the
   tab: a resident still draws no name, and the peek strip and the panel
   rail draw the badge through the one `DockTab`. Joined the kit when a
   weather resident on the top edge showed a tab called Weather until
@@ -1582,18 +1584,24 @@ file had already settled it.
   `Dock/Surface/`): the legacy `.surface` renderer's gauges. No catalog
   component reaches them, so an app cannot draw one today; they join the
   kit the day a request fails for their absence, not before.
-- **Timer readout** (`KitTimer`): elapsed time in tenths, `m:ss.t` under an
-  hour and `h:mm:ss.t` from one, at the H2 level (§3, 29pt regular) with
+- **Timer readout** (`KitTimer`): time in tenths, `m:ss.t` under an hour
+  and `h:mm:ss.t` from one, at the H2 level (§3, 29pt regular) with
   monospaced digits in the primary ink, the one number a resident shows
-  large. It counts on the screen from an instant the app's state holds
-  (`startedAt`, seconds since 1970, null while stopped) plus what was
-  counted before it (`elapsed`), redrawing ten times a second while
-  counting and only with state while stopped; start, stop and reset are
-  the app's own kit buttons, and their operations write those two keys.
-  Joined the kit the day a stopwatch was built as a python run every second
-  at whole seconds, because a view could not count (tester1 round 15,
-  request 6). The only component that draws the time; a countdown joins it
-  the day a request fails for its absence.
+  large. It counts on the screen from an instant the app's state holds:
+  up from `startedAt` (seconds since 1970, null while stopped) plus what
+  was counted before it (`elapsed`), or down to `until` (seconds since
+  1970 or an ISO 8601 date), showing `0:00.0` from that instant on;
+  redrawing ten times a second while counting and only with state while
+  stopped or ended (`KitCountdownSchedule` runs out at the instant). Start,
+  stop and reset are the app's own kit buttons, and their operations write
+  those keys. The end of a countdown is a lifecycle trigger, `onTimerEnd`,
+  which `GizmoTimerEndTrigger` fires once per instant, shown or not, the
+  way `onInterval` keeps time while hidden. Joined the kit the day a
+  stopwatch was built as a python run every second at whole seconds,
+  because a view could not count (tester1 round 15, request 6); learned to
+  count down the day a countdown to the top of the hour was a python tick
+  every 30 seconds rewriting a badge, 2,880 runs a day and up to 30 seconds
+  stale (round 18, request 5). The only component that draws the time.
 
 What the app renderer stops doing, all for the same reason: a resident is
 one of the panel's residents, not a run card. It no longer draws the

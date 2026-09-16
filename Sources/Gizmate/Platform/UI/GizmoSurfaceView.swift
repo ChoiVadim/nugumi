@@ -413,10 +413,11 @@ struct GizmoComponentView: View {
         } else { data(.table) }
     }
 
-    /// The kit's readout, counting from the instant state holds; a null or
-    /// absent startedAt is stopped, and a non-number elapsed is none.
+    /// The kit's readout, counting up from the instant startedAt holds or
+    /// down to the one until holds; a null or absent startedAt is stopped,
+    /// a non-number elapsed is none, and a null until is no countdown.
     private var timer: some View {
-        KitTimer(startedAt: bound("startedAt")?.numberValue, elapsed: bound("elapsed")?.numberValue ?? 0)
+        KitTimer(startedAt: bound("startedAt")?.numberValue, elapsed: bound("elapsed")?.numberValue ?? 0, until: KitTimer.instant(from: bound("until")))
     }
 
     @ViewBuilder private var annotations: some View {

@@ -179,6 +179,15 @@ private struct DockTabBadge: View {
     }
 
     var body: some View {
+        if badge.countsDown {
+            // The time left changes with the clock, not with state.
+            TimelineView(.periodic(from: .now, by: 1)) { _ in value }
+        } else {
+            value
+        }
+    }
+
+    @ViewBuilder private var value: some View {
         if let text = badge.read() {
             Text(text)
                 .font(.system(size: 11, weight: .semibold))

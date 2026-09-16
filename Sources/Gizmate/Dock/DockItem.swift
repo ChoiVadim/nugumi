@@ -43,6 +43,9 @@ struct DockItem {
 struct DockBadge {
     let states: GizmoStateStore
     let read: () -> String?
+    /// Bound to the key a timer view counts down to, the badge is the time
+    /// left, and redraws each second rather than only with state.
+    var countsDown = false
 }
 
 /// What an edge tab shows of a state value (DESIGN.md §21): a string as
@@ -70,6 +73,15 @@ enum GizmoTabBadge {
         else if let flag = value.boolValue { text = flag ? "on" : "off" }
         else { return nil }
         return text.isEmpty ? nil : text
+    }
+
+    /// The time left to an instant, as a tab shows a countdown: m:ss, or
+    /// h:mm:ss from an hour, whole seconds rounded up so it reads 0:00 at
+    /// the end and not a second early.
+    static func countdown(to instant: Double, at now: Double = Date().timeIntervalSince1970) -> String {
+        let seconds = Int(KitTimer.remaining(at: now, until: instant).rounded(.up))
+        let hours = seconds / 3600, minutes = seconds / 60 % 60, rest = seconds % 60
+        return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
     }
 
     /// The badge's face on the tab: the Micro level, 11pt semibold with
@@ -251,15 +263,19 @@ enum DockCatalog {
 
     /// The tab's value: the manifest's badge binding read off the installed
     /// instance's state, the same instance the edge shows and state_read
-    /// answers with.
+    /// answers with. Bound to the key a timer view counts down to, it is
+    /// the time left (DESIGN.md §21).
     static func badge(for manifest: GizmoManifestV2, platform: GizmoPlatform?) -> DockBadge? {
         guard let binding = manifest.badge, let platform else { return nil }
         let instanceID = GizmoPlatform.installedInstanceID(gizmoID: manifest.id)
         let states = platform.states
-        return DockBadge(states: states) {
+        let countsDown = GizmoComponentCatalog.countdownBinding(manifest)?.path == binding.path
+        return DockBadge(states: states, read: {
             guard let state = try? states.state(instanceID: instanceID, definition: manifest.state) else { return nil }
-            return GizmoTabBadge.text(from: GizmoValuePath.read(state.value, path: binding.path))
-        }
+            let value = GizmoValuePath.read(state.value, path: binding.path)
+            if countsDown, let instant = KitTimer.instant(from: value) { return GizmoTabBadge.countdown(to: instant) }
+            return GizmoTabBadge.text(from: value)
+        }, countsDown: countsDown)
     }
 
     static func all(host: any SettingsHost) -> [DockItem] {

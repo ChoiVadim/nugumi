@@ -506,6 +506,9 @@
         "onInterval": {
           "type": "string"
         },
+        "onTimerEnd": {
+          "type": "string"
+        },
         "refreshIntervalSeconds": {
           "type": "number"
         },

@@ -1,5 +1,15 @@
 import Foundation
 
+extension GizmoLifecycleV2 {
+    /// Every trigger and the operation it names, by key, so a check that
+    /// walks the triggers walks all of them; the schema's keys are the
+    /// list, and a parity test holds this to it.
+    public var triggers: [(name: String, operationID: String?)] {
+        [("onMount", onMount), ("onUnmount", onUnmount), ("onRefresh", onRefresh),
+         ("onClipboardChange", onClipboardChange), ("onInterval", onInterval), ("onTimerEnd", onTimerEnd)]
+    }
+}
+
 extension GizmoManifestV2 {
     public func operation(id: String) -> GizmoOperationV2? { operations.first { $0.id == id } }
 
@@ -27,7 +37,7 @@ extension GizmoManifestV2 {
             }
         }
         if let lifecycle {
-            for operationID in [lifecycle.onMount, lifecycle.onUnmount, lifecycle.onRefresh, lifecycle.onClipboardChange, lifecycle.onInterval].compactMap({ $0 }) {
+            for operationID in lifecycle.triggers.compactMap(\.operationID) {
                 guard operation(id: operationID) != nil else { throw GizmoProtocolErrorV2("$.lifecycle", "Unknown lifecycle operation \(operationID)") }
             }
             if let interval = lifecycle.refreshIntervalSeconds {
