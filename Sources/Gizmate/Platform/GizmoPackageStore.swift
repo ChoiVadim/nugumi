@@ -25,6 +25,9 @@ final class GizmoPackageStore: ObservableObject {
     @Published private(set) var packages: [GizmoPackageSnapshot] = []
     @Published private(set) var drafts: [GizmoStagedPackage] = []
     @Published private(set) var loadErrors: [String] = []
+    /// Drafts consumed by activation this launch, so a repeated activate can
+    /// say what the draft became instead of "unavailable" (tester1 F22).
+    private(set) var consumedDrafts: [String: (gizmoID: String, revision: String)] = [:]
     let root: URL
 
     private struct Active: Codable { let id: String; let revision: String; let fingerprint: String }
@@ -113,6 +116,7 @@ final class GizmoPackageStore: ObservableObject {
         try GizmoDisk.write(Active(id: manifest.id, revision: manifest.revision, fingerprint: draft.fingerprint),
                             to: packageDirectory(manifest.id).appendingPathComponent("active.json"))
         discardDraft(draftID)
+        consumedDrafts[draftID] = (manifest.id, manifest.revision)
         reload()
         return try package(manifest.id)
     }

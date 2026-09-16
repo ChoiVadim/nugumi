@@ -103,11 +103,12 @@ enum MCPToolCatalog {
         .init(
             method: "gizmos.restore",
             title: "Restore a gizmo",
-            description: "Re-enable a bundled gizmo or restore a retained user revision at the inspected workspace revision.",
+            description: "Re-enable a bundled gizmo, bring back a deleted user gizmo at a retained revision, or roll an active one back to a retained revision. Pass the inspected workspace revision, and the inspected activeRevision as expectedActiveRevision when the gizmo is still active.",
             inputSchema: Schema.object([
                 "gizmoID": Schema.string,
                 "revision": Schema.string,
                 "expectedWorkspaceRevision": Schema.nonnegativeInteger,
+                "expectedActiveRevision": Schema.string,
             ], required: ["gizmoID", "expectedWorkspaceRevision"])
         ),
         .init(

@@ -182,4 +182,53 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         XCTAssertEqual(read["instanceID"], .string(surface.instanceID))
         XCTAssertEqual(read["value"]?["count"], .number(7))
     }
+
+    private func stage(_ manifest: GizmoManifestV2, preview: Bool = true) async throws -> (draftID: String, fingerprint: GizmoValueV2) {
+        let staged = try await host.handle("gizmos.stage", params: .object(["manifest": try .init(encoding: manifest), "files": .object([:])]), sessionID: "mcp")
+        let draftID = try XCTUnwrap(staged["draftID"]?.stringValue)
+        if preview { try platform.packages.recordPreview(draftID, runID: "preview", succeeded: true) }
+        return (draftID, try XCTUnwrap(staged["fingerprint"]))
+    }
+
+    // tester1 F18: a missing, malformed or stale token blamed "a concurrent change".
+    func testActivateTokensNameTheValueTheyExpected() async throws {
+        try install(manifest())
+        var next = manifest(); next.revision = "2"
+        let draft = try await stage(next)
+        let omitted = await message("gizmos.activate", .object(["draftID": .string(draft.draftID), "fingerprint": draft.fingerprint]))
+        XCTAssertEqual(omitted, "The gizmo is installed at active revision \"1\"; pass expectedActiveRevision \"1\" to replace it.")
+        let bogus = await message("gizmos.activate", .object(["draftID": .string(draft.draftID), "fingerprint": draft.fingerprint, "expectedActiveRevision": .string("bogus")]))
+        XCTAssertEqual(bogus, "The active revision is \"1\", not \"bogus\". Call gizmos_inspect and retry with its activeRevision as expectedActiveRevision.")
+        let fingerprint = await message("gizmos.activate", .object(["draftID": .string(draft.draftID), "fingerprint": .string("0000"), "expectedActiveRevision": .string("1")]))
+        XCTAssertEqual(fingerprint, "The fingerprint does not match draft \(draft.draftID). Pass the fingerprint gizmos_stage returned for it.")
+        let unpreviewed = try await stage({ var m = manifest(); m.revision = "3"; return m }(), preview: false)
+        let preview = await message("gizmos.activate", .object(["draftID": .string(unpreviewed.draftID), "fingerprint": unpreviewed.fingerprint, "expectedActiveRevision": .string("1")]))
+        XCTAssertEqual(preview, "Run a successful preview before activating: call gizmos_run with draftID \(unpreviewed.draftID) first.")
+        let fresh = try await stage(manifest(id: "user.new"))
+        let surplus = await message("gizmos.activate", .object(["draftID": .string(fresh.draftID), "fingerprint": fresh.fingerprint, "expectedActiveRevision": .string("1")]))
+        XCTAssertEqual(surplus, "The gizmo is not installed; omit expectedActiveRevision.")
+    }
+
+    // tester1 F22: repeating a successful activate said only "The staged gizmo is unavailable."
+    func testConsumedDraftSaysWhatItBecame() async throws {
+        let draft = try await stage(manifest())
+        _ = try await host.handle("gizmos.activate", params: .object(["draftID": .string(draft.draftID), "fingerprint": draft.fingerprint]), sessionID: "mcp")
+        let again = await message("gizmos.activate", .object(["draftID": .string(draft.draftID), "fingerprint": draft.fingerprint, "expectedActiveRevision": .string("1")]))
+        XCTAssertEqual(again, "Draft \(draft.draftID) was already activated as user.diag revision \"1\". Call gizmos_inspect to see it, or gizmos_stage to change it.")
+        let never = await message("gizmos.activate", .object(["draftID": .string("NOPE"), "fingerprint": .string("x")]))
+        XCTAssertEqual(never, "Draft NOPE is not staged. Activation consumes a draft; call gizmos_stage for a new one.")
+    }
+
+    // tester1 F21: restore rolled an active gizmo back with no active-revision check.
+    func testRestoreOfAnActiveGizmoRequiresItsActiveRevision() async throws {
+        try install(manifest())
+        var next = manifest(); next.revision = "2"
+        try install(next)
+        let unguarded = await message("gizmos.restore", .object(["gizmoID": .string("user.diag"), "revision": .string("1"), "expectedWorkspaceRevision": .number(0)]))
+        XCTAssertEqual(unguarded, "The gizmo is installed at active revision \"2\"; pass expectedActiveRevision \"2\" to replace it.")
+        let stale = await message("gizmos.restore", .object(["gizmoID": .string("user.diag"), "revision": .string("1"), "expectedWorkspaceRevision": .number(0), "expectedActiveRevision": .string("1")]))
+        XCTAssertEqual(stale, "The active revision is \"2\", not \"1\". Call gizmos_inspect and retry with its activeRevision as expectedActiveRevision.")
+        let rolled = try await host.handle("gizmos.restore", params: .object(["gizmoID": .string("user.diag"), "revision": .string("1"), "expectedWorkspaceRevision": .number(0), "expectedActiveRevision": .string("2")]), sessionID: "mcp")
+        XCTAssertEqual(rolled["items"]?.arrayValue?.first?["activeRevision"], .string("1"))
+    }
 }

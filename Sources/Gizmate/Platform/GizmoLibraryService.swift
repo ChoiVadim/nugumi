@@ -29,6 +29,10 @@ struct GizmoRestoreRequest: Equatable, Sendable {
     var gizmoID: String
     var revision: String?
     var expectedWorkspaceRevision: Int
+    /// Required when the gizmo is active and `revision` would replace it:
+    /// a restore is a rollback then, and a rollback without the token
+    /// could silently undo another agent's activation (tester1 F21).
+    var expectedActiveRevision: String? = nil
 }
 
 struct GizmoWorkspaceMutation: Equatable, Sendable {
@@ -42,21 +46,29 @@ struct GizmoOpenRequest: Equatable, Sendable {
 
 enum GizmoLibraryError: Error, Equatable, LocalizedError {
     case missingDraft(String)
+    case draftConsumed(String, gizmoID: String, revision: String)
     case previewRequired(String)
-    case draftFingerprintMismatch
+    case draftFingerprintMismatch(String)
     case provenanceMismatch
     case staleActiveRevision(expected: String?, actual: String?)
     case bundledRevisionRequired(String)
     case disabled(String)
 
+    /// Each message carries the value the caller needs, since the caller
+    /// is an agent with nothing but this text (tester1 F18, F22).
     var errorDescription: String? {
         switch self {
-        case .missingDraft: "The staged gizmo is unavailable."
-        case .previewRequired: "Run a successful preview before activating this revision."
-        case .draftFingerprintMismatch: "The staged gizmo changed after it was inspected."
+        case .missingDraft(let id): "Draft \(id) is not staged. Activation consumes a draft; call gizmos_stage for a new one."
+        case .draftConsumed(let id, let gizmoID, let revision): "Draft \(id) was already activated as \(gizmoID) revision \"\(revision)\". Call gizmos_inspect to see it, or gizmos_stage to change it."
+        case .previewRequired(let id): "Run a successful preview before activating: call gizmos_run with draftID \(id) first."
+        case .draftFingerprintMismatch(let id): "The fingerprint does not match draft \(id). Pass the fingerprint gizmos_stage returned for it."
         case .provenanceMismatch: "An installed gizmo cannot change its provenance."
         case .staleActiveRevision(let expected, let actual):
-            "The active revision is \(actual.map { "\"\($0)\"" } ?? "none"), not \(expected.map { "\"\($0)\"" } ?? "none")."
+            switch (expected, actual) {
+            case (nil, let actual?): "The gizmo is installed at active revision \"\(actual)\"; pass expectedActiveRevision \"\(actual)\" to replace it."
+            case (_?, nil): "The gizmo is not installed; omit expectedActiveRevision."
+            default: "The active revision is \"\(actual ?? "")\", not \"\(expected ?? "")\"."
+            }
         case .bundledRevisionRequired: "Choose a retained revision to restore this gizmo."
         case .disabled: "This gizmo is disabled."
         }
@@ -108,6 +120,9 @@ final class GizmoLibraryService {
     @discardableResult
     func activate(_ request: GizmoActivateRequest) throws -> GizmoLibrarySnapshot {
         guard let draft = packages.drafts.first(where: { $0.id == request.draftID }) else {
+            if let consumed = packages.consumedDrafts[request.draftID] {
+                throw GizmoLibraryError.draftConsumed(request.draftID, gizmoID: consumed.gizmoID, revision: consumed.revision)
+            }
             throw GizmoLibraryError.missingDraft(request.draftID)
         }
         let fallback = fallbackPackage(draft.manifest.id)
@@ -115,7 +130,7 @@ final class GizmoLibraryService {
         guard actual == request.expectedActiveRevision else {
             throw GizmoLibraryError.staleActiveRevision(expected: request.expectedActiveRevision, actual: actual)
         }
-        guard draft.fingerprint == request.fingerprint else { throw GizmoLibraryError.draftFingerprintMismatch }
+        guard draft.fingerprint == request.fingerprint else { throw GizmoLibraryError.draftFingerprintMismatch(request.draftID) }
         guard draft.previewSucceeded else { throw GizmoLibraryError.previewRequired(request.draftID) }
         if let active = (try? packages.package(draft.manifest.id)) ?? fallback,
            active.manifest.origin != draft.manifest.origin {
@@ -180,6 +195,9 @@ final class GizmoLibraryService {
 
         guard let revision = request.revision else {
             throw GizmoLibraryError.bundledRevisionRequired(request.gizmoID)
+        }
+        if let active = packages.activeRevision(for: request.gizmoID), active != request.expectedActiveRevision {
+            throw GizmoLibraryError.staleActiveRevision(expected: request.expectedActiveRevision, actual: active)
         }
         _ = try packages.activateRetained(id: request.gizmoID, revision: revision)
         return try snapshot(id: request.gizmoID)

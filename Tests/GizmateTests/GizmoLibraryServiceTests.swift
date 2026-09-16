@@ -47,7 +47,7 @@ final class GizmoLibraryServiceTests: XCTestCase {
             draftID: second.id, fingerprint: "wrong",
             expectedActiveRevision: "1"
         ))) { error in
-            XCTAssertEqual(error as? GizmoLibraryError, .draftFingerprintMismatch)
+            XCTAssertEqual(error as? GizmoLibraryError, .draftFingerprintMismatch(second.id))
         }
         XCTAssertEqual(try packages.package("user.edit").manifest.revision, "1")
     }

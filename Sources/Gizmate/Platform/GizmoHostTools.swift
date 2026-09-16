@@ -42,7 +42,7 @@ final class GizmoHostTools {
         switch error {
         case GizmoWorkspaceError.staleRevision:
             return GizmoPlatformError.execution(error.localizedDescription + " Call workspace_inspect and retry with its revision as expectedRevision.")
-        case GizmoLibraryError.staleActiveRevision:
+        case GizmoLibraryError.staleActiveRevision(.some, .some):
             return GizmoPlatformError.execution(error.localizedDescription + " Call gizmos_inspect and retry with its activeRevision as expectedActiveRevision.")
         case GizmoPlatformError.staleStateRevision:
             return GizmoPlatformError.execution(error.localizedDescription + " Call state_read and retry with its revision as expectedRevision.")
@@ -137,7 +137,8 @@ final class GizmoHostTools {
             let result = try library.restore(.init(
                 gizmoID: try string("gizmoID", in: params),
                 revision: params["revision"]?.stringValue,
-                expectedWorkspaceRevision: try integer("expectedWorkspaceRevision", in: params)
+                expectedWorkspaceRevision: try integer("expectedWorkspaceRevision", in: params),
+                expectedActiveRevision: params["expectedActiveRevision"]?.stringValue
             ))
             return try Self.libraryResponse(result)
         case "gizmos.open":
