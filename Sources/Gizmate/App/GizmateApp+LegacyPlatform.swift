@@ -115,13 +115,24 @@ extension GizmateApp {
     /// its artifacts back and chooses any further action explicitly.
     @MainActor @discardableResult
     func deliverLegacyGizmo(run: GizmoRunV2, manifest: GizmoManifestV2,
-                            sourcePID: pid_t? = nil, near point: NSPoint? = nil) throws -> Bool {
+                            sourcePID: pid_t? = nil, near point: NSPoint? = nil,
+                            preparedPanel: TranslationPanelController? = nil) throws -> Bool {
         guard run.status == .succeeded,
               let operation = manifest.operations.first(where: { $0.id == run.operationID }),
               operation.execution.capability == "legacy.execute" else { return false }
         let config = operation.execution.config
         let value = try run.outputs["result"].map(gizmoPlatform.artifacts.value) ?? .null
         if let raw = config["builtIn"]?.stringValue, let action = RingActionID(rawValue: raw) {
+            let sourceKind = try legacyRunInput("sourceKind", run: run)?.stringValue
+            if let mode = Self.legacyBuiltInPanelMode(action, sourceKind: sourceKind) {
+                let source = try legacyRunInput("source", run: run)?.stringValue ?? ""
+                let controller = preparedPanel ?? makeLegacyBuiltInResultPanel(
+                    source: source, action: action, mode: mode,
+                    near: point ?? NSEvent.mouseLocation
+                )
+                controller.showTranslation(value.platformText, isFinal: true)
+                return true
+            }
             switch action {
             case .rewrite, .genZ:
                 try deliverLegacyReplacement(value.platformText, sourcePID: sourcePID)
@@ -180,6 +191,81 @@ extension GizmateApp {
             ToastHUD.shared.show(text: "\(tool.name) — \(delivered.count) files")
         }
         return true
+    }
+
+    static func legacyBuiltInPanelMode(
+        _ action: RingActionID,
+        sourceKind: String? = nil
+    ) -> TranslationMode? {
+        switch action {
+        case .explain, .capture: return .selection
+        case .reply: return .smartReply
+        case .summarize: return sourceKind == "chat" ? .summarizeChat : .summarizePage
+        case .rewrite, .genZ, .ask, .dictate, .live, .saveNote: return nil
+        }
+    }
+
+    private func legacyRunInput(_ name: String, run: GizmoRunV2) throws -> GizmoValueV2? {
+        guard let binding = run.inputs[name] else { return nil }
+        if let value = binding.value { return value }
+        if let artifact = binding.artifact { return try gizmoPlatform.artifacts.value(artifact) }
+        return nil
+    }
+
+    func prepareLegacyBuiltInResultPanel(
+        manifest: GizmoManifestV2,
+        inputs: [String: GizmoInputBindingV2],
+        near point: NSPoint,
+        onClose: @escaping () -> Void
+    ) -> TranslationPanelController? {
+        guard let operation = manifest.operations.first,
+              operation.execution.capability == "legacy.execute",
+              let raw = operation.execution.config["builtIn"]?.stringValue,
+              let action = RingActionID(rawValue: raw)
+        else { return nil }
+        let sourceKind = inputs["sourceKind"]?.value?.stringValue
+        guard let mode = Self.legacyBuiltInPanelMode(action, sourceKind: sourceKind) else { return nil }
+        return makeLegacyBuiltInResultPanel(
+            source: inputs["source"]?.value?.stringValue ?? "",
+            action: action,
+            mode: mode,
+            near: point,
+            onClose: onClose
+        )
+    }
+
+    private func makeLegacyBuiltInResultPanel(
+        source: String,
+        action: RingActionID,
+        mode: TranslationMode,
+        near point: NSPoint,
+        onClose: (() -> Void)? = nil
+    ) -> TranslationPanelController {
+        let language = [.reply].contains(action) ? draftTargetLanguage : targetLanguage
+        let controller = TranslationPanelController(
+            anchor: .point(point, panelSide: .right),
+            sourceText: source,
+            targetLanguage: language,
+            resultLabel: mode.resultLabel,
+            loadingPlaceholder: mode.loadingPlaceholder,
+            showsSource: false,
+            showsFollowUp: true,
+            onFollowUp: { [weak self] instruction in
+                self?.reviseCurrentPanel(
+                    instruction: instruction,
+                    reviseMode: mode.revisesAsContent ? .revise : .reviseMessage
+                )
+            },
+            dockHost: resultHost(for: .builtIn(action)),
+            onClose: { [weak self] in
+                self?.translationPanelController = nil
+                onClose?()
+            }
+        )
+        translationPanelController?.close()
+        translationPanelController = controller
+        controller.showLoading()
+        return controller
     }
 
     @MainActor

@@ -179,13 +179,27 @@ extension GizmateApp {
         gizmoForegroundTasks[key]?.cancel()
         let token = UUID()
         gizmoForegroundTokens[key] = token
-        let panel = gizmoPanel(key: key, title: manifest.name)
-        let progress = GizmoInvocationProgress(store: gizmoPlatform.runs, sessionID: sessionID, title: manifest.name) { [weak self] in
+        let invocationPoint = NSEvent.mouseLocation
+        let nativePanel = prepareLegacyBuiltInResultPanel(
+            manifest: manifest,
+            inputs: inputs,
+            near: invocationPoint
+        ) { [weak self] in
             self?.gizmoForegroundTasks[key]?.cancel()
-            self?.toolPromptController?.close()
         }
-        panel.contentView = NSHostingView(rootView: progress)
-        panel.orderFront(nil)
+        let progressPanel: NSPanel?
+        if nativePanel == nil {
+            let panel = gizmoPanel(key: key, title: manifest.name)
+            let progress = GizmoInvocationProgress(store: gizmoPlatform.runs, sessionID: sessionID, title: manifest.name) { [weak self] in
+                self?.gizmoForegroundTasks[key]?.cancel()
+                self?.toolPromptController?.close()
+            }
+            panel.contentView = NSHostingView(rootView: progress)
+            panel.orderFront(nil)
+            progressPanel = panel
+        } else {
+            progressPanel = nil
+        }
         // Selection must be acquired before showing a panel that takes focus.
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -208,14 +222,24 @@ extension GizmateApp {
                 let run = try await self.gizmoPlatform.run(gizmoID: manifest.id, operationID: operationID,
                     inputs: inputs, scope: scope, revision: manifest.revision)
                 guard self.gizmoForegroundTokens[key] == token else { return }
-                if try !self.deliverLegacyGizmo(run: run, manifest: manifest, sourcePID: sourcePID, near: NSEvent.mouseLocation) {
+                if try !self.deliverLegacyGizmo(
+                    run: run,
+                    manifest: manifest,
+                    sourcePID: sourcePID,
+                    near: invocationPoint,
+                    preparedPanel: nativePanel
+                ) {
                     self.presentGizmo(manifest: manifest, inputs: run.inputs, run: run)
-                } else { panel.close() }
+                } else { progressPanel?.close() }
             } catch {
                 guard self.gizmoForegroundTokens[key] == token else { return }
-                panel.close()
+                progressPanel?.close()
                 guard !(error is CancellationError), error as? GizmoPlatformError != .cancelled else { return }
-                self.presentSelectionTranslationError(error.localizedDescription, title: manifest.name)
+                if let nativePanel {
+                    nativePanel.showError(error.localizedDescription)
+                } else {
+                    self.presentSelectionTranslationError(error.localizedDescription, title: manifest.name)
+                }
             }
         }
         gizmoForegroundTasks[key] = task

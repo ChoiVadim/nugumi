@@ -164,6 +164,17 @@ final class GizmoAppIntegrationTests: XCTestCase {
         XCTAssertTrue(GizmateApp.gizmoNeedsSelectionSnapshot(manifest, inputs: [:]))
     }
 
+    func testBuiltInTextResultsKeepTheirNativePanelModes() {
+        XCTAssertEqual(GizmateApp.legacyBuiltInPanelMode(.explain), .selection)
+        XCTAssertEqual(GizmateApp.legacyBuiltInPanelMode(.reply), .smartReply)
+        XCTAssertEqual(GizmateApp.legacyBuiltInPanelMode(.capture), .selection)
+        XCTAssertEqual(GizmateApp.legacyBuiltInPanelMode(.summarize, sourceKind: "chat"), .summarizeChat)
+        XCTAssertEqual(GizmateApp.legacyBuiltInPanelMode(.summarize, sourceKind: "page"), .summarizePage)
+        XCTAssertNil(GizmateApp.legacyBuiltInPanelMode(.rewrite))
+        XCTAssertNil(GizmateApp.legacyBuiltInPanelMode(.genZ))
+        XCTAssertNil(GizmateApp.legacyBuiltInPanelMode(.ask))
+    }
+
     func testInstalledShippedAliasesDoNotCreateGeneratedRingIdentity() {
         var aliases = RingActionID.allCases.map { id in
             GizmoManifestV2(id: ToolRef.builtIn(id).storageID, revision: "2", name: "Edited", origin: .user,
