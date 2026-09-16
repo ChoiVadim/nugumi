@@ -22,10 +22,14 @@ extension GizmateApp {
     func presentGizmo(manifest: GizmoManifestV2, inputs: [String: GizmoInputBindingV2] = [:],
                       draftID: String? = nil, run: GizmoRunV2? = nil) {
         let surface = GizmoSurfaceView(platform: gizmoPlatform, manifest: manifest, ui: creationUI, inputs: inputs, draftID: draftID, run: run)
-        let hosted = NSHostingView(rootView: surface.background(Color(white: 0.11)).preferredColorScheme(.dark))
-        hosted.sizingOptions = []
         let ref = GizmoPresentation.placementRef(manifest.id)
-        if draftID == nil, let resultHost = resultHost(for: ref) {
+        let resultHost = draftID == nil ? resultHost(for: ref) : nil
+        // A dock holds every resident off the glass by its own margin, so the
+        // view carries no inset of its own (DESIGN.md §21); a window of its
+        // own has nobody to do that, so the inset is applied here and only here.
+        let hosted = NSHostingView(rootView: surface.padding(resultHost == nil ? 20 : 0).background(Color(white: 0.11)).preferredColorScheme(.dark))
+        hosted.sizingOptions = []
+        if let resultHost {
             gizmoPanels[manifest.id]?.close()
             resultHost.present(hosted)
             return

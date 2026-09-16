@@ -2,6 +2,13 @@ import AppKit
 import SwiftUI
 import GizmateToolAgentCore
 
+/// What an `app` gizmo draws through, on an edge or in a window of its own,
+/// and what a `tool` gizmo's run card is. An app is one of the panel's
+/// residents and composes the kit the shipped residents use (DESIGN.md
+/// §21): it draws no name of its own (its tab has it), no run plumbing and
+/// no inset of its own, and it refreshes through a floated disc only when
+/// its manifest declares something to refresh. A tool's run card keeps its
+/// name, its Run and its results: it is a card in a window.
 struct GizmoSurfaceView: View {
     @StateObject var model: GizmoSurfaceModel
     @ObservedObject var platform: GizmoPlatform
@@ -16,25 +23,18 @@ struct GizmoSurfaceView: View {
         _model = StateObject(wrappedValue: GizmoSurfaceModel(platform: platform, manifest: manifest, inputs: inputs, draftID: draftID, initialRun: run))
     }
 
+    private var isResident: Bool { model.manifest.experience == .app }
+
+    /// What a resident's refresh disc runs, if it declares anything. One
+    /// with neither has nothing to refresh: its buttons are its controls, and
+    /// a disc that ran the first operation instead was "Add one" on a tap
+    /// counter.
+    private var refreshOperation: String? { model.manifest.lifecycle?.onRefresh ?? model.manifest.lifecycle?.onMount }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(model.manifest.name).font(.system(size: 15, weight: .semibold))
-                        if !model.manifest.summary.isEmpty {
-                            Text(model.manifest.summary).font(.system(size: 12)).foregroundStyle(FlowTheme.inkTertiary).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    Spacer()
-                    if model.isRunning {
-                        ProgressView().controlSize(.small)
-                        Button("Stop") { model.cancel() }.buttonStyle(.plain)
-                    } else {
-                        SecondaryButton(title: model.manifest.experience == .app ? "Refresh" : "Run") { model.run() }
-                            .disabled(!model.canRun())
-                    }
-                }
+                if !isResident { runCardHeader }
                 if let operation = model.primaryOperation, !model.uncoveredInputs(operation).isEmpty {
                     GizmoInputForm(model: model, operation: operation)
                 }
@@ -51,7 +51,9 @@ struct GizmoSurfaceView: View {
                         }
                     }
                 }
-                if !model.operationRuns.isEmpty {
+                // A run's plumbing belongs to a run card; a resident shows
+                // what it holds, the way Notes never lists its saves.
+                if !isResident, !model.operationRuns.isEmpty {
                     DisclosureGroup("Inputs and results") {
                         ForEach(model.operationRuns.values.sorted(by: { $0.operationID < $1.operationID }), id: \.id) { run in
                             ForEach((run.inputs.values.compactMap(\.artifact) + Array(run.outputs.values)), id: \.id) { reference in
@@ -60,8 +62,13 @@ struct GizmoSurfaceView: View {
                         }
                     }.font(.system(size: 12)).foregroundStyle(FlowTheme.inkSecondary)
                 }
-            }.padding(20)
+            }
+            // Clear of the scroller, as every resident keeps; the panel or the
+            // window holds the whole view off the glass (DESIGN.md §21).
+            .padding(.trailing, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .overlay(alignment: .topTrailing) { if isResident { residentControls } }
         .foregroundStyle(FlowTheme.ink)
         .background(GizmoOwningWindowReader(owner: model.permissionOwner).frame(width: 0, height: 0))
         .task {
@@ -77,6 +84,41 @@ struct GizmoSurfaceView: View {
             if let operation = model.manifest.lifecycle?.onUnmount { model.run(operation, mayRequestPermission: false) }
         }
     }
+
+    /// A tool's run card names itself: it is a card in a window, not a tab.
+    private var runCardHeader: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(model.manifest.name).font(.system(size: 15, weight: .semibold))
+                if !model.manifest.summary.isEmpty {
+                    Text(model.manifest.summary).font(.system(size: 12)).foregroundStyle(FlowTheme.inkTertiary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer()
+            if model.isRunning {
+                ProgressView().controlSize(.small)
+                RowIconButton(symbol: "xmark") { model.cancel() }
+            } else {
+                SecondaryButton(title: "Run") { model.run() }
+                    .disabled(!model.canRun())
+            }
+        }
+    }
+
+    /// Floated over the content like Ask's new-chat disc: a lone disc does
+    /// not earn a header row (DESIGN.md §11), and it is present only while
+    /// there is something for it to do.
+    @ViewBuilder private var residentControls: some View {
+        if model.isRunning {
+            HStack(spacing: 4) {
+                ProgressView().controlSize(.small)
+                RowIconButton(symbol: "xmark") { model.cancel() }
+            }
+        } else if let operation = refreshOperation {
+            ResetDiscButton(symbol: "arrow.clockwise", label: "", accessibilityTitle: "Refresh") { model.run(operation) }
+                .disabled(!model.canRun(operation))
+        }
+    }
 }
 
 struct GizmoInputForm: View {
@@ -86,9 +128,9 @@ struct GizmoInputForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(model.uncoveredInputs(operation), id: \.name) { port in
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text(port.label ?? port.name.capitalized).font(.system(size: 11, weight: .medium)).foregroundStyle(FlowTheme.inkSecondary)
+                        KitSectionLabel(text: port.label ?? port.name.capitalized)
                         Spacer()
                         Menu("Use saved result") {
                             ForEach(model.platform.artifacts.artifacts.reversed().filter { GizmoPlatform.compatible($0.type, with: port.type) && $0.multiple == port.multiple }, id: \.id) { artifact in
@@ -103,8 +145,8 @@ struct GizmoInputForm: View {
                         GizmoFilePickerButton(allowsMultipleSelection: port.multiple, onSelection: {
                             model.chooseFiles($0, operation: operation.id, port: port)
                         }) {
-                            Text(fileLabel(port)).font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                                .background(FlowTheme.subtleFill, in: RoundedRectangle(cornerRadius: 7))
+                            Text(fileLabel(port)).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
+                                .modifier(KitFieldChrome())
                         }.buttonStyle(.plain)
                         .dropDestination(for: URL.self) { urls, _ in model.chooseFiles(urls, operation: operation.id, port: port); return !urls.isEmpty }
                     } else {
@@ -184,8 +226,8 @@ struct GizmoControlView: View {
     let item: GizmoValueV2?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let label = control.label { Text(label).font(.system(size: 11)).foregroundStyle(FlowTheme.inkSecondary) }
+        VStack(alignment: .leading, spacing: 6) {
+            if let label = control.label { KitSectionLabel(text: label) }
             if let binding = control.binding {
                 switch control.kind {
                 case .toggle:
@@ -200,18 +242,17 @@ struct GizmoControlView: View {
                     if let operation = binding.operation, let name = binding.name, let port = model.manifest.operation(id: operation)?.input(named: name) {
                         GizmoFilePickerButton(allowsMultipleSelection: port.multiple, onSelection: {
                             model.chooseFiles($0, operation: operation, port: port)
-                        }) { Text("Choose files") }
+                        }) { SecondaryButtonLabel(title: "Choose files") }
+                        .buttonStyle(.plain)
                         .dropDestination(for: URL.self) { urls, _ in model.chooseFiles(urls, operation: operation, port: port); return !urls.isEmpty }
                     }
                 case .number, .text, .textarea:
-                    TextField(control.config["placeholder"]?.stringValue ?? "", text: Binding(
+                    KitTextField(placeholder: control.config["placeholder"]?.stringValue ?? "", text: Binding(
                         get: { model.editorText(control, item: item) },
                         set: { model.edit(control, text: $0, item: item) }
-                    ), axis: control.kind == .textarea ? .vertical : .horizontal)
-                    .textFieldStyle(.plain).lineLimit(1...5).font(.system(size: 12)).padding(10)
-                    .background(FlowTheme.subtleFill, in: RoundedRectangle(cornerRadius: 7))
+                    ), axis: control.kind == .textarea ? .vertical : .horizontal, lineLimit: 1...5)
                     if let error = model.editorError(control, item: item) {
-                        Text(error).font(.system(size: 11)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                        ChatProblemText(message: error)
                     }
                 }
             }
@@ -219,97 +260,174 @@ struct GizmoControlView: View {
     }
 }
 
+/// The catalog's components as the renderer names them. `CaseIterable` is
+/// what `EdgeKitParityTests` diffs against `GizmoComponentCatalog.components`,
+/// and the exhaustive switch in `GizmoComponentView` is what keeps a case
+/// from joining here without a drawing.
+enum KitComponent: String, CaseIterable {
+    case stack, text, markdown, table, list, grid, gallery, card, file, image, annotations, form, button
+}
+
+/// One view of a manifest, drawn as the kit view its component names
+/// (DESIGN.md §21). Nothing here reads a colour, a size or a padding from
+/// the manifest; the catalog refuses such keys at staging.
 struct GizmoComponentView: View {
     @ObservedObject var model: GizmoSurfaceModel
     let view: GizmoViewV2
     let ui: GizmoUIContext
     var item: GizmoValueV2? = nil
 
+    private var title: String? { bound("title")?.stringValue }
+
     var body: some View {
+        switch KitComponent(rawValue: view.component) {
+        case .button?: button
+        case .card?: card
+        case .stack?, .form?: labelled { group }
+        case .list?: labelled { list }
+        case .grid?: labelled { grid }
+        case .gallery?: labelled { gallery }
+        case .text?: labelled { data(.text) }
+        case .markdown?: labelled { data(.markdown) }
+        case .table?: labelled { table }
+        case .image?: labelled { data(.image) }
+        case .file?: labelled { data(.file) }
+        case .annotations?: labelled { annotations }
+        case nil: Text("This view needs a newer version of Gizmate.").font(.system(size: 12)).foregroundStyle(FlowTheme.inkTertiary)
+        }
+    }
+
+    /// A titled view gets a section label, never a heading: a resident has
+    /// one heading and it is its tab. The reuse menu rides on the label's
+    /// line when there is one, and under the content when there is not.
+    private func labelled<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let title = bound("title")?.stringValue, view.component != "button" {
+            if let title {
                 HStack {
-                    Text(title).font(.system(size: 13, weight: .medium))
+                    KitSectionLabel(text: title)
                     Spacer()
                     reuse
                 }
             }
-            component
-            if view.component != "button" { actionButtons }
-            if bound("title") == nil { reuse }
+            content()
+            actionButtons
+            if title == nil { reuse }
         }
     }
 
-    @ViewBuilder private var component: some View {
-        switch view.component {
-        case "stack", "card", "form":
-            if let subtitle = bound("subtitle")?.stringValue { Text(subtitle).font(.system(size: 12)).foregroundStyle(FlowTheme.inkSecondary) }
-            ForEach(view.controls, id: \.id) { control in GizmoControlView(model: model, control: control, item: item) }
-            if let content = bound("content") { Text(content.platformText).font(.system(size: 12)).textSelection(.enabled) }
-            children(item)
-        case "button":
-            Button(bound("title")?.stringValue ?? view.config["label"]?.stringValue ?? "Run") {
-                if let action = view.actions.first { model.run(action: action, item: item) }
-            }.buttonStyle(.bordered)
-                .disabled(view.actions.first.map { !model.canRun($0.operation) } ?? true)
-        case "list", "grid":
-            let values = filteredItems
-            if values.isEmpty { Text(view.config["emptyText"]?.stringValue ?? "Nothing here yet.").font(.system(size: 12)).foregroundStyle(FlowTheme.inkTertiary) }
-            if view.component == "grid" {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), alignment: .topLeading)], alignment: .leading, spacing: 12) {
-                    ForEach(GizmoSurfaceItem.identify(values)) { child in itemRow(child.value) }
+    @ViewBuilder private var group: some View {
+        if let subtitle = bound("subtitle")?.stringValue { Text(subtitle).font(.system(size: 12)).foregroundStyle(FlowTheme.inkSecondary) }
+        ForEach(view.controls, id: \.id) { control in GizmoControlView(model: model, control: control, item: item) }
+        if let content = bound("content") { Text(content.platformText).font(.system(size: 13)).textSelection(.enabled) }
+        children(item)
+    }
+
+    /// The note card's chrome around a record: its title inside the frame,
+    /// where a card's name lives, at the note card's 13.5pt.
+    private var card: some View {
+        SubCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                if let title {
+                    HStack {
+                        Text(title).font(.system(size: 13.5, weight: .semibold))
+                        Spacer()
+                        reuse
+                    }
                 }
-            } else {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(GizmoSurfaceItem.identify(values)) { child in
-                        itemRow(child.value)
-                        Divider()
+                group
+                actionButtons
+                if title == nil { reuse }
+            }
+        }
+    }
+
+    private var button: some View {
+        SecondaryButton(title: title ?? view.config["label"]?.stringValue ?? "Run") {
+            if let action = view.actions.first { model.run(action: action, item: item) }
+        }
+        .disabled(view.actions.first.map { !model.canRun($0.operation) } ?? true)
+    }
+
+    @ViewBuilder private var list: some View {
+        let values = GizmoSurfaceItem.identify(filteredItems)
+        if values.isEmpty { KitEmptyState(text: emptyText) }
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(values.enumerated()), id: \.element.id) { index, child in
+                if index > 0 { KitHairline() }
+                KitRow(title: rowTitle(child.value), subtitle: rowSubtitle(child.value)) {
+                    children(child.value)
+                } trailing: {
+                    itemActions(child.value)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var grid: some View {
+        let values = GizmoSurfaceItem.identify(filteredItems)
+        if values.isEmpty { KitEmptyState(text: emptyText) }
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .top)], alignment: .leading, spacing: SurfaceGridMetrics.spacing) {
+            ForEach(values) { child in
+                KitGridCell(title: rowTitle(child.value), subtitle: rowSubtitle(child.value)) {
+                    children(child.value)
+                    itemActions(child.value)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var gallery: some View {
+        if !GizmoSurfaceActions.perItem(view).isEmpty {
+            let values = GizmoSurfaceItem.identify(filteredItems)
+            if values.isEmpty { KitEmptyState(text: emptyText) }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .top)], alignment: .leading, spacing: SurfaceGridMetrics.spacing) {
+                ForEach(values) { entry in
+                    KitGridCell(title: entry.value["label"]?.stringValue ?? "") {
+                        if let typeName = entry.value["type"]?.stringValue, let type = GizmoDataTypeV2(rawValue: typeName), let value = entry.value["value"] {
+                            GizmoDataView(value: value, type: type, reference: nil, platform: model.platform, ui: ui)
+                        }
+                        itemActions(entry.value)
                     }
                 }
             }
-        case "annotations":
-            if let image = bound("image") { GizmoAnnotationImage(value: image, annotations: bound("content") ?? .array([])) }
-            else { data(.annotations) }
-        case "text": data(.text)
-        case "markdown": data(.markdown)
-        case "table":
-            if !GizmoSurfaceActions.perItem(view).isEmpty, let value = bound("content"), let table = try? value.decode(GizmoTableValueV2.self) {
-                selectableTable(table)
-            } else { data(.table) }
-        case "gallery":
-            if !GizmoSurfaceActions.perItem(view).isEmpty {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), alignment: .topLeading)], alignment: .leading, spacing: 12) {
-                    ForEach(GizmoSurfaceItem.identify(filteredItems)) { entry in
-                        VStack(alignment: .leading, spacing: 6) {
-                            if let typeName = entry.value["type"]?.stringValue, let type = GizmoDataTypeV2(rawValue: typeName), let value = entry.value["value"] {
-                                GizmoDataView(value: value, type: type, reference: nil, platform: model.platform, ui: ui)
-                            }
-                            itemActions(entry.value)
-                        }
-                    }
-                }
-            } else { data(.collection, key: "items") }
-        case "image": data(.image)
-        case "file": data(.file)
-        default: Text("This view needs a newer version of Gizmate.").font(.system(size: 12)).foregroundStyle(FlowTheme.inkTertiary)
+        } else if filteredItems.isEmpty {
+            KitEmptyState(text: emptyText)
+        } else {
+            data(.collection, key: "items")
         }
     }
 
-    private func itemRow(_ child: GizmoValueV2) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if view.children.isEmpty {
-                Text(child[view.config["titleKey"]?.stringValue ?? "title"]?.platformText ?? child["label"]?.platformText ?? child.platformText)
-                    .font(.system(size: 12)).lineLimit(4).textSelection(.enabled)
-            } else { children(child) }
-            itemActions(child)
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+    @ViewBuilder private var table: some View {
+        if !GizmoSurfaceActions.perItem(view).isEmpty, let value = bound("content"), let table = try? value.decode(GizmoTableValueV2.self) {
+            selectableTable(table)
+        } else { data(.table) }
+    }
+
+    @ViewBuilder private var annotations: some View {
+        if let image = bound("image") { GizmoAnnotationImage(value: image, annotations: bound("content") ?? .array([])) }
+        else { data(.annotations) }
+    }
+
+    private var emptyText: String { view.config["emptyText"]?.stringValue ?? "Nothing here yet." }
+
+    /// `titleKey` names the row's title; without one, a row whose content
+    /// is its children has no title line, and a bare row shows what it can.
+    private func rowTitle(_ child: GizmoValueV2) -> String {
+        if let key = view.config["titleKey"]?.stringValue, let text = child[key]?.platformText { return text }
+        if !view.children.isEmpty { return "" }
+        return child["title"]?.platformText ?? child["label"]?.platformText ?? child.platformText
+    }
+
+    private func rowSubtitle(_ child: GizmoValueV2) -> String? {
+        guard let key = view.config["subtitleKey"]?.stringValue, let text = child[key]?.platformText, !text.isEmpty else { return nil }
+        return text
     }
 
     private func itemActions(_ child: GizmoValueV2) -> some View {
         HStack(spacing: 8) {
             ForEach(GizmoSurfaceActions.perItem(view), id: \.id) { action in
-                Button(action.id.replacingOccurrences(of: "_", with: " ").capitalized) { model.run(action: action, item: child) }
-                    .buttonStyle(.bordered).controlSize(.small).disabled(!model.canRun(action.operation))
+                SecondaryButton(title: Self.label(for: action)) { model.run(action: action, item: child) }
+                    .disabled(!model.canRun(action.operation))
             }
         }
     }
@@ -318,8 +436,8 @@ struct GizmoComponentView: View {
         ScrollView(.horizontal) {
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
                 GridRow {
-                    ForEach(table.columns, id: \.name) { column in Text(column.label ?? column.name).fontWeight(.medium) }
-                    Text("Actions").fontWeight(.medium)
+                    ForEach(table.columns, id: \.name) { column in KitSectionLabel(text: column.label ?? column.name) }
+                    KitSectionLabel(text: "Actions")
                 }
                 ForEach(table.rows, id: \.id) { row in
                     GridRow {
@@ -329,6 +447,10 @@ struct GizmoComponentView: View {
                 }
             }.font(.system(size: 12))
         }
+    }
+
+    private static func label(for action: GizmoActionV2) -> String {
+        action.id.replacingOccurrences(of: "_", with: " ").capitalized
     }
 
     private func bound(_ key: String) -> GizmoValueV2? { view.bindings[key].flatMap { model.value($0, item: item) } }
@@ -349,11 +471,14 @@ struct GizmoComponentView: View {
             GizmoReuseMenu(reference: reference, type: artifact.type, multiple: artifact.multiple, platform: model.platform, ui: ui)
         }
     }
-    private var actionButtons: some View {
-        HStack(spacing: 10) {
-            ForEach(GizmoSurfaceActions.global(view), id: \.id) { action in
-                Button(action.id.replacingOccurrences(of: "_", with: " ").capitalized) { model.run(action: action, item: item) }
-                    .buttonStyle(.bordered).controlSize(.small).disabled(!model.canRun(action.operation))
+    @ViewBuilder private var actionButtons: some View {
+        let actions = GizmoSurfaceActions.global(view)
+        if !actions.isEmpty {
+            HStack(spacing: 10) {
+                ForEach(actions, id: \.id) { action in
+                    SecondaryButton(title: Self.label(for: action)) { model.run(action: action, item: item) }
+                        .disabled(!model.canRun(action.operation))
+                }
             }
         }
     }

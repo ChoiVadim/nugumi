@@ -23,6 +23,19 @@ struct KitTextField: View {
             .textFieldStyle(.plain)
             .lineLimit(lineLimit)
             .font(.system(size: 13, weight: weight))
+            .modifier(KitFieldChrome(isFocused: isFocused))
+            .focused(focus ?? $ownFocus)
+            .onSubmit(onSubmit)
+    }
+}
+
+/// The field's slab on its own, for a control that is a field to look at
+/// but not to type in: a file drop zone that names what was chosen.
+struct KitFieldChrome: ViewModifier {
+    var isFocused = false
+
+    func body(content: Content) -> some View {
+        content
             .padding(.vertical, 8)
             .padding(.horizontal, 12)
             .background(
@@ -33,7 +46,5 @@ struct KitTextField: View {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .stroke(isFocused ? FlowTheme.accent.opacity(0.55) : FlowTheme.hairline, lineWidth: 1)
             )
-            .focused(focus ?? $ownFocus)
-            .onSubmit(onSubmit)
     }
 }

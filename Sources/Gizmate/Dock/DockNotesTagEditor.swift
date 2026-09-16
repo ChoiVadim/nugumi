@@ -75,9 +75,7 @@ struct TagEditorRow: View {
                 // This is what the ring shows for the tag — the orbit draws the
                 // icon, never the name, so it is worth picking one.
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Ring icon")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(FlowTheme.inkSecondary)
+                    KitSectionLabel(text: "Ring icon")
                     IconGrid(selection: $symbol, height: 108)
                 }
             }

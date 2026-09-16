@@ -57,18 +57,30 @@ struct SecondaryButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(destructive ? Color(red: 1.0, green: 0.62, blue: 0.62) : Color.white)
-                .padding(.vertical, 7)
-                .padding(.horizontal, 14)
-                .frame(minWidth: minWidth)
-                .background(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(destructive ? Color.red.opacity(0.18) : Color.white.opacity(0.10))
-                )
+            SecondaryButtonLabel(title: title, destructive: destructive, minWidth: minWidth)
         }
         .plainButton()
+    }
+}
+
+/// The button's face on its own, for a control that has to be its own
+/// `Button` (a file picker opening a sheet from the window it reads) and
+/// still has to look like every other button in the kit (DESIGN.md §21).
+struct SecondaryButtonLabel: View {
+    let title: String
+    var destructive: Bool = false
+    var minWidth: CGFloat?
+    var body: some View {
+        Text(title)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(destructive ? Color(red: 1.0, green: 0.62, blue: 0.62) : Color.white)
+            .padding(.vertical, 7)
+            .padding(.horizontal, 14)
+            .frame(minWidth: minWidth)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(destructive ? Color.red.opacity(0.18) : Color.white.opacity(0.10))
+            )
     }
 }
 

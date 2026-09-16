@@ -1522,8 +1522,9 @@ file had already settled it.
   drew a list row as one 12pt line with a system `Divider`.
 - **Card** (`SubCard`, `MainWindow/Core/MainWindowComponents.swift`): 14pt
   continuous radius, `subtleFill`, hairline stroke, the note card's chrome.
-  A grid cell keeps `SurfaceCard`'s tighter 10pt radius and 8pt inset (§13:
-  a square cell spends its budget on the preview).
+  A grid cell (`KitGridCell`) keeps `SurfaceCard`'s tighter 10pt radius and
+  8pt inset (§13: a square cell spends its budget on the preview), the name
+  under the preview reserving two lines so a row of cells stays level.
 - **Button** (`SecondaryButton`, `MainWindow/Sections/SharedSectionControls.swift`):
   13pt medium on a 9pt rounded rectangle, normal or destructive (§5). The
   app renderer used the system `.bordered` style, which is the one button on
@@ -1531,7 +1532,8 @@ file had already settled it.
 - **Header disc** (`ResetDiscButton`, same file) for an action that belongs
   to the whole panel; **row icon button** (`RowIconButton`, same file) for
   one that belongs to a row. Both bare until hovered (§9).
-- **Text field** (`KitTextField`): 13pt on a 9pt rounded rectangle, white at
+- **Text field** (`KitTextField`, and `KitFieldChrome` for a drop zone that
+  only names what was chosen): 13pt on a 9pt rounded rectangle, white at
   0.05, a hairline that turns to the accent while focused; the tag editor's
   field. Ask's composer is a card holding a bare field, which stays: the
   card is the composer's shape, and the field inside it is not a second

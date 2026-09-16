@@ -2,27 +2,55 @@ import Foundation
 import GizmateToolAgentCore
 
 enum GizmoComponentCatalog {
+    /// One thing a view can be. `config` is the whole of what a manifest may
+    /// say about how it draws: which keys of an item make a row's two lines,
+    /// what an empty list says, what a button is called. There is no styling
+    /// key and never will be one; every component draws itself through the
+    /// edge kit the shipped residents use (DESIGN.md §21), and staging
+    /// refuses a key that is not listed here.
     struct Component: Codable, Sendable {
         let id: String
         let summary: String
         let bindings: [String]
         let events: [String]
+        /// `config` keys by name, with what each one means.
+        let config: [String: String]
+
+        init(id: String, summary: String, bindings: [String], events: [String], config: [String: String] = [:]) {
+            self.id = id
+            self.summary = summary
+            self.bindings = bindings
+            self.events = events
+            self.config = config
+        }
     }
 
+    private static let rowKeys = [
+        "titleKey": "The item key whose value is the row's title.",
+        "subtitleKey": "The item key whose value is the row's second line, in the secondary ink.",
+        "emptyText": "What the view says while it holds no items.",
+    ]
+
     static let components: [Component] = [
-        .init(id: "stack", summary: "Native vertical container with optional title and child views.", bindings: ["title"], events: []),
+        .init(id: "stack", summary: "Vertical group of child views, with an optional title drawn as a section label.", bindings: ["title"], events: []),
         .init(id: "text", summary: "Plain text; selectable and reusable.", bindings: ["content"], events: []),
         .init(id: "markdown", summary: "Formatted text using Gizmate's existing markdown presentation.", bindings: ["content"], events: []),
         .init(id: "table", summary: "Typed columns and rows with stable row IDs.", bindings: ["content"], events: ["select"]),
-        .init(id: "list", summary: "Records or collection items. Config titleKey/subtitleKey selects row labels; child views bind to item.", bindings: ["items", "query"], events: ["select", "click"]),
-        .init(id: "grid", summary: "Adaptive native grid of records or typed collection items, with item-bound children.", bindings: ["items", "query"], events: ["select", "click"]),
-        .init(id: "gallery", summary: "Image/file collection with previews, drag and reusable item references.", bindings: ["items"], events: ["select"]),
-        .init(id: "card", summary: "Titled record with child components and action buttons.", bindings: ["title", "subtitle", "content"], events: ["click"]),
+        .init(id: "list", summary: "Records or collection items as rows: a title, a second line, the row's actions at its trailing end, rows ruled apart. Child views bind to item.", bindings: ["items", "query"], events: ["select", "click"], config: rowKeys),
+        .init(id: "grid", summary: "Records or collection items as cells: children above, the name under them. Child views bind to item.", bindings: ["items", "query"], events: ["select", "click"], config: rowKeys),
+        .init(id: "gallery", summary: "Image/file collection with previews, drag and reusable item references.", bindings: ["items"], events: ["select"], config: ["emptyText": rowKeys["emptyText"]!]),
+        .init(id: "card", summary: "A titled record in a card: child components and action buttons inside one frame.", bindings: ["title", "subtitle", "content"], events: ["click"]),
         .init(id: "file", summary: "Native file preview with Open and Reveal actions.", bindings: ["content"], events: []),
         .init(id: "image", summary: "Image preview from a typed image value.", bindings: ["content"], events: []),
         .init(id: "annotations", summary: "Image with typed overlay marks; the data remains available to other tools.", bindings: ["content", "image"], events: []),
         .init(id: "form", summary: "Named controls. Bind each control to input or state. Actions pass the edited values to an operation.", bindings: ["title"], events: ["submit"]),
-        .init(id: "button", summary: "Native button; label from title binding or config.label; invokes an operation.", bindings: ["title"], events: ["click"])
+        .init(id: "button", summary: "The kit's button; label from title binding or config.label; invokes an operation.", bindings: ["title"], events: ["click"], config: ["label": "The button's label when no title is bound."])
+    ]
+
+    /// What a control's `config` may say, for every control kind.
+    static let controlConfig = [
+        "placeholder": "Placeholder text for a text, textarea or number control.",
+        "typedJSON": "true to edit a non-text value as JSON.",
     ]
 
     /// One port of a native capability: its name and the data types it takes.
@@ -95,7 +123,9 @@ enum GizmoComponentCatalog {
                 for action in view.actions where !component.events.contains(action.event) {
                     throw GizmoPlatformError.unsupportedCapability("event " + action.event + " on " + view.component)
                 }
+                try validateConfig(view.config, of: "view \"\(view.id)\" (\(view.component))", against: component.config)
                 for control in view.controls {
+                    try validateConfig(control.config, of: "control \"\(control.id)\"", against: controlConfig)
                     guard let binding = control.binding, binding.source == .input || binding.source == .state else {
                         throw GizmoPlatformError.unsupportedCapability("editable control binding on " + control.id)
                     }
@@ -121,6 +151,16 @@ enum GizmoComponentCatalog {
                 guard let contract = nativeCapabilities[capability] else { throw GizmoPlatformError.unsupportedCapability(capability) }
                 try validate(operation, against: contract, capability: capability)
             }
+        }
+    }
+
+    /// A config key the component does not list is refused with the keys it
+    /// does, and the reason: an agent that wrote config.color learns the rule
+    /// from the reply, not from a view that silently ignored it.
+    private static func validateConfig(_ config: [String: GizmoValueV2], of subject: String, against allowed: [String: String]) throws {
+        for key in config.keys.sorted() where allowed[key] == nil {
+            let takes = allowed.isEmpty ? "takes no config keys" : "takes config keys " + allowed.keys.sorted().joined(separator: ", ")
+            throw GizmoPlatformError.execution("\(subject) \(takes); \"\(key)\" is not one. There is no styling: every component draws itself through Gizmate's own kit, so remove the key and call gizmos_stage again.")
         }
     }
 
@@ -186,7 +226,7 @@ enum GizmoComponentCatalog {
     Sensitive content: a resident that keeps clipboard or screen content keeps everything the person copies or shows, passwords included; its name and description must say so.
     Files/images/audio/video values: {path, mediaType?, name?, byteCount?}; over MCP path may be any readable file. Multiple ports take arrays; one artifact into a multiple port becomes a list of one. Collections: [{id, type, value, label?}]. Tables: {columns: [{name, type, label?}], rows: [{id, values: {column: value}}]}. IDs must be stable; values keep their types.
     Bindings use source input/output/state/item/constant/run. Output bindings carry operation and name; input bindings name the operation's port. path selects object keys or stable item IDs. Constants use value.
-    Controls: {id, kind: text|textarea|number|toggle|select|file|drop, label?, binding, options?, config?}; config.placeholder for a text control, config.typedJSON true to edit a non-text value as JSON. Views: {id, component, bindings, actions, controls, children, config}; config.label names a button, config.titleKey picks a list or grid row's title, config.emptyText is shown when a list, grid or gallery has nothing. Actions: {id, event, operation, inputs: {port: binding}, stateTarget?}, using only the events components_list names. Forms submit explicitly; file/drop controls bind to named input ports and cannot bind to state. List/grid/table/gallery selection supplies the selected item; bind item.id into an operation input for per-item actions.
+    Controls: {id, kind: text|textarea|number|toggle|select|file|drop, label?, binding, options?, config?}; config.placeholder for a text control, config.typedJSON true to edit a non-text value as JSON. Views: {id, component, bindings, actions, controls, children, config}; config.label names a button, config.titleKey and config.subtitleKey pick a list or grid row's title and second line, config.emptyText is shown when a list, grid or gallery has nothing. Actions: {id, event, operation, inputs: {port: binding}, stateTarget?}, using only the events components_list names. Forms submit explicitly; file/drop controls bind to named input ports and cannot bind to state. List/grid/table/gallery selection supplies the selected item; bind item.id into an operation input for per-item actions.
     Workflow: gizmos_stage validates and stages a draft (nothing installs). gizmos_run with gizmoID and draftID previews it for real. gizmos_activate installs the exact draft: pass its fingerprint, and expectedActiveRevision from gizmos_inspect when the gizmo already exists. workspace_apply places it; a gizmo on no ring slot and no edge is installed but unreachable.
     """
 }

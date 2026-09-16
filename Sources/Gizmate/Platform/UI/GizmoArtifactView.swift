@@ -87,7 +87,9 @@ struct GizmoDataView: View {
         } else {
             switch type {
             case .text, .markdown:
-                ChatAnswerText(markdown: value.stringValue ?? "")
+                // A number or a boolean bound to a text view is text too: a tap
+                // counter's count drew nothing here for want of a string.
+                ChatAnswerText(markdown: value.stringValue ?? value.platformText)
             case .image:
                 GizmoFilePreview(value: value, showsImage: true)
             case .file, .audio, .video:
