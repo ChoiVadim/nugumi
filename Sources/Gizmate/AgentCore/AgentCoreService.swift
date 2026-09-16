@@ -62,7 +62,9 @@ public final class AgentCoreConversation: ObservableObject {
     private var process: Process?
     private var input: FileHandle?
     private var output: FileHandle?
+    private var errorOutput: FileHandle?
     private var buffer = Data()
+    private var stderrBuffer = Data()
     private var requests: [String: CheckedContinuation<GizmoValueV2, Error>] = [:]
     private var hostTasks: [String: Task<Void, Never>] = [:]
     private var questionContinuation: CheckedContinuation<GizmoValueV2, Error>?
@@ -177,7 +179,7 @@ public final class AgentCoreConversation: ObservableObject {
         do { try await ensureOpen(modelID: modelID) } catch { self.error = Self.errorMessage(error) }
     }
     public func answer(_ answers: [String]) async {
-        guard let question = pendingQuestion, answers.count == question.questions.count else { return }
+        guard let question = pendingQuestion, answers.count == question.items.count else { return }
         pendingQuestion = nil
         questionContinuation?.resume(returning: .object(["answers": .array(answers.map(GizmoValueV2.string))]))
         questionContinuation = nil
@@ -199,21 +201,28 @@ public final class AgentCoreConversation: ObservableObject {
         if process?.isRunning == true { return }
         let runtime = try runtimeOverride ?? ToolAgentRuntimeLocation.resolve(entry: "core-agent-service.mjs")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let child = Process(), stdin = Pipe(), stdout = Pipe()
+        let child = Process(), stdin = Pipe(), stdout = Pipe(), stderr = Pipe()
         child.executableURL = runtime.node; child.arguments = [runtime.agent.path]
         child.currentDirectoryURL = root
         child.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": root.path, "TMPDIR": NSTemporaryDirectory()]
-        child.standardInput = stdin; child.standardOutput = stdout; child.standardError = FileHandle.nullDevice
+        child.standardInput = stdin; child.standardOutput = stdout; child.standardError = stderr
         let generation = UUID(); processGeneration = generation
         stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             Task { @MainActor [weak self] in guard let self, self.processGeneration == generation else { return }; self.receive(data) }
         }
-        child.terminationHandler = { [weak self] _ in Task { @MainActor [weak self] in
+        stderr.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            Task { @MainActor [weak self] in guard let self, self.processGeneration == generation else { return }; self.receiveStderr(data) }
+        }
+        child.terminationHandler = { [weak self] child in Task { @MainActor [weak self] in
             guard let self, self.processGeneration == generation else { return }
-            self.failPending("Agent process stopped"); self.opened = false
+            self.receiveStderr(self.errorOutput?.availableData ?? Data())
+            let message = self.terminationMessage(for: child)
+            self.releaseProcessHandles(terminating: false)
+            self.failPending(message); self.opened = false
         } }
-        try child.run(); process = child; input = stdin.fileHandleForWriting; output = stdout.fileHandleForReading
+        try child.run(); process = child; input = stdin.fileHandleForWriting; output = stdout.fileHandleForReading; errorOutput = stderr.fileHandleForReading; stderrBuffer = Data()
     }
     private func request(_ frame: [String: GizmoValueV2]) async throws -> GizmoValueV2 {
         guard process?.isRunning == true else { throw AgentCoreError.failure("Agent process is unavailable") }
@@ -235,6 +244,13 @@ public final class AgentCoreConversation: ObservableObject {
             let line = buffer[..<newline]; buffer.removeSubrange(...newline)
             guard let value = try? JSONDecoder().decode(GizmoValueV2.self, from: line) else { continue }
             handle(value)
+        }
+    }
+    private func receiveStderr(_ data: Data) {
+        if data.isEmpty { errorOutput?.readabilityHandler = nil; return }
+        stderrBuffer.append(data)
+        if stderrBuffer.count > Self.maximumDiagnosticBytes {
+            stderrBuffer = Data(stderrBuffer.suffix(Self.maximumDiagnosticBytes))
         }
     }
     func handle(_ value: GizmoValueV2) {
@@ -281,11 +297,10 @@ public final class AgentCoreConversation: ObservableObject {
                 let result: GizmoValueV2
                 if method == "model_auth" { result = try await self.resolveAuth(params) }
                 else if method == "ask_user" {
-                    let questions = params["questions"]?.arrayValue?.compactMap(\.stringValue) ?? []
-                    guard !questions.isEmpty else { throw AgentCoreError.failure("No questions supplied") }
+                    let items = try Self.questionItems(from: params)
                     result = try await withCheckedThrowingContinuation { continuation in
                         self.questionContinuation?.resume(throwing: AgentCoreError.failure("Question superseded"))
-                        self.questionContinuation = continuation; self.pendingQuestion = .init(id: requestID, questions: questions)
+                        self.questionContinuation = continuation; self.pendingQuestion = .init(id: requestID, items: items)
                     }
                 } else { result = try await self.host(method, params, self.id) }
                 try Task.checkCancellation()
@@ -311,6 +326,22 @@ public final class AgentCoreConversation: ObservableObject {
     }
     static func errorMessage(_ error: Error) -> String {
         error is CancellationError ? "Cancelled" : error.localizedDescription
+    }
+    static func questionItems(from params: GizmoValueV2) throws -> [AgentCoreQuestionItem] {
+        guard let questions = params["questions"]?.arrayValue, !questions.isEmpty else {
+            throw AgentCoreError.failure("No questions supplied")
+        }
+        return try questions.map { value in
+            guard let question = value["question"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !question.isEmpty,
+                  let rawOptions = value["options"]?.arrayValue, (2...4).contains(rawOptions.count) else {
+                throw AgentCoreError.failure("Each question needs two to four choices")
+            }
+            let options = rawOptions.compactMap { $0.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            guard options.count == rawOptions.count, options.allSatisfy({ !$0.isEmpty }) else {
+                throw AgentCoreError.failure("Each question choice must be nonempty")
+            }
+            return .init(question: question, options: options)
+        }
     }
     private func appendMessage(_ message: AgentCoreMessage) {
         messages.append(message)
@@ -338,8 +369,49 @@ public final class AgentCoreConversation: ObservableObject {
         for task in hostTasks.values { task.cancel() }; hostTasks.removeAll()
     }
     private func stopProcess() {
-        processGeneration = UUID(); opened = false; output?.readabilityHandler = nil; try? input?.close()
-        process?.terminate(); process = nil; input = nil; output = nil; buffer = Data(); failPending("Agent session closed")
+        releaseProcessHandles(terminating: true); opened = false; failPending("Agent session closed")
     }
-    deinit { output?.readabilityHandler = nil; try? input?.close(); process?.terminate() }
+    private func releaseProcessHandles(terminating: Bool) {
+        let child = process
+        processGeneration = UUID()
+        output?.readabilityHandler = nil; errorOutput?.readabilityHandler = nil
+        try? input?.close()
+        child?.terminationHandler = nil
+        if terminating, child?.isRunning == true { child?.terminate() }
+        process = nil; input = nil; output = nil; errorOutput = nil; buffer = Data(); stderrBuffer = Data()
+    }
+    private func terminationMessage(for child: Process) -> String {
+        let outcome: String
+        switch child.terminationReason {
+        case .exit: outcome = "exited with status \(child.terminationStatus)"
+        case .uncaughtSignal: outcome = "was terminated by signal \(child.terminationStatus)"
+        @unknown default: outcome = "stopped with status \(child.terminationStatus)"
+        }
+        let diagnostic = Self.sanitizedDiagnostic(stderrBuffer)
+        return diagnostic.isEmpty ? "Agent process \(outcome)" : "Agent process \(outcome): \(diagnostic)"
+    }
+    private static let maximumDiagnosticBytes = 4_096
+    static func sanitizedDiagnostic(_ data: Data) -> String {
+        let bounded = Data(data.suffix(maximumDiagnosticBytes))
+        let text = String(decoding: bounded, as: UTF8.self)
+        let printable = String(text.unicodeScalars.filter {
+            !CharacterSet.controlCharacters.contains($0) || $0 == "\n" || $0 == "\t"
+        })
+        let patterns = [
+            #"(?i)(authorization\s*:\s*bearer\s+)[^\s]+"#,
+            #"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+"#,
+            #"(?i)((?:api[_-]?key|access[_-]?token(?:or[_-]?key)?|token|password|secret|credential)\s*[:=]\s*)(?:\"[^\"]*\"|'[^']*'|\S+)"#
+        ]
+        var redacted = printable
+        for pattern in patterns {
+            guard let expression = try? NSRegularExpression(pattern: pattern) else { continue }
+            let range = NSRange(redacted.startIndex..., in: redacted)
+            redacted = expression.stringByReplacingMatches(in: redacted, range: range, withTemplate: "$1[REDACTED]")
+        }
+        return redacted.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    deinit {
+        output?.readabilityHandler = nil; errorOutput?.readabilityHandler = nil
+        try? input?.close(); process?.terminationHandler = nil; process?.terminate()
+    }
 }

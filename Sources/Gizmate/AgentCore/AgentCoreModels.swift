@@ -25,9 +25,25 @@ public struct AgentCoreToolEvent: Codable, Equatable, Identifiable {
     public var status: String
     public var result: GizmoValueV2?
 }
+public struct AgentCoreQuestionItem: Equatable, Identifiable {
+    public var id: String { question }
+    public var question: String
+    public var options: [String]
+    public init(question: String, options: [String]) {
+        self.question = question
+        self.options = options
+    }
+}
 public struct AgentCoreQuestion: Equatable, Identifiable {
     public var id: String
-    public var questions: [String]
+    public var items: [AgentCoreQuestionItem]
+    /// Keeps existing non-home permission presenters source-compatible while
+    /// cards migrate to the structured question items.
+    public var questions: [String] { items.map(\.question) }
+    public init(id: String, items: [AgentCoreQuestionItem]) {
+        self.id = id
+        self.items = items
+    }
 }
 public struct AgentCoreDraft: Codable, Equatable, Identifiable {
     public var id: String

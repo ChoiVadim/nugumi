@@ -33,17 +33,47 @@ final class AgentCoreConversationTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let conversation = AgentCoreService(dataRoot: root) { _, _, _ in .null }.conversation(id: "custom-agent")
         conversation.handle(.object(["type": .string("tool"), "id": .string("prior"), "name": .string("gizmos_run"), "status": .string("completed")]))
-        conversation.handle(.object(["type": .string("host_request"), "requestID": .string("q1"), "method": .string("ask_user"), "params": .object(["questions": .array([.string("Which sources?")])])]))
+        conversation.handle(.object(["type": .string("host_request"), "requestID": .string("q1"), "method": .string("ask_user"), "params": .object(["questions": .array([.object(["question": .string("Which sources?"), "options": .array([.string("Local notes"), .string("Web")])])])])]))
         await Task.yield()
         XCTAssertEqual(conversation.pendingQuestion?.questions, ["Which sources?"])
+        XCTAssertEqual(conversation.pendingQuestion?.items.first?.options, ["Local notes", "Web"])
         await conversation.answer(["Local notes"])
         XCTAssertNil(conversation.pendingQuestion)
         XCTAssertEqual(conversation.messages.last?.text, "Local notes")
-        conversation.handle(.object(["type": .string("host_request"), "requestID": .string("q2"), "method": .string("ask_user"), "params": .object(["questions": .array([.string("Continue?")])])]))
+        conversation.handle(.object(["type": .string("host_request"), "requestID": .string("q2"), "method": .string("ask_user"), "params": .object(["questions": .array([.object(["question": .string("Continue?"), "options": .array([.string("Continue"), .string("Stop")])])])])]))
         await Task.yield()
         conversation.cancel()
         XCTAssertNil(conversation.pendingQuestion)
         await Task.yield()
+    }
+
+    func testQuestionPayloadRequiresTwoToFourNonemptyOptionsPerItem() throws {
+        let valid = GizmoValueV2.object(["questions": .array([
+            .object(["question": .string("Where should this go?"), "options": .array([.string("Notes"), .string("Mail")])]),
+            .object(["question": .string("How should it sound?"), "options": .array([.string("Brief"), .string("Warm"), .string("Formal"), .string("Playful")])])
+        ])])
+        XCTAssertEqual(
+            try AgentCoreConversation.questionItems(from: valid),
+            [
+                .init(question: "Where should this go?", options: ["Notes", "Mail"]),
+                .init(question: "How should it sound?", options: ["Brief", "Warm", "Formal", "Playful"])
+            ]
+        )
+
+        let malformed: [GizmoValueV2] = [
+            .object(["questions": .array([.string("Legacy question")])]),
+            .object(["questions": .array([.object(["question": .string("Where?"), "options": .array([.string("Notes")])])])]),
+            .object(["questions": .array([.object(["question": .string("Where?"), "options": .array([.string("A"), .string("B"), .string("C"), .string("D"), .string("E")])])])]),
+            .object(["questions": .array([.object(["question": .string("Where?"), "options": .array([.string("Notes"), .string("  ")])])])])
+        ]
+        for payload in malformed {
+            XCTAssertThrowsError(try AgentCoreConversation.questionItems(from: payload))
+        }
+    }
+
+    func testSidecarDiagnosticRedactsAuthBridgeCredentialNames() {
+        let diagnostic = AgentCoreConversation.sanitizedDiagnostic(Data("accessTokenOrKey=do-not-show-this".utf8))
+        XCTAssertEqual(diagnostic, "accessTokenOrKey=[REDACTED]")
     }
 
     func testClearChangesSessionWithoutErasingOtherConversation() async throws {

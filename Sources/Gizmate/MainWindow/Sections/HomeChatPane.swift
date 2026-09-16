@@ -49,7 +49,6 @@ struct HomeChatPane: View {
         .frame(maxWidth: Self.column).frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(FlowTheme.ink)
         .dropDestination(for: URL.self) { urls, _ in importFiles(urls); return !urls.isEmpty } isTargeted: { isDropTarget = $0 }
-        .task { await conversation.resume() }
     }
 
     private var transcript: some View {
