@@ -37,7 +37,7 @@ final class GizmoHostTools {
         var grant = try permissions(sessionID)
         switch method {
         case "gizmos.list":
-            return try .init(encoding: platform.catalog)
+            return .array(platform.catalog.map(Self.listEntry))
         case "gizmos.inspect":
             let snapshot = try platform.package(string("gizmoID", in: params))
             let librarySnapshot = try library.snapshot(id: snapshot.manifest.id)
@@ -279,5 +279,45 @@ final class GizmoHostTools {
 
     private func grantFile(_ sessionID: String) -> URL {
         platform.root.appendingPathComponent("SessionGrants/" + GizmoDisk.key(sessionID) + ".json")
+    }
+}
+
+extension GizmoHostTools {
+    /// The library at a glance, sized for a harness's context: identity, home
+    /// kind, and each operation's runtime and ports. Views, state, lifecycle,
+    /// `execution.config` and instructions are `gizmos.inspect`; a legacy
+    /// gizmo's `config.definition` alone is 16 KB, and the full manifests
+    /// made this list 77 KB, which Claude Code refuses to read.
+    static func listEntry(_ manifest: GizmoManifestV2) -> GizmoValueV2 {
+        func port(_ port: GizmoPortV2) -> GizmoValueV2 {
+            var value: [String: GizmoValueV2] = ["name": .string(port.name), "type": .string(port.type.rawValue)]
+            if !port.required { value["required"] = .bool(false) }
+            if port.multiple { value["multiple"] = .bool(true) }
+            if !port.acquisition.isEmpty { value["acquisition"] = .array(port.acquisition.map(GizmoValueV2.string)) }
+            return .object(value)
+        }
+        let operations = manifest.operations.map { operation -> GizmoValueV2 in
+            var value: [String: GizmoValueV2] = [
+                "id": .string(operation.id),
+                "runtime": .string(operation.execution.runtime.rawValue),
+                "inputs": .array(operation.inputs.map(port)),
+                "outputs": .array(operation.outputs.map(port)),
+            ]
+            if let name = operation.name { value["name"] = .string(name) }
+            if !operation.summary.isEmpty { value["summary"] = .string(operation.summary) }
+            if let capability = operation.execution.capability { value["capability"] = .string(capability) }
+            return .object(value)
+        }
+        var value: [String: GizmoValueV2] = [
+            "id": .string(manifest.id),
+            "name": .string(manifest.name),
+            "summary": .string(manifest.summary),
+            "origin": .string(manifest.origin.rawValue),
+            "experience": .string(manifest.experience.rawValue),
+            "revision": .string(manifest.revision),
+            "operations": .array(operations),
+        ]
+        if let icon = manifest.icon { value["icon"] = .string(icon) }
+        return .object(value)
     }
 }

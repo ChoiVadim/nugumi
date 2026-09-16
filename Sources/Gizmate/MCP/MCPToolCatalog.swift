@@ -37,7 +37,7 @@ enum MCPToolCatalog {
         .init(
             method: "gizmos.list",
             title: "List gizmos",
-            description: "List available gizmos and operations.",
+            description: "List every gizmo at a glance: id, name, summary, origin, experience, revision, and each operation's runtime, capability and ports. Full manifests, files and revisions come from gizmos_inspect.",
             inputSchema: Schema.object([:], required: [])
         ),
         .init(

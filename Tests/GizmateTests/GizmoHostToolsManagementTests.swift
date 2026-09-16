@@ -273,4 +273,56 @@ final class GizmoHostToolsManagementTests: XCTestCase {
         )
         XCTAssertEqual(restored["items"]?.arrayValue?.first?["enabled"], .bool(true))
     }
+
+    /// F1 (tester1, 2026-09-16): the list was 29 full manifests, 77 KB, and
+    /// the harness refused to read it. The list is the library at a glance;
+    /// everything a manifest carries beyond identity and ports is inspect's.
+    @MainActor
+    func testListIsASummaryAndLeavesTheManifestBodyToInspect() async throws {
+        let directory = try root()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        let host = GizmoHostTools(platform: platform, library: GizmoLibraryService(packages: platform.packages, workspace: GizmoWorkspaceStore(root: directory)))
+        let blob = String(repeating: "x", count: 16_000)
+        var manifest = manifest(id: "user.listed")
+        manifest.summary = "Counts words"
+        manifest.icon = "textformat.123"
+        manifest.experience = .app
+        manifest.state = .init(defaultValue: .object(["items": .array([])]))
+        manifest.views = [.init(id: "list", component: "list", bindings: ["items": .init(source: .state, path: ["items"])])]
+        manifest.operations = [.init(
+            id: "count", name: "Count", summary: "Count the words",
+            inputs: [.init(name: "source", type: .text, acquisition: ["selection", "ask"]), .init(name: "files", type: .file, required: false, multiple: true)],
+            outputs: [.init(name: "table", type: .table)],
+            execution: .init(runtime: .native, capability: "legacy.execute", config: ["definition": .string(blob)]), capabilities: ["legacy.execute"]
+        )]
+        let installed = try platform.packages.stage(manifest, files: [:])
+        _ = try platform.packages.save(installed.id)
+
+        let listed = try await host.handle("gizmos.list", params: .object([:]), sessionID: "mcp")
+        let entry = try XCTUnwrap(listed.arrayValue?.first)
+        XCTAssertEqual(entry["id"], .string("user.listed"))
+        XCTAssertEqual(entry["name"], .string("Managed"))
+        XCTAssertEqual(entry["summary"], .string("Counts words"))
+        XCTAssertEqual(entry["icon"], .string("textformat.123"))
+        XCTAssertEqual(entry["origin"], .string("user"))
+        XCTAssertEqual(entry["experience"], .string("app"))
+        XCTAssertEqual(entry["revision"], .string("1"))
+        XCTAssertEqual(entry["operations"], .array([.object([
+            "id": .string("count"), "name": .string("Count"), "summary": .string("Count the words"),
+            "runtime": .string("native"), "capability": .string("legacy.execute"),
+            "inputs": .array([
+                .object(["name": .string("source"), "type": .string("text"), "acquisition": .array([.string("selection"), .string("ask")])]),
+                .object(["name": .string("files"), "type": .string("file"), "required": .bool(false), "multiple": .bool(true)]),
+            ]),
+            "outputs": .array([.object(["name": .string("table"), "type": .string("table")])]),
+        ])]))
+        XCTAssertEqual(Set(entry.objectValue?.keys.map { $0 } ?? []), ["id", "name", "summary", "icon", "origin", "experience", "revision", "operations"],
+                       "views, state, lifecycle and execution config belong to inspect")
+        let encoded = try JSONEncoder().encode(listed)
+        XCTAssertLessThan(encoded.count, 1_000, "the 16 KB config blob must not reach the wire")
+
+        let inspected = try await host.handle("gizmos.inspect", params: .object(["gizmoID": .string("user.listed")]), sessionID: "mcp")
+        XCTAssertEqual(inspected["manifest"]?["operations"]?.arrayValue?.first?["execution"]?["config"]?["definition"], .string(blob), "inspect still carries the whole manifest")
+    }
 }
