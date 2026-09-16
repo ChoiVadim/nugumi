@@ -9,7 +9,10 @@ let package = Package(
     ],
     products: [
         .executable(name: "Gizmate", targets: ["Gizmate"]),
-        .executable(name: "GizmateToolWorker", targets: ["GizmateToolWorker"])
+        .executable(name: "GizmateToolWorker", targets: ["GizmateToolWorker"]),
+        // `gizmo`, not `gizmate`: the default filesystem is case-insensitive and
+        // the app binary is `Gizmate` in the same directory.
+        .executable(name: "gizmo", targets: ["GizmoCLI"])
     ],
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle.git", from: "2.7.0")
@@ -72,6 +75,9 @@ let package = Package(
             ],
             resources: [.copy("Resources/tool_worker_probe.py")]
         ),
+        // The stdio shim harnesses spawn for the in-app MCP server. Foundation
+        // only, so a harness session costs one tiny process, not an AppKit one.
+        .executableTarget(name: "GizmoCLI"),
         .testTarget(
             name: "GizmateTests",
             dependencies: ["Gizmate"]
