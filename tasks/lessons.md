@@ -1,5 +1,7 @@
 # Lessons
 
+- Before judging Gizmate ring or edge input as unreachable, inspect every display for an app-modal consent card. A modal `Allow <gizmo>?` window can consume all mouse events while leaving the ring and edge surfaces visually absent; record its time, click Allow when the test brief permits it, then repeat the interaction after the modal closes.
+
 - Keep Home agent controls separate from gizmo execution defaults. Settings > Models owns Fast/Standard/Deep defaults for tools; Home chat owns its model, reasoning, permissions, confirmation, commands, and usage as conversation state, so changing one cannot silently retune the other.
 
 - During an agent run, the composer send disc owns cancellation: replace its arrow with a stop square instead of adding a detached `Stop` button above the composer. Keep real runtime activity visible in a compact disclosure so an apparently quiet transcript does not look dead and the user can inspect the full observable work log.
@@ -46,3 +48,19 @@
 - A closure installed at `onAppear` holds a copy of the SwiftUI view made at that moment; asking it for `@FocusState` later asks the wrong object. Gate a long-lived monitor by when it is installed (install on focus, remove on blur, plus an `onAppear` that covers returning to a still-focused pane), not by what it reads.
 - Verify environment assumptions with a probe before theorising. One `swift` script dumping `NSPasteboard.general.types` plus a `defaults read` of `AppleEnabledInputSources` found both real causes of a paste bug in one round; two more rounds of guessing at SwiftUI focus would have found neither.
 - When Vadim says "do it" after a design is approved, he means execute directly — no subagent-per-task, no review loops, no ledger. Keep the spec and plan (he wants those written), then implement inline and commit per task. He removed the superpowers ceremony mid-run once; do not reintroduce it without being asked.
+
+## 2026-09-16, from main (moved here from docs/lessons.md; one lessons file)
+
+- **The cmux panes are the user's layout, not scratch space.** The first cmux
+  skill opened a pane per test and closed it after. The user keeps named panes
+  (`main`, `dev1`, `dev2`, `tester1`, `tester2`) and wants them reused. Rule:
+  take the first free pane of the role (idle `%` prompt), open a new one only
+  when none is free, never close a pane you did not open.
+- **`main` orchestrates, it does not work.** Dispatch, watch, route, keep docs
+  and history clean. If every pane is busy, wait; do not pick the task up.
+- **A dev's commit can sweep in main's edits.** dev1 committed CLAUDE.md and
+  the tester brief inside a feature commit because both were modified in the
+  same worktree. Rule: main commits its docs the moment they are written, with
+  `git commit -- <paths>` so the shared index is left alone, and tells devs to
+  stage by path. If it still happens, split the commit with a temp index and a
+  compare-and-swap `git update-ref`; never `reset` under a working dev.
