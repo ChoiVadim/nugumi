@@ -4,75 +4,37 @@ import Foundation
 
 // MARK: - Onboarding state machine
 
+/// The permissions checklist, and nothing else. Onboarding used to be an
+/// intro clip, a four-feature video tour and an engine-choice finale as well;
+/// all of that was Nugumi's, and the main window already does the engine
+/// choice (`showMainWindowOnFirstRunIfNeeded` lands on Providers when no model
+/// is ready). What remains is the one thing a window is needed for: walking
+/// the user through two System Settings round-trips.
 @MainActor
 final class OnboardingModel: ObservableObject {
-    /// `.firstRun` keeps the historical auto-advance/auto-close behavior;
-    /// `.review` (opened from Help) always shows permission status and never
-    /// closes itself — the user looks around and leaves when they want.
-    /// `.replay` walks the exact first-run sequence (intro → tour → permissions
-    /// → finale) from the top, ignoring the completed flags, so an existing user
-    /// sees precisely what a brand-new user would. Never auto-closes.
+    /// `.firstRun` auto-closes once both required permissions land; `.review`
+    /// (opened from Help) always shows status and never closes itself — the
+    /// user looks around and leaves when they want.
     enum Mode {
         case firstRun
         case review
-        case replay
-    }
-
-    enum Page: Equatable {
-        /// Full-window intro video, shown once at the very start of first run.
-        case intro
-        case permissions
-        case feature(Int)
-        /// Closing page: what's left to do (pick an AI engine) and the choices.
-        case finale
-    }
-
-    static let featureTourCompletedKey = "permissionsOnboarding.featureTourCompleted"
-    static let introPlayedKey = "permissionsOnboarding.introPlayed"
-
-    static var hasCompletedFeatureTour: Bool {
-        UserDefaults.standard.bool(forKey: featureTourCompletedKey)
-    }
-
-    static var hasPlayedIntro: Bool {
-        UserDefaults.standard.bool(forKey: introPlayedKey)
-    }
-
-    /// Proxy for "initial setup finished": the key is consumed by
-    /// `showMainWindowOnFirstRunIfNeeded` in `GizmateApp.swift` the first time the main
-    /// window auto-opens, which happens right after onboarding completes.
-    /// While it's still false, completing permissions should land on the
-    /// engine choice, not silently close.
-    static var mainWindowEverAutoShown: Bool {
-        UserDefaults.standard.bool(forKey: "mainWindowAutoShownV1")
     }
 
     let mode: Mode
-    let steps = FeatureTourStep.all
 
-    @Published var page: Page = .permissions {
-        didSet { pageDidChange?(page) }
-    }
-    /// Set by the window controller — drives the intro ↔ standard window resize.
-    var pageDidChange: ((Page) -> Void)?
     @Published var axTrusted = AXIsProcessTrusted()
     @Published var scrTrusted = CGPreflightScreenCaptureAccess()
     /// Full Disk Access is optional — unlike `axTrusted`/`scrTrusted`, nothing
-    /// in this model ever gates first-run completion or auto-advance on it.
+    /// in this model ever gates first-run completion or auto-close on it.
     @Published var fdaGranted = false
 
     /// Set by the window controller.
     var requestClose: (() -> Void)?
     var closeBeforeSystemDialog: (() -> Void)?
-    /// Fired when the user hits a terminal point of the tour. `skipped` is
-    /// true when they bailed from a feature page (Skip button, closed the
-    /// window mid-tour) rather than reaching the finale. Distinct from
-    /// `markTourComplete`, which also runs mid-flow purely to persist the
-    /// don't-replay flag across the Screen Recording restart.
-    var onTourFinished: ((_ skipped: Bool) -> Void)?
-    /// Opens the main window on Settings → Providers so the user lands in
-    /// the setup flow for the engine they just picked on the finale page.
-    var openEngineSetup: ((EngineSetupFocus) -> Void)?
+    /// Fired when the user leaves the checklist for good. `skipped` is true
+    /// when they pressed "Set up later" with a required permission still
+    /// missing, false when both required permissions were granted.
+    var onFinished: ((_ skipped: Bool) -> Void)?
 
     private let fullDiskAccessProbe: @Sendable () async -> Bool
     private var fullDiskAccessProbeTask: Task<Void, Never>?
@@ -85,54 +47,7 @@ final class OnboardingModel: ObservableObject {
     ) {
         self.mode = mode
         self.fullDiskAccessProbe = fullDiskAccessProbe
-        // First-run order: intro video → feature tour → permissions (only if
-        // something is missing) → engine choice. Review mode always starts on
-        // the permissions page so granted status stays visible.
-        if mode == .replay {
-            // Always from the very top, regardless of what's already completed.
-            page = OnboardingIntroVideo.url != nil ? .intro : .feature(0)
-        } else if mode == .firstRun, !Self.hasCompletedFeatureTour {
-            if !Self.hasPlayedIntro, OnboardingIntroVideo.url != nil {
-                page = .intro
-            } else if Self.hasPlayedIntro, nextPermission != nil {
-                // Resuming mid-flow (e.g. re-presented after granting a
-                // permission in System Settings) — the tour is behind us,
-                // pick up at the permission checklist.
-                page = .permissions
-            } else {
-                page = .feature(0)
-            }
-        } else if mode == .firstRun, !Self.mainWindowEverAutoShown, axTrusted, scrTrusted {
-            // Post-restart resume: granting Screen Recording relaunches the
-            // app. Required permissions are done — only the engine choice is
-            // left. Full Disk Access is optional and resolves asynchronously.
-            page = .finale
-        }
-        if let override = Self.devPageOverride {
-            page = override
-        }
         refreshFullDiskAccessStatus()
-    }
-
-    /// Developer switch: GIZMATE_ONBOARDING_PAGE=intro|permissions|feature|finale
-    /// jumps straight to that page, for iterating on onboarding UI without
-    /// clicking through the whole flow.
-    static var devPageOverride: Page? {
-        switch ProcessInfo.processInfo.environment["GIZMATE_ONBOARDING_PAGE"] {
-        case "intro": return .intro
-        case "permissions": return .permissions
-        case "feature": return .feature(0)
-        case "finale": return .finale
-        default: return nil
-        }
-    }
-
-    func advanceFromIntro() {
-        guard page == .intro else { return }
-        // Remember so a re-presented onboarding (after a System Settings
-        // round-trip) never replays the video.
-        UserDefaults.standard.set(true, forKey: Self.introPlayedKey)
-        page = .feature(0)
     }
 
     var nextPermission: PermissionKind? {
@@ -149,100 +64,40 @@ final class OnboardingModel: ObservableObject {
         if scr != scrTrusted { scrTrusted = scr }
         refreshFullDiskAccessStatus()
 
-        // First-run auto-advance once both REQUIRED permissions land; review
+        // First-run auto-close once both REQUIRED permissions land; review
         // mode stays put so the user can see (and revisit) the granted state.
         // Full Disk Access is optional and deliberately excluded here — this
         // must never wait on it (it has no OS-prompted flow and many users
         // will simply never grant it).
-        if mode == .firstRun, page == .permissions, ax, scr {
-            if !Self.mainWindowEverAutoShown {
-                page = .finale
-            } else {
-                requestClose?()
-            }
+        if mode == .firstRun, ax, scr {
+            finish(skipped: false)
         }
     }
 
     func primaryAction() {
-        switch page {
-        case .intro:
-            advanceFromIntro()
-        case .finale:
-            finishTour(skipped: false)
-            requestClose?()
-        case .feature(let index):
-            advanceFeature(from: index)
-        case .permissions:
-            refreshTrustFlags()
-            switch nextPermission {
-            case .accessibility:
-                openAccessibilitySettings()
-            case .screenRecording:
-                openScreenRecordingSettings()
-            case .fullDiskAccess:
-                openFullDiskAccessSettings()
-            case nil:
-                if mode == .replay {
-                    page = .finale
-                } else if mode == .review {
-                    page = .feature(0)
-                } else if !Self.mainWindowEverAutoShown {
-                    // Initial setup is still in progress (the main window has
-                    // never been reached) — finish with the engine choice.
-                    page = .finale
-                } else {
-                    requestClose?()
-                }
-            }
+        refreshTrustFlags()
+        switch nextPermission {
+        case .accessibility:
+            openAccessibilitySettings()
+        case .screenRecording:
+            openScreenRecordingSettings()
+        case .fullDiskAccess:
+            openFullDiskAccessSettings()
+        case nil:
+            finish(skipped: false)
         }
     }
 
+    /// "Set up later". Permissions are optional: the clipboard path covers a
+    /// missing Accessibility grant, and screen capture simply asks again when
+    /// it is first used — so declining must not strand anyone here.
     func skipAction() {
-        switch page {
-        case .feature:
-            // Skipping the feature walkthrough must not also skip the
-            // permissions step. Route to the permissions page (still skippable
-            // from there) instead of closing onboarding outright — mirrors the
-            // end-of-tour routing in advanceFeature.
-            if (mode == .firstRun && nextPermission != nil) || mode == .replay {
-                markTourComplete()
-                page = .permissions
-                return
-            }
-            finishTour(skipped: true)
-        case .finale:
-            finishTour(skipped: false)
-        case .permissions:
-            // Permissions are optional: translate/reply work without Screen
-            // Recording, and the clipboard path covers a missing Accessibility
-            // grant. Declining one must not strand the user here — on first run
-            // fall through to the engine choice (the actually-required setup
-            // step) instead of closing onboarding outright.
-            if mode == .replay || (mode == .firstRun && !Self.mainWindowEverAutoShown) {
-                page = .finale
-                return
-            }
-        case .intro:
-            break
-        }
+        finish(skipped: !(axTrusted && scrTrusted))
+    }
+
+    private func finish(skipped: Bool) {
+        onFinished?(skipped)
         requestClose?()
-    }
-
-    /// Finale choice tapped: onboarding is done, go set up that engine.
-    func pickEngine(_ choice: EngineSetupFocus) {
-        finishTour(skipped: false)
-        requestClose?()
-        openEngineSetup?(choice)
-    }
-
-    func markTourComplete() {
-        UserDefaults.standard.set(true, forKey: Self.featureTourCompletedKey)
-    }
-
-    /// Terminal point of the tour: persist the flag and report how it ended.
-    func finishTour(skipped: Bool) {
-        markTourComplete()
-        onTourFinished?(skipped)
     }
 
     private func refreshTrustFlags() {
@@ -264,26 +119,6 @@ final class OnboardingModel: ObservableObject {
             if granted != self.fdaGranted {
                 self.fdaGranted = granted
             }
-        }
-    }
-
-    private func advanceFeature(from index: Int) {
-        let nextIndex = index + 1
-        if nextIndex < steps.count {
-            page = .feature(nextIndex)
-            return
-        }
-        // Tour done — persist that NOW, not at window close: granting Screen
-        // Recording force-restarts the app from the permissions page, and the
-        // tour must not replay after that restart.
-        markTourComplete()
-        // Collect missing permissions before the engine choice, now that the
-        // user has seen what they unlock. Replay always shows this page so the
-        // sequence matches a new user's even when permissions are already set.
-        if (mode == .firstRun && nextPermission != nil) || mode == .replay {
-            page = .permissions
-        } else {
-            page = .finale
         }
     }
 
@@ -339,68 +174,25 @@ final class OnboardingModel: ObservableObject {
     // MARK: Display strings
 
     var stageText: String {
-        switch page {
-        case .intro:
-            return ""
-        case .permissions:
-            switch nextPermission {
-            case .accessibility: return "Step 1 of 2"
-            case .screenRecording: return "Step 2 of 2"
-            case .fullDiskAccess: return "Optional"
-            case nil: return "Ready"
-            }
-        case .feature(let index):
-            return "Feature \(index + 1) of \(steps.count)"
-        case .finale:
-            return "One last thing"
+        switch nextPermission {
+        case .accessibility: return "Step 1 of 2"
+        case .screenRecording: return "Step 2 of 2"
+        case .fullDiskAccess: return "Optional"
+        case nil: return "Ready"
         }
     }
 
-    var titleText: String {
-        switch page {
-        case .intro:
-            return ""
-        case .permissions:
-            return "Give Gizmate the access it needs"
-        case .feature(let index):
-            return steps[index].title
-        case .finale:
-            return "Pick your AI engine"
-        }
-    }
-
-    var subtitleText: String {
-        switch page {
-        case .intro:
-            return ""
-        case .permissions:
-            return "Gizmate only reads what you explicitly select or capture."
-        case .feature(let index):
-            return steps[index].body
-        case .finale:
-            return "Gizmate needs a model to think with. Pick one of three options - you can switch anytime."
-        }
-    }
+    let titleText = "Give Gizmate the access it needs"
+    let subtitleText = "Gizmate only reads what you explicitly select or capture."
 
     var primaryTitle: String {
-        switch page {
-        case .intro:
-            return ""
-        case .permissions:
-            switch nextPermission {
-            case .accessibility: return "Open Accessibility Settings"
-            case .screenRecording: return "Allow Screen Capture"
-            case .fullDiskAccess: return "Open Full Disk Access Settings"
-            case nil: return "Continue"
-            }
-        case .feature:
-            return "Next"
-        case .finale:
-            return "Finish setup"
+        switch nextPermission {
+        case .accessibility: return "Open Accessibility Settings"
+        case .screenRecording: return "Allow Screen Capture"
+        case .fullDiskAccess: return "Open Full Disk Access Settings"
+        case nil: return "Continue"
         }
     }
 
-    var skipTitle: String {
-        page == .permissions ? "Set up later" : "Skip tour"
-    }
+    let skipTitle = "Set up later"
 }

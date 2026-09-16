@@ -105,43 +105,31 @@ extension GizmateApp {
         presentPermissionsWindow(force: false)
     }
 
-    func presentPermissionsWindow(force: Bool, replay: Bool = false) {
+    /// Onboarding is the permissions checklist and nothing more. Shown on its
+    /// own only while a required permission is missing; `force` (Help →
+    /// "How to use Gizmate") opens it in review mode regardless.
+    func presentPermissionsWindow(force: Bool) {
         let axTrusted = AXIsProcessTrusted()
         let scrTrusted = CGPreflightScreenCaptureAccess()
-        guard force
-            || !(axTrusted && scrTrusted)
-            || !OnboardingWindowController.hasCompletedFeatureTour
-            // Initial setup unfinished (the post-Screen-Recording restart
-            // lands here): reopen onboarding so the engine choice still
-            // happens.
-            || !OnboardingModel.mainWindowEverAutoShown
-            || OnboardingModel.devPageOverride != nil
-        else { return }
+        guard force || !(axTrusted && scrTrusted) else { return }
         if let onboardingWindowController {
             onboardingWindowController.presentAndActivate()
             return
         }
 
-        if !OnboardingWindowController.hasCompletedFeatureTour {
-            analyticsClient.trackOnboardingStartedIfNeeded(properties: permissionStatusProperties(
-                accessibilityTrusted: axTrusted,
-                screenRecordingTrusted: scrTrusted
-            ))
+        let status = permissionStatusProperties(
+            accessibilityTrusted: axTrusted,
+            screenRecordingTrusted: scrTrusted
+        )
+        if !force {
+            analyticsClient.trackOnboardingStartedIfNeeded(properties: status)
         }
         if !(axTrusted && scrTrusted) {
-            analyticsClient.trackPermissionsPromptedIfNeeded(properties: permissionStatusProperties(
-                accessibilityTrusted: axTrusted,
-                screenRecordingTrusted: scrTrusted
-            ))
+            analyticsClient.trackPermissionsPromptedIfNeeded(properties: status)
         }
         let controller = OnboardingWindowController(
-            mode: replay ? .replay : (force ? .review : .firstRun),
-            onPickEngine: { [weak self] choice in
-                guard let self else { return }
-                self.presentEngineSetup()
-                self.mainWindowController?.bridge.engineSetupFocus = choice
-            },
-            onTourFinished: { [weak self] skipped in
+            mode: force ? .review : .firstRun,
+            onFinished: { [weak self] skipped in
                 self?.analyticsClient.trackOnboardingCompletedIfNeeded(skipped: skipped)
             }
         ) { [weak self] in

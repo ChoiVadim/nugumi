@@ -9,8 +9,8 @@ struct HelpSection: View {
         DetailContainer("Help", subtitle: "Setup, support, and housekeeping.") {
             SubCard {
                 VStack(spacing: 16) {
-                    HelpRow(title: "How to use Gizmate",
-                            subtitle: "Permission setup and a quick feature tour.",
+                    HelpRow(title: "Permissions",
+                            subtitle: "What Gizmate can see, and how to grant or revoke it.",
                             button: "Open") {
                         bridge.perform(.openPermissionsHelp)
                     }

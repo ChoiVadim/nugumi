@@ -383,8 +383,7 @@ extension GizmateApp: SettingsHost {
         case .contactSupport:
             contactSupport()
         case .openPermissionsHelp:
-            // Show the full first-run sequence exactly as a new user sees it.
-            presentPermissionsWindow(force: true, replay: true)
+            presentPermissionsWindow(force: true)
         case .resetSettings:
             resetSettings()
         case .quit:

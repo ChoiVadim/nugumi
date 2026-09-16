@@ -424,14 +424,11 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         }
 
         // Developer switch: GIZMATE_FIRST_RUN=1 clears the first-run flags so
-        // the full install experience (intro video → permissions → feature
-        // tour → engine choice → main window) replays on this launch. TCC
-        // permissions can't be revoked from here — use `tccutil reset` for
-        // full fidelity.
+        // the install experience (permissions → main window on Providers)
+        // replays on this launch. TCC permissions can't be revoked from here —
+        // use `tccutil reset` for full fidelity.
         if ProcessInfo.processInfo.environment["GIZMATE_FIRST_RUN"] == "1" {
             for key in [
-                OnboardingModel.featureTourCompletedKey,
-                OnboardingModel.introPlayedKey,
                 "mainWindowAutoShownV1",
                 "permissionsOnboarding.screenCaptureRequested",
                 "didSetDefaultLoginItemV1",
