@@ -120,8 +120,8 @@ ones it settles:
   it is offered. Half a gizmo delivered confidently costs more trust than "I
   cannot do that yet".
 - **The measure is whether a stranger's request builds.** That is what
-  `Scripts/tool-eval.sh` is for, and why the standing rule below is that the
-  suite must never be made to pass by teaching the system prompt a specific
+  `Scripts/stranger-eval.sh` is for, and why the standing rule below is that
+  the suite must never be made to pass by teaching the guide a specific
   answer. Unit tests grade the protocol; only the eval grades the promise.
 
 Everything Gizmate makes runs on this Mac, for the person who asked for it.
@@ -430,50 +430,76 @@ In `swift run` mode Sparkle is fully inert: `updaterController` is `nil` and the
 
 ## Tool generation: the validation set
 
-Unit tests cover the agent protocol; they cannot tell you whether the agent can
-actually build the tool a user asked for. That is what the eval is for.
+Unit tests grade the protocol. They cannot tell you whether a stranger's agent,
+knowing Gizmate only through the MCP server, builds what a person asked for.
+The stranger eval can, and a change to the model, a host method, a diagnostic
+or the guide is not done until it has run.
 
 ```sh
-Scripts/tool-eval.sh              # every case
-Scripts/tool-eval.sh download     # only cases whose name contains "download"
-Scripts/tool-eval.sh input        # the one-case-per-input coverage sweep
-Scripts/tool-eval.sh result       # the one-case-per-result coverage sweep
+Scripts/stranger-eval.sh                 # every case, through claude -p
+Scripts/stranger-eval.sh pomodoro        # only cases whose id contains "pomodoro"
+HARNESS=codex Scripts/stranger-eval.sh   # through codex exec instead
 ```
 
-`ToolEvalSuite.inputSweep` and `.resultSweep` hold one case for every `ToolInput`
-and every `ToolOutput`, and `ToolProtocolEnumParityTests` fails if either enum
-grows without one. That guardrail is not optional bookkeeping: twice now a new
-case reached the enum, the sidecar schema and the capability description while
-missing one hand-written allowlist in the host, and both times the first person
-to find out was a user being told "the model returned an invalid agent action".
-The sweep costs a model call per case; the alternative costs a bug report.
+It needs a running Gizmate and the `gizmo` shim from `swift build`, and says so
+and exits 2 without either, or when Gizmate is running but answers nothing (an
+alert left open on the Mac holds the main queue, and every MCP call with it).
+`MODEL` picks the harness's model, `TIMEOUT_SECONDS` the wall clock per case
+(900), `GIZMO` another shim, which is how a worktree without a build runs it.
 
-Each case is a real request through the real agent against the model configured
-for text actions, so a full run costs tokens and minutes. The JSON report
-(`.build/tool-eval/report.json`) holds every candidate the model wrote, the
-diagnostic it got back after each validation, the status trail, and the result
-of running the finished tool for real. Read that, not just the pass/fail line —
-"it failed" is not a finding.
+`Scripts/stranger-eval/cases.json` holds the requests, `eval.<slug>`, worded the
+way a person types them (seeded with tester1's rounds 5 and 6), and what "built"
+means for each: the experience, and the runtime, acquisition, delivery,
+capability or lifecycle the request implies, and the ring or the edge it names.
+Its `built` key documents that vocabulary. Each case is one harness run in an
+empty directory with only the gizmate server attached and a fixed system prompt
+(`SYSTEM_PROMPT` in `eval.py`: act as the person's agent, learn Gizmate only
+from the server, build end to end, end with `BUILT <id> ON <place>` or `COULD
+NOT BUILD: <reason>`). Then the script reads `gizmos_inspect`,
+`workspace_inspect` and, for a Settings request, `settings_inspect` itself. The
+harness's reply is kept beside the verdict and never graded.
 
-Cases live in `ToolEvalSuite.all` (`App/ToolEvalMode.swift`) and are written the
-way a user would type them.
+A case ends built, built but shape differs, could not build, timed out, harness
+error (a usage limit or a crash, not a finding) or not checked (the server
+stopped answering). One line per case goes to stdout; the exit is 0 only when
+every case is built. `.build/stranger-eval/report.json` holds each verdict with
+every difference, what the server held (`observed`), the harness's claim, every
+MCP call it made and which failed, and the path of its full transcript under
+`.build/stranger-eval/<id>/`. Read the transcript, not just the line: "it
+failed" is not a finding. A request the model cannot hold (the calendar before
+`calendar.events`) is a different finding from a diagnostic that sent the agent
+the wrong way, and only the calls tell them apart.
 
-Read `.attempts` before concluding anything about a failure. It names every kind
-the model tried and the diagnostic each one got back, and the finished `kind` is
-only the last of them: a case reporting `kind: python` may well have written a
-correct `native` candidate first and been refused by the host. Reading the
-verdict instead of the trail has already produced two prompt "fixes" for a
-failure the prompt never caused — the case named an app that was not installed,
-so the host refused the native candidate and the model repaired the only way
-that diagnostic allows. Name only apps macOS ships, by bundle name rather than
-localised name (`installedApplicationExists` resolves `Calendar.app`, not
-"Календарь"), or the case grades the machine instead of the builder.
+It runs on the person's real library and leaves it as it found it. Settings a
+case changed are set back before the next case, since a switched Fast model
+decides whether the next image request can be built at all. Every `eval.*`
+gizmo is deleted with its placement before and after the run, empty `eval-`
+folders go, and whatever of the person's a harness took off the ring or an edge
+goes back where it was once that place is free. It prints how many it deleted
+and names anything it could not put back. A run killed outright (out of memory,
+a closed terminal) leaves `.build/stranger-eval/baseline.json`, and the next run
+finishes that cleanup first. A case whose harness lost the socket (another pane
+restarted Gizmate) runs once more, since a restart grades nobody.
 
-**The suite must never be made to pass by teaching the system prompt a specific
-answer.** A recipe in the prompt proves the prompt can hold a recipe, not that
-the agent can build tools; the next request the user invents will fail exactly
-as before. Fix the generic machinery — budgets, diagnostics, capabilities, the
-validation contract — and let the model find the answer.
+`eval.next-events` needs the packaged app: macOS reads Calendar only for a
+bundle carrying the usage description, so under `swift run Gizmate` the server
+lists `calendar.events` as unavailable and refuses it by name, and the case ends
+could not build. That is the build, not the model.
+
+A case's shape says what the request implies, never how to build it: "on my
+clipboard" is a delivery, "every minute" an interval, "the file I selected in
+Finder" an acquisition. A shape that picks an implementation the request does
+not settle grades whoever wrote cases.json. When a case fails, ask which enum
+case, port or capability is missing before touching any prose (see "A
+stranger's failed request grows the model").
+
+**The suite must never be made to pass by teaching the guide a specific
+answer.** Not in the `initialize` instructions, the authoring guide, a tool
+description or the eval's own system prompt. A recipe proves the prompt can
+hold a recipe, not that the agent can build tools; the next request a person
+invents fails exactly as before. Fix the generic machinery (the model, the
+capabilities, the diagnostics, the validation contract) and let the agent find
+the answer.
 
 ## Restart the app after changes (use `swift run Gizmate`)
 
