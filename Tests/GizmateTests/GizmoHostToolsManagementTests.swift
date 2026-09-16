@@ -421,7 +421,7 @@ final class GizmoHostToolsManagementTests: XCTestCase {
             "outputs": .array([.object(["name": .string("table"), "type": .string("table"), "required": .bool(true)])]),
         ])]))
         XCTAssertEqual(Set(entry.objectValue?.keys.map { $0 } ?? []), ["id", "name", "summary", "icon", "origin", "experience", "revision", "operations", "enabled", "reachable"],
-                       "views, state, lifecycle and execution config belong to inspect")
+                       "views, state and execution config belong to inspect; lifecycle shows only when an app has one")
         let encoded = try JSONEncoder().encode(listed)
         XCTAssertLessThan(encoded.count, 1_000, "the 16 KB config blob must not reach the wire")
 

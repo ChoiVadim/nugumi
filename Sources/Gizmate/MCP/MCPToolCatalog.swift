@@ -37,7 +37,7 @@ enum MCPToolCatalog {
         .init(
             method: "gizmos.list",
             title: "List gizmos",
-            description: "List every gizmo at a glance: id, name, summary, origin, experience, revision, and each operation's runtime, capability and ports; replacedBundled true marks a bundled gizmo that is no longer what shipped. Full manifests, files and revisions come from gizmos_inspect.",
+            description: "List every gizmo at a glance: id, name, summary, origin, experience, revision, each operation's runtime, capability and ports (with an output's delivery and an input's retain), and an app's lifecycle, which says when it runs by itself; replacedBundled true marks a bundled gizmo that is no longer what shipped. Full manifests, files and revisions come from gizmos_inspect.",
             inputSchema: Schema.object([:], required: [])
         ),
         .init(

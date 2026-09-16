@@ -632,6 +632,9 @@ extension GizmoHostTools {
             if let defaultValue = port.defaultValue { value["defaultValue"] = defaultValue }
             if port.multiple { value["multiple"] = .bool(true) }
             if !port.acquisition.isEmpty { value["acquisition"] = .array(port.acquisition.map(GizmoValueV2.string)) }
+            // What the gizmo does with a value, beyond returning it (tester1 round 5 N5).
+            if let delivery = port.delivery { value["delivery"] = .string(delivery.rawValue) }
+            if port.retain { value["retain"] = .bool(true) }
             return .object(value)
         }
         let operations = manifest.operations.map { operation -> GizmoValueV2 in
@@ -658,6 +661,8 @@ extension GizmoHostTools {
             "reachable": .bool(reachable),
         ]
         if let icon = manifest.icon { value["icon"] = .string(icon) }
+        // When an app runs by itself: on every copy, on a timer while shown.
+        if let lifecycle = manifest.lifecycle, let encoded = try? GizmoValueV2(encoding: lifecycle) { value["lifecycle"] = encoded }
         return .object(value)
     }
 }
