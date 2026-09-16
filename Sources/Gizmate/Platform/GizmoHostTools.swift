@@ -123,7 +123,7 @@ final class GizmoHostTools {
                 fingerprint: try string("fingerprint", in: params),
                 expectedActiveRevision: expected
             ))
-            return try .init(encoding: result)
+            return try Self.libraryResponse(result)
         case "gizmos.delete":
             let result = try library.delete(.init(
                 gizmoID: try string("gizmoID", in: params),
@@ -137,7 +137,7 @@ final class GizmoHostTools {
                 revision: params["revision"]?.stringValue,
                 expectedWorkspaceRevision: try integer("expectedWorkspaceRevision", in: params)
             ))
-            return try .init(encoding: result)
+            return try Self.libraryResponse(result)
         case "gizmos.open":
             try library.open(.init(gizmoID: try string("gizmoID", in: params)))
             return .object(["opened": .bool(true)])
@@ -343,6 +343,20 @@ extension GizmoHostTools {
             }
         }
         return bindings
+    }
+
+    /// An activate or restore result says whether the gizmo can be reached.
+    /// Deleting a gizmo empties its slots, so a restored one is installed and
+    /// nowhere, and tester2 (finding 2) had no way to know from the reply.
+    static func libraryResponse(_ snapshot: GizmoLibrarySnapshot) throws -> GizmoValueV2 {
+        var value = try GizmoValueV2(encoding: snapshot).objectValue ?? [:]
+        guard let gizmoID = snapshot.items.first?.manifest.id else { return .object(value) }
+        let reachable = snapshot.workspace.places(gizmoID)
+        value["reachable"] = .bool(reachable)
+        if !reachable {
+            value["next"] = .string("\(gizmoID) is installed but on no ring slot and no edge, so nobody can reach it. Call workspace_inspect, then workspace_apply at its revision with setRingSlot or setEdge.")
+        }
+        return .object(value)
     }
 
     /// The library at a glance, sized for a harness's context: identity, home

@@ -107,4 +107,40 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         let unknown = await message("gizmos.run", .object(["gizmoID": .string("user.diag"), "inputs": .object(["banana": .object(["kind": .string("inline"), "value": .number(1)])])]))
         XCTAssertEqual(unknown, "operation \"run\" of user.diag has no input \"banana\"; its inputs are source, extra. Call gizmos_run again with those names.")
     }
+
+    // tester2: restore re-activated revision 2 with the slot still empty and said nothing.
+    func testActivateAndRestoreSayWhenTheGizmoLivesNowhere() async throws {
+        let stage = try await host.handle("gizmos.stage", params: .object(["manifest": try .init(encoding: manifest()), "files": .object([:])]), sessionID: "mcp")
+        let draftID = try XCTUnwrap(stage["draftID"]?.stringValue)
+        try platform.packages.recordPreview(draftID, runID: "preview", succeeded: true)
+        let activated = try await host.handle("gizmos.activate", params: .object(["draftID": .string(draftID), "fingerprint": try XCTUnwrap(stage["fingerprint"])]), sessionID: "mcp")
+        XCTAssertEqual(activated["reachable"], .bool(false))
+        XCTAssertEqual(activated["next"], .string("user.diag is installed but on no ring slot and no edge, so nobody can reach it. Call workspace_inspect, then workspace_apply at its revision with setRingSlot or setEdge."))
+
+        _ = try await host.handle("workspace.apply", params: .object(["expectedRevision": .number(0), "operations": .array([
+            .object(["op": .string("setRingSlot"), "path": .array([]), "index": .number(0), "item": .object(["kind": .string("gizmo"), "id": .string("user.diag")])]),
+        ])]), sessionID: "mcp")
+        let deleted = try await host.handle("gizmos.delete", params: .object([
+            "gizmoID": .string("user.diag"), "expectedActiveRevision": .string("1"), "expectedWorkspaceRevision": .number(1),
+        ]), sessionID: "mcp")
+        let restored = try await host.handle("gizmos.restore", params: .object([
+            "gizmoID": .string("user.diag"), "revision": .string("1"), "expectedWorkspaceRevision": deleted["workspace"]?["revision"] ?? .null,
+        ]), sessionID: "mcp")
+        XCTAssertEqual(restored["items"]?.arrayValue?.first?["activeRevision"], .string("1"))
+        XCTAssertEqual(restored["reachable"], .bool(false), "deleting emptied the slot; restoring does not refill it")
+        XCTAssertNotNil(restored["next"]?.stringValue)
+
+        let placedAgain = try await host.handle("workspace.apply", params: .object(["expectedRevision": .number(2), "operations": .array([
+            .object(["op": .string("setRingSlot"), "path": .array([]), "index": .number(0), "item": .object(["kind": .string("gizmo"), "id": .string("user.diag")])]),
+        ])]), sessionID: "mcp")
+        XCTAssertEqual(placedAgain["revision"], .number(3))
+        let restage = try await host.handle("gizmos.stage", params: .object(["manifest": try .init(encoding: { var m = manifest(); m.revision = "2"; return m }()), "files": .object([:])]), sessionID: "mcp")
+        let secondDraft = try XCTUnwrap(restage["draftID"]?.stringValue)
+        try platform.packages.recordPreview(secondDraft, runID: "preview-2", succeeded: true)
+        let replaced = try await host.handle("gizmos.activate", params: .object([
+            "draftID": .string(secondDraft), "fingerprint": try XCTUnwrap(restage["fingerprint"]), "expectedActiveRevision": .string("1"),
+        ]), sessionID: "mcp")
+        XCTAssertEqual(replaced["reachable"], .bool(true), "a placed gizmo keeps its place across revisions")
+        XCTAssertNil(replaced["next"])
+    }
 }

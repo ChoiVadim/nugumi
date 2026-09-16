@@ -157,6 +157,15 @@ struct GizmoWorkspaceV1: Codable, Equatable, Sendable {
     }
 
     static let empty = GizmoWorkspaceV1()
+
+    /// Whether a person can reach the gizmo: a ring slot, a folder slot or
+    /// an edge. Installed and placed are independent, so this is the
+    /// question every install-shaped result has to answer.
+    func places(_ gizmoID: String) -> Bool {
+        ring.slots.contains(.gizmo(gizmoID))
+            || ring.folders.contains { $0.slots.contains(.gizmo(gizmoID)) }
+            || edges.allGizmoIDs.contains(gizmoID)
+    }
 }
 
 enum GizmoWorkspaceOperation: Equatable, Sendable {
