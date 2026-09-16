@@ -15,6 +15,30 @@ final class GizmoExecutorTests: XCTestCase {
         func ask(history: [AskGizmateTurn], question: String, image: ImageInput?, thinkingLevel: ThinkingLevel, onPartial: @escaping (String) -> Void) async throws -> AskGizmateResponse { throw GizmoPlatformError.execution("Unexpected ask") }
     }
 
+    // tester1 N3: a prompt with one text output returned {"source": "…"} as its text.
+    @MainActor func testPromptWithOneTextOutputSendsTextAndUnwrapsAnEchoedWrapper() async throws {
+        let directory = try GizmoDisk.ensure(FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        let manifest = GizmoManifestV2(id: "user.polite", revision: "1", name: "Polite", origin: .user,
+            operations: [.init(id: "run", inputs: [.init(name: "source", type: .text)],
+                outputs: [.init(name: "rewritten", type: .text)],
+                execution: .init(runtime: .prompt, instruction: "Rewrite politely."))])
+        let draft = try platform.packages.stage(manifest, files: [:])
+        _ = try platform.packages.save(draft.id)
+        var prompts: [String] = []
+        platform.promptExecutor = { context in
+            try await GizmoPromptExecutor.execute(context, backend: Backend(response: "{\n  \"source\" : \"Could you please send the file?\"\n}", verify: { prompt, _ in prompts.append(prompt) }), thinking: .low)
+        }
+        let run = try await platform.run(gizmoID: manifest.id, inputs: ["source": .inline(.string("send me the file now"))])
+        XCTAssertEqual(prompts, ["send me the file now"], "one text input is sent as the text itself, not as JSON")
+        XCTAssertEqual(try platform.artifacts.value(XCTUnwrap(run.outputs["rewritten"])), .string("Could you please send the file?"))
+
+        let two = GizmoPromptExecutor.plainPrompt(["message": .string("hi"), "tone": .string("warm")],
+            ports: [.init(name: "message", type: .text), .init(name: "tone", type: .text)])
+        XCTAssertEqual(two, "message:\nhi\n\ntone:\nwarm")
+    }
+
     @MainActor func testPromptKeepsNamedNumbersAndRecordsAsTypedResults() async throws {
         let directory = try GizmoDisk.ensure(FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         defer { try? FileManager.default.removeItem(at: directory) }

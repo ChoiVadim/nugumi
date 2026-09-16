@@ -16,18 +16,40 @@ enum GizmoPromptExecutor {
             "Return one JSON object keyed by output name, with no surrounding prose. Output contract:\n" + (try GizmoValueV2(encoding: outputs)).platformText
         let images = try GizmoImageInputs.collect(inputs: context.inputs, ports: context.operation.inputs,
             roots: context.scope.fileRoots).map(\.input)
-        let userPrompt = try GizmoValueV2(encoding: context.inputs).platformText
+        // A text answer is asked for with text: inputs sent as a JSON object
+        // came back as one ({"source": "…"}) four times out of four (tester1
+        // N3). Structured outputs keep the JSON presentation, since the model
+        // answers in JSON there anyway.
+        let userPrompt = plainText ? Self.plainPrompt(context.inputs, ports: context.operation.inputs)
+            : try GizmoValueV2(encoding: context.inputs).platformText
         let response = try await backend.complete(systemPrompt: instruction + "\n\n" + contract,
             userPrompt: userPrompt, images: images, thinkingLevel: thinking, onPartial: onPartial)
         try Task.checkCancellation()
-        if plainText { return .init(outputs: [outputs[0].name: .string(response)]) }
         var json = response.trimmingCharacters(in: .whitespacesAndNewlines)
         if json.hasPrefix("```"), json.hasSuffix("```"), let newline = json.firstIndex(of: "\n") {
             json = String(json[json.index(after: newline)...].dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if plainText {
+            // A model that still wrapped the text in a one-key object is
+            // unwrapped; the port carries the text, never a JSON string of it.
+            if json.hasPrefix("{"), let data = json.data(using: .utf8),
+               let object = try? JSONDecoder().decode([String: GizmoValueV2].self, from: data),
+               object.count == 1, let text = object.values.first?.stringValue {
+                return .init(outputs: [outputs[0].name: .string(text)])
+            }
+            return .init(outputs: [outputs[0].name: .string(response)])
         }
         do {
             let values = try JSONDecoder().decode([String: GizmoValueV2].self, from: Data(json.utf8))
             return .init(outputs: values)
         } catch { throw GizmoPlatformError.execution("The prompt returned invalid structured outputs.\n" + error.localizedDescription) }
+    }
+
+    /// One text input is the message itself; several are labelled sections.
+    /// Non-text values are shown as JSON under their name.
+    static func plainPrompt(_ inputs: [String: GizmoValueV2], ports: [GizmoPortV2]) -> String {
+        let ordered = ports.compactMap { port in inputs[port.name].map { (port.name, $0) } }
+        if ordered.count == 1, let text = ordered[0].1.stringValue { return text }
+        return ordered.map { name, value in "\(name):\n" + (value.stringValue ?? value.platformText) }.joined(separator: "\n\n")
     }
 }
