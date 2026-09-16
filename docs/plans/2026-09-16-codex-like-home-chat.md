@@ -36,3 +36,10 @@ Make the Home agent session survive section changes, present a quiet Codex-like 
 3. Replace free-form clarification controls with clickable options and `Let Gizmate decide`.
 4. Apply the same option-only behavior to the legacy builder question surface.
 5. Run focused tests, full Swift/TypeScript tests, package the app, and verify Home → Ring → Home during an active turn.
+
+## Task 4: Final integration gaps
+
+1. Redact credential-shaped values from both assignment text and serialized JSON stderr before displaying diagnostics.
+2. Preserve useful assistant text when the model stops at its output limit and expose an actionable truncation error.
+3. Replace the saved custom-agent free-text `NSAlert` clarification with the same option-only choice experience.
+4. Store partial multi-question answers with the conversation so section changes preserve progress.
