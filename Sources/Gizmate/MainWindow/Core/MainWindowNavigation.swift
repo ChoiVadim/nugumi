@@ -29,7 +29,9 @@ struct SettingsGroup: Identifiable {
 /// switch in `DetailRouter`, for no gain — the sidebar mode is the one-line
 /// predicate `isSettingsPage`.
 ///
-/// `home` is the front door: chat, and every gizmo in one list. `ring` is the
+/// `home` is the front door, and its row says "Chat": the chat is what the
+/// page is for, and the case keeps its raw value because a rename buys
+/// nothing but a migration if the selection is ever persisted. `ring` is the
 /// radial menu on its own; `edges` is what is on the screen borders.
 ///
 /// Nothing restores the sidebar selection across launches today: it lives
@@ -69,7 +71,7 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .home: return "Home"
+        case .home: return "Chat"
         case .ring: return "Ring"
         case .edges: return "Edges"
         case .general: return "General"
@@ -88,7 +90,7 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
 
     var symbol: String {
         switch self {
-        case .home: return "house"
+        case .home: return "bubble.left.and.bubble.right"
         case .ring: return "circle.grid.cross"
         case .edges: return "rectangle.lefthalf.inset.filled"
         case .general: return "slider.horizontal.3"

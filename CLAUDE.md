@@ -107,7 +107,7 @@ The sidebar has one place per question a person actually has, and one door:
 
 | Section      | The question it answers                      |
 | ------------ | -------------------------------------------- |
-| **Home**     | Talk to Gizmate, and build or change a gizmo |
+| **Chat**     | Talk to Gizmate, and build or change a gizmo |
 | **Ring**     | What is under my cursor                      |
 | **Edges**    | What is on my screen borders                 |
 | **Settings** | How is Gizmate set up, and what has it done  |
@@ -117,7 +117,9 @@ Settings is not a place: pressing it swaps the sidebar for every settings page
 Dictionary, Snippets; Insights, Help), each its own row and its own page, with
 a Back button where the brand mark was. There are no tabs inside a page. The
 Notes page that used to sit beside Ring and Edges is gone: the notes list is a
-resident tool on an edge, and it manages its own tags there.
+resident tool on an edge, and it manages its own tags there. The Chat row is
+still `MainWindowSection.home` and `HomeSection` in code — the raw value is
+kept stable on purpose (see below), and the type names follow it.
 
 Rules that fall out of this, all of them paid for:
 
