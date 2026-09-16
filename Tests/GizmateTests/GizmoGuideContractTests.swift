@@ -171,6 +171,35 @@ final class GizmoGuideContractTests: XCTestCase {
         XCTAssertEqual(try platform.artifacts.value(XCTUnwrap(run.outputs["count"])), .number(1))
     }
 
+    // tester1 round 6 N6: {path} into a multiple file port was refused three times with
+    // "expects an array of file values … Call gizmos_run again with a file value."
+    func testOneInlineValueFeedsAMultiplePortAsAListOfOne() async throws {
+        let manifest = GizmoManifestV2(id: "user.rename", revision: "1", name: "Rename", origin: .user, operations: [
+            .init(id: "rename", inputs: [.init(name: "files", type: .file, multiple: true, acquisition: ["finderSelection", "files"])],
+                  outputs: [.init(name: "summary", type: .text)], execution: .init(runtime: .prompt, instruction: "Count")),
+        ])
+        let draft = try platform.packages.stage(manifest, files: [:])
+        _ = try platform.packages.save(draft.id)
+        var received: [GizmoValueV2] = []
+        platform.promptExecutor = { context in
+            received = context.inputs["files"]?.arrayValue ?? []
+            return .init(outputs: ["summary": .string("\(received.count)")])
+        }
+        let image = try sampleImage()
+        let result = try await host.handle("gizmos.run", params: .object(["gizmoID": .string("user.rename"), "inputs": .object([
+            "files": .object(["kind": .string("inline"), "value": .object(["path": .string(image.path)])]),
+        ])]), sessionID: "mcp")
+        XCTAssertEqual(result["run"]?["status"], .string("succeeded"))
+        XCTAssertEqual(received.count, 1)
+        XCTAssertEqual(received.first?["originalPath"], .string(image.path), "the one file is the person's, as it would be in a list")
+
+        // A value that is wrong inside the list still says the list is what the port takes.
+        let wrong = await message("gizmos.run", .object(["gizmoID": .string("user.rename"), "inputs": .object([
+            "files": .object(["kind": .string("inline"), "value": .string(image.path)]),
+        ])]))
+        XCTAssertEqual(wrong, "input \"files\" of operation \"rename\" expects an array of file values; got a string \(GizmoValueV2.string(image.path).platformPreview). Call gizmos_run again with an array of file values.")
+    }
+
     // F34: state_update accepted "not an object at all" over a {count: 0} default.
     func testStateUpdateIsHeldToTheDefaultStateShape() async throws {
         let manifest = GizmoManifestV2(id: "user.tally", revision: "1", name: "Tally", origin: .user, experience: .app,

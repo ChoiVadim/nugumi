@@ -239,7 +239,10 @@ final class GizmoPlatform: ObservableObject {
                         switch binding.kind {
                         case .inline:
                             guard let value = binding.value, binding.artifact == nil else { throw GizmoPlatformError.incompatibleInput(port.name) }
-                            values[port.name] = value
+                            // One value into a multiple port is a list of one, as one
+                            // artifact is: a single file object was refused three
+                            // times with "expects an array" (tester1 round 6 N6).
+                            values[port.name] = port.multiple && value.arrayValue == nil ? .array([value]) : value
                         case .artifact:
                             guard let reference = binding.artifact, binding.value == nil else { throw GizmoPlatformError.incompatibleInput(port.name) }
                             // Existence before permission: "allow this" for an id
@@ -286,7 +289,10 @@ final class GizmoPlatform: ObservableObject {
                     if let value = values[port.name] {
                         do { try value.validate(as: port.type, multiple: port.multiple, schema: port.schema) }
                         catch let error as GizmoProtocolErrorV2 {
-                            throw GizmoPlatformError.execution("input \"\(port.name)\" of operation \"\(operationID)\" expects \(Self.portType(port)); got \(value.kindName) \(value.platformPreview)\(error.path == "$" ? "" : " (\(error.path): \(error.message))"). Call gizmos_run again with a \(port.type.rawValue) value.")
+                            // What the caller sent, not the list of one it was wrapped in.
+                            let sent = inputs[port.name]?.value.flatMap { $0.arrayValue == nil && port.multiple ? $0 : nil }
+                            let path = sent != nil && error.path.hasPrefix("$[0]") ? "$" + error.path.dropFirst(4) : error.path
+                            throw GizmoPlatformError.execution("input \"\(port.name)\" of operation \"\(operationID)\" expects \(Self.portType(port)); got \((sent ?? value).kindName) \((sent ?? value).platformPreview)\(path == "$" ? "" : " (\(path): \(error.message))"). Call gizmos_run again with \(port.multiple ? "an array of \(port.type.rawValue) values" : "a \(port.type.rawValue) value").")
                         }
                         // Inline file paths are permitted when the user selected
                         // them, a scoped parent provided them, or an agent with the
