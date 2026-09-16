@@ -451,7 +451,7 @@ alert left open on the Mac holds the main queue, and every MCP call with it).
 (900), `GIZMO` another shim, which is how a worktree without a build runs it.
 
 `Scripts/stranger-eval/cases.json` holds the requests, `eval.<slug>`, worded the
-way a person types them (seeded with tester1's rounds 5 and 6), and what "built"
+way a person types them (tester1's rounds 5, 6, 8 and 10), and what "built"
 means for each: the experience, and the runtime, acquisition, delivery,
 capability or lifecycle the request implies, and the ring or the edge it names.
 Its `built` key documents that vocabulary. A run builds each case under its own
@@ -490,9 +490,11 @@ a closed terminal) leaves `.build/stranger-eval/baseline.json`, and the next run
 finishes that cleanup first. A case whose harness lost the socket (another pane
 restarted Gizmate) runs once more, since a restart grades nobody.
 
-`eval.next-events` needs the packaged app: macOS reads Calendar only for a
-bundle carrying the usage description, so under `swift run Gizmate` the server
-lists `calendar.events` as unavailable and the case is skipped.
+`eval.next-events` and `eval.selection-event` need the packaged app: macOS
+reads and writes Calendar only for a bundle carrying the usage description, so
+under `swift run Gizmate` the server lists `calendar.events` and
+`calendar.createEvent` as unavailable and both cases are skipped. On the
+packaged app the second writes a real event.
 
 A case's shape says what the request implies, never how to build it: "on my
 clipboard" is a delivery, "every minute" an interval, "the file I selected in

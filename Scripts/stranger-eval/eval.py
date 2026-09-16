@@ -256,20 +256,42 @@ def deliveries(operation):
     return found
 
 
+def capabilities(operation):
+    """The native capabilities an operation uses: its own, and the ones its
+    outputs' deliveries run, named as GizmoPlatform.capability(of:) names them.
+    A record with delivery calendar writes Calendar as surely as a native
+    calendar.createEvent operation does."""
+    execution = operation.get("execution", {})
+    used = [execution["capability"]] if execution.get("runtime") == "native" and execution.get("capability") else []
+    return used + ["calendar.createEvent" if port["delivery"] == "calendar" else "delivery." + port["delivery"]
+                   for port in operation.get("outputs", []) if port.get("delivery")]
+
+
 def acquisitions(operation):
     return [name for port in operation.get("inputs", []) for name in port.get("acquisition", [])]
 
 
-def views_with_click(views):
+def speak_rate(operation):
+    """slow, normal or fast for a native delivery.speak operation, else None.
+    config.rate is a word or the synthesizer's number, 0.5 being normal."""
+    execution = operation.get("execution", {})
+    if execution.get("capability") != "delivery.speak":
+        return None
+    rate = (execution.get("config") or {}).get("rate", "normal")
+    if isinstance(rate, (int, float)) and not isinstance(rate, bool):
+        return "slow" if rate < 0.5 else ("fast" if rate > 0.5 else "normal")
+    return rate
+
+
+def view_tree(views):
     for view in views:
-        if any(action.get("event") == "click" for action in view.get("actions", [])):
-            return True
-        if views_with_click(view.get("children", [])):
-            return True
-    return False
+        yield view
+        for child in view_tree(view.get("children", [])):
+            yield child
 
 
 def observe(manifest, workspace, enabled):
+    views = list(view_tree(manifest.get("views", [])))
     return {
         "experience": manifest.get("experience"),
         "enabled": enabled,
@@ -277,12 +299,15 @@ def observe(manifest, workspace, enabled):
         "operations": [{
             "id": operation["id"],
             "runtime": operation.get("execution", {}).get("runtime"),
-            "capability": operation.get("execution", {}).get("capability"),
+            "capability": capabilities(operation),
             "acquisition": acquisitions(operation),
             "delivery": deliveries(operation),
+            "speakRate": speak_rate(operation),
         } for operation in manifest.get("operations", [])],
         "lifecycle": manifest.get("lifecycle"),
-        "clickable": views_with_click(manifest.get("views", [])),
+        "events": sorted({action.get("event") for view in views for action in view.get("actions", [])}),
+        "controls": sorted({control.get("kind") for view in views for control in view.get("controls", [])}),
+        "persistence": manifest["state"].get("persistence", "persistent") if manifest.get("state") else None,
         "placement": placements(workspace, manifest["id"]),
     }
 
@@ -317,7 +342,8 @@ def differences(want, seen):
     check("runtime", lambda operation: [operation["runtime"]], "runtime")
     check("acquisition", lambda operation: operation["acquisition"], "acquisition")
     check("delivery", lambda operation: operation["delivery"], "delivery")
-    check("capability", lambda operation: [operation["capability"]] if operation["capability"] else [], "capability")
+    check("capability", lambda operation: operation["capability"], "capability")
+    check("speakRate", lambda operation: [operation["speakRate"]] if operation["speakRate"] else [], "speech rate")
     lifecycle = seen["lifecycle"] or {}
     triggers = [name for name in want.get("lifecycle", []) if lifecycle.get(name)]
     if want.get("lifecycle") and not triggers:
@@ -330,8 +356,15 @@ def differences(want, seen):
         if not any(period is not None and period <= want["everySeconds"] for period in periods):
             found.append("%s runs every %s s; the request needs %s s or less" % (
                 either(triggers), either([str(period) for period in periods]), want["everySeconds"]))
-    if want.get("clickable") and not seen["clickable"]:
-        found.append("no view has a click action")
+    if want.get("event") and not set(want["event"]) & set(seen["events"]):
+        found.append("its views have %s actions; the request needs %s" % (
+            either(seen["events"]) if seen["events"] else "no", either(want["event"])))
+    if want.get("control") and not set(want["control"]) & set(seen["controls"]):
+        found.append("its views have %s controls; the request needs %s" % (
+            either(seen["controls"]) if seen["controls"] else "no", either(want["control"])))
+    if want.get("persistence") and seen["persistence"] != want["persistence"]:
+        found.append("its state is %s; the request needs %s state" % (
+            seen["persistence"] or "not declared", want["persistence"]))
     place = want.get("placement")
     if place:
         placed = seen["placement"]

@@ -5,10 +5,13 @@
     "runtime": "The operation's execution.runtime: prompt, python or native.",
     "acquisition": "One of the operation's input ports acquires one of these.",
     "delivery": "The operation delivers one of these: an output port's delivery, or a native operation's delivery.<name> capability.",
-    "capability": "A native operation's execution.capability.",
+    "capability": "A capability the operation uses: a native operation's execution.capability, or the one an output's delivery runs (calendar.createEvent for calendar, delivery.<name> for the rest).",
     "lifecycle": "The app's lifecycle sets one of these triggers.",
     "everySeconds": "The interval of a trigger lifecycle names (refreshIntervalSeconds for onRefresh, intervalSeconds for onInterval) is at most this.",
-    "clickable": "A view, at any depth, has a click action.",
+    "event": "A view, at any depth, has an action for one of these events.",
+    "control": "A view, at any depth, has a control of one of these kinds.",
+    "persistence": "The app declares state with this persistence (persistent when it names none).",
+    "speakRate": "A native delivery.speak operation reads at one of these speeds: slow, normal or fast, as config.rate names it or as its number falls under, at or over 0.5.",
     "placement": "ring, top, left, right, or edge for any of the three.",
     "settings": "For a request that changes Settings rather than making a gizmo, in place of the rest. changed: groups of page.key cells, and in each group one value differs from before the run. equals: the page.key cell's value is this one afterwards, whether or not it already was. contains: the page.key cell's text holds every string, ignoring case."
   },
@@ -59,7 +62,7 @@
       "id": "eval.tally",
       "from": "docs/qa/reports/2026-09-16-tester1-round5.md, request 8",
       "request": "A tally counter on the left edge that I can click.",
-      "built": { "experience": "app", "clickable": true, "placement": "left" }
+      "built": { "experience": "app", "event": ["click"], "placement": "left" }
     },
     {
       "id": "eval.downloads-biggest",
@@ -144,6 +147,126 @@
       "from": "docs/qa/reports/2026-09-16-tester1-round6.md, request 10",
       "request": "Take a screenshot of a chart and describe the trend in one sentence.",
       "built": { "experience": "tool", "runtime": ["prompt"], "acquisition": ["screenshot", "drawnScreen"], "placement": "ring" }
+    },
+    {
+      "id": "eval.shorten-half",
+      "from": "docs/qa/reports/2026-09-16-tester1-round8.md, request 1",
+      "request": "Shorten the selected paragraph to half its length, keep the meaning.",
+      "built": { "experience": "tool", "runtime": ["prompt"], "acquisition": ["selection"], "placement": "ring" }
+    },
+    {
+      "id": "eval.polite-no",
+      "from": "docs/qa/reports/2026-09-16-tester1-round8.md, request 2",
+      "request": "Turn the selected email into a reply that says no, politely.",
+      "built": { "experience": "tool", "runtime": ["prompt"], "acquisition": ["selection"], "placement": "ring" }
+    },
+    {
+      "id": "eval.dates-list",
+      "from": "docs/qa/reports/2026-09-16-tester1-round8.md, request 3",
+      "request": "Extract every date and time from the selection into a list.",
+      "built": { "experience": "tool", "acquisition": ["selection"], "placement": "ring" }
+    },
+    {
+      "id": "eval.quote-link",
+      "from": "docs/qa/reports/2026-09-16-tester1-round8.md, request 4",
+      "request": "Copy the selected text as a Markdown quote with a link to this page.",
+      "built": { "experience": "tool", "acquisition": ["frontWindow"], "delivery": ["clipboard"], "placement": "ring" }
+    },
+    {
+      "id": "eval.cpu-memory",
+      "from": "docs/qa/reports/2026-09-16-tester1-round8.md, request 5",
+      "request": "Show the current CPU and memory load on the left edge, live.",
+      "built": { "experience": "app", "runtime": ["python"], "lifecycle": ["onRefresh", "onInterval"], "everySeconds": 10, "placement": "left" }
+    },
+    {
+      "id": "eval.scratchpad",
+      "from": "docs/qa/reports/2026-09-16-tester1-round8.md, request 6",
+      "request": "A scratchpad on the right edge that keeps what I type between restarts.",
+      "built": { "experience": "app", "control": ["text", "textarea"], "persistence": "persistent", "placement": "right" }
+    },
+    {
+      "id": "eval.flight-countdown",
+      "from": "docs/qa/reports/2026-09-16-tester1-round8.md, request 7",
+      "request": "Count down to my next flight: 2026-10-03 09:40, on the top edge.",
+      "built": { "experience": "app", "runtime": ["python"], "lifecycle": ["onRefresh", "onInterval"], "everySeconds": 60, "placement": "top" }
+    },
+    {
+      "id": "eval.zip-images",
+      "from": "docs/qa/reports/2026-09-16-tester1-round8.md, request 8",
+      "request": "Compress the selected image files into a zip on my Desktop.",
+      "built": { "experience": "tool", "runtime": ["python"], "acquisition": ["finderSelection"], "placement": "ring" }
+    },
+    {
+      "id": "eval.clipboard-aloud",
+      "from": "docs/qa/reports/2026-09-16-tester1-round8.md, request 9",
+      "request": "Read my clipboard aloud, in whatever language it is in.",
+      "built": { "experience": "tool", "acquisition": ["clipboard"], "delivery": ["speak"], "placement": "ring" }
+    },
+    {
+      "id": "eval.url-title-note",
+      "from": "docs/qa/reports/2026-09-16-tester1-round8.md, request 10",
+      "request": "When I copy a URL, save its title to a note.",
+      "built": { "experience": "app", "runtime": ["python"], "lifecycle": ["onClipboardChange"], "delivery": ["notes"], "placement": "ring" }
+    },
+    {
+      "id": "eval.photo-date-rename",
+      "from": "docs/qa/reports/2026-09-17-tester1-round10.md, request 1",
+      "request": "Rename the selected photos by the date they were taken.",
+      "built": { "experience": "tool", "runtime": ["python"], "acquisition": ["finderSelection"], "placement": "ring" }
+    },
+    {
+      "id": "eval.sum-copy",
+      "from": "docs/qa/reports/2026-09-17-tester1-round10.md, request 2",
+      "request": "Sum the numbers in the selection and copy the total.",
+      "built": { "experience": "tool", "runtime": ["python"], "acquisition": ["selection"], "delivery": ["clipboard"], "placement": "ring" }
+    },
+    {
+      "id": "eval.checklist-note",
+      "from": "docs/qa/reports/2026-09-17-tester1-round10.md, request 3",
+      "request": "Make a checklist from the selected text and put it in a new note.",
+      "built": { "experience": "tool", "acquisition": ["selection"], "delivery": ["notes"], "placement": "ring" }
+    },
+    {
+      "id": "eval.pdf-mover",
+      "from": "docs/qa/reports/2026-09-17-tester1-round10.md, request 4",
+      "request": "Watch ~/Downloads and move PDFs into ~/Documents/PDFs as they arrive.",
+      "built": { "experience": "app", "runtime": ["python"], "lifecycle": ["onInterval"], "everySeconds": 60, "placement": "ring" }
+    },
+    {
+      "id": "eval.word-of-day",
+      "from": "docs/qa/reports/2026-09-17-tester1-round10.md, request 5",
+      "request": "Show the word of the day from a dictionary site on the top edge.",
+      "built": { "experience": "app", "runtime": ["python"], "lifecycle": ["onMount", "onRefresh", "onInterval"], "placement": "top" }
+    },
+    {
+      "id": "eval.selection-event",
+      "from": "docs/qa/reports/2026-09-17-tester1-round10.md, request 6",
+      "request": "Turn the selection into a calendar event.",
+      "built": { "acquisition": ["selection"], "capability": ["calendar.createEvent"], "placement": "ring" }
+    },
+    {
+      "id": "eval.strip-tracking",
+      "from": "docs/qa/reports/2026-09-17-tester1-round10.md, request 7",
+      "request": "Strip tracking parameters from the URL I just copied.",
+      "built": { "experience": "tool", "acquisition": ["clipboard"], "placement": "ring" }
+    },
+    {
+      "id": "eval.korean-slow",
+      "from": "docs/qa/reports/2026-09-17-tester1-round10.md, request 8",
+      "request": "Read the selected Korean aloud slowly.",
+      "built": { "experience": "tool", "acquisition": ["selection"], "delivery": ["speak"], "speakRate": ["slow"], "placement": "ring" }
+    },
+    {
+      "id": "eval.clip-history",
+      "from": "docs/qa/reports/2026-09-17-tester1-round10.md, request 9",
+      "request": "Keep the last 20 things I copied and let me pick one to paste.",
+      "built": { "experience": "app", "lifecycle": ["onClipboardChange"], "event": ["click", "select"], "delivery": ["clipboard", "replace"], "placement": "ring" }
+    },
+    {
+      "id": "eval.reading-time",
+      "from": "docs/qa/reports/2026-09-17-tester1-round10.md, request 10",
+      "request": "Tell me how long the selected text takes to read.",
+      "built": { "experience": "tool", "runtime": ["python"], "acquisition": ["selection"], "placement": "ring" }
     }
   ]
 }
