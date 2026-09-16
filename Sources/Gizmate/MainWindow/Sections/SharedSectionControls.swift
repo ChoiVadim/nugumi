@@ -72,41 +72,6 @@ struct SecondaryButton: View {
     }
 }
 
-/// Flow-style underlined text tabs: quiet labels on a hairline baseline, the
-/// active one bright with a 2pt indicator.
-struct FlowTabBar: View {
-    let tabs: [String]
-    @Binding var selection: Int
-
-    var body: some View {
-        HStack(spacing: 24) {
-            ForEach(tabs.indices, id: \.self) { index in
-                Button {
-                    selection = index
-                } label: {
-                    VStack(spacing: 8) {
-                        Text(tabs[index])
-                            .font(.system(size: 13.5, weight: selection == index ? .semibold : .regular))
-                            .foregroundStyle(selection == index ? FlowTheme.ink : FlowTheme.inkSecondary)
-                        Rectangle()
-                            .fill(selection == index ? Color.white : Color.clear)
-                            .frame(height: 2)
-                    }
-                    .fixedSize()
-                    .contentShape(Rectangle())
-                }
-                .plainButton()
-            }
-            Spacer(minLength: 0)
-        }
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(FlowTheme.hairline)
-                .frame(height: 1)
-        }
-    }
-}
-
 /// Reset, kept to a disc so it doesn't compete with the heading. The label is
 /// laid out at full width the whole time and only fades in on hover, so the
 /// heading beside it never re-wraps as the pointer crosses in. It is deliberately

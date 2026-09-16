@@ -68,9 +68,6 @@ struct DetailContainer<Content: View>: View {
     var subtitle: String?
     /// Optional control pinned to the header's top-right (e.g. an Add button).
     var accessory: AnyView?
-    /// Optional control pinned below the header, above the scroll area (e.g. a
-    /// tab bar) — stays put while the content scrolls.
-    var pinned: AnyView? = nil
     @ViewBuilder var content: () -> Content
 
     init(_ title: String, subtitle: String? = nil, @ViewBuilder content: @escaping () -> Content) {
@@ -89,35 +86,6 @@ struct DetailContainer<Content: View>: View {
         self.title = title
         self.subtitle = subtitle
         self.accessory = AnyView(accessory)
-        self.content = content
-    }
-
-    init<Pinned: View>(
-        _ title: String,
-        subtitle: String? = nil,
-        pinned: Pinned,
-        @ViewBuilder content: @escaping () -> Content
-    ) {
-        self.title = title
-        self.subtitle = subtitle
-        self.accessory = nil
-        self.pinned = AnyView(pinned)
-        self.content = content
-    }
-
-    /// Tabbed section whose header button belongs to the selected tab — pass
-    /// `nil` for tabs that have no button of their own.
-    init<Pinned: View>(
-        _ title: String,
-        subtitle: String? = nil,
-        pinned: Pinned,
-        accessory: AnyView?,
-        @ViewBuilder content: @escaping () -> Content
-    ) {
-        self.title = title
-        self.subtitle = subtitle
-        self.accessory = accessory
-        self.pinned = AnyView(pinned)
         self.content = content
     }
 
@@ -144,12 +112,6 @@ struct DetailContainer<Content: View>: View {
                 .padding(.horizontal, 38)
                 .padding(.top, 38)
                 .padding(.bottom, 20)
-
-                if let pinned {
-                    pinned
-                        .padding(.horizontal, 38)
-                        .padding(.bottom, 16)
-                }
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 26) {
