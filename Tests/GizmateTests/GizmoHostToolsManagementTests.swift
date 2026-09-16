@@ -67,6 +67,42 @@ final class GizmoHostToolsManagementTests: XCTestCase {
         XCTAssertEqual(workspace.snapshot().edges.dismissalByGizmo["user.managed"], .pinned)
     }
 
+    /// External agents over MCP share one session and manage the library the
+    /// way Home does; the gate is a named set so a third such session is a
+    /// one-line, reviewed change rather than a string comparison nobody finds.
+    @MainActor
+    func testMCPSessionManagesLibraryAndWorkspace() async throws {
+        let directory = try root()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        let workspace = GizmoWorkspaceStore(root: directory)
+        let host = GizmoHostTools(
+            platform: platform,
+            library: GizmoLibraryService(packages: platform.packages, workspace: workspace)
+        )
+        let installed = try platform.packages.stage(manifest(), files: [:])
+        _ = try platform.packages.save(installed.id)
+
+        let applied = try await host.handle(
+            "workspace.apply",
+            params: .object([
+                "expectedRevision": .number(0),
+                "operations": .array([
+                    .object([
+                        "op": .string("setEdge"),
+                        "edge": .string("right"),
+                        "gizmoIDs": .array([.string("user.managed")]),
+                    ]),
+                ]),
+            ]),
+            sessionID: "mcp"
+        )
+
+        XCTAssertEqual(applied["revision"], .number(1))
+        XCTAssertEqual(workspace.snapshot().edges.right, ["user.managed"])
+        XCTAssertEqual(GizmoHostTools.libraryManagementSessions, ["home", "mcp"])
+    }
+
     @MainActor
     func testSavedAgentCannotMutateLibraryOrWorkspace() async throws {
         let directory = try root()

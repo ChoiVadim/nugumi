@@ -216,8 +216,14 @@ final class GizmoHostTools {
         return integer
     }
 
+    /// Sessions that may install, delete, restore, and place gizmos: the Home
+    /// chat and the shared MCP session external agents use. Both are the user
+    /// speaking for themselves; a saved agent gizmo (`gizmo:<id>:<revision>:<run>`)
+    /// is code the user is running and may only stage and preview.
+    static let libraryManagementSessions: Set<String> = ["home", "mcp"]
+
     private func requireLibraryManagement(_ sessionID: String) throws {
-        guard sessionID == "home" else {
+        guard Self.libraryManagementSessions.contains(sessionID) else {
             throw GizmoPlatformError.permissionRequired("the global gizmo library")
         }
     }
