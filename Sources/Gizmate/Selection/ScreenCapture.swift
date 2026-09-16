@@ -426,11 +426,15 @@ final class ScreenshotDragTracker {
     }
 
     func disable() {
+        // Torn down, not just switched off, or the window server keeps the
+        // tap until the process exits; see MouseButtonShortcutMonitor.stop.
         if let eventTap {
             CGEvent.tapEnable(tap: eventTap, enable: false)
+            CFMachPortInvalidate(eventTap)
         }
         if let runLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetCurrent(), runLoopSource, .commonModes)
+            CFRunLoopSourceInvalidate(runLoopSource)
         }
         runLoopSource = nil
         eventTap = nil

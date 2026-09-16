@@ -36,11 +36,15 @@ final class TrackpadTapShortcutMonitor {
     }
 
     func stop() {
+        // Torn down, not just switched off, or the window server keeps the
+        // tap until the process exits; see MouseButtonShortcutMonitor.stop.
         if let eventTap {
             CGEvent.tapEnable(tap: eventTap, enable: false)
+            CFMachPortInvalidate(eventTap)
         }
         if let runLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+            CFRunLoopSourceInvalidate(runLoopSource)
         }
         eventTap = nil
         runLoopSource = nil

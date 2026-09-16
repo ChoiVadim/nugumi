@@ -15,6 +15,10 @@ final class MouseButtonShortcutMonitor {
     private var globalMonitor: Any?
     private var localMonitor: Any?
 
+    /// Whether the window server holds a tap for this monitor, as opposed
+    /// to the observe-only fallback. Read by the leak test.
+    var holdsEventTap: Bool { eventTap != nil }
+
     init(buttonNumber: Int, onPressed: @escaping @MainActor () -> Void) {
         self.buttonNumber = buttonNumber
         self.onPressed = onPressed
@@ -28,12 +32,20 @@ final class MouseButtonShortcutMonitor {
         }
     }
 
+    /// Tears the tap down, not just off. Disabling a tap and dropping the
+    /// reference leaves it in the window server's table until the process
+    /// exits: a fresh launch held three middle-click taps, one live and two
+    /// disabled leftovers, and every hotkey rebuild added one
+    /// (docs/qa/reports/2026-09-16-ring-diagnosis.md). Invalidating the mach
+    /// port is what removes the tap; the run-loop source goes with it.
     func stop() {
         if let eventTap {
             CGEvent.tapEnable(tap: eventTap, enable: false)
+            CFMachPortInvalidate(eventTap)
         }
         if let runLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+            CFRunLoopSourceInvalidate(runLoopSource)
         }
         eventTap = nil
         runLoopSource = nil
