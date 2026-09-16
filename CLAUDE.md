@@ -417,6 +417,19 @@ pkill -x Gizmate ; swift run Gizmate   # quick debug run — this is the default
 - `swift run Gizmate` is the fast dev loop for UI/behavior iteration (a debug build, Sparkle inert). Do NOT run `bash Scripts/build-app-bundle.sh` just to see a change — that full universal signed bundle is only for release, Sparkle/update testing, or when a feature needs TCC permissions correctly attributed to `com.nugumi.app` rather than the shell (the "TCC launch trap").
 - Run it in the background so it doesn't block, and re-run (kill + `swift run`) after each subsequent change.
 
+## Test through a real agent: the `cmux` skill
+
+Gizmate is an MCP server, so the only test that grades the product is an
+agent building through it. Every Claude session on this Mac is a pane in
+cmux, and `.claude/skills/cmux/SKILL.md` is the standing recipe: open a pane
+to the right of this one, start `claude-2025` / `claude-2026` / `claude-2027`
+(three accounts; move to the next when one hits its limit) or `codex` in it
+with the `gizmo` shim attached, type a request, read the screen, close the
+pane. Rebuild, restart the app, repeat. Invoke the skill before touching cmux
+instead of reading `cmux --help`: the layout rule (this pane stays leftmost,
+test panes go right and get closed), the alias trap (they exist only in the
+pane's zsh) and the `--mcp-config` quoting are all in it.
+
 ## Commit when a task is done
 
 Finishing a task means committing it. No need to ask — this file is the standing
