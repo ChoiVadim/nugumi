@@ -1444,3 +1444,24 @@ switch does not reach.
   own `NSTextView`, and overriding `paste(_:)` sees the paste before the view
   decides it means text. Same pixels-versus-words rule as §17, through
   `ChatImage.pasted`.
+
+## 20. Home is a hero, not a page
+
+Home is the one screen that is not a list of something. Four things sit on
+one centre axis, top to bottom: the hook ("Your agent builds it. Gizmate
+keeps it.", serif display, larger than any page title), the sub-hook close
+under it in the secondary ink saying what the person gets, then after a
+larger gap the card block: a small caption ("Give this to your agent"), the
+command box with its Copy, and one status line. The stack is centred in the
+card and capped at 560 pt.
+
+It is a hero and not a page because there is nothing to scroll and nothing
+to read first: the whole job of the screen is to be pasted from once. A page
+header over an empty body (what §14's settings pages want, and what the
+first version had) put three short things in the top-left corner of a
+window-height card and read as unfinished; pinning them to the top also put
+the one thing that matters furthest from where the eye lands. The rhythm is
+a landing page's: headline, one lighter line close under it, then the box.
+Every further word on this screen is one somebody has to read before pasting,
+so there are none.
+

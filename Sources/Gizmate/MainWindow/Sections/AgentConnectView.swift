@@ -1,28 +1,41 @@
 import AppKit
 import SwiftUI
 
-/// Body of Home: the line to paste into an agent, and whether one is here.
-/// Nothing else — every other word a person would have to read first. One
-/// centred column of bounded width: the card is the whole window's height,
-/// and three short things pinned to its top-left corner read as unfinished.
+/// Body of Home, a hero on one centre axis: the hook, the sub-hook close
+/// under it, then after a larger gap the card block — caption, the line to
+/// paste, and whether an agent is here. Nothing else: the whole job of the
+/// screen is to be pasted from once (DESIGN.md §20).
 struct AgentConnectView: View {
     @EnvironmentObject var bridge: GizmateSettingsBridge
 
     var body: some View {
-        VStack(spacing: 20) {
-            Text("Give this to your agent")
-                .font(FlowTheme.serif(30))
+        VStack(spacing: 0) {
+            Text("Your agent builds it. Gizmate keeps it.")
+                .font(FlowTheme.serif(38))
                 .foregroundStyle(FlowTheme.ink)
-            if let line = bridge.agentConnectLine {
-                AgentLineBox(line: line)
-            } else {
-                Text("The gizmo command is not built. Run swift build, then relaunch.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(FlowTheme.inkTertiary)
+                .multilineTextAlignment(.center)
+            Text("A ring under your cursor and your screen edges, filled by Claude Code, Codex or any MCP agent.")
+                .font(.system(size: 15))
+                .foregroundStyle(FlowTheme.inkSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 10)
+            VStack(spacing: 14) {
+                Text("Give this to your agent")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(FlowTheme.ink)
+                if let line = bridge.agentConnectLine {
+                    AgentLineBox(line: line)
+                } else {
+                    Text("The gizmo command is not built. Run swift build, then relaunch.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(FlowTheme.inkTertiary)
+                }
+                if let server = bridge.agentServer {
+                    AgentStatusLine(server: server)
+                }
             }
-            if let server = bridge.agentServer {
-                AgentStatusLine(server: server)
-            }
+            .padding(.top, 44)
         }
         .frame(maxWidth: 560)
         .padding(32)
