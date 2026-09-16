@@ -12,15 +12,19 @@ Prefix every call with `CMUX_QUIET=1` or old command names print a notice.
 
 ## Layout rule
 
-The user keeps a default layout: the main pane (this session) leftmost, then
-their own agent panes, then a few spare shell panes. It is theirs; never
-`close-surface` any pane you did not open, and do not reorder or move them.
+The user keeps a default layout with named tabs: `main` (this session,
+leftmost) and `1`, `2`, `3`, `4` to its right. Names are pinned with
+`rename-tab`, so they do not change when an agent runs inside. Refer to panes
+by these names when talking to the user ("running it in 2"). It is their
+layout; never `close-surface` any of them, and do not reorder or move them.
 
 - `cmux identify --json` → `.caller.surface_ref` is you. Never close, split
   off or move that one.
 - A pane is **free** when the last non-blank line of its `read-screen` ends
   with `%`: an idle zsh prompt. A running agent's screen ends with its own
-  status line, so it never matches. Use a free pane before adding one.
+  status line, so it never matches. Walk `1` to `4` in order and take the
+  first free one; the user may be using any of them, so a taken `1` and a
+  free `2` is normal.
 - Only when no pane is free: `new-pane --direction right --focus false`, and
   close that one when done. Never `up`/`down`: that splits a column.
 - Done means the agent got `/exit` and the pane is back at its `%` prompt, so
@@ -88,10 +92,8 @@ in a pane sees it. Preconditions, both cheap to check:
 ## The loop
 
 ```sh
-ME=$(CMUX_QUIET=1 cmux identify --json | grep -o '"surface_ref" : "[^"]*"' | head -1 | grep -o 'surface:[0-9]*')
-S=""; for p in $(CMUX_QUIET=1 cmux list-panes | grep -o 'pane:[0-9]*'); do          # first free pane
-  c=$(CMUX_QUIET=1 cmux list-pane-surfaces --pane "$p" | grep -o 'surface:[0-9]*' | head -1)
-  [ -n "$c" ] && [ "$c" != "$ME" ] || continue
+S=""; for n in 1 2 3 4; do                                                        # first free of 1..4
+  c=$(CMUX_QUIET=1 cmux tree --workspace "$CMUX_WORKSPACE_ID" | grep "\[terminal\] \"$n\"" | grep -o 'surface:[0-9]*' | head -1); [ -n "$c" ] || continue
   CMUX_QUIET=1 cmux read-screen --surface "$c" --lines 3 2>/dev/null | grep -v '^\s*$' | tail -1 | grep -q '% *$' && { S=$c; break; }
 done
 [ -n "$S" ] && MINE=0 || { S=$(CMUX_QUIET=1 cmux new-pane --direction right --focus false | awk '{print $2}'); MINE=1
@@ -108,7 +110,8 @@ CMUX_QUIET=1 cmux send --surface "$S" "/exit"; sleep 1; CMUX_QUIET=1 cmux send-k
 1. `swift build`, then restart the app per CLAUDE.md ("Restart the app after
    changes"). Restart the app **before** opening the agent pane: killing Gizmate
    kills the socket and an already-open agent loses the server.
-2. Take the first free pane, or open one if none is free, and launch the agent.
+2. Take the first free of `1`..`4`, or open a pane if none is free, and launch
+   the agent.
 3. If a question is on screen (trust this folder, approve a tool), answer it
    with `send` / `send-key`. Claude's own `/mcp` screen needs `escape` before
    anything else is typed.
