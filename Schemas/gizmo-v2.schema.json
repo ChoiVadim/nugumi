@@ -274,6 +274,11 @@
           "default": false,
           "description": "Inputs only. An input is used by its run and not kept, since an artifact is an output; true also keeps the value this input received as an artifact (outputName input.<name>), listed by artifacts_list and readable by every connected agent."
         },
+        "sensitive": {
+          "type": "boolean",
+          "default": false,
+          "description": "Outputs only. A password, a token or a key: delivered where its delivery says and kept nowhere. Requires a delivery. It is never an artifact, never in the run's record or reply beyond the delivery's byte count, no view binds it and no state action sets it; a clipboard delivery of it is marked concealed (org.nspasteboard.ConcealedType) so clipboard managers skip it."
+        },
         "delivery": {
           "$ref": "#/$defs/GizmoDeliveryV2",
           "description": "Outputs only: a single text or markdown output of any runtime, or a single record output for calendar. The value is delivered after the run's outputs are published."

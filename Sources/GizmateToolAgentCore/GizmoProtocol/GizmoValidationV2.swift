@@ -94,6 +94,9 @@ extension GizmoManifestV2 {
                 let ports = (binding.source == .input ? target.inputs : target.outputs).map(\.name).joined(separator: ", ")
                 throw GizmoProtocolErrorV2(path, "Operation \"\(operationID)\" has no \(binding.source.rawValue) \"\(name)\"; \(binding.source.rawValue)s: \(ports)")
             }
+            if port.sensitive {
+                throw GizmoProtocolErrorV2(path, "Output \"\(name)\" of operation \"\(operationID)\" is sensitive, so no view shows it: it goes where its delivery says and nowhere else")
+            }
             if !binding.path.isEmpty {
                 if port.multiple, gizmoArrayIndexV2(binding.path[0]) == nil { throw GizmoProtocolErrorV2(path, "Multiple-value bindings require an array index") }
                 let valuePath = port.multiple ? Array(binding.path.dropFirst()) : binding.path
@@ -139,11 +142,17 @@ extension GizmoOperationV2 {
             if let delivery = port.delivery {
                 throw GizmoProtocolErrorV2("\(path).inputs.\(port.name).delivery", "delivery \(delivery.rawValue) belongs on an output port: it says where a result goes, and an input's source is its acquisition")
             }
+            if port.sensitive {
+                throw GizmoProtocolErrorV2("\(path).inputs.\(port.name).sensitive", "sensitive belongs on an output port: an input is not kept unless retain says so")
+            }
         }
         for port in outputs {
             try port.validate(path: "\(path).outputs.\(port.name)")
             if port.retain {
                 throw GizmoProtocolErrorV2("\(path).outputs.\(port.name).retain", "retain belongs on an input port: every output is kept as an artifact already")
+            }
+            if port.sensitive, port.delivery == nil {
+                throw GizmoProtocolErrorV2("\(path).outputs.\(port.name).sensitive", "output \"\(port.name)\" is sensitive and has no delivery, so its value would reach nobody: it is kept nowhere, so give it delivery clipboard, notes, speak or replace")
             }
             if let delivery = port.delivery {
                 // calendar adds the event a record describes; every other delivery carries text.

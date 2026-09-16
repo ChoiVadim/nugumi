@@ -503,6 +503,12 @@ final class GizmoPlatform: ObservableObject {
                 }
                 for port in operation.outputs {
                     guard let value = produced[port.name] else { continue }
+                    // A sensitive output (a password, a token) is delivered
+                    // below and kept nowhere: no artifact, nothing in the
+                    // run's record, nothing a view could bind (tester1 round
+                    // 12 N3: a generated password stayed as a plaintext
+                    // artifact every connected agent could list).
+                    if port.sensitive { continue }
                     let artifact: GizmoArtifactV2
                     do {
                         artifact = try artifacts.publish(type: port.type, value: value, multiple: port.multiple, schema: port.schema,
@@ -531,8 +537,11 @@ final class GizmoPlatform: ObservableObject {
                 var next = result.state
                 if let stateTarget {
                     guard let state else { throw GizmoPlatformError.execution("This action targets app state without an app instance.") }
-                    guard produced.count == 1, let value = produced.values.first else {
+                    guard produced.count == 1, let (name, value) = produced.first else {
                         throw GizmoPlatformError.execution("A state action must select one output. Return a single value or update state in the operation.")
+                    }
+                    if operation.output(named: name)?.sensitive == true {
+                        throw GizmoPlatformError.execution("Output \"\(name)\" of operation \"\(operationID)\" is sensitive, so a state action cannot set it into state: it goes where its delivery says and nowhere else.")
                     }
                     next = try GizmoValuePath.setting(next ?? state.value, path: stateTarget, to: value)
                 }

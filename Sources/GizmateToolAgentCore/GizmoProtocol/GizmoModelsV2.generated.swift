@@ -177,6 +177,7 @@ public struct GizmoPortV2: Codable, Equatable, Sendable {
     public var defaultValue: GizmoValueV2?
     public var acquisition: [String]
     public var retain: Bool
+    public var sensitive: Bool
     public var delivery: GizmoDeliveryV2?
 
     public init(
@@ -189,6 +190,7 @@ public struct GizmoPortV2: Codable, Equatable, Sendable {
         defaultValue: GizmoValueV2? = nil,
         acquisition: [String] = [],
         retain: Bool = false,
+        sensitive: Bool = false,
         delivery: GizmoDeliveryV2? = nil
     ) {
         self.name = name
@@ -200,11 +202,12 @@ public struct GizmoPortV2: Codable, Equatable, Sendable {
         self.defaultValue = defaultValue
         self.acquisition = acquisition
         self.retain = retain
+        self.sensitive = sensitive
         self.delivery = delivery
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case name, type, label, required, multiple, schema, defaultValue, acquisition, retain, delivery
+        case name, type, label, required, multiple, schema, defaultValue, acquisition, retain, sensitive, delivery
     }
 
     public init(from decoder: Decoder) throws {
@@ -219,6 +222,7 @@ public struct GizmoPortV2: Codable, Equatable, Sendable {
         self.defaultValue = container.contains(.defaultValue) ? try container.decode(GizmoValueV2.self, forKey: .defaultValue) : nil
         self.acquisition = container.contains(.acquisition) ? try container.decode([String].self, forKey: .acquisition) : []
         self.retain = container.contains(.retain) ? try container.decode(Bool.self, forKey: .retain) : false
+        self.sensitive = container.contains(.sensitive) ? try container.decode(Bool.self, forKey: .sensitive) : false
         self.delivery = container.contains(.delivery) ? try container.decode(GizmoDeliveryV2.self, forKey: .delivery) : nil
     }
 }
