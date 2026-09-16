@@ -47,6 +47,14 @@ ones it settles:
   time. A capability that exists for one and not the other is a bug, and
   `MCPToolCatalogTests` fails the build for the external half of it. When you
   add a capability, the first question is which host method carries it.
+- **The agent has the person's access, Settings included.** Decided
+  2026-09-16: "use that model", "switch the style", "add this about me",
+  "add a snippet" are sentences the person says to their agent, so every
+  value on every settings page is readable and writable over MCP through
+  one inspect/apply pair (`settings_inspect` / `settings_apply`), revisioned
+  like the workspace pair. Secrets are write-only: apply can set a key,
+  inspect only says whether one is set. A setting the agent cannot reach is
+  a request that fails for no reason the person can see.
 - **Three kinds of made thing, one model.** `ToolKind` is `prompt` (a system
   prompt over text), `native` (a parameterized macOS action from a closed
   catalog) and `python` (a PEP 723 script through `uv`). A fourth, `agent`,
