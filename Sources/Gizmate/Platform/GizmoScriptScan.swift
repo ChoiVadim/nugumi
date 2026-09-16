@@ -37,11 +37,14 @@ enum GizmoScriptScan {
         .init(does: "opens a URL or file through NSWorkspace", markers: workspaceOpenMarkers),
     ]
 
-    /// `subprocess.run(["open", url])`, `os.system("open …")` and
+    /// `subprocess.run(["open", url])` or `(("open", url))`, a command held
+    /// first (`cmd = ("open", url)`), `os.system("open …")` and
     /// `os.system(f"open {url}")`, open at its full path, and python's
     /// webbrowser module, which runs open itself. Not python's own `open(`,
-    /// which reads a file.
-    static let openMarkers = ["[\"open\"", "['open'", "(\"open ", "('open ", "(f\"open ", "(f'open ", "/usr/bin/open", "webbrowser"]
+    /// which reads a file, and not a key: `quote["open"]` and
+    /// `quote.get("open", 0)` read a price.
+    static let openMarkers = ["[\"open\",", "['open',", "((\"open\",", "(('open',", "= (\"open\",", "= ('open',",
+                              "(\"open ", "('open ", "(f\"open ", "(f'open ", "/usr/bin/open", "webbrowser"]
 
     /// NSWorkspace's open calls as pyobjc spells them. Not NSWorkspace
     /// itself, which also names the front application.

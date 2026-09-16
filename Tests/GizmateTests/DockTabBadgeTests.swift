@@ -80,6 +80,10 @@ final class DockTabBadgeTests: XCTestCase {
         XCTAssertThrowsError(try defaulting(.array([.number(1)])).validate()) { error in
             XCTAssertEqual((error as? GizmoProtocolErrorV2)?.message, "A badge shows a short string or a number, and state key temperature defaults to an array; bind badge to a key whose value is text or a number (null while there is none)")
         }
+        // Round 17 N10: a boolean is neither.
+        XCTAssertThrowsError(try defaulting(.bool(true)).validate()) { error in
+            XCTAssertEqual((error as? GizmoProtocolErrorV2)?.message, "A badge shows a short string or a number, and state key temperature defaults to a boolean; bind badge to a key whose value is text or a number (null while there is none)")
+        }
         XCTAssertNoThrow(try defaulting(.null).validate(), "nothing to show yet")
         XCTAssertNoThrow(try defaulting(.number(16)).validate())
         // The wire model and the schema carry the key together: a manifest

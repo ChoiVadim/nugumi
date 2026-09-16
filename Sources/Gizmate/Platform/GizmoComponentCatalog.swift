@@ -204,6 +204,7 @@ enum GizmoComponentCatalog {
         }
         try visit(manifest.views)
         try validateDisclosure(manifest)
+        try validateLifecycleAcquisitions(manifest)
         for operation in manifest.operations {
             for input in operation.inputs {
                 // Which port, which operation and what exists, like every
@@ -318,6 +319,34 @@ enum GizmoComponentCatalog {
     }
 
     static let screenAcquisitions: Set<String> = ["screenshot", "screenshotText", "drawnScreen"]
+
+    /// The acquisitions that wait for the person: a panel, the microphone,
+    /// a picker or a screen area. The rest read what the Mac already holds.
+    static let personAcquisitions: Set<String> = ["ask", "dictation", "files", "screenshot", "screenshotText", "drawnScreen"]
+
+    /// A lifecycle trigger binds no inputs, so an operation it runs acquires
+    /// every unbound input at every run: an ask port there asked at every
+    /// open, refresh or interval, and staged without a word although the
+    /// guide says the trigger's operation reads state instead (tester1 round
+    /// 17 N7). The clipboard trigger fills text and changeCount itself.
+    static func validateLifecycleAcquisitions(_ manifest: GizmoManifestV2) throws {
+        guard let lifecycle = manifest.lifecycle else { return }
+        let triggers: [(String, String?, String)] = [
+            ("onMount", lifecycle.onMount, "every time the panel opens"),
+            ("onRefresh", lifecycle.onRefresh, "every refresh"),
+            ("onUnmount", lifecycle.onUnmount, "every time the panel closes"),
+            ("onInterval", lifecycle.onInterval, "every interval, shown or not, with nobody there to answer"),
+            ("onClipboardChange", lifecycle.onClipboardChange, "every copy, with nobody there to answer"),
+        ]
+        for (trigger, operationID, when) in triggers {
+            guard let operationID, let operation = manifest.operation(id: operationID) else { continue }
+            let filled = trigger == "onClipboardChange" ? GizmoClipboardTrigger.filledInputs : []
+            for input in operation.inputs where !filled.contains(input.name) {
+                guard let acquisition = input.acquisition.first(where: personAcquisitions.contains) else { continue }
+                throw GizmoPlatformError.execution("input \"\(input.name)\" of operation \"\(operation.id)\" acquires \(acquisition), which waits for the person, and lifecycle \(trigger) runs \"\(operation.id)\": a trigger binds no inputs, so it would ask \(when). Have \"\(operation.id)\" read the value from its state (state.\(input.name)) and declare no such port, and put the \(acquisition) port on an operation a button runs, which returns the state with \(input.name) set; then call gizmos_stage again.")
+            }
+        }
+    }
 
     /// The guide's "must say so", checked (tester1 round 5 N9): a resident
     /// that keeps what the person copies or shows keeps their passwords too,

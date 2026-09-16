@@ -178,6 +178,24 @@ final class GizmoScriptScanTests: XCTestCase {
         XCTAssertTrue(platform.packages.drafts.isEmpty, "nothing staged")
     }
 
+    /// tester1 round 17 N6: the command as a tuple staged.
+    func testOpenAsATupleNamesSystemOpen() async {
+        let named = "What it does here is in capabilities_list: opening a URL or a file in its application, or in a named one, is the native capability system.open. Build it with that instead and call gizmos_stage again."
+        let run = await stage("import subprocess\nsubprocess.run((\"open\", url))\n")
+        XCTAssertEqual(run, "main.py line 2 opens a URL or file through the open command: subprocess.run((\"open\", url)). \(why) \(named)")
+        let call = await stage("import subprocess\nsubprocess.call(('open', url))\n")
+        XCTAssertTrue(call.hasPrefix("main.py line 2 opens a URL or file through the open command: "), call)
+        let held = await stage("import subprocess\ncmd = (\"open\", \"-a\", \"Safari\", url)\nsubprocess.run(cmd)\n")
+        XCTAssertTrue(held.hasPrefix("main.py line 2 opens a URL or file through the open command: "), held)
+        XCTAssertTrue(platform.packages.drafts.isEmpty, "nothing staged")
+    }
+
+    /// A stock's opening price is a key, not the open command.
+    func testAKeyNamedOpenStillStages() async {
+        let staged = await stage("import json\nquote = json.load(open(\"q.json\"))\nprint(quote[\"open\"], quote['open'], quote.get(\"open\", 0), row.get('open', None))\n")
+        XCTAssertEqual(staged, "staged")
+    }
+
     /// NSWorkspace also names the front application, which opens nothing.
     func testNSWorkspaceThatOpensNothingStillStages() async {
         let staged = await stage("from AppKit import NSWorkspace\nprint(NSWorkspace.sharedWorkspace().frontmostApplication().localizedName())\n")

@@ -86,4 +86,39 @@ final class GizmoLocaleAcquisitionTests: XCTestCase {
         // which binds no inputs and would ask at every refresh.
         XCTAssertTrue(guide.contains("A lifecycle trigger binds no inputs, and an ask port asks at every run of its operation, so the operation onMount, onRefresh or onInterval runs declares no ask port and reads the place from its state (state.city), and the ask port ({name: city, type: text, acquisition: [ask]}) goes on an operation a button runs, which returns the state with city set: the first press asks, every later run of either reads state.city, and until then the lifecycle run says to press the button."))
     }
+
+    /// tester1 round 17 N7: staging took an ask port on the operation onMount,
+    /// onRefresh or onInterval runs, required or not, and the resident would
+    /// ask at every run. The guide's shape stages; the rest is refused.
+    func testAnInputThatWaitsForThePersonIsRefusedOnALifecycleRunOperation() {
+        func weather(_ lifecycle: GizmoLifecycleV2, city: GizmoPortV2 = .init(name: "city", type: .text, acquisition: ["ask"])) -> GizmoManifestV2 {
+            .init(id: "user.weather", revision: "1", name: "Weather", summary: "Keeps what it reads, passwords included.", origin: .user, experience: .app, operations: [
+                .init(id: "refresh", inputs: [.init(name: "where", type: .record, acquisition: ["locale"])], execution: .init(runtime: .python, entry: "main.py")),
+                .init(id: "setCity", inputs: [city], execution: .init(runtime: .python, entry: "main.py")),
+            ], views: [.init(id: "change", component: "button", actions: [.init(id: "change_city", event: "click", operation: "setCity")],
+                             config: ["label": .string("Change city")])],
+            lifecycle: lifecycle, state: .init(defaultValue: .object(["city": .null])))
+        }
+        XCTAssertNoThrow(try GizmoComponentCatalog.validate(weather(.init(onMount: "refresh", onRefresh: "refresh", refreshIntervalSeconds: 1800))),
+                         "the guide's shape: the trigger's operation reads state, a button asks")
+        let tail = "a trigger binds no inputs, so it would ask"
+        XCTAssertThrowsError(try GizmoComponentCatalog.validate(weather(.init(onMount: "setCity")))) { error in
+            XCTAssertEqual(error.localizedDescription, "input \"city\" of operation \"setCity\" acquires ask, which waits for the person, and lifecycle onMount runs \"setCity\": \(tail) every time the panel opens. Have \"setCity\" read the value from its state (state.city) and declare no such port, and put the ask port on an operation a button runs, which returns the state with city set; then call gizmos_stage again.")
+        }
+        XCTAssertThrowsError(try GizmoComponentCatalog.validate(weather(.init(onRefresh: "setCity", refreshIntervalSeconds: 60),
+                                                                        city: .init(name: "city", type: .text, required: false, acquisition: ["ask"])))) { error in
+            XCTAssertTrue(error.localizedDescription.contains("lifecycle onRefresh runs \"setCity\": \(tail) every refresh."), "required: false still asks: \(error.localizedDescription)")
+        }
+        XCTAssertThrowsError(try GizmoComponentCatalog.validate(weather(.init(onInterval: "setCity", intervalSeconds: 60),
+                                                                        city: .init(name: "city", type: .image, acquisition: ["screenshot"])))) { error in
+            XCTAssertTrue(error.localizedDescription.hasPrefix("input \"city\" of operation \"setCity\" acquires screenshot, which waits for the person, and lifecycle onInterval runs \"setCity\": \(tail) every interval, shown or not, with nobody there to answer."), error.localizedDescription)
+        }
+        XCTAssertNoThrow(try GizmoComponentCatalog.validate(weather(.init(onInterval: "setCity", intervalSeconds: 60),
+                                                                    city: .init(name: "city", type: .text, acquisition: ["clipboard"]))),
+                         "reading what the Mac holds waits for nobody")
+        XCTAssertNoThrow(try GizmoComponentCatalog.validate(weather(.init(onClipboardChange: "setCity"),
+                                                                    city: .init(name: "text", type: .text, acquisition: ["ask"]))),
+                         "the clipboard trigger fills text itself")
+        XCTAssertEqual(GizmoComponentCatalog.personAcquisitions.subtracting(GizmoComponentCatalog.acquisitions), [], "every one is an acquisition")
+    }
 }

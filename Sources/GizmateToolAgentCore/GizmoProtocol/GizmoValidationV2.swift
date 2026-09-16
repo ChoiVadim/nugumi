@@ -51,8 +51,10 @@ extension GizmoManifestV2 {
             try validateBinding(badge, path: "$.badge")
             // A tab draws a string or a number, and the default is known here:
             // a badge bound to a key holding an object or a list staged and
-            // showed nothing (tester1 round 16 N10).
-            if let state, let value = gizmoValueAtPathV2(state.defaultValue, path: badge.path), value.objectValue != nil || value.arrayValue != nil {
+            // showed nothing (tester1 round 16 N10), and a boolean staged too
+            // (round 17 N10).
+            if let state, let value = gizmoValueAtPathV2(state.defaultValue, path: badge.path),
+               value.objectValue != nil || value.arrayValue != nil || value.boolValue != nil {
                 throw GizmoProtocolErrorV2("$.badge", "A badge shows a short string or a number, and state key \(badge.path.joined(separator: ".")) defaults to \(value.kindName); bind badge to a key whose value is text or a number (null while there is none)")
             }
         }
