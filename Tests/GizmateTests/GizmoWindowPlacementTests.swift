@@ -8,16 +8,33 @@ import GizmateToolAgentCore
 /// the catalog's answer, done by Gizmate through the grant it holds.
 @MainActor
 final class GizmoWindowPlacementTests: XCTestCase {
-    private final class Moves: @unchecked Sendable { var frames: [CGRect] = [] }
+    private final class Moves: @unchecked Sendable { var frames: [CGRect] = []; var current: CGRect? }
 
     private struct Stub: WindowPlacementDriver {
         var app: FrontWindowApplication? = .init(name: "Safari", bundleID: "com.apple.Safari", pid: 42)
         var window: CGRect? = CGRect(x: 300, y: 300, width: 500, height: 352)
+        /// What Accessibility answers when there is no window to show.
+        var unseen: AXError = .noValue
+        /// What the application answers to the new position and size.
+        var answers: (position: AXError, size: AXError) = (.success, .success)
         var attached: [WindowPlacementScreen] = [.init(frame: CGRect(x: 0, y: 0, width: 1440, height: 900), visibleFrame: CGRect(x: 0, y: 80, width: 1440, height: 795))]
         var moves = Moves()
         func frontApplication() -> FrontWindowApplication? { app }
-        func focusedWindowFrame(pid: pid_t) -> CGRect? { window }
-        func setFocusedWindowFrame(pid: pid_t, to frame: CGRect) throws { moves.frames.append(frame) }
+        func focusedWindowFrame(pid: pid_t) throws -> CGRect {
+            guard let frame = moves.current ?? window else { throw WindowPlacementRefusal.unseen(unseen) }
+            return frame
+        }
+        /// Takes each half the application accepts, as Accessibility does.
+        func setFocusedWindowFrame(pid: pid_t, to frame: CGRect) throws {
+            moves.frames.append(frame)
+            var current = try focusedWindowFrame(pid: pid)
+            if answers.position == .success { current.origin = frame.origin }
+            if answers.size == .success { current.size = frame.size }
+            moves.current = current
+            guard answers.position == .success, answers.size == .success else {
+                throw WindowPlacementRefusal.refused(position: answers.position, size: answers.size)
+            }
+        }
         func screens() -> [WindowPlacementScreen] { attached }
     }
 
@@ -75,16 +92,54 @@ final class GizmoWindowPlacementTests: XCTestCase {
         XCTAssertEqual(try GizmoNativeExecutors.placeWindow(context(manifest(output: false), region: "full"), driver: stub).outputs, [:], "an undeclared output is not written")
     }
 
-    func testAWrongRegionNoWindowAndNoFrontAppAreNamed() {
+    func testAWrongRegionNoWindowAndNoFrontAppAreNamedWithTheFix() {
         XCTAssertThrowsError(try GizmoNativeExecutors.placeWindow(context(manifest(), region: "sideways"), driver: Stub())) { error in
             XCTAssertEqual(error.localizedDescription, "region \"sideways\" is not a place: the regions are leftHalf, rightHalf, topHalf, bottomHalf, topLeft, topRight, bottomLeft, bottomRight, full, center.")
         }
         XCTAssertThrowsError(try GizmoNativeExecutors.placeWindow(context(manifest(), region: "leftHalf"), driver: Stub(window: nil))) { error in
-            XCTAssertEqual(error.localizedDescription, "Safari has no window Accessibility can move: nothing is placed.")
+            XCTAssertEqual(error.localizedDescription, "Safari has no window Accessibility can see (kAXErrorNoValue, -25212), so nothing was moved. Bring a window to the front, unlock the screen if it is locked, and run it again.")
+        }
+        XCTAssertThrowsError(try GizmoNativeExecutors.placeWindow(context(manifest(), region: "leftHalf"), driver: Stub(window: nil, unseen: .cannotComplete))) { error in
+            XCTAssertEqual(error.localizedDescription, "Safari has no window Accessibility can see (kAXErrorCannotComplete, -25204), so nothing was moved. Bring a window to the front, unlock the screen if it is locked, and run it again.")
         }
         XCTAssertThrowsError(try GizmoNativeExecutors.placeWindow(context(manifest(), region: "leftHalf"), driver: Stub(app: nil))) { error in
-            XCTAssertEqual(error.localizedDescription, "No application is in front, so there is no window to place.")
+            XCTAssertEqual(error.localizedDescription, "No application is in front, so there is no window to place. Bring the window to the front and run it again.")
         }
+    }
+
+    /// tester1 round 13 N4: with the screen locked, "The front application
+    /// did not let its window be moved (Accessibility answered 0 and
+    /// -25200)" named neither Finder, nor what the numbers meant, nor
+    /// whether the window half-moved, nor what to do.
+    func testARefusedMoveNamesTheApplicationEachAnswerWhatItLeftAndTheFix() {
+        let fix = "A window in full screen, a window of fixed size and a locked screen all refuse: bring a window that can be moved and resized to the front, unlock the screen if it is locked, and run it again."
+        XCTAssertThrowsError(try GizmoNativeExecutors.placeWindow(context(manifest(), region: "leftHalf"), driver: Stub(answers: (.success, .failure)))) { error in
+            XCTAssertEqual(error.localizedDescription, "Safari took the position but refused the size (kAXErrorFailure, -25200), so its window moved but kept its size. " + fix)
+        }
+        XCTAssertThrowsError(try GizmoNativeExecutors.placeWindow(context(manifest(), region: "leftHalf"), driver: Stub(answers: (.failure, .cannotComplete)))) { error in
+            XCTAssertEqual(error.localizedDescription, "Safari refused the position (kAXErrorFailure, -25200) and the size (kAXErrorCannotComplete, -25204), so its window did not move. " + fix)
+        }
+        XCTAssertThrowsError(try GizmoNativeExecutors.placeWindow(context(manifest(), region: "leftHalf"), driver: Stub(answers: (.illegalArgument, .success)))) { error in
+            XCTAssertEqual(error.localizedDescription, "Safari took the size but refused the position (kAXErrorIllegalArgument, -25201), so its window was resized but stayed where it was. " + fix)
+        }
+        // Accessibility off is one message wherever the API said so, and it is the fix that matters.
+        let off = "Safari's window was not moved: Accessibility is off for Gizmate, so no window can be moved. Turn it on in System Settings › Privacy & Security › Accessibility."
+        XCTAssertThrowsError(try GizmoNativeExecutors.placeWindow(context(manifest(), region: "leftHalf"), driver: Stub(answers: (.apiDisabled, .apiDisabled)))) { error in
+            XCTAssertEqual(error.localizedDescription, off)
+        }
+        XCTAssertThrowsError(try GizmoNativeExecutors.placeWindow(context(manifest(), region: "leftHalf"), driver: Stub(window: nil, unseen: .apiDisabled))) { error in
+            XCTAssertEqual(error.localizedDescription, off)
+        }
+        // The frame after the refusal decides the outcome, whatever the answers said.
+        let before = CGRect(x: 300, y: 300, width: 500, height: 352)
+        let target = CGRect(x: 0, y: 25, width: 720, height: 795)
+        XCTAssertTrue(WindowPlacement.failure(.refused(position: .success, size: .failure), app: "Finder", before: before, after: CGRect(x: 0, y: 25, width: 640, height: 352), target: target)
+            .contains("so its window changed, but not to the region asked for."))
+        XCTAssertTrue(WindowPlacement.failure(.refused(position: .success, size: .failure), app: "Finder", before: before, after: nil, target: target)
+            .contains("and where its window is now could not be read."))
+        XCTAssertEqual(AXError.failure.spelled, "kAXErrorFailure, -25200")
+        XCTAssertEqual(AXError.apiDisabled.spelled, "kAXErrorAPIDisabled, -25211")
+        XCTAssertEqual(AXError.noValue.spelled, "kAXErrorNoValue, -25212")
     }
 
     func testTheCatalogOffersItGatedOnAccessibilityAndTheGuideSaysSo() throws {
@@ -99,5 +154,8 @@ final class GizmoWindowPlacementTests: XCTestCase {
         XCTAssertNil(WindowPlacement.unavailableReason(accessibilityTrusted: true))
         XCTAssertEqual(WindowPlacement.unavailableReason(accessibilityTrusted: false), WindowPlacement.accessibilityOffReason)
         XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("window.place moves and sizes the front window to a named region of its screen"))
+        // tester1 round 13 N4: a preview of either acts on the person's Mac, and the guide did not say so.
+        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("Neither has a dry run: a preview of window.place moves the person's front window (an agent's own terminal, when that is in front) and a preview of system.appearance switches the whole Mac's appearance, so an agent previews them on purpose"))
+        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("A preview delivers for real: it copies, speaks and saves the note, a delivery.reveal operation opens Finder on the person's screen, and window.place and system.appearance act on the person's window and Mac"))
     }
 }

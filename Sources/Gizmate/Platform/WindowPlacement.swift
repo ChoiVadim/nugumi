@@ -92,12 +92,99 @@ enum WindowPlacement {
     }
 }
 
+/// Why the front window was not placed, as the driver saw it: what
+/// Accessibility answered, and nothing more. The executor, which knows the
+/// application, turns it into the message (tester1 round 13 N4: "the front
+/// application did not let its window be moved (0 and -25200)" named
+/// neither the app nor what the numbers meant).
+enum WindowPlacementRefusal: Error, Equatable, Sendable {
+    /// No focused window, or one whose frame Accessibility would not give.
+    case unseen(AXError)
+    /// The window was found; what the application answered to the new
+    /// position and to the new size. At least one is not success.
+    case refused(position: AXError, size: AXError)
+
+    /// Accessibility itself is off for Gizmate, whichever call said so.
+    var accessibilityOff: Bool {
+        switch self {
+        case .unseen(let answer): answer == .apiDisabled
+        case .refused(let position, let size): position == .apiDisabled || size == .apiDisabled
+        }
+    }
+}
+
+extension AXError {
+    /// The constant's name in Apple's headers, with its number.
+    var spelled: String {
+        let name: String
+        switch self {
+        case .success: name = "kAXErrorSuccess"
+        case .failure: name = "kAXErrorFailure"
+        case .illegalArgument: name = "kAXErrorIllegalArgument"
+        case .invalidUIElement: name = "kAXErrorInvalidUIElement"
+        case .invalidUIElementObserver: name = "kAXErrorInvalidUIElementObserver"
+        case .cannotComplete: name = "kAXErrorCannotComplete"
+        case .attributeUnsupported: name = "kAXErrorAttributeUnsupported"
+        case .actionUnsupported: name = "kAXErrorActionUnsupported"
+        case .notificationUnsupported: name = "kAXErrorNotificationUnsupported"
+        case .notImplemented: name = "kAXErrorNotImplemented"
+        case .notificationAlreadyRegistered: name = "kAXErrorNotificationAlreadyRegistered"
+        case .notificationNotRegistered: name = "kAXErrorNotificationNotRegistered"
+        case .apiDisabled: name = "kAXErrorAPIDisabled"
+        case .noValue: name = "kAXErrorNoValue"
+        case .parameterizedAttributeUnsupported: name = "kAXErrorParameterizedAttributeUnsupported"
+        case .notEnoughPrecision: name = "kAXErrorNotEnoughPrecision"
+        @unknown default: name = "an Accessibility error without a name"
+        }
+        return "\(name), \(rawValue)"
+    }
+}
+
+extension WindowPlacement {
+    static let refusalFix = "A window in full screen, a window of fixed size and a locked screen all refuse: bring a window that can be moved and resized to the front, unlock the screen if it is locked, and run it again."
+
+    /// What an agent hears when the window was not placed: the application,
+    /// what it answered, what that left on the screen, and what to do.
+    /// `before` and `after` are the window's frame as read before the move
+    /// and after the refusal (nil when it could not be read back).
+    static func failure(_ refusal: WindowPlacementRefusal, app: String,
+                        before: CGRect? = nil, after: CGRect? = nil, target: CGRect? = nil) -> String {
+        if refusal.accessibilityOff { return "\(app)'s window was not moved: \(accessibilityOffReason)" }
+        switch refusal {
+        case .unseen(let answer):
+            return "\(app) has no window Accessibility can see (\(answer.spelled)), so nothing was moved. Bring a window to the front, unlock the screen if it is locked, and run it again."
+        case .refused(let position, let size):
+            let answered: String
+            if position != .success, size != .success {
+                answered = "\(app) refused the position (\(position.spelled)) and the size (\(size.spelled))"
+            } else if size != .success {
+                answered = "\(app) took the position but refused the size (\(size.spelled))"
+            } else {
+                answered = "\(app) took the size but refused the position (\(position.spelled))"
+            }
+            let left: String
+            if let before, let after {
+                if after == before { left = "so its window did not move" }
+                else if let target, after.origin == target.origin, after.size == before.size { left = "so its window moved but kept its size" }
+                else if let target, after.size == target.size, after.origin == before.origin { left = "so its window was resized but stayed where it was" }
+                else { left = "so its window changed, but not to the region asked for" }
+            } else {
+                left = "and where its window is now could not be read"
+            }
+            return "\(answered), \(left). \(refusalFix)"
+        }
+    }
+}
+
 /// Where the placement gets and puts the window, so a test needs no window.
 protocol WindowPlacementDriver: Sendable {
     func frontApplication() -> FrontWindowApplication?
-    /// The focused window's frame in Accessibility coordinates; nil when the
-    /// application shows no window Accessibility can move.
-    func focusedWindowFrame(pid: pid_t) -> CGRect?
+    /// The focused window's frame in Accessibility coordinates; throws
+    /// `WindowPlacementRefusal.unseen` with what Accessibility answered when
+    /// the application shows no window it can reach.
+    func focusedWindowFrame(pid: pid_t) throws -> CGRect
+    /// Throws `WindowPlacementRefusal.refused` with the application's answers
+    /// when it would not take the frame.
     func setFocusedWindowFrame(pid: pid_t, to frame: CGRect) throws
     func screens() -> [WindowPlacementScreen]
 }
@@ -117,39 +204,42 @@ struct AccessibilityWindowPlacementDriver: WindowPlacementDriver {
     func frontApplication() -> FrontWindowApplication? { front }
     func screens() -> [WindowPlacementScreen] { attachedScreens }
 
-    private static func focusedWindow(pid: pid_t) -> AXUIElement? {
+    private static func focusedWindow(pid: pid_t) throws -> AXUIElement {
         var window: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute as CFString, &window) == .success,
-              let element = window, CFGetTypeID(element) == AXUIElementGetTypeID() else { return nil }
+        let answer = AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute as CFString, &window)
+        guard answer == .success else { throw WindowPlacementRefusal.unseen(answer) }
+        guard let element = window, CFGetTypeID(element) == AXUIElementGetTypeID() else { throw WindowPlacementRefusal.unseen(.noValue) }
         return (element as! AXUIElement)
     }
 
-    func focusedWindowFrame(pid: pid_t) -> CGRect? {
-        guard let window = Self.focusedWindow(pid: pid) else { return nil }
+    func focusedWindowFrame(pid: pid_t) throws -> CGRect {
+        let window = try Self.focusedWindow(pid: pid)
         var positionValue: CFTypeRef?
         var sizeValue: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &positionValue) == .success,
-              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &sizeValue) == .success,
-              let position = positionValue, let size = sizeValue else { return nil }
+        let position = AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &positionValue)
+        guard position == .success else { throw WindowPlacementRefusal.unseen(position) }
+        let size = AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &sizeValue)
+        guard size == .success else { throw WindowPlacementRefusal.unseen(size) }
         var origin = CGPoint.zero
         var extent = CGSize.zero
-        guard AXValueGetValue(position as! AXValue, .cgPoint, &origin), AXValueGetValue(size as! AXValue, .cgSize, &extent) else { return nil }
+        guard let positionValue, let sizeValue,
+              AXValueGetValue(positionValue as! AXValue, .cgPoint, &origin), AXValueGetValue(sizeValue as! AXValue, .cgSize, &extent) else {
+            throw WindowPlacementRefusal.unseen(.noValue)
+        }
         return CGRect(origin: origin, size: extent)
     }
 
     /// Position, size, then position again: an application that clamps its
     /// size to the old position would otherwise land short of the edge.
     func setFocusedWindowFrame(pid: pid_t, to frame: CGRect) throws {
-        guard let window = Self.focusedWindow(pid: pid) else { throw GizmoPlatformError.execution("The front application has no window Accessibility can move.") }
+        let window = try Self.focusedWindow(pid: pid)
         var origin = frame.origin
         var extent = frame.size
         guard let position = AXValueCreate(.cgPoint, &origin), let size = AXValueCreate(.cgSize, &extent) else { throw GizmoPlatformError.execution("The window's frame could not be encoded.") }
         let moved = AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, position)
         let sized = AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, size)
         _ = AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, position)
-        guard moved == .success, sized == .success else {
-            throw GizmoPlatformError.execution("The front application did not let its window be moved (Accessibility answered \(moved.rawValue) and \(sized.rawValue)).")
-        }
+        guard moved == .success, sized == .success else { throw WindowPlacementRefusal.refused(position: moved, size: sized) }
     }
 }
 
@@ -160,12 +250,21 @@ extension GizmoNativeExecutors {
         guard let region = WindowRegion(rawValue: name) else {
             throw GizmoPlatformError.execution("region \"\(name)\" is not a place: the regions are \(WindowRegion.names).")
         }
-        guard let app = driver.frontApplication() else { throw GizmoPlatformError.execution("No application is in front, so there is no window to place.") }
-        guard let window = driver.focusedWindowFrame(pid: app.pid) else {
-            throw GizmoPlatformError.execution("\(app.name) has no window Accessibility can move: nothing is placed.")
+        guard let app = driver.frontApplication() else {
+            throw GizmoPlatformError.execution("No application is in front, so there is no window to place. Bring the window to the front and run it again.")
         }
+        let window: CGRect
+        do { window = try driver.focusedWindowFrame(pid: app.pid) }
+        catch let refusal as WindowPlacementRefusal { throw GizmoPlatformError.execution(WindowPlacement.failure(refusal, app: app.name)) }
         let target = try WindowPlacement.target(region: region, window: window, screens: driver.screens())
-        try driver.setFocusedWindowFrame(pid: app.pid, to: target)
+        do { try driver.setFocusedWindowFrame(pid: app.pid, to: target) }
+        catch let refusal as WindowPlacementRefusal {
+            // Read back where the window is: "took the position, refused
+            // the size" alone leaves an agent unable to tell whether it
+            // half-moved.
+            let after = try? driver.focusedWindowFrame(pid: app.pid)
+            throw GizmoPlatformError.execution(WindowPlacement.failure(refusal, app: app.name, before: window, after: after, target: target))
+        }
         let text = "Moved \(app.name)'s window to \(region.spoken) of its screen."
         var outputs: [String: GizmoValueV2] = [:]
         if context.operation.output(named: "text") != nil { outputs["text"] = .string(text) }
