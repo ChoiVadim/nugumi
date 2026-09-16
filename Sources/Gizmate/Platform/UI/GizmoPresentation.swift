@@ -450,7 +450,6 @@ final class GizmoSurfaceModel: ObservableObject {
         let taskID = UUID()
         let requestID = UUID().uuidString
         latestRequests[operation.id] = requestID
-        let initiatingState = state
         error = nil
         isRunning = true
         let task = Task { @MainActor [self] in
@@ -468,19 +467,10 @@ final class GizmoSurfaceModel: ObservableObject {
                     try await platform.run(gizmoID: manifest.id, operationID: operation.id, inputs: inputs,
                         scope: .init(capabilities: approvedCapabilities, fileRoots: fileRoots, sessionID: "home", mayRequestPermission: mayRequestPermission),
                         instanceID: manifest.state == nil ? nil : instanceID,
-                        itemID: item?["id"]?.stringValue, requestID: requestID,
+                        itemID: item?["id"]?.stringValue, stateTarget: action?.stateTarget, requestID: requestID,
                         revision: draftID == nil ? manifest.revision : nil, draftID: draftID)
                 }
                 guard latestRequests[operation.id] == requestID else { return }
-                if let target = action?.stateTarget, let initiatingState {
-                    guard run.outputs.count == 1, let reference = run.outputs.values.first else {
-                        throw GizmoPlatformError.execution("A state action must select one output. Return a single value or update state in the operation.")
-                    }
-                    let value = try platform.artifacts.value(reference)
-                    let next = try GizmoValuePath.setting(initiatingState.value, path: target, to: value)
-                    _ = try platform.states.update(instanceID: instanceID, expectedRevision: initiatingState.revision, value: next,
-                        itemID: item?["id"]?.stringValue ?? "$app", requestID: requestID, definition: manifest.state)
-                }
                 operationRuns[operation.id] = run
                 try GizmoDisk.write(RunIndex(revision: manifest.revision, operations: operationRuns.mapValues(\.id)), to: runIndexFile)
                 approvedCapabilities.formUnion(manifest.capabilities + operation.capabilities)

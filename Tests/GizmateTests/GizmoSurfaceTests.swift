@@ -101,7 +101,12 @@ final class GizmoSurfaceTests: XCTestCase {
         XCTAssertTrue(GizmoSurfaceModel(platform: platform, manifest: definition, draftID: anotherDraft.id).operationRuns.isEmpty)
     }
 
-    @MainActor func testOlderCompletionCannotReplaceNewerActionStateOrVisibleResults() async throws {
+    /// tester1 round 9, N1 changed this contract: runs of one app instance go
+    /// one at a time (`GizmoRunLane`). A second click on a row while its first
+    /// run is still going waits for that run; the first run's write lands,
+    /// the second runs on it, and what remains, in state and on screen, is the
+    /// newer result. Nothing is refused for finishing late.
+    @MainActor func testAClickWhileAnOlderRunOfTheRowIsInFlightWaitsForItAndTheNewerResultRemains() async throws {
         let directory = try root()
         defer { try? FileManager.default.removeItem(at: directory) }
         let platform = GizmoPlatform(root: directory)
@@ -122,19 +127,22 @@ final class GizmoSurfaceTests: XCTestCase {
         model.run(action: .init(id: "old", event: "click", operation: "run", inputs: ["source": .init(source: .constant, value: .string("old"))], stateTarget: ["text"]), item: item)
         await fulfillment(of: [oldStarted], timeout: 2)
         model.run(action: .init(id: "new", event: "click", operation: "run", inputs: ["source": .init(source: .constant, value: .string("new"))], stateTarget: ["text"]), item: item)
-        await fulfillment(of: [newStarted], timeout: 2)
-        let newVisible = expectation(description: "new result visible")
-        let subscription = model.$operationRuns.sink { if $0["run"] != nil { newVisible.fulfill() } }
-        completions["new"]?.resume(returning: .init(outputs: ["answer": .string("new")]))
-        await fulfillment(of: [newVisible], timeout: 2)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertNil(completions["new"], "the second click waits for the first run instead of running beside it")
         XCTAssertTrue(model.isRunning)
-        XCTAssertEqual(model.state?.value["text"], .string("new"))
-        subscription.cancel()
+
         completions["old"]?.resume(returning: .init(outputs: ["answer": .string("old")]))
+        await fulfillment(of: [newStarted], timeout: 2)
+        XCTAssertEqual(model.state?.value["text"], .string("old"), "the first run's write landed before the second began")
+        XCTAssertNil(model.operationRuns["run"], "the superseded result is not shown")
+        XCTAssertTrue(model.isRunning)
+
+        completions["new"]?.resume(returning: .init(outputs: ["answer": .string("new")]))
         await model.waitForIdle()
         XCTAssertFalse(model.isRunning)
         XCTAssertNil(model.error)
         XCTAssertEqual(model.state?.value["text"], .string("new"))
+        XCTAssertEqual(model.state?.revision, 2, "two writes, one per run, neither refused")
         let shown = try XCTUnwrap(model.operationRuns["run"])
         XCTAssertEqual(try platform.artifacts.value(XCTUnwrap(shown.outputs["answer"])), .string("new"))
         XCTAssertEqual(GizmoSurfaceModel(platform: platform, manifest: definition).operationRuns["run"]?.id, shown.id)

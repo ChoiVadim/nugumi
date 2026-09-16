@@ -97,6 +97,9 @@ final class GizmoPlatform: ObservableObject {
     /// Restricted child scopes never widen themselves from this callback.
     var approvedPackageCapabilities: @MainActor (GizmoPackageSnapshot) -> Set<String> = { _ in [] }
     var acquire: Acquisition = { throw GizmoPlatformError.missingInput($0.name) }
+    /// Runs of one app instance, one at a time (`GizmoRunLane`); an entry
+    /// lives while a run of that instance is in flight or waiting.
+    private var lanes: [String: GizmoRunLane] = [:]
     var promptExecutor: Executor?
     var pythonExecutor: Executor?
     var nativeExecutors: [String: Executor] = [:]
@@ -209,7 +212,7 @@ final class GizmoPlatform: ObservableObject {
     @discardableResult
     func run(gizmoID: String, operationID: String = "run", inputs: [String: GizmoInputBindingV2] = [:],
              scope: GizmoRunScope = .init(), instanceID: String? = nil, itemID: String? = nil,
-             requestID: String = UUID().uuidString, revision: String? = nil,
+             stateTarget: [String]? = nil, requestID: String = UUID().uuidString, revision: String? = nil,
              draftID: String? = nil) async throws -> GizmoRunV2 {
         let snapshot: GizmoPackageSnapshot
         if let draftID {
@@ -247,6 +250,22 @@ final class GizmoPlatform: ObservableObject {
         runs.recordInputs[runID] = { Self.recordedInputs($0, of: operation) }
         defer { runs.recordInputs[runID] = nil }
         try runs.put(run)
+        // Runs of one app instance go one at a time, in arrival order, whichever
+        // trigger, button or agent started them. Two that overlapped both read
+        // one revision and the second write was refused (tester1 round 9, N1).
+        // Waiting here, before the intent is registered, keeps the request map
+        // in that order too.
+        let lane = instanceID.map { lanes[$0] ?? GizmoRunLane() }
+        if let instanceID, let lane {
+            lanes[instanceID] = lane
+            await lane.enter()
+        }
+        defer {
+            if let instanceID, let lane {
+                lane.leave()
+                if lane.isIdle { lanes[instanceID] = nil }
+            }
+        }
         // Register intent synchronously before acquisition, permission or task
         // scheduling can suspend this invocation. Execution and CAS share it.
         let state: GizmoStateSnapshot?
@@ -454,9 +473,23 @@ final class GizmoPlatform: ObservableObject {
                     try runs.put(run)
                 }
                 logs[runID] = String(result.logs.suffix(32_768))
-                if let value = result.state {
+                // The run's one state write, inside the instance's lane, on the
+                // revision this run read: what the operation returned, then a
+                // state action's target set to its single output. The surface
+                // used to write the target itself on the revision it held when
+                // the button was pressed, so a tick that ran in between made
+                // that write stale (tester1 round 9, N1).
+                var next = result.state
+                if let stateTarget {
+                    guard let state else { throw GizmoPlatformError.execution("This action targets app state without an app instance.") }
+                    guard produced.count == 1, let value = produced.values.first else {
+                        throw GizmoPlatformError.execution("A state action must select one output. Return a single value or update state in the operation.")
+                    }
+                    next = try GizmoValuePath.setting(next ?? state.value, path: stateTarget, to: value)
+                }
+                if let next {
                     guard let state, let instanceID else { throw GizmoPlatformError.execution("This operation returned app state without an app instance.") }
-                    _ = try states.update(instanceID: instanceID, expectedRevision: state.revision, value: value,
+                    _ = try states.update(instanceID: instanceID, expectedRevision: state.revision, value: next,
                                            itemID: itemID ?? "$app", requestID: requestID, definition: snapshot.manifest.state)
                 }
                 // An output's delivery is the same native action a delivery

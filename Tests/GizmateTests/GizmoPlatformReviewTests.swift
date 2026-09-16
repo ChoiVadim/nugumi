@@ -46,7 +46,12 @@ final class GizmoPlatformReviewTests: XCTestCase {
         XCTAssertEqual(events, ["input.selection", "cancel"])
     }
 
-    @MainActor func testOlderAcquisitionCannotReplaceNewerRequestOrStateSnapshot() async throws {
+    /// tester1 round 9, N1 changed this contract. Two runs of one instance
+    /// used to race to the write, and the older one was refused; now runs of
+    /// one app instance go one at a time (`GizmoRunLane`). A run started while
+    /// another of the same instance waits on the person waits for it, then
+    /// runs on the state it wrote, and the request map follows that order.
+    @MainActor func testARunStartedWhileAnotherOfTheSameInstanceAwaitsInputRunsAfterItOnItsState() async throws {
         let directory = try root()
         defer { try? FileManager.default.removeItem(at: directory) }
         let platform = GizmoPlatform(root: directory)
@@ -57,22 +62,29 @@ final class GizmoPlatformReviewTests: XCTestCase {
         platform.acquire = { _ in
             await withCheckedContinuation { continuation in resume = continuation; acquiring.fulfill() }
         }
-        var seenOldState: GizmoValueV2?
+        var seen: [(source: String, state: GizmoValueV2?)] = []
         platform.promptExecutor = { context in
             let source = try XCTUnwrap(context.inputs["source"])
-            if source == .string("old") { seenOldState = context.state?.value }
+            seen.append((source.stringValue ?? "", context.state?.value["text"]))
             return .init(outputs: ["answer": source], state: .object(["text": source]))
         }
         let old = Task { try await platform.run(gizmoID: "user.review", instanceID: "same", itemID: "row", requestID: "old") }
         await fulfillment(of: [acquiring], timeout: 2)
         XCTAssertEqual(try platform.states.state(instanceID: "same").requests["row"], "old")
-        _ = try await platform.run(gizmoID: "user.review", inputs: ["source": .inline(.string("new"))], instanceID: "same", itemID: "row", requestID: "new")
+        let new = Task { try await platform.run(gizmoID: "user.review", inputs: ["source": .inline(.string("new"))], instanceID: "same", itemID: "row", requestID: "new") }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(seen.map(\.source), [], "the newer run waits; it does not run beside the one awaiting input")
+        XCTAssertEqual(try platform.states.state(instanceID: "same").requests["row"], "old", "its intent is registered when its turn comes")
         resume?.resume(returning: .init(value: .string("old")))
-        do { _ = try await old.value; XCTFail("stale run must fail") } catch GizmoPlatformError.staleState {} catch { XCTFail("\(error)") }
-        XCTAssertEqual(seenOldState?["text"], .string("initial"))
+        let oldRun = try await old.value
+        let newRun = try await new.value
+        XCTAssertEqual(oldRun.status, .succeeded, "the older run is not refused for having waited")
+        XCTAssertEqual(newRun.status, .succeeded)
+        XCTAssertEqual(seen.map(\.source), ["old", "new"])
+        XCTAssertEqual(seen.map(\.state), [.string("initial"), .string("old")], "the second run reads what the first wrote")
         XCTAssertEqual(try platform.states.state(instanceID: "same").value["text"], .string("new"))
+        XCTAssertEqual(try platform.states.state(instanceID: "same").revision, 2)
         XCTAssertEqual(try platform.states.state(instanceID: "same").requests["row"], "new")
-        XCTAssertEqual(platform.runs.runs.first(where: { $0.requestID == "old" })?.status, .failed)
     }
 
     @MainActor func testDefaultExplicitAndDraftAppInstancesUseSameResolver() async throws {
