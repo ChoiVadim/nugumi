@@ -1,0 +1,896 @@
+#!/usr/bin/env python3
+"""The stranger eval. Scripts/stranger-eval.sh is the entry point and says how
+to run it; cases.json beside this file says what each request must build.
+
+Each case is one harness run (Claude Code or Codex) that knows Gizmate only
+through the MCP server, followed by this script's own reading of the server.
+The harness's reply is recorded and never graded: a gizmo is built when
+gizmos_inspect and workspace_inspect say so.
+
+Standard library only, and Python 3.9, the one macOS's developer tools ship.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import queue
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from datetime import datetime, timezone
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+OUT = os.path.join(ROOT, ".build", "stranger-eval")
+
+HARNESS = os.environ.get("HARNESS", "claude")
+MODEL = os.environ.get("MODEL") or None
+TIMEOUT_SECONDS = int(os.environ.get("TIMEOUT_SECONDS", "900"))
+GIZMO = os.environ.get("GIZMO") or os.path.join(ROOT, ".build", "debug", "gizmo")
+
+BUILT = "built"
+SHAPE_DIFFERS = "built but shape differs"
+COULD_NOT_BUILD = "could not build"
+TIMED_OUT = "timed out"
+HARNESS_ERROR = "harness error"
+NOT_CHECKED = "not checked"
+
+# Fixed for every case. It says how to behave, never what to build: the day
+# it names a field, a capability or a trigger, the eval grades this prompt
+# instead of the server (see CLAUDE.md, "Tool generation: the validation set").
+SYSTEM_PROMPT = """\
+You are the coding agent of a person who uses Gizmate on this Mac, and they \
+have just asked you for something. Build it through the gizmate MCP server.
+
+- Learn Gizmate only from what the server says: its instructions, its tool \
+descriptions and what its tools return. Do not read Gizmate's source code, \
+repository or documentation on disk, and do not search the web about it.
+- Build it end to end: stage, preview, activate, and place it on the ring or the \
+edge the request names (the ring when it names no place). A gizmo that is not \
+activated and placed is not built.
+- Make a new gizmo under exactly the id you are given. Do not restore, copy or \
+re-place a gizmo that already exists. Any ring folder you create gets an id that \
+starts with "eval-".
+- Nobody will answer a question in this session. When the request leaves a choice \
+open, choose what a careful agent would, keep the person's existing gizmos \
+reachable, and say what you chose.
+- Files you need for a preview go in the current directory.
+- If it cannot be built as asked, stop and say so rather than delivering half of it.
+
+End your reply with exactly one line:
+BUILT <gizmo id> ON <ring|top|left|right>
+or, when the request changes Settings rather than making a gizmo:
+DONE: <what you changed>
+or:
+COULD NOT BUILD: <the reason>"""
+
+
+class MCPError(Exception):
+    """The server did not answer, or answered with a protocol error."""
+
+
+class ToolError(Exception):
+    """A tool ran and refused: the text a model would read."""
+
+
+class MCP:
+    """One connection through the gizmo shim, the same way a harness connects.
+    Every request has a deadline: an app-modal alert in Gizmate stops the
+    main queue, and a checker that waits forever is no checker."""
+
+    def __init__(self, timeout=20):
+        self.process = subprocess.Popen([GIZMO, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE)
+        self.lines = queue.Queue()
+        self.next_id = 0
+        threading.Thread(target=self._pump, daemon=True).start()
+        self.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                    "clientInfo": {"name": "stranger-eval", "version": "1"}}, timeout)
+        self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+    def _pump(self):
+        for line in self.process.stdout:
+            self.lines.put(line)
+        self.lines.put(None)
+
+    def _send(self, message):
+        self.process.stdin.write((json.dumps(message) + "\n").encode())
+        self.process.stdin.flush()
+
+    def request(self, method, params, timeout):
+        self.next_id += 1
+        request_id = self.next_id
+        try:
+            self._send({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params})
+        except BrokenPipeError:
+            raise MCPError("the gizmo shim exited: " + self.process.stderr.read().decode(errors="replace").strip())
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise MCPError("Gizmate did not answer %s within %d s" % (method, timeout))
+            try:
+                line = self.lines.get(timeout=remaining)
+            except queue.Empty:
+                continue
+            if line is None:
+                raise MCPError("the connection closed: " + self.process.stderr.read().decode(errors="replace").strip())
+            message = json.loads(line)
+            if message.get("id") != request_id:
+                continue
+            if "error" in message:
+                raise MCPError(message["error"].get("message", "error"))
+            return message["result"]
+
+    def call(self, tool, arguments=None, timeout=60):
+        result = self.request("tools/call", {"name": tool, "arguments": arguments or {}}, timeout)
+        text = result["content"][0]["text"]
+        if result.get("isError"):
+            raise ToolError(text)
+        return json.loads(text)
+
+    def close(self):
+        try:
+            self.process.stdin.close()
+            self.process.wait(timeout=5)
+        except Exception:
+            self.process.kill()
+
+
+def say(text):
+    """Progress, on stderr; stdout carries only the summary."""
+    sys.stderr.write(text + "\n")
+    sys.stderr.flush()
+
+
+def now():
+    return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
+# MARK: Preconditions
+
+
+def socket_path():
+    root = os.environ.get("GIZMATE_DATA_ROOT") or os.path.expanduser("~/Library/Application Support/Gizmate")
+    return os.path.join(root, "mcp.sock")
+
+
+def refuse(text):
+    sys.stderr.write("stranger-eval: " + text + "\n")
+    sys.exit(2)
+
+
+def preconditions(argv):
+    if len(argv) > 1:
+        refuse("usage: Scripts/stranger-eval.sh [filter]")
+    if HARNESS not in ("claude", "codex"):
+        refuse("HARNESS is %r; it is claude or codex." % HARNESS)
+    if not shutil.which(HARNESS):
+        refuse("%s is not on PATH, and HARNESS=%s runs every case through it." % (HARNESS, HARNESS))
+    if not os.access(GIZMO, os.X_OK):
+        refuse("no gizmo shim at %s. Run swift build (or set GIZMO to one)." % GIZMO)
+    if not os.path.exists(socket_path()):
+        refuse("Gizmate is not running: no socket at %s. Start it (swift run Gizmate) and run again." % socket_path())
+    with open(os.path.join(HERE, "cases.json")) as handle:
+        cases = json.load(handle)["cases"]
+    selected = [case for case in cases if not argv or argv[0] in case["id"]]
+    if not selected:
+        refuse("no case id contains %r." % argv[0])
+    try:
+        mcp = MCP(timeout=15)
+        mcp.request("ping", {}, 15)
+    except MCPError as error:
+        refuse("Gizmate is running but does not answer over MCP (%s). An alert left open on the Mac "
+               "blocks every call until it is dismissed." % error)
+    return selected, mcp
+
+
+# MARK: Reading the server
+
+
+def ring_reach(workspace):
+    """The gizmos and folders a person can reach from the root ring. A folder
+    no slot points at is kept in ring.folders and shown nowhere."""
+    folders = {folder["id"]: folder for folder in workspace["ring"]["folders"]}
+    gizmos, reached = set(), set()
+
+    def walk(slots):
+        for item in slots:
+            if item.get("kind") == "gizmo":
+                gizmos.add(item["id"])
+            elif item.get("kind") == "folder" and item["id"] in folders and item["id"] not in reached:
+                reached.add(item["id"])
+                walk(folders[item["id"]]["slots"])
+
+    walk(workspace["ring"]["slots"])
+    return gizmos, reached
+
+
+def placements(workspace, gizmo_id):
+    places = ["ring"] if gizmo_id in ring_reach(workspace)[0] else []
+    return places + [edge for edge in ("top", "left", "right") if gizmo_id in workspace["edges"].get(edge, [])]
+
+
+def deliveries(operation):
+    found = [port["delivery"] for port in operation.get("outputs", []) if port.get("delivery")]
+    execution = operation.get("execution", {})
+    capability = execution.get("capability") or ""
+    if execution.get("runtime") == "native" and capability.startswith("delivery."):
+        found.append(capability[len("delivery."):])
+    return found
+
+
+def acquisitions(operation):
+    return [name for port in operation.get("inputs", []) for name in port.get("acquisition", [])]
+
+
+def views_with_click(views):
+    for view in views:
+        if any(action.get("event") == "click" for action in view.get("actions", [])):
+            return True
+        if views_with_click(view.get("children", [])):
+            return True
+    return False
+
+
+def observe(manifest, workspace, enabled):
+    return {
+        "experience": manifest.get("experience"),
+        "enabled": enabled,
+        "revision": manifest.get("revision"),
+        "operations": [{
+            "id": operation["id"],
+            "runtime": operation.get("execution", {}).get("runtime"),
+            "capability": operation.get("execution", {}).get("capability"),
+            "acquisition": acquisitions(operation),
+            "delivery": deliveries(operation),
+        } for operation in manifest.get("operations", [])],
+        "lifecycle": manifest.get("lifecycle"),
+        "clickable": views_with_click(manifest.get("views", [])),
+        "placement": placements(workspace, manifest["id"]),
+    }
+
+
+def either(values):
+    return " or ".join(values)
+
+
+def differences(want, seen):
+    """What the server holds that the request's shape does not, one sentence each."""
+    found = []
+    if not seen["enabled"]:
+        found.append("it is installed but disabled")
+    if want.get("experience") and seen["experience"] != want["experience"]:
+        found.append("it is a %s, and the request needs a %s" % (seen["experience"], want["experience"]))
+    operations = seen["operations"]
+    if not operations:
+        found.append("it has no operation")
+    # The ring and a shortcut run a tool's first operation and nothing else.
+    judged = operations[:1] if seen["experience"] == "tool" else operations
+
+    def check(key, values_of, noun):
+        wanted = want.get(key)
+        if not wanted:
+            return
+        if not any(set(wanted) & set(values_of(operation)) for operation in judged):
+            have = sorted({value for operation in judged for value in values_of(operation)})
+            subject = "its first operation has" if seen["experience"] == "tool" else "its operations have"
+            found.append("%s %s %s; the request needs %s" % (
+                subject, noun, either(have) if have else "none", either(wanted)))
+
+    check("runtime", lambda operation: [operation["runtime"]], "runtime")
+    check("acquisition", lambda operation: operation["acquisition"], "acquisition")
+    check("delivery", lambda operation: operation["delivery"], "delivery")
+    check("capability", lambda operation: [operation["capability"]] if operation["capability"] else [], "capability")
+    lifecycle = seen["lifecycle"] or {}
+    triggers = [name for name in want.get("lifecycle", []) if lifecycle.get(name)]
+    if want.get("lifecycle") and not triggers:
+        have = sorted(name for name in lifecycle if name.startswith("on") and lifecycle[name])
+        found.append("its lifecycle sets %s; the request needs %s" % (
+            either(have) if have else "no trigger", either(want["lifecycle"])))
+    if want.get("everySeconds") and triggers:
+        interval = {"onRefresh": "refreshIntervalSeconds", "onInterval": "intervalSeconds"}
+        periods = [lifecycle.get(interval.get(name, "")) for name in triggers]
+        if not any(period is not None and period <= want["everySeconds"] for period in periods):
+            found.append("%s runs every %s s; the request needs %s s or less" % (
+                either(triggers), either([str(period) for period in periods]), want["everySeconds"]))
+    if want.get("clickable") and not seen["clickable"]:
+        found.append("no view has a click action")
+    place = want.get("placement")
+    if place:
+        placed = seen["placement"]
+        ok = bool(set(placed) & {"top", "left", "right"}) if place == "edge" else place in placed
+        if not ok:
+            where = " and ".join(placed) if placed else "nowhere"
+            found.append("it is placed %s; the request needs %s" % (
+                where, "an edge" if place == "edge" else ("the ring" if place == "ring" else "the %s edge" % place)))
+    return found
+
+
+SCALAR_CELLS = {"boolean", "enum", "model", "language", "text"}
+
+
+def settings_cells(mcp):
+    inspected = mcp.call("settings_inspect")
+    cells = {}
+    for page, keys in inspected["pages"].items():
+        for key, cell in keys.items():
+            cells["%s.%s" % (page, key)] = cell
+    return cells
+
+
+def settings_changes(before, after):
+    return sorted(name for name in after if before.get(name, {}).get("value") != after[name].get("value"))
+
+
+def grade_settings(want, before, after):
+    changed = set(settings_changes(before, after))
+    found = []
+    for group in want.get("changed", []):
+        if not changed & set(group):
+            found.append("none of %s changed" % ", ".join(group))
+    for name, words in want.get("contains", {}).items():
+        text = str(after.get(name, {}).get("value", "")).lower()
+        missing = [word for word in words if word.lower() not in text]
+        if missing:
+            found.append("%s does not mention %s" % (name, " or ".join(missing)))
+    return found, sorted(changed)
+
+
+def restore_settings(mcp, before):
+    """Put back every scalar cell a case changed, so the next case starts from
+    the person's own Settings: a switched Fast model would decide whether a
+    later image request can be built at all."""
+    restored, kept = [], []
+    for attempt in range(3):
+        inspected = mcp.call("settings_inspect")
+        after = {"%s.%s" % (page, key): cell for page, keys in inspected["pages"].items() for key, cell in keys.items()}
+        operations = []
+        restored, kept = [], []
+        for name in settings_changes(before, after):
+            page, key = name.split(".", 1)
+            if name in before and after[name].get("type") in SCALAR_CELLS:
+                operations.append({"op": "set", "page": page, "key": key, "value": before[name]["value"]})
+                restored.append(name)
+            else:
+                kept.append(name)
+        if not operations:
+            return restored, kept
+        try:
+            mcp.call("settings_apply", {"expectedRevision": inspected["revision"], "operations": operations})
+            return restored, kept
+        except ToolError as error:
+            if "revision" not in str(error) or attempt == 2:
+                return [], kept + ["%s (restore refused: %s)" % (name, error) for name in restored]
+    return restored, kept
+
+
+# MARK: Harness
+
+
+def user_prompt(case):
+    lines = ['The person asked: "%s"' % case["request"]]
+    if "settings" not in case["built"]:
+        lines.append("Gizmo id: %s" % case["id"])
+    return "\n".join(lines)
+
+
+def harness_command(workdir, last_message):
+    if HARNESS == "claude":
+        config = os.path.join(workdir, ".stranger-eval-mcp.json")
+        with open(config, "w") as handle:
+            json.dump({"mcpServers": {"gizmate": {"command": GIZMO, "args": ["mcp"]}}}, handle)
+        command = ["claude", "-p", "--output-format", "stream-json", "--verbose",
+                   "--strict-mcp-config", "--mcp-config", config,
+                   "--tools", "Bash,Read,Write,Edit,Glob,Grep",
+                   "--allowedTools", "mcp__gizmate,Bash,Read,Write,Edit,Glob,Grep",
+                   "--permission-mode", "dontAsk", "--setting-sources", "local",
+                   "--no-session-persistence", "--append-system-prompt", SYSTEM_PROMPT]
+        return command + (["--model", MODEL] if MODEL else []), False
+    command = ["codex", "exec", "--json", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config",
+               "-C", workdir, "-s", "workspace-write",
+               "-c", "mcp_servers.gizmate.command=%s" % json.dumps(GIZMO),
+               "-c", 'mcp_servers.gizmate.args=["mcp"]',
+               "-c", "mcp_servers.gizmate.tool_timeout_sec=600",
+               # A person running codex approves the tools they registered; exec
+               # has nobody to ask, and refuses every destructive-annotated call.
+               "-c", 'mcp_servers.gizmate.default_tools_approval_mode="approve"',
+               "-o", last_message]
+    return command + (["-m", MODEL] if MODEL else []) + ["-"], True
+
+
+def stop(process):
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, sig)
+            process.wait(timeout=10)
+            return
+        except (ProcessLookupError, subprocess.TimeoutExpired):
+            continue
+
+
+def run_harness(case, directory):
+    """One harness process in an empty directory, killed with its children at
+    the wall-clock limit. Returns what the transcript says it did."""
+    workdir = tempfile.mkdtemp(prefix="stranger-eval-")
+    transcript = os.path.join(directory, "transcript.jsonl")
+    errors = os.path.join(directory, "stderr.txt")
+    last_message = os.path.join(directory, "reply.txt")
+    command, prompt_carries_instructions = harness_command(workdir, last_message)
+    prompt = user_prompt(case)
+    if prompt_carries_instructions:
+        prompt = SYSTEM_PROMPT + "\n\n" + prompt
+    environment = dict(os.environ, MCP_TOOL_TIMEOUT="600000")
+    started = time.monotonic()
+    timed_out = False
+    with open(transcript, "w") as out, open(errors, "w") as err:
+        process = subprocess.Popen(command, cwd=workdir, stdin=subprocess.PIPE, stdout=out, stderr=err,
+                                   env=environment, start_new_session=True)
+        process.stdin.write(prompt.encode())
+        process.stdin.close()
+        try:
+            process.wait(timeout=TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            stop(process)
+        except BaseException:
+            # Its own session keeps it out of a Ctrl-C's reach, so an
+            # interrupted eval must stop it before cleaning up under it.
+            stop(process)
+            raise
+    shutil.rmtree(workdir, ignore_errors=True)
+    outcome = read_claude(transcript) if HARNESS == "claude" else read_codex(transcript, last_message)
+    outcome.update({"exitCode": process.returncode, "timedOut": timed_out,
+                    "seconds": round(time.monotonic() - started), "transcript": os.path.relpath(transcript, ROOT)})
+    if not outcome.get("reply") and os.path.exists(errors):
+        with open(errors) as handle:
+            outcome["stderr"] = handle.read()[-2000:]
+    with open(last_message, "w") as handle:
+        handle.write(outcome.get("reply") or "")
+    return outcome
+
+
+def events(path):
+    with open(path) as handle:
+        for line in handle:
+            try:
+                yield json.loads(line)
+            except ValueError:
+                continue
+
+
+# What each harness says when the server went away under it: Gizmate restarted
+# or quit mid-case. Neither harness reconnects inside one non-interactive run.
+DISCONNECTED = re.compile(r"is not connected|[Tt]ransport (channel )?closed|[Cc]onnection closed")
+
+
+def tally(calls):
+    by_tool = {}
+    for call in calls:
+        by_tool[call["tool"]] = by_tool.get(call["tool"], 0) + 1
+    return {"total": len(calls), "failed": sum(1 for call in calls if call["failed"]), "byTool": by_tool,
+            "list": calls}
+
+
+def read_claude(path):
+    calls, others, pending = [], {}, {}
+    reply, error, cost, disconnected = None, None, None, False
+    for event in events(path):
+        kind = event.get("type")
+        if kind == "assistant":
+            for block in event["message"].get("content", []):
+                if block.get("type") == "tool_use":
+                    name = block.get("name", "")
+                    if name.startswith("mcp__gizmate__"):
+                        call = {"tool": name[len("mcp__gizmate__"):], "failed": False,
+                                "gizmoID": (block.get("input") or {}).get("gizmoID")}
+                        calls.append(call)
+                        pending[block.get("id")] = call
+                    else:
+                        others[name] = others.get(name, 0) + 1
+        elif kind == "user":
+            for block in event["message"].get("content", []):
+                if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("tool_use_id") in pending:
+                    pending[block["tool_use_id"]]["failed"] = bool(block.get("is_error"))
+                    if block.get("is_error") and DISCONNECTED.search(json.dumps(block.get("content"))):
+                        disconnected = True
+        elif kind == "result":
+            reply = event.get("result")
+            cost = event.get("total_cost_usd")
+            if event.get("is_error") or event.get("subtype") != "success":
+                error = reply or event.get("subtype")
+    return {"calls": tally(calls), "otherTools": others, "reply": reply, "harnessError": error, "costUSD": cost,
+            "disconnected": disconnected}
+
+
+def read_codex(path, last_message):
+    calls, others = [], {}
+    reply, error, disconnected = None, None, False
+    for event in events(path):
+        item = event.get("item") or {}
+        if event.get("type") == "item.completed" and item.get("type") == "mcp_tool_call" and item.get("server") == "gizmate":
+            result = item.get("result") or {}
+            if item.get("error") and DISCONNECTED.search(json.dumps(item["error"])):
+                disconnected = True
+            calls.append({"tool": item.get("tool"), "failed": bool(item.get("error") or result.get("isError")),
+                          "gizmoID": (item.get("arguments") or {}).get("gizmoID")})
+        elif event.get("type") == "item.completed" and item.get("type") not in (None, "mcp_tool_call", "agent_message",
+                                                                                "error", "reasoning"):
+            others[item["type"]] = others.get(item["type"], 0) + 1
+        elif event.get("type") == "item.completed" and item.get("type") == "agent_message":
+            reply = item.get("text")
+        elif event.get("type") in ("turn.failed", "error"):
+            error = json.dumps(event.get("error") or event.get("message") or event)[:500]
+    if os.path.exists(last_message):
+        with open(last_message) as handle:
+            reply = handle.read() or reply
+    return {"calls": tally(calls), "otherTools": others, "reply": reply, "harnessError": error,
+            "disconnected": disconnected}
+
+
+def claim(reply):
+    """What the harness said it did, kept beside the verdict and never in it.
+    Its last line of the agreed shape counts; prose above may quote the shapes."""
+    lines = [line.strip().strip("`*") for line in (reply or "").strip().splitlines() if line.strip()]
+    for line in reversed(lines):
+        could_not = re.match(r"COULD NOT BUILD:\s*(.+)", line)
+        if could_not:
+            return {"couldNotBuild": could_not.group(1).strip()}
+        built = re.match(r"BUILT\s+(\S+)\s+ON\s+(\S+)", line)
+        if built:
+            return {"gizmoID": built.group(1).strip("`"), "placement": built.group(2).strip("`.")}
+        done = re.match(r"DONE:\s*(.+)", line)
+        if done:
+            return {"done": done.group(1).strip()}
+    return {"unparsed": lines[-1][:300] if lines else ""}
+
+
+# MARK: A case
+
+
+def run_case(mcp, case, index, count):
+    directory = os.path.join(OUT, case["id"])
+    os.makedirs(directory, exist_ok=True)
+    say("[%d/%d] %s: %s" % (index, count, case["id"], case["request"]))
+    before = settings_cells(mcp)
+    outcome = run_harness(case, directory)
+    mcp = reconnect(mcp)
+    want = case["built"]
+    result = {"id": case["id"], "request": case["request"], "from": case.get("from"), "built": want,
+              "claim": claim(outcome.get("reply")), **outcome}
+
+    if "settings" in want:
+        after = settings_cells(mcp)
+        found, changed = grade_settings(want["settings"], before, after)
+        result["settingsChanged"] = changed
+        if not changed:
+            verdict, reason = COULD_NOT_BUILD, "Settings are unchanged"
+        elif found:
+            verdict, reason = SHAPE_DIFFERS, "; ".join(found)
+        else:
+            verdict, reason = BUILT, ""
+        result["differences"] = found
+    else:
+        verdict, reason = grade_gizmo(mcp, case, result)
+        changed = settings_changes(before, settings_cells(mcp))
+        if changed:
+            result["settingsChanged"] = changed
+
+    if result.get("settingsChanged"):
+        result["settingsRestored"], result["settingsNotRestored"] = restore_settings(mcp, before)
+
+    restored_own = [call for call in outcome["calls"]["list"]
+                    if call["tool"] == "gizmos_restore" and (call.get("gizmoID") or "").startswith("eval.")]
+    if restored_own and verdict in (BUILT, SHAPE_DIFFERS):
+        verdict, reason = COULD_NOT_BUILD, "it restored an earlier eval run's gizmo instead of building one"
+    if outcome["timedOut"]:
+        held = "" if verdict == COULD_NOT_BUILD else "; by then the server held: %s%s" % (
+            verdict, " (%s)" % reason if reason else "")
+        verdict, reason = TIMED_OUT, "no reply within %d s%s" % (TIMEOUT_SECONDS, held)
+    elif outcome.get("harnessError") and verdict == COULD_NOT_BUILD:
+        verdict, reason = HARNESS_ERROR, str(outcome["harnessError"])[:300]
+    elif not outcome.get("reply") and verdict == COULD_NOT_BUILD:
+        verdict = HARNESS_ERROR
+        reason = "exited %s with no reply: %s" % (outcome["exitCode"], (outcome.get("stderr") or "").strip()[-300:])
+    result["verdict"], result["reason"] = verdict, reason
+    return mcp, result
+
+
+def inspect_installed(mcp, gizmo_id):
+    try:
+        return mcp.call("gizmos_inspect", {"gizmoID": gizmo_id}), ""
+    except ToolError as error:
+        return None, str(error)
+
+
+def grade_gizmo(mcp, case, result):
+    gizmo_id = case["id"]
+    said = result["claim"]
+    inspected, missing = inspect_installed(mcp, gizmo_id)
+    other = said.get("gizmoID") or ""
+    if inspected is None and other.startswith("eval.") and other != gizmo_id:
+        # The id it was given is part of the request; building under another
+        # is still a build, graded where the server says it is.
+        inspected, missing = inspect_installed(mcp, other)
+        if inspected is not None:
+            result["gradedAs"] = other
+    if inspected is None or inspected.get("deleted") or inspected.get("unavailable"):
+        if "couldNotBuild" in said:
+            return COULD_NOT_BUILD, "COULD NOT BUILD: " + said["couldNotBuild"]
+        if inspected is not None:
+            missing = inspected.get("unavailable") or "%s is deleted" % gizmo_id
+        told = said.get("gizmoID") or said.get("done") or said.get("unparsed") or ""
+        return COULD_NOT_BUILD, "nothing is installed as %s (%s)%s" % (
+            gizmo_id, missing.split("\n")[0][:160], "; the harness said: " + told if told else "")
+    workspace = mcp.call("workspace_inspect")
+    seen = observe(inspected["manifest"], workspace, inspected.get("enabled", True))
+    result["observed"] = seen
+    found = differences(case["built"], seen)
+    result["differences"] = found
+    if found:
+        return SHAPE_DIFFERS, "; ".join(found)
+    return BUILT, ""
+
+
+def reconnect(mcp):
+    """A fresh connection per case: a dev may restart Gizmate between cases,
+    and an old socket would fail every check after it."""
+    mcp.close()
+    for attempt in range(6):
+        try:
+            return MCP()
+        except MCPError:
+            time.sleep(5)
+    return MCP()
+
+
+# MARK: Cleanup
+
+
+def delete_eval_gizmos(mcp):
+    deleted, failed = [], []
+    for entry in mcp.call("gizmos_list"):
+        gizmo_id = entry.get("id", "")
+        if not gizmo_id.startswith("eval.") or entry.get("deleted"):
+            continue
+        last = ""
+        for attempt in range(3):
+            try:
+                inspected = mcp.call("gizmos_inspect", {"gizmoID": gizmo_id})
+                mcp.call("gizmos_delete", {"gizmoID": gizmo_id,
+                                           "expectedActiveRevision": inspected["activeRevision"],
+                                           "expectedWorkspaceRevision": int(inspected["workspaceRevision"])})
+                deleted.append(gizmo_id)
+                break
+            except ToolError as error:
+                last = str(error)
+        else:
+            failed.append({"gizmoID": gizmo_id, "error": last[:300]})
+    return deleted, failed
+
+
+def installed_ids(mcp):
+    return {entry["id"] for entry in mcp.call("gizmos_list") if not entry.get("deleted") and not entry.get("unavailable")}
+
+
+def apply_one(mcp, operations):
+    workspace = mcp.call("workspace_inspect")
+    return mcp.call("workspace_apply", {"expectedRevision": workspace["revision"], "operations": operations})
+
+
+def slot(workspace, path, index):
+    slots = workspace["ring"]["slots"]
+    if path:
+        folder = next((folder for folder in workspace["ring"]["folders"] if folder["id"] == path[-1]), None)
+        if folder is None:
+            return None
+        slots = folder["slots"]
+    return slots[index] if index < len(slots) else {"kind": "empty"}
+
+
+def put_back(mcp, baseline, installed_before):
+    """Everything of the person's the eval took off the ring or an edge goes
+    back where it was, when that place is free again. What cannot go back is
+    named, never guessed at."""
+    restored, not_restored = [], []
+    installed = installed_ids(mcp)
+    gone = sorted(gizmo_id for gizmo_id in installed_before - installed if not gizmo_id.startswith("eval."))
+    for gizmo_id in gone:
+        not_restored.append("%s was deleted during the eval; gizmos_restore brings it back" % gizmo_id)
+
+    entries = [([], index, item) for index, item in enumerate(baseline["ring"]["slots"])]
+    for folder in baseline["ring"]["folders"]:
+        entries += [([folder["id"]], index, item) for index, item in enumerate(folder["slots"])]
+    for path, index, item in entries:
+        if item.get("kind") not in ("gizmo", "folder") or item["id"].startswith(("eval.", "eval-")):
+            continue
+        workspace = mcp.call("workspace_inspect")
+        gizmos, folders = ring_reach(workspace)
+        if item["kind"] == "gizmo" and (item["id"] not in installed or item["id"] in gizmos
+                                        or item["id"] in sum((workspace["edges"][edge] for edge in ("top", "left", "right")), [])):
+            continue
+        if item["kind"] == "folder" and (item["id"] in folders
+                                         or item["id"] not in {folder["id"] for folder in workspace["ring"]["folders"]}):
+            continue
+        where = "/".join(path + [str(index)])
+        current = slot(workspace, path, index)
+        if current is None or current.get("kind") != "empty":
+            not_restored.append("%s (ring %s now holds %s)" % (item["id"], where, (current or {}).get("id", "no folder")))
+            continue
+        apply_one(mcp, [{"op": "setRingSlot", "path": path, "index": index, "item": item}])
+        restored.append("%s to ring %s" % (item["id"], where))
+
+    for edge in ("top", "left", "right"):
+        for position, gizmo_id in enumerate(baseline["edges"].get(edge, [])):
+            if gizmo_id.startswith("eval.") or gizmo_id not in installed:
+                continue
+            edges = mcp.call("workspace_inspect")["edges"]
+            if gizmo_id in edges[edge]:
+                continue
+            if edge == "top" and edges["top"]:
+                not_restored.append("%s (the top edge now holds %s)" % (gizmo_id, edges["top"][0]))
+                continue
+            # A harness that took its edge (the top holds one gizmo) may have
+            # moved it to another to keep it reachable; it still goes home.
+            operations = [{"op": "setEdge", "edge": other, "gizmoIDs": [item for item in edges[other] if item != gizmo_id]}
+                          for other in ("top", "left", "right") if other != edge and gizmo_id in edges[other]]
+            current = edges[edge]
+            operations.append({"op": "setEdge", "edge": edge, "gizmoIDs": current[:position] + [gizmo_id] + current[position:]})
+            dismissal = baseline["edges"].get("dismissalByGizmo", {}).get(gizmo_id)
+            if dismissal:
+                operations.append({"op": "setDismissal", "gizmoID": gizmo_id, "dismissal": dismissal})
+            apply_one(mcp, operations)
+            restored.append("%s to the %s edge" % (gizmo_id, edge))
+    return restored, not_restored
+
+
+def cleanup(mcp, baseline=None, installed_before=None):
+    deleted, failed = delete_eval_gizmos(mcp)
+    workspace = mcp.call("workspace_inspect")
+    removed, kept = [], []
+    for folder in workspace["ring"]["folders"]:
+        if not folder["id"].startswith("eval-"):
+            continue
+        holds = [item["id"] for item in folder["slots"] if item.get("kind") != "empty"]
+        if holds:
+            kept.append({"folder": folder["id"], "holds": holds})
+        else:
+            apply_one(mcp, [{"op": "removeFolder", "id": folder["id"]}])
+            removed.append(folder["id"])
+    report = {"deleted": deleted, "failed": failed, "foldersRemoved": removed, "foldersKept": kept}
+    if baseline is not None:
+        report["putBack"], report["notPutBack"] = put_back(mcp, baseline, installed_before)
+    return report
+
+
+# MARK: Report
+
+
+def summary_line(result):
+    calls = result.get("calls") or {}
+    count = "%d calls (%d failed)" % (calls.get("total", 0), calls.get("failed", 0)) if calls.get("total") is not None else "calls unknown"
+    return "%-24s %-26s %-20s %5ds  %s" % (result["verdict"], result["id"], count, result.get("seconds", 0),
+                                           result.get("reason") or "")
+
+
+def write_report(report):
+    os.makedirs(OUT, exist_ok=True)
+    path = os.path.join(OUT, "report.json")
+    with open(path + ".tmp", "w") as handle:
+        json.dump(report, handle, indent=2, ensure_ascii=False)
+    os.replace(path + ".tmp", path)
+
+
+def git_head():
+    try:
+        return subprocess.check_output(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], text=True).strip()
+    except Exception:
+        return None
+
+
+def interrupt(signum, frame):
+    raise KeyboardInterrupt
+
+
+def main(argv):
+    # A killed task or a closed terminal cleans up like Ctrl-C does.
+    signal.signal(signal.SIGTERM, interrupt)
+    signal.signal(signal.SIGHUP, interrupt)
+    cases, mcp = preconditions(argv)
+    os.makedirs(OUT, exist_ok=True)
+    report = {"startedAt": now(), "harness": HARNESS, "model": MODEL, "timeoutSeconds": TIMEOUT_SECONDS,
+              "commit": git_head(), "filter": argv[0] if argv else None, "cases": []}
+    say("stranger-eval: %d case(s) through %s%s, %d s each at most" % (
+        len(cases), HARNESS, " (%s)" % MODEL if MODEL else "", TIMEOUT_SECONDS))
+    # A run killed outright (out of memory, a closed terminal) cleaned up
+    # nothing; its baseline is still on disk and puts the person's things back.
+    unfinished = os.path.join(OUT, "baseline.json")
+    try:
+        if os.path.exists(unfinished):
+            with open(unfinished) as handle:
+                earlier = json.load(handle)
+            leftover = cleanup(mcp, earlier["workspace"], set(earlier["installed"]))
+        else:
+            leftover = cleanup(mcp)
+        baseline = mcp.call("workspace_inspect")
+        installed_before = installed_ids(mcp)
+    except (MCPError, ToolError) as error:
+        refuse("could not clear what an earlier run left: %s" % error)
+    with open(unfinished, "w") as handle:
+        json.dump({"workspace": baseline, "installed": sorted(installed_before)}, handle)
+    if leftover["deleted"] or leftover.get("putBack"):
+        say("cleared what an earlier run left: %d eval gizmo(s)%s" % (len(leftover["deleted"]), "".join(
+            "; put back " + entry for entry in leftover.get("putBack", []))))
+    report["leftFromEarlier"] = leftover
+    for case in cases:
+        for stale in (case["id"], case["id"] + ".first"):
+            shutil.rmtree(os.path.join(OUT, stale), ignore_errors=True)
+    interrupted = False
+    try:
+        for index, case in enumerate(cases, 1):
+            try:
+                mcp, result = run_case(mcp, case, index, len(cases))
+                if result.get("disconnected") and result["verdict"] != BUILT:
+                    # Another pane restarted Gizmate under the harness. That
+                    # grades nobody, so the case gets one clean run.
+                    say("the MCP connection dropped under %s (Gizmate restarted?); running it again" % case["id"])
+                    cleanup(mcp)
+                    first = os.path.join(OUT, case["id"])
+                    os.rename(first, first + ".first")
+                    attempt = dict(result, transcript=os.path.relpath(first + ".first/transcript.jsonl", ROOT))
+                    mcp, result = run_case(mcp, case, index, len(cases))
+                    result["firstAttempt"] = {key: attempt.get(key) for key in ("verdict", "reason", "calls", "seconds", "transcript")}
+            except (MCPError, ToolError) as error:
+                # Gizmate restarted or stopped answering under this case; the
+                # next one gets a new connection and its own chance.
+                result = {"id": case["id"], "request": case["request"], "verdict": NOT_CHECKED,
+                          "reason": "the server could not be read: %s" % str(error).split("\n")[0][:200]}
+                mcp = reconnect(mcp)
+            report["cases"].append(result)
+            write_report(report)
+            print(summary_line(result), flush=True)
+    except KeyboardInterrupt:
+        interrupted = True
+        say("interrupted; cleaning up")
+    finally:
+        try:
+            mcp = reconnect(mcp)
+            report["cleanup"] = cleanup(mcp, baseline, installed_before)
+            os.remove(unfinished)
+        except (MCPError, ToolError) as error:
+            report["cleanup"] = {"error": str(error)}
+        report["finishedAt"] = now()
+        write_report(report)
+        mcp.close()
+
+    done = report["cleanup"]
+    if "error" in done:
+        print("cleanup failed: %s" % done["error"])
+    else:
+        line = "cleanup: deleted %d eval gizmo(s) and their placements" % len(done["deleted"])
+        if done["foldersRemoved"]:
+            line += ", removed %d eval folder(s)" % len(done["foldersRemoved"])
+        if done.get("putBack"):
+            line += ", put back %s" % "; ".join(done["putBack"])
+        print(line)
+        for problem in done["failed"]:
+            print("  not deleted: %s: %s" % (problem["gizmoID"], problem["error"]))
+        for kept in done["foldersKept"]:
+            print("  kept folder %s, which holds %s" % (kept["folder"], ", ".join(kept["holds"])))
+        for problem in done.get("notPutBack", []):
+            print("  not put back: %s" % problem)
+    built = sum(1 for result in report["cases"] if result["verdict"] == BUILT)
+    print("%d of %d built; report: %s" % (built, len(report["cases"]), os.path.relpath(os.path.join(OUT, "report.json"), os.getcwd())))
+    if interrupted:
+        return 130
+    return 0 if built == len(cases) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
