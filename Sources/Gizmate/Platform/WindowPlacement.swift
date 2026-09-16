@@ -179,6 +179,8 @@ extension WindowPlacement {
 /// Where the placement gets and puts the window, so a test needs no window.
 protocol WindowPlacementDriver: Sendable {
     func frontApplication() -> FrontWindowApplication?
+    /// Whether the login session says the screen is locked.
+    func screenLocked() -> Bool
     /// The focused window's frame in Accessibility coordinates; throws
     /// `WindowPlacementRefusal.unseen` with what Accessibility answered when
     /// the application shows no window it can reach.
@@ -193,15 +195,18 @@ protocol WindowPlacementDriver: Sendable {
 /// main actor when the driver is made, past Gizmate's own activation.
 struct AccessibilityWindowPlacementDriver: WindowPlacementDriver {
     let front: FrontWindowApplication?
+    let lockedSession: Bool
     let attachedScreens: [WindowPlacementScreen]
 
     @MainActor
     init(front: FrontWindowApplication?) {
         self.front = front
+        lockedSession = ScreenLock.currentSessionIsLocked()
         attachedScreens = NSScreen.screens.map { .init(frame: $0.frame, visibleFrame: $0.visibleFrame) }
     }
 
     func frontApplication() -> FrontWindowApplication? { front }
+    func screenLocked() -> Bool { lockedSession }
     func screens() -> [WindowPlacementScreen] { attachedScreens }
 
     private static func focusedWindow(pid: pid_t) throws -> AXUIElement {
@@ -250,7 +255,13 @@ extension GizmoNativeExecutors {
         guard let region = WindowRegion(rawValue: name) else {
             throw GizmoPlatformError.execution("region \"\(name)\" is not a place: the regions are \(WindowRegion.names).")
         }
-        guard let app = driver.frontApplication() else {
+        // A locked screen's front application is loginwindow, and its
+        // window took the position (tester1 round 14 N4).
+        let front = driver.frontApplication()
+        guard !ScreenLock.isLocked(sessionLocked: driver.screenLocked(), front: front) else {
+            throw GizmoPlatformError.execution(ScreenLock.placeRefusal)
+        }
+        guard let app = front else {
             throw GizmoPlatformError.execution("No application is in front, so there is no window to place. Bring the window to the front and run it again.")
         }
         let window: CGRect

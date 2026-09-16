@@ -13,6 +13,8 @@ final class GizmoWindowPlacementTests: XCTestCase {
     private struct Stub: WindowPlacementDriver {
         var app: FrontWindowApplication? = .init(name: "Safari", bundleID: "com.apple.Safari", pid: 42)
         var window: CGRect? = CGRect(x: 300, y: 300, width: 500, height: 352)
+        /// What CGSSessionScreenIsLocked says.
+        var lockedSession = false
         /// What Accessibility answers when there is no window to show.
         var unseen: AXError = .noValue
         /// What the application answers to the new position and size.
@@ -20,6 +22,7 @@ final class GizmoWindowPlacementTests: XCTestCase {
         var attached: [WindowPlacementScreen] = [.init(frame: CGRect(x: 0, y: 0, width: 1440, height: 900), visibleFrame: CGRect(x: 0, y: 80, width: 1440, height: 795))]
         var moves = Moves()
         func frontApplication() -> FrontWindowApplication? { app }
+        func screenLocked() -> Bool { lockedSession }
         func focusedWindowFrame(pid: pid_t) throws -> CGRect {
             guard let frame = moves.current ?? window else { throw WindowPlacementRefusal.unseen(unseen) }
             return frame
@@ -140,6 +143,39 @@ final class GizmoWindowPlacementTests: XCTestCase {
         XCTAssertEqual(AXError.failure.spelled, "kAXErrorFailure, -25200")
         XCTAssertEqual(AXError.apiDisabled.spelled, "kAXErrorAPIDisabled, -25211")
         XCTAssertEqual(AXError.noValue.spelled, "kAXErrorNoValue, -25212")
+    }
+
+    /// tester1 round 14 N4: on a locked screen the front application is
+    /// loginwindow, and window.place took its position. The session's
+    /// dictionary and the front application both say locked, and either
+    /// refuses before anything is read or moved.
+    func testALockedScreenRefusesBeforeAnythingMoves() {
+        XCTAssertTrue(ScreenLock.sessionIsLocked(["CGSSessionScreenIsLocked": true]), "a CFBoolean, as CGSessionCopyCurrentDictionary gives it")
+        XCTAssertTrue(ScreenLock.sessionIsLocked(["CGSSessionScreenIsLocked": 1]), "or a number")
+        XCTAssertFalse(ScreenLock.sessionIsLocked(["kCGSessionOnConsoleKey": true]), "absent while unlocked")
+        XCTAssertFalse(ScreenLock.sessionIsLocked(nil))
+        XCTAssertTrue(ScreenLock.frontIsLockScreen(.init(name: "loginwindow", bundleID: "com.apple.loginwindow", pid: 1)))
+        XCTAssertTrue(ScreenLock.frontIsLockScreen(.init(name: "ScreenSaverEngine", bundleID: "com.apple.ScreenSaver.Engine", pid: 2)))
+        XCTAssertTrue(ScreenLock.frontIsLockScreen(.init(name: "loginwindow", bundleID: nil, pid: 1)), "by name when the bundle is unknown")
+        XCTAssertFalse(ScreenLock.frontIsLockScreen(.init(name: "Safari", bundleID: "com.apple.Safari", pid: 42)))
+        XCTAssertFalse(ScreenLock.frontIsLockScreen(nil))
+
+        let refusal = "The screen is locked; nothing to place. Unlock it and run it again."
+        let locked = Stub(lockedSession: true)
+        XCTAssertThrowsError(try GizmoNativeExecutors.placeWindow(context(manifest(), region: "leftHalf"), driver: locked)) { error in
+            XCTAssertEqual(error.localizedDescription, refusal)
+        }
+        XCTAssertEqual(locked.moves.frames, [], "nothing was moved")
+        let loginwindow = Stub(app: .init(name: "loginwindow", bundleID: "com.apple.loginwindow", pid: 1))
+        XCTAssertThrowsError(try GizmoNativeExecutors.placeWindow(context(manifest(), region: "leftHalf"), driver: loginwindow)) { error in
+            XCTAssertEqual(error.localizedDescription, refusal)
+        }
+        XCTAssertEqual(loginwindow.moves.frames, [])
+        XCTAssertThrowsError(try GizmoNativeExecutors.placeWindow(context(manifest(), region: "leftHalf"), driver: Stub(app: .init(name: "ScreenSaverEngine", bundleID: "com.apple.ScreenSaver.Engine", pid: 2)))) { error in
+            XCTAssertEqual(error.localizedDescription, refusal)
+        }
+        XCTAssertNoThrow(try GizmoNativeExecutors.placeWindow(context(manifest(), region: "leftHalf"), driver: Stub()), "unlocked, Safari in front")
+        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("While the screen is locked both refuse and say so: the front application is then loginwindow, and nothing the person cannot see is moved or switched."))
     }
 
     func testTheCatalogOffersItGatedOnAccessibilityAndTheGuideSaysSo() throws {

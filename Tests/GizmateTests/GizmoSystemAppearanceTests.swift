@@ -53,6 +53,18 @@ final class GizmoSystemAppearanceTests: XCTestCase {
         }
     }
 
+    /// tester1 round 14 N4: the same guard window.place has. A locked
+    /// screen refuses before System Events is asked.
+    func testALockedScreenRefusesWithoutRunningTheScript() {
+        var ran: [String] = []
+        XCTAssertThrowsError(try GizmoNativeExecutors.setAppearance(context(manifest(), mode: "toggle"), screenLocked: true) { ran.append($0); return true }) { error in
+            XCTAssertEqual(error.localizedDescription, "The screen is locked; nothing to switch. Unlock it and run it again.")
+        }
+        XCTAssertEqual(ran, [], "System Events was not asked")
+        XCTAssertNoThrow(try GizmoNativeExecutors.setAppearance(context(manifest(), mode: "toggle"), screenLocked: false) { ran.append($0); return true })
+        XCTAssertEqual(ran.count, 1)
+    }
+
     func testTheCatalogOffersItAndTheGuideSaysSo() throws {
         let contract = try XCTUnwrap(GizmoComponentCatalog.nativeCapabilities["system.appearance"])
         XCTAssertEqual(contract.inputs.map(\.name), ["mode"])

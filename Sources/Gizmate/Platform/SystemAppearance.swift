@@ -60,11 +60,14 @@ enum SystemAppearance {
 extension GizmoNativeExecutors {
     /// `system.appearance`: the mode input says dark, light or toggle; `run`
     /// performs the script and says whether dark mode is on afterwards.
-    static func setAppearance(_ context: GizmoExecutionContext, run: (String) throws -> Bool) throws -> GizmoExecutionResult {
+    /// `screenLocked` is the same guard window.place has: nothing the
+    /// person cannot see is switched.
+    static func setAppearance(_ context: GizmoExecutionContext, screenLocked: Bool = false, run: (String) throws -> Bool) throws -> GizmoExecutionResult {
         guard let name = context.inputs["mode"]?.stringValue else { throw GizmoPlatformError.missingInput("mode") }
         guard let mode = AppearanceMode(rawValue: name) else {
             throw GizmoPlatformError.execution("mode \"\(name)\" is not an appearance: the modes are \(AppearanceMode.names).")
         }
+        guard !screenLocked else { throw GizmoPlatformError.execution(ScreenLock.appearanceRefusal) }
         let dark = try run(SystemAppearance.script(for: mode))
         var outputs: [String: GizmoValueV2] = [:]
         if context.operation.output(named: "text") != nil { outputs["text"] = .string(dark ? "Dark mode is on." : "Light mode is on.") }
