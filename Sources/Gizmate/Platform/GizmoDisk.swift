@@ -84,7 +84,7 @@ enum GizmoPlatformError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .invalidPackagePath: return "The package contains an invalid file path."
-        case .missingPackage(let id): return "The gizmo \(id) is unavailable."
+        case .missingPackage(let id): return "No gizmo \(id) exists. gizmos_list names the installed ones."
         case .missingOperation(let id): return "The operation \(id) is unavailable."
         case .missingInput(let name): return "Choose a value for \(name)."
         case .incompatibleInput(let name): return "The value for \(name) has an incompatible type."

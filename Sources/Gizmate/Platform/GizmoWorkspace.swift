@@ -100,6 +100,17 @@ struct GizmoWorkspaceShortcut: Codable, Equatable, Hashable, Sendable {
         self.keyEquivalent = keyEquivalent
         self.keyDisplay = keyDisplay
     }
+
+    /// `workspace_apply`'s schema requires only kind and keyCode; the rest
+    /// default as they do here, so the wire and the type agree.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try container.decode(Kind.self, forKey: .kind)
+        keyCode = try container.decode(UInt32.self, forKey: .keyCode)
+        modifiers = try container.decodeIfPresent(UInt.self, forKey: .modifiers) ?? 0
+        keyEquivalent = try container.decodeIfPresent(String.self, forKey: .keyEquivalent) ?? ""
+        keyDisplay = try container.decodeIfPresent(String.self, forKey: .keyDisplay) ?? ""
+    }
 }
 
 struct GizmoWorkspaceOverride: Codable, Equatable, Sendable {

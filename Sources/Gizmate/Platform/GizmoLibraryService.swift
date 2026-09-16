@@ -51,7 +51,8 @@ enum GizmoLibraryError: Error, Equatable, LocalizedError {
     case draftFingerprintMismatch(String)
     case provenanceMismatch
     case staleActiveRevision(expected: String?, actual: String?)
-    case bundledRevisionRequired(String)
+    case revisionRequired(String, retained: [String])
+    case unknownRevision(String, String, retained: [String])
     case disabled(String)
 
     /// Each message carries the value the caller needs, since the caller
@@ -69,10 +70,15 @@ enum GizmoLibraryError: Error, Equatable, LocalizedError {
             case (_?, nil): "The gizmo is not installed; omit expectedActiveRevision."
             default: "The active revision is \"\(actual ?? "")\", not \"\(expected ?? "")\"."
             }
-        case .bundledRevisionRequired: "Choose a retained revision to restore this gizmo."
+        case .revisionRequired(let id, let retained):
+            "Choose a revision to restore \(id); retained: \(Self.quoted(retained)). Call gizmos_restore again with revision."
+        case .unknownRevision(let id, let revision, let retained):
+            "\(id) has no retained revision \"\(revision)\"; retained: \(Self.quoted(retained)). Call gizmos_restore again with one of them."
         case .disabled: "This gizmo is disabled."
         }
     }
+
+    private static func quoted(_ values: [String]) -> String { values.map { "\"\($0)\"" }.joined(separator: ", ") }
 }
 
 @MainActor
@@ -155,6 +161,7 @@ final class GizmoLibraryService {
             throw GizmoWorkspaceError.staleRevision(expected: request.expectedWorkspaceRevision, actual: before.revision)
         }
         let operations = cleanupOperations(for: request.gizmoID, workspace: before)
+        let placement = GizmoRemovedPlacement(of: request.gizmoID, in: before)
 
         if package.manifest.origin == .bundled {
             _ = try workspace.apply(
@@ -162,6 +169,7 @@ final class GizmoLibraryService {
                 operations: operations + [.setBundledEnabled(gizmoID: request.gizmoID, enabled: false)]
             )
             workspaceObserver(workspace.snapshot())
+            try rememberPlacement(placement, of: request.gizmoID)
             return try snapshot(id: request.gizmoID)
         }
 
@@ -173,6 +181,7 @@ final class GizmoLibraryService {
             _ = try? packages.activateRetained(id: request.gizmoID, revision: package.manifest.revision)
             throw error
         }
+        try rememberPlacement(placement, of: request.gizmoID)
         return .init(items: [], workspace: workspace.snapshot())
     }
 
@@ -183,23 +192,38 @@ final class GizmoLibraryService {
             throw GizmoWorkspaceError.staleRevision(expected: request.expectedWorkspaceRevision, actual: before.revision)
         }
 
+        let placement = rememberedPlacement(of: request.gizmoID)?.restoreOperations(for: request.gizmoID, in: before) ?? []
         if let active = (try? packages.package(request.gizmoID)) ?? fallbackPackage(request.gizmoID),
            active.manifest.origin == .bundled {
             _ = try workspace.apply(
                 expectedRevision: request.expectedWorkspaceRevision,
-                operations: [.setBundledEnabled(gizmoID: request.gizmoID, enabled: true)]
+                operations: [.setBundledEnabled(gizmoID: request.gizmoID, enabled: true)] + placement
             )
             workspaceObserver(workspace.snapshot())
+            forgetPlacement(of: request.gizmoID)
             return try snapshot(id: request.gizmoID)
         }
 
+        let retained = packages.retainedRevisions(for: request.gizmoID)
+        guard !retained.isEmpty else { throw GizmoPlatformError.missingPackage(request.gizmoID) }
         guard let revision = request.revision else {
-            throw GizmoLibraryError.bundledRevisionRequired(request.gizmoID)
+            throw GizmoLibraryError.revisionRequired(request.gizmoID, retained: retained)
+        }
+        guard retained.contains(revision) else {
+            throw GizmoLibraryError.unknownRevision(request.gizmoID, revision, retained: retained)
         }
         if let active = packages.activeRevision(for: request.gizmoID), active != request.expectedActiveRevision {
             throw GizmoLibraryError.staleActiveRevision(expected: request.expectedActiveRevision, actual: active)
         }
-        _ = try packages.activateRetained(id: request.gizmoID, revision: revision)
+        // Placement first: the workspace can be put back if activation fails,
+        // an activation cannot be undone if the workspace write fails.
+        if !placement.isEmpty { _ = try workspace.apply(expectedRevision: request.expectedWorkspaceRevision, operations: placement) }
+        do { _ = try packages.activateRetained(id: request.gizmoID, revision: revision) } catch {
+            if !placement.isEmpty { try? workspace.restore(before) }
+            throw error
+        }
+        if !placement.isEmpty { workspaceObserver(workspace.snapshot()) }
+        forgetPlacement(of: request.gizmoID)
         return try snapshot(id: request.gizmoID)
     }
 
@@ -219,6 +243,21 @@ final class GizmoLibraryService {
         let package = (try? packages.package(request.gizmoID)) ?? fallbackPackage(request.gizmoID)
         guard let package else { throw GizmoPlatformError.missingPackage(request.gizmoID) }
         try opener(package)
+    }
+
+    private var placementsDirectory: URL { workspace.fileURL.deletingLastPathComponent().appendingPathComponent("RemovedPlacements", isDirectory: true) }
+    private func placementFile(of id: String) -> URL { placementsDirectory.appendingPathComponent(GizmoDisk.key(id) + ".json") }
+
+    private func rememberPlacement(_ placement: GizmoRemovedPlacement, of id: String) throws {
+        try GizmoDisk.write(placement, to: placementFile(of: id))
+    }
+
+    func rememberedPlacement(of id: String) -> GizmoRemovedPlacement? {
+        try? GizmoDisk.read(GizmoRemovedPlacement.self, from: placementFile(of: id))
+    }
+
+    private func forgetPlacement(of id: String) {
+        try? FileManager.default.removeItem(at: placementFile(of: id))
     }
 
     private func cleanupOperations(for id: String, workspace: GizmoWorkspaceV1) -> [GizmoWorkspaceOperation] {

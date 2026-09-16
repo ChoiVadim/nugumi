@@ -59,7 +59,21 @@ final class GizmoHostTools {
         case "gizmos.list":
             return .array(platform.catalog.map(Self.listEntry))
         case "gizmos.inspect":
-            let snapshot = try platform.package(string("gizmoID", in: params))
+            let gizmoID = try string("gizmoID", in: params)
+            // A deleted gizmo keeps its revisions; inspect is how an agent in
+            // a later session learns which one to restore (tester1 F19).
+            if (try? platform.package(gizmoID)) == nil, case let retained = platform.packages.retainedRevisions(for: gizmoID), !retained.isEmpty {
+                let latest = try platform.packages.package(gizmoID, revision: retained[retained.count - 1])
+                return .object([
+                    "manifest": try .init(encoding: latest.manifest),
+                    "deleted": .bool(true),
+                    "activeRevision": .null,
+                    "availableRevisions": .array(retained.map(GizmoValueV2.string)),
+                    "workspaceRevision": .number(Double(library.workspace.snapshot().revision)),
+                    "next": .string("\(gizmoID) is deleted. Call gizmos_restore with one of availableRevisions at workspaceRevision to bring it back."),
+                ])
+            }
+            let snapshot = try platform.package(gizmoID)
             let librarySnapshot = try library.snapshot(id: snapshot.manifest.id)
             let item = try requiredLibraryItem(librarySnapshot)
             var files: [String: GizmoValueV2] = [:]

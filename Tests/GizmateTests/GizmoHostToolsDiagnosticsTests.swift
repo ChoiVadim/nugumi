@@ -127,13 +127,10 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
             "gizmoID": .string("user.diag"), "revision": .string("1"), "expectedWorkspaceRevision": deleted["workspace"]?["revision"] ?? .null,
         ]), sessionID: "mcp")
         XCTAssertEqual(restored["items"]?.arrayValue?.first?["activeRevision"], .string("1"))
-        XCTAssertEqual(restored["reachable"], .bool(false), "deleting emptied the slot; restoring does not refill it")
-        XCTAssertNotNil(restored["next"]?.stringValue)
+        XCTAssertEqual(restored["reachable"], .bool(true), "restore puts the gizmo back in the slot delete emptied")
+        XCTAssertNil(restored["next"])
+        XCTAssertEqual(restored["workspace"]?["revision"], .number(3))
 
-        let placedAgain = try await host.handle("workspace.apply", params: .object(["expectedRevision": .number(2), "operations": .array([
-            .object(["op": .string("setRingSlot"), "path": .array([]), "index": .number(0), "item": .object(["kind": .string("gizmo"), "id": .string("user.diag")])]),
-        ])]), sessionID: "mcp")
-        XCTAssertEqual(placedAgain["revision"], .number(3))
         let restage = try await host.handle("gizmos.stage", params: .object(["manifest": try .init(encoding: { var m = manifest(); m.revision = "2"; return m }()), "files": .object([:])]), sessionID: "mcp")
         let secondDraft = try XCTUnwrap(restage["draftID"]?.stringValue)
         try platform.packages.recordPreview(secondDraft, runID: "preview-2", succeeded: true)
@@ -142,6 +139,12 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         ]), sessionID: "mcp")
         XCTAssertEqual(replaced["reachable"], .bool(true), "a placed gizmo keeps its place across revisions")
         XCTAssertNil(replaced["next"])
+
+        try install(manifest(id: "user.nowhere"))
+        _ = try await host.handle("gizmos.delete", params: .object(["gizmoID": .string("user.nowhere"), "expectedActiveRevision": .string("1"), "expectedWorkspaceRevision": .number(3)]), sessionID: "mcp")
+        let nowhere = try await host.handle("gizmos.restore", params: .object(["gizmoID": .string("user.nowhere"), "revision": .string("1"), "expectedWorkspaceRevision": .number(4)]), sessionID: "mcp")
+        XCTAssertEqual(nowhere["reachable"], .bool(false), "it had no place to go back to")
+        XCTAssertEqual(nowhere["next"], .string("user.nowhere is installed but on no ring slot and no edge, so nobody can reach it. Call workspace_inspect, then workspace_apply at its revision with setRingSlot or setEdge."))
     }
 
     private var counter: GizmoStateDefinitionV2 { .init(defaultValue: .object(["count": .number(0)])) }
@@ -230,5 +233,60 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         XCTAssertEqual(stale, "The active revision is \"2\", not \"1\". Call gizmos_inspect and retry with its activeRevision as expectedActiveRevision.")
         let rolled = try await host.handle("gizmos.restore", params: .object(["gizmoID": .string("user.diag"), "revision": .string("1"), "expectedWorkspaceRevision": .number(0), "expectedActiveRevision": .string("2")]), sessionID: "mcp")
         XCTAssertEqual(rolled["items"]?.arrayValue?.first?["activeRevision"], .string("1"))
+    }
+
+    // tester1 F19 and F20: after delete nothing said which revision was restorable, a
+    // wrong one leaked a Foundation file error, and restore left the slots empty.
+    func testDeletedGizmoCanBeInspectedAndRestoredToWhereItWas() async throws {
+        try install(manifest())
+        try install(manifest(id: "user.other"))
+        let combo: GizmoValueV2 = .object(["kind": .string("combo"), "keyCode": .number(1), "modifiers": .number(0)])
+        _ = try await host.handle("workspace.apply", params: .object(["expectedRevision": .number(0), "operations": .array([
+            .object(["op": .string("setRingSlot"), "path": .array([]), "index": .number(2), "item": .object(["kind": .string("gizmo"), "id": .string("user.diag")])]),
+            .object(["op": .string("setEdge"), "edge": .string("right"), "gizmoIDs": .array([.string("user.other"), .string("user.diag")])]),
+            .object(["op": .string("setDismissal"), "gizmoID": .string("user.diag"), "dismissal": .string("autoHide")]),
+            .object(["op": .string("setShortcut"), "gizmoID": .string("user.diag"), "shortcut": combo]),
+            .object(["op": .string("setOverride"), "gizmoID": .string("user.diag"), "override": .object(["name": .string("Mine")])]),
+        ])]), sessionID: "mcp")
+        let deleted = try await host.handle("gizmos.delete", params: .object([
+            "gizmoID": .string("user.diag"), "expectedActiveRevision": .string("1"), "expectedWorkspaceRevision": .number(1),
+        ]), sessionID: "mcp")
+        XCTAssertEqual(deleted["workspace"]?["revision"], .number(2))
+
+        let inspected = try await host.handle("gizmos.inspect", params: .object(["gizmoID": .string("user.diag")]), sessionID: "mcp")
+        XCTAssertEqual(inspected["deleted"], .bool(true))
+        XCTAssertEqual(inspected["activeRevision"], .null)
+        XCTAssertEqual(inspected["availableRevisions"], .array([.string("1")]))
+        XCTAssertEqual(inspected["workspaceRevision"], .number(2))
+        XCTAssertEqual(inspected["next"], .string("user.diag is deleted. Call gizmos_restore with one of availableRevisions at workspaceRevision to bring it back."))
+        let unknown = await message("gizmos.inspect", .object(["gizmoID": .string("user.never")]))
+        XCTAssertEqual(unknown, "No gizmo user.never exists. gizmos_list names the installed ones.")
+
+        let noRevision = await message("gizmos.restore", .object(["gizmoID": .string("user.diag"), "expectedWorkspaceRevision": .number(2)]))
+        XCTAssertEqual(noRevision, "Choose a revision to restore user.diag; retained: \"1\". Call gizmos_restore again with revision.")
+        let wrongRevision = await message("gizmos.restore", .object(["gizmoID": .string("user.diag"), "revision": .string("7"), "expectedWorkspaceRevision": .number(2)]))
+        XCTAssertEqual(wrongRevision, "user.diag has no retained revision \"7\"; retained: \"1\". Call gizmos_restore again with one of them.")
+
+        let restored = try await host.handle("gizmos.restore", params: .object(["gizmoID": .string("user.diag"), "revision": .string("1"), "expectedWorkspaceRevision": .number(2)]), sessionID: "mcp")
+        XCTAssertEqual(restored["reachable"], .bool(true))
+        XCTAssertNil(restored["next"])
+        let workspace = try XCTUnwrap(restored["workspace"]).decode(GizmoWorkspaceV1.self)
+        XCTAssertEqual(workspace.revision, 3)
+        XCTAssertEqual(workspace.ring.slots[2], .gizmo("user.diag"))
+        XCTAssertEqual(workspace.edges.right, ["user.other", "user.diag"])
+        XCTAssertEqual(workspace.edges.dismissalByGizmo["user.diag"], .autoHide)
+        XCTAssertEqual(workspace.shortcuts["user.diag"]?.keyCode, 1)
+        XCTAssertEqual(workspace.overrides["user.diag"]?.name, "Mine")
+
+        // A slot taken since is left alone; the free edge is still rejoined.
+        _ = try await host.handle("gizmos.delete", params: .object(["gizmoID": .string("user.diag"), "expectedActiveRevision": .string("1"), "expectedWorkspaceRevision": .number(3)]), sessionID: "mcp")
+        _ = try await host.handle("workspace.apply", params: .object(["expectedRevision": .number(4), "operations": .array([
+            .object(["op": .string("setRingSlot"), "path": .array([]), "index": .number(2), "item": .object(["kind": .string("gizmo"), "id": .string("user.other")])]),
+        ])]), sessionID: "mcp")
+        let partial = try await host.handle("gizmos.restore", params: .object(["gizmoID": .string("user.diag"), "revision": .string("1"), "expectedWorkspaceRevision": .number(5)]), sessionID: "mcp")
+        let after = try XCTUnwrap(partial["workspace"]).decode(GizmoWorkspaceV1.self)
+        XCTAssertEqual(after.ring.slots[2], .gizmo("user.other"))
+        XCTAssertEqual(after.edges.right, ["user.other", "user.diag"])
+        XCTAssertEqual(partial["reachable"], .bool(true))
     }
 }
