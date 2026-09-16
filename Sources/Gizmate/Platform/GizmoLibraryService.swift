@@ -281,7 +281,11 @@ final class GizmoLibraryService {
             switch operation {
             case .setRingSlot(_, _, .gizmo(let id)):
                 ids.insert(id)
-            case .setRingSlot, .upsertFolder, .removeFolder:
+            case .upsertFolder(let folder):
+                // The same check setRingSlot gets: a folder edit must not
+                // carry a gizmo that no longer exists back into the ring (N6).
+                for case .gizmo(let id) in folder.slots { ids.insert(id) }
+            case .setRingSlot, .removeFolder:
                 break
             case .setEdge(_, let gizmoIDs):
                 ids.formUnion(gizmoIDs)

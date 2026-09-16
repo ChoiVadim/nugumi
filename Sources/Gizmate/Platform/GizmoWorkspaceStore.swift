@@ -73,6 +73,11 @@ final class GizmoWorkspaceStore: ObservableObject {
             }
         case let .setEdge(edge, ids):
             workspace.edges[edge] = ids
+            // A gizmo taken off its edge takes its dismissal mode with it,
+            // as delete does; "take it off the edge" must not fail over a
+            // setting that only meant anything while it was there (N12).
+            let docked = Set(workspace.edges.allGizmoIDs)
+            workspace.edges.dismissalByGizmo = workspace.edges.dismissalByGizmo.filter { docked.contains($0.key) }
         case let .setDismissal(id, dismissal):
             workspace.edges.dismissalByGizmo[id] = dismissal
         case let .setShortcut(id, shortcut):

@@ -280,7 +280,7 @@ enum GizmoWorkspaceError: Error, Equatable, LocalizedError {
         case .duplicateRingPlacement: "The Ring contains the same item more than once."
         case .duplicateEdgePlacement: "A gizmo can be placed on only one Edge."
         case .multipleTopEdgeResidents: "The Top Edge can contain only one gizmo."
-        case .dismissalWithoutEdge: "Only an Edge gizmo can have a dismissal mode."
+        case .dismissalWithoutEdge(let id): "\(id) has a dismissal mode but is on no edge; place it with setEdge, or clear it with setDismissal null."
         case .shortcutCollision: "Two gizmos cannot use the same shortcut."
         case .invalidLayout(let message): message
         }
