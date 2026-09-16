@@ -81,6 +81,44 @@ final class GizmoPromptOutputTests: XCTestCase {
     /// tester1 round 10 N1: with one record output, gpt-oss:20b answered with
     /// the output contract's own port declarations most runs, because the
     /// contract was that array.
+    /// tester1 round 11 N1: a prompt was not told today's date or weekday, so
+    /// "next Friday" landed on a Wednesday, and delivery calendar would have
+    /// written it. No instruction an agent writes can supply the weekday.
+    func testEveryPromptIsToldTheLocalDateWeekdayTimeAndZoneBeforeItsInstruction() async throws {
+        let directory = try GizmoDisk.ensure(FileManager.default.temporaryDirectory.appendingPathComponent("prompt-date-\(UUID().uuidString)"))
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        let manifest = GizmoManifestV2(id: "stranger.when", revision: "1", name: "When", origin: .user,
+            operations: [.init(id: "run", inputs: [.init(name: "text", type: .text)],
+                               outputs: [.init(name: "when", type: .text)],
+                               execution: .init(runtime: .prompt, instruction: "Say when the text means."))])
+        _ = try platform.packages.save(try platform.packages.stage(manifest, files: [:]).id)
+        let seoul = TimeZone(identifier: "Asia/Seoul")!
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = seoul
+        let now = calendar.date(from: DateComponents(year: 2026, month: 9, day: 17, hour: 2, minute: 7))!
+        let backend = Backend(response: "Friday 2026-09-18")
+        platform.promptExecutor = { context in
+            try await GizmoPromptExecutor.execute(context, backend: backend, thinking: .low, now: now, timeZone: seoul)
+        }
+        _ = try await platform.run(gizmoID: manifest.id, inputs: ["text": .inline(.string("tomorrow at 3"))])
+        XCTAssertEqual(backend.calls.first?.system,
+            "The current date and time is Thursday, 2026-09-17 02:07 (Asia/Seoul, UTC+09:00); resolve relative dates such as \"tomorrow\" or \"next Friday\" from it.\n\nSay when the text means.\n\nReturn only the requested text.")
+    }
+
+    func testTheDateLineHasOneFixedFormatWhateverTheZone() {
+        func line(_ identifier: String, _ hour: Int, _ minute: Int) -> String {
+            let zone = TimeZone(identifier: identifier)!
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = zone
+            return GizmoPromptExecutor.dateLine(calendar.date(from: DateComponents(year: 2026, month: 9, day: 17, hour: hour, minute: minute))!, in: zone)
+        }
+        XCTAssertTrue(line("America/Los_Angeles", 14, 5).hasPrefix("The current date and time is Thursday, 2026-09-17 14:05 (America/Los_Angeles, UTC-07:00);"), line("America/Los_Angeles", 14, 5))
+        XCTAssertTrue(line("Asia/Kolkata", 0, 0).hasPrefix("The current date and time is Thursday, 2026-09-17 00:00 (Asia/Kolkata, UTC+05:30);"), line("Asia/Kolkata", 0, 0))
+        XCTAssertTrue(line("Atlantic/Reykjavik", 23, 59).hasPrefix("The current date and time is Thursday, 2026-09-17 23:59 (Atlantic/Reykjavik, UTC+00:00);"), line("Atlantic/Reykjavik", 23, 59))
+        XCTAssertFalse(line("Atlantic/Reykjavik", 23, 59).contains("\n"), "one line")
+    }
+
     func testAPromptAnswerThatEchoesTheContractIsAskedForAgainWithWhatWasWrong() async throws {
         let directory = try GizmoDisk.ensure(FileManager.default.temporaryDirectory.appendingPathComponent("prompt-output-\(UUID().uuidString)"))
         defer { try? FileManager.default.removeItem(at: directory) }

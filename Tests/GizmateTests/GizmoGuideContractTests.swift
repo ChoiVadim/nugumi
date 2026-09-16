@@ -411,6 +411,8 @@ final class GizmoGuideContractTests: XCTestCase {
             "onMount runs when the app is shown", "onRefresh every refreshIntervalSeconds (1…86400)", "only an app can be placed on an edge",
             "onClipboardChange runs once per change of the clipboard while the app is installed and placed on the ring or an edge, shown or not, with the capabilities already approved for it; its operation's inputs named text (the copied text) and changeCount (a number) are filled when declared",
             "config.timeoutSeconds is the one python config key: the seconds before the script is stopped, default 120, from 5 to at most 900",
+            // tester1 round 11 N1: no instruction can supply today's weekday.
+            "Every prompt is told the current local date, weekday, time and time zone before its instruction",
             "config.titleKey", "config.emptyText", "config.placeholder", "gizmos_activate installs the exact draft",
             // tester1 round 10 N6: tombstones are left out of the list unless asked for.
             "counted in deletedOmitted; gizmos_list with includeDeleted true lists it",

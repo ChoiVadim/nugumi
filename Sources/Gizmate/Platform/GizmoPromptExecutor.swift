@@ -3,8 +3,9 @@ import GizmateToolAgentCore
 
 @MainActor
 enum GizmoPromptExecutor {
-    static func execute(_ context: GizmoExecutionContext, backend: any LLMBackend,
-                        thinking: ThinkingLevel, onPartial: @escaping (String) -> Void = { _ in }) async throws -> GizmoExecutionResult {
+    static func execute(_ context: GizmoExecutionContext, backend: any LLMBackend, thinking: ThinkingLevel,
+                        now: Date = Date(), timeZone: TimeZone = .autoupdatingCurrent,
+                        onPartial: @escaping (String) -> Void = { _ in }) async throws -> GizmoExecutionResult {
         let execution = context.operation.execution
         let instruction: String
         if let text = execution.instruction { instruction = text }
@@ -21,7 +22,10 @@ enum GizmoPromptExecutor {
         // answers in JSON there anyway.
         let userPrompt = plainText ? Self.plainPrompt(context.inputs, ports: context.operation.inputs)
             : try GizmoValueV2(encoding: context.inputs).platformText
-        let systemPrompt = instruction + "\n\n" + contract
+        // A model knows the date only when its chat template says so, and
+        // none says the weekday: "next Friday" landed on a Wednesday, and
+        // delivery calendar would have written it (tester1 round 11 N1).
+        let systemPrompt = dateLine(now, in: timeZone) + "\n\n" + instruction + "\n\n" + contract
         let response = try await backend.complete(systemPrompt: systemPrompt,
             userPrompt: userPrompt, images: images, thinkingLevel: thinking, onPartial: onPartial)
         try Task.checkCancellation()
@@ -54,6 +58,19 @@ enum GizmoPromptExecutor {
             let preview = json.count > 300 ? String(json.prefix(300)) + "…" : json
             throw GizmoPlatformError.execution("The prompt was asked twice for one JSON object \(Self.shape(outputs)) and did not return one; the second answer \(error.reason): \"\(preview)\". Say in the instruction what each output holds, or choose a model that follows it better in Settings › Models › Fast, and run it again.")
         }
+    }
+
+    /// The current local date, weekday, time and time zone, one line in one
+    /// format whatever the person's locale. No instruction an agent writes
+    /// can supply the weekday, so every prompt gets it from here.
+    static func dateLine(_ now: Date, in zone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone
+        formatter.dateFormat = "EEEE, yyyy-MM-dd HH:mm"
+        let offset = zone.secondsFromGMT(for: now)
+        let utc = String(format: "UTC%@%02d:%02d", offset < 0 ? "-" : "+", abs(offset) / 3600, abs(offset) % 3600 / 60)
+        return "The current date and time is \(formatter.string(from: now)) (\(zone.identifier), \(utc)); resolve relative dates such as \"tomorrow\" or \"next Friday\" from it."
     }
 
     private struct Rejection: Error { let reason: String }
