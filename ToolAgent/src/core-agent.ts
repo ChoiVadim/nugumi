@@ -632,15 +632,21 @@ export class CoreAgent {
   }
   usage(): CoreAgentUsage {
     const stats = this.session.getSessionStats();
+    const hasSessionUsage =
+      stats.assistantMessages > 0 ||
+      stats.tokens.total > 0 ||
+      stats.cost > 0;
     return {
       context: this.session.getContextUsage() ?? null,
-      session: {
-        inputTokens: stats.tokens.input,
-        outputTokens: stats.tokens.output,
-        cacheReadTokens: stats.tokens.cacheRead,
-        cacheWriteTokens: stats.tokens.cacheWrite,
-        cost: stats.cost,
-      },
+      session: hasSessionUsage
+        ? {
+            inputTokens: stats.tokens.input,
+            outputTokens: stats.tokens.output,
+            cacheReadTokens: stats.tokens.cacheRead,
+            cacheWriteTokens: stats.tokens.cacheWrite,
+            cost: stats.cost,
+          }
+        : null,
       providerLimits: { state: "unavailable" },
     };
   }

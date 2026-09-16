@@ -980,14 +980,15 @@ test("usage reports context and session fields without inventing provider limits
     const initial = agent.usage();
     assert.deepEqual(initial.providerLimits, { state: "unavailable" });
     assert.equal(initial.context?.contextWindow, 100000);
-    assert.deepEqual(initial.session, {
+    assert.equal(initial.session, null);
+    await agent.prompt("Measure this turn");
+    assert.deepEqual(agent.usage().session, {
       inputTokens: 0,
       outputTokens: 0,
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
       cost: 0,
     });
-    await agent.prompt("Measure this turn");
     assert.deepEqual(agent.usage().providerLimits, { state: "unavailable" });
     await agent.dispose();
   }));
