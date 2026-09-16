@@ -37,7 +37,33 @@ enum BrowserPageReader {
         "org.mozilla.firefox",
         "com.vivaldi.Vivaldi",
         "com.operasoftware.Opera",
+        "at.studio.AsideBrowser",       // Aside
+        "app.zen-browser.zen",          // Zen
     ]
+
+    /// The page address of `pid`'s focused browser window: the biggest web
+    /// area's AXURL, which WebKit and Chromium both expose. Blocking AX
+    /// round-trips, like `pageText`: call off the main thread. nil when the
+    /// window has no web area or it carries no address.
+    static func pageURL(pid: pid_t) -> String? {
+        let appEl = AXUIElementCreateApplication(pid)
+        AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        for attempt in 0..<5 {
+            if attempt > 0 { usleep(200_000) }
+            guard let window = focusedWindow(of: appEl) else { continue }
+            var areas: [AXUIElement] = []
+            collectWebAreas(in: window, depth: 0, into: &areas)
+            if let biggest = areas.max(by: { area($0) < area($1) }), let url = url(of: biggest) { return url }
+        }
+        return nil
+    }
+
+    private static func url(of el: AXUIElement) -> String? {
+        var v: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(el, kAXURLAttribute as CFString, &v) == .success, let value = v else { return nil }
+        if let url = value as? URL { return url.absoluteString }
+        return value as? String
+    }
 
     static func isBrowser(_ bundleID: String?) -> Bool {
         guard let bundleID else { return false }

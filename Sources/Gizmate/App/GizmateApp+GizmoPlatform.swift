@@ -70,6 +70,7 @@ extension GizmateApp {
             platform.unavailability[acquisition] = { ScreenshotCapture.unavailableReason }
         }
         platform.unavailability["dictation"] = { Self.microphoneUnavailableReason }
+        platform.unavailability[FrontWindowReader.acquisition] = { FrontWindowReader.unavailableReason(accessibilityTrusted: AXIsProcessTrusted()) }
         platform.nativeExecutors["delivery.clipboard"] = { context in try GizmoNativeExecutors.copy(context) }
         platform.nativeExecutors["delivery.reveal"] = { context in try GizmoNativeExecutors.reveal(context) }
         for capability in ["delivery.notes", "delivery.speak", "delivery.replace"] {
@@ -82,6 +83,7 @@ extension GizmateApp {
     }
 
     func startGizmoPlatform() {
+        FrontApplicationTracker.shared.start()
         refreshLegacyGizmoCatalog()
         migrateLegacyUserGizmos()
         do { try GizmoExamples.seed(into: gizmoPlatform.packages) }
@@ -244,6 +246,7 @@ extension GizmateApp {
             case "input.finderSelection": return "Read which files are selected in Finder."
             case "input.screenshot", "input.screenshotText", "input.drawnScreen": return "Let you capture part of your screen."
             case "input.dictation": return "Use the microphone while you dictate the input."
+            case "input.frontWindow": return "Read the front application's name, its window title and, in a browser, the page address."
             case GizmoComponentCatalog.legacyCapability: return "Run one of Gizmate's shipped actions."
             default: return GizmoComponentCatalog.nativeCapabilities[capability]?.summary ?? capability
             }
@@ -313,6 +316,16 @@ extension GizmateApp {
             let shot = try Self.writeDrawnScreenFile(capture)
             gizmoCaptureProvenance.remember(image: capture.image.data, screenFrame: capture.screenFrame)
             return .init(value: GizmoPresentation.fileValue(shot.imageURL).1, fileRoots: [shot.imageURL])
+        case FrontWindowReader.acquisition:
+            guard accessibilityIsTrusted() else {
+                requestAccessibilityPermissionInteractively()
+                throw GizmoPlatformError.permissionRequired("Accessibility")
+            }
+            // The app is taken here, past Gizmate's own activation; the AX
+            // reads block and go off the main thread.
+            let source = AccessibilityFrontWindowSource(front: FrontApplicationTracker.shared.current())
+            let value = try await Task.detached { try FrontWindowReader.value(from: source) }.value
+            return .init(value: value)
         default: throw GizmoPlatformError.missingInput(port.name)
         }
     }
