@@ -190,12 +190,18 @@ final class GizmoHostTools {
             // capabilities_list gives, not at the first preview after the build.
             // The operation's own native capability, and the ones its outputs'
             // deliveries run: a record with delivery calendar writes Calendar.
+            // A delivery is refused by its output, since the capability behind
+            // it is nowhere in the manifest (tester1 round 11, N3).
             for operation in manifest.operations {
-                var used = operation.execution.runtime == .native ? [operation.execution.capability].compactMap { $0 } : []
-                used += operation.outputs.compactMap { $0.delivery.map(GizmoPlatform.capability(of:)) }
-                for capability in used {
+                if operation.execution.runtime == .native, let capability = operation.execution.capability,
+                   let reason = platform.unavailableReason(for: capability) {
+                    throw GizmoPlatformError.execution("Operation \"\(operation.id)\" uses \(capability), which is not available on this copy of Gizmate: \(reason) capabilities_list says available: false for it; build without it.")
+                }
+                for output in operation.outputs {
+                    guard let delivery = output.delivery else { continue }
+                    let capability = GizmoPlatform.capability(of: delivery)
                     if let reason = platform.unavailableReason(for: capability) {
-                        throw GizmoPlatformError.execution("Operation \"\(operation.id)\" uses \(capability), which is not available on this copy of Gizmate: \(reason) capabilities_list says available: false for it; build without it.")
+                        throw GizmoPlatformError.execution("output \"\(output.name)\" of operation \"\(operation.id)\" has delivery \(delivery.rawValue), which runs \(capability), and that is not available on this copy of Gizmate: \(reason) Remove the delivery, or keep the \(output.type.rawValue) and deliver it another way, then call gizmos_stage again.")
                     }
                 }
             }

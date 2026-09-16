@@ -80,7 +80,9 @@ final class GizmoCapabilityAvailabilityTests: XCTestCase {
     }
 
     /// A record output's delivery calendar runs calendar.createEvent, so a
-    /// copy that cannot write Calendar refuses the prompt that carries it too.
+    /// copy that cannot write Calendar refuses the prompt that carries it too,
+    /// by the output and its delivery: the manifest never names the
+    /// capability (tester1 round 11, N3).
     func testStagingRefusesADeliveryWhoseActionIsUnavailableWithTheSameReason() async throws {
         let (host, platform, _) = try makeHost()
         platform.unavailability["calendar.createEvent"] = { [calendarReason] in calendarReason }
@@ -93,8 +95,9 @@ final class GizmoCapabilityAvailabilityTests: XCTestCase {
             XCTFail("a delivery this copy cannot run must not stage")
         } catch {
             let message = error.localizedDescription
-            XCTAssertTrue(message.contains("calendar.createEvent"), message)
+            XCTAssertTrue(message.hasPrefix("output \"event\" of operation \"extract\" has delivery calendar, which runs calendar.createEvent"), message)
             XCTAssertTrue(message.contains(calendarReason), message)
+            XCTAssertTrue(message.contains("Remove the delivery, or keep the record"), message)
         }
         platform.unavailability["calendar.createEvent"] = { nil }
         let staged = try await host.handle("gizmos.stage", params: .object(["manifest": try .init(encoding: manifest), "files": .object([:])]), sessionID: "mcp")

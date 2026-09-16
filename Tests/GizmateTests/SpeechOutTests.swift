@@ -1,4 +1,5 @@
 import XCTest
+import GizmateToolAgentCore
 @testable import Gizmate
 
 /// tester1 round 8, N7: "read my clipboard aloud, in whatever language it
@@ -9,11 +10,11 @@ import XCTest
 @MainActor
 final class SpeechOutTests: XCTestCase {
     private let voices: [SpeechOut.VoiceCandidate] = [
-        .init(identifier: "com.apple.voice.compact.en-US.Samantha", language: "en-US", quality: 1),
+        .init(identifier: "com.apple.voice.compact.en-US.Samantha", language: "en-US", quality: 1, name: "Samantha"),
         .init(identifier: "com.apple.voice.premium.en-US.Zoe", language: "en-US", quality: 3),
         .init(identifier: "com.apple.voice.compact.en-GB.Daniel", language: "en-GB", quality: 1),
         .init(identifier: "com.apple.voice.compact.ko-KR.Yuna", language: "ko-KR", quality: 1),
-        .init(identifier: "com.apple.voice.enhanced.ko-KR.Yuna", language: "ko-KR", quality: 2),
+        .init(identifier: "com.apple.voice.enhanced.ko-KR.Yuna", language: "ko-KR", quality: 2, name: "Yuna"),
         .init(identifier: "com.apple.voice.compact.zh-CN.Tingting", language: "zh-CN", quality: 1),
         .init(identifier: "com.apple.voice.compact.zh-TW.Meijia", language: "zh-TW", quality: 1),
         .init(identifier: "com.apple.voice.compact.ja-JP.Kyoko", language: "ja-JP", quality: 1),
@@ -40,6 +41,32 @@ final class SpeechOutTests: XCTestCase {
     func testNoLanguageOrNoVoiceLeavesTheDefault() {
         XCTAssertNil(SpeechOut.chooseVoice(forLanguage: nil, among: voices))
         XCTAssertNil(SpeechOut.chooseVoice(forLanguage: "sw", among: voices), "no Swahili voice installed: the synthesizer's default")
+    }
+
+    /// tester1 round 11, N4: a speak delivery's reply said only delivered,
+    /// and an agent that cannot hear the Mac could not tell that Korean got a
+    /// Korean voice or that slow was slow. The receipt names both.
+    func testTheReceiptNamesTheVoiceTheLanguageAndTheRate() throws {
+        let slow = try GizmoSpeechRate(config: .string("slow"))
+        let reading = SpeechOut.localReading(of: "안녕하세요, 오늘 회의는 세 시에 시작합니다.", rate: slow, among: voices, defaultVoice: voices[0])
+        XCTAssertEqual(reading.voice?.identifier, "com.apple.voice.enhanced.ko-KR.Yuna")
+        XCTAssertEqual(reading.receipt.detail, ["engine": .string("macOS"), "voice": .string("Yuna"), "voiceLanguage": .string("ko-KR"),
+                                                "language": .string("ko"), "rate": .number(Double(slow.utteranceRate))])
+    }
+
+    func testWithNoVoiceForTheLanguageTheReceiptNamesTheDefaultVoiceBesideIt() {
+        let reading = SpeechOut.localReading(of: "สวัสดีครับ วันนี้ประชุมเริ่มบ่ายสามโมง", rate: .normal, among: voices, defaultVoice: voices[0])
+        XCTAssertNil(reading.voice, "no Thai voice installed: the utterance keeps the synthesizer's default")
+        XCTAssertEqual(reading.receipt.language, "th")
+        XCTAssertEqual(reading.receipt.voice, "Samantha")
+        XCTAssertEqual(reading.receipt.voiceLanguage, "en-US", "the mismatch is in the reply, not only in the room")
+        XCTAssertEqual(reading.receipt.detail["rate"], .number(0.5))
+    }
+
+    func testTheGuideAndGizmosRunSayWhatASpeakReceiptHolds() {
+        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("engine, voice, voiceLanguage, language and rate for speak"))
+        let run = MCPToolCatalog.tools.first { $0.method == "gizmos.run" }
+        XCTAssertTrue(run?.description.contains("voice, language and rate for speak") == true, run?.description ?? "")
     }
 
     func testOpenAIIsOffUntilThePersonTurnsItOn() {

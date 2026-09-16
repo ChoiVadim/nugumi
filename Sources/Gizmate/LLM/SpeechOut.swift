@@ -35,6 +35,31 @@ struct GizmoSpeechRate: Equatable, Sendable {
     var openAISpeed: Double { Double(utteranceRate / Self.defaultUtteranceRate) }
 }
 
+/// What a speech is read with, for a run's reply. An agent that cannot hear
+/// the Mac (a locked screen, a remote session, the eval) confirms from this
+/// that Korean got a Korean voice and slow was slow, as it confirms a copy by
+/// its bytes (tester1 round 11, N4). It is what the speech started with: an
+/// OpenAI request that fails afterwards falls back to a macOS voice.
+struct SpeechReceipt: Equatable {
+    /// macOS or OpenAI.
+    var engine: String
+    /// The voice's name: "Yuna", or OpenAI's "alloy".
+    var voice: String
+    /// The voice's own language, "ko-KR"; nil for OpenAI's, which reads any.
+    var voiceLanguage: String?
+    /// The language read off the text, "ko"; nil when it could not tell.
+    var language: String?
+    /// On the scale config.rate takes, 0.5 being normal.
+    var rate: Float
+
+    var detail: [String: GizmoValueV2] {
+        var detail: [String: GizmoValueV2] = ["engine": .string(engine), "voice": .string(voice), "rate": .number(Double(rate))]
+        if let voiceLanguage { detail["voiceLanguage"] = .string(voiceLanguage) }
+        if let language { detail["language"] = .string(language) }
+        return detail
+    }
+}
+
 /// Reads a gizmo's answer out loud — the `.speak` result mode.
 ///
 /// macOS's own synthesizer by default, with a voice picked for the language
@@ -66,14 +91,15 @@ enum SpeechOut {
         UserDefaults.standard.string(forKey: "gizmoSpeechVoice") ?? "alloy"
     }
 
-    static func speak(_ text: String, rate: GizmoSpeechRate = .normal) {
+    /// Starts reading and says what with; nil when there is nothing to read.
+    @discardableResult
+    static func speak(_ text: String, rate: GizmoSpeechRate = .normal) -> SpeechReceipt? {
         let spoken = String(text.prefix(inputLimit))
-        guard !spoken.isEmpty else { return }
+        guard !spoken.isEmpty else { return nil }
         // Two answers talking over each other is worse than either alone.
         stop()
         guard usesOpenAI, let key = KeychainStore.apiKey(for: .openAI) else {
-            speakLocally(spoken, rate: rate)
-            return
+            return speakLocally(spoken, rate: rate)
         }
         Task { @MainActor in
             guard let data = try? await synthesize(spoken, key: key, speed: rate.openAISpeed), play(data) else {
@@ -81,6 +107,7 @@ enum SpeechOut {
                 return
             }
         }
+        return SpeechReceipt(engine: "OpenAI", voice: voice, voiceLanguage: nil, language: languageCode(of: spoken), rate: rate.utteranceRate)
     }
 
     static func stop() {
@@ -108,6 +135,8 @@ enum SpeechOut {
         var language: String
         /// `AVSpeechSynthesisVoiceQuality.rawValue`: default 1, enhanced 2, premium 3.
         var quality: Int
+        /// What a person calls it: "Yuna".
+        var name = ""
     }
 
     /// The best voice for a language code: an exact match first, then the
@@ -129,16 +158,32 @@ enum SpeechOut {
         return nil
     }
 
-    private static func speakLocally(_ text: String, rate: GizmoSpeechRate) {
+    /// The voice the macOS synthesizer reads a text with, and the receipt
+    /// for it. nil leaves the utterance to the default voice, and the receipt
+    /// then names that one beside the language no voice matched.
+    static func localReading(of text: String, rate: GizmoSpeechRate, among voices: [VoiceCandidate],
+                             defaultVoice: VoiceCandidate?) -> (voice: VoiceCandidate?, receipt: SpeechReceipt) {
+        let language = languageCode(of: text)
+        let chosen = chooseVoice(forLanguage: language, among: voices)
+        let reading = chosen ?? defaultVoice
+        return (chosen, SpeechReceipt(engine: "macOS", voice: reading.map { $0.name.isEmpty ? $0.identifier : $0.name } ?? "default",
+                                      voiceLanguage: reading?.language, language: language, rate: rate.utteranceRate))
+    }
+
+    @discardableResult
+    private static func speakLocally(_ text: String, rate: GizmoSpeechRate) -> SpeechReceipt {
+        let candidate = { (voice: AVSpeechSynthesisVoice) in
+            VoiceCandidate(identifier: voice.identifier, language: voice.language, quality: voice.quality.rawValue, name: voice.name)
+        }
+        let reading = localReading(of: text, rate: rate, among: AVSpeechSynthesisVoice.speechVoices().map(candidate),
+                                   defaultVoice: AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode()).map(candidate))
         let utterance = AVSpeechUtterance(string: text)
         utterance.rate = rate.utteranceRate
-        let installed = AVSpeechSynthesisVoice.speechVoices().map {
-            VoiceCandidate(identifier: $0.identifier, language: $0.language, quality: $0.quality.rawValue)
-        }
-        if let chosen = chooseVoice(forLanguage: languageCode(of: text), among: installed) {
+        if let chosen = reading.voice {
             utterance.voice = AVSpeechSynthesisVoice(identifier: chosen.identifier)
         }
         synthesizer.speak(utterance)
+        return reading.receipt
     }
 
     private static func synthesize(_ text: String, key: String, speed: Double) async throws -> Data {
