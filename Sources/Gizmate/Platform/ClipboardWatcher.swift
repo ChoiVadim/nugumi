@@ -115,10 +115,15 @@ final class ClipboardWatcher {
     /// pasteboard, which is the count, and writes its data next, and a poll
     /// between the two reads the new count and no text (tester1 round 15
     /// N2: the first pbcopy after a resident was placed reached it with its
-    /// changeCount and no text, and the copy was lost). A change read empty
-    /// is read once more after this long and reported once, with what that
+    /// changeCount and no text, and the copy was lost). Apps write in
+    /// steps, and the data can land anywhere up to half a second after the
+    /// clear: one read 50 ms on covered a tenth of a second, and a writer
+    /// that cleared, waited 0.15 s and set its string lost every copy
+    /// (tester1 round 16 N5). A change read empty is read again after each
+    /// of these delays in turn, half a second in all, until a read finds
+    /// text or the count moves on, and reported once with what the last
     /// read found; polling waits for it, so changes stay in order.
-    static let rereadDelay: TimeInterval = 0.05
+    static let rereadDelays: [TimeInterval] = [0.05, 0.10, 0.15, 0.20]
 
     private func tick() {
         guard reread == nil else { return }
@@ -137,25 +142,36 @@ final class ClipboardWatcher {
             onChange?(ClipboardChange(changeCount: count, text: text))
             return
         }
-        let timer = Timer(timeInterval: Self.rereadDelay, repeats: false) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.reread(count) }
+        scheduleReread(count, attempt: 0)
+    }
+
+    private func scheduleReread(_ count: Int, attempt: Int) {
+        let timer = Timer(timeInterval: Self.rereadDelays[attempt], repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.reread(count, attempt: attempt) }
         }
         RunLoop.main.add(timer, forMode: .common)
         reread = timer
     }
 
-    /// The second read of a change whose first found no text. The count
-    /// still there: the copy's text, or none for a copy that has none (an
-    /// image), or no report at all when the copier's concealed mark landed
-    /// with its data. Moved on: this copy's text is gone, so it is reported
-    /// with none, and the next tick reports the newer copy after it.
-    private func reread(_ count: Int) {
+    /// A later read of a change whose first found no text. The count still
+    /// there: the copy's text once it has landed, or none after the last
+    /// delay for a copy that has none (an image), or no report at all when
+    /// the copier's concealed mark landed with its data. Moved on: this
+    /// copy's text is gone, so it is reported with none, and the next tick
+    /// reports the newer copy after it.
+    private func reread(_ count: Int, attempt: Int) {
         reread = nil
         guard pasteboard.changeCount == count else {
             onChange?(ClipboardChange(changeCount: count, text: nil))
             return
         }
         guard !Self.isConcealed(pasteboard) else { return }
-        onChange?(ClipboardChange(changeCount: count, text: pasteboard.string(forType: .string)))
+        let text = pasteboard.string(forType: .string)
+        if let text, !text.isEmpty { onChange?(ClipboardChange(changeCount: count, text: text)); return }
+        guard attempt + 1 < Self.rereadDelays.count else {
+            onChange?(ClipboardChange(changeCount: count, text: text))
+            return
+        }
+        scheduleReread(count, attempt: attempt + 1)
     }
 }

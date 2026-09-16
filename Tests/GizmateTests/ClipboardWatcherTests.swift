@@ -6,7 +6,10 @@ import XCTest
 /// reached its run with a changeCount and no text, and was lost. The
 /// copier's count moves when it clears the pasteboard, and its data lands
 /// after; a poll between the two read the count and nothing. A change read
-/// empty is read once more, 50 ms later, and reported once with the text.
+/// empty is read again, at 50, 150, 300 and 500 ms, until a read finds the
+/// text, and reported once with it: one read at 50 ms covered a tenth of a
+/// second, and a writer that set its string 0.15 s after the clear lost
+/// every copy (round 16, N5).
 @MainActor
 final class ClipboardWatcherTests: XCTestCase {
     /// A pasteboard whose text lands only after so many reads of it, as
@@ -61,7 +64,42 @@ final class ClipboardWatcherTests: XCTestCase {
         XCTAssertEqual(pasteboard.reads, 1)
     }
 
-    /// An image copy has no text at either read: reported once, with none.
+    /// An app that writes in steps: the text lands on the third read, 150 ms
+    /// after the count moved, and the copy is reported once with it.
+    func testACopyWhoseTextLandsOnTheThirdReadIsReportedOnceWithTheText() async throws {
+        let pasteboard = LatePasteboard()
+        let (watcher, changes) = watching(pasteboard)
+        defer { watcher.stop() }
+        pasteboard.copy("r16 slow copy", textAfterReads: 2)
+        try await waitUntil { !changes().isEmpty }
+        XCTAssertEqual(changes(), [.init(changeCount: 1, text: "r16 slow copy")])
+        XCTAssertEqual(pasteboard.reads, 3, "read when the count moved, then after 50 ms and 100 ms more")
+        try await Task.sleep(nanoseconds: 600_000_000)
+        XCTAssertEqual(changes().count, 1, "a change reported with its text is over")
+    }
+
+    /// Half a second is the whole wait: text that lands on the last read is
+    /// still the copy's, and text that lands after it is not waited for.
+    func testTheReadsStopHalfASecondAfterTheCount() async throws {
+        let pasteboard = LatePasteboard()
+        let (watcher, changes) = watching(pasteboard)
+        defer { watcher.stop() }
+        XCTAssertEqual(ClipboardWatcher.rereadDelays.reduce(0, +), 0.5, accuracy: 0.0001)
+        pasteboard.copy("last read", textAfterReads: ClipboardWatcher.rereadDelays.count)
+        try await waitUntil { !changes().isEmpty }
+        XCTAssertEqual(changes(), [.init(changeCount: 1, text: "last read")])
+        XCTAssertEqual(pasteboard.reads, ClipboardWatcher.rereadDelays.count + 1)
+
+        let started = Date()
+        pasteboard.copy("too late", textAfterReads: ClipboardWatcher.rereadDelays.count + 1)
+        try await waitUntil { changes().count == 2 }
+        XCTAssertEqual(changes().last, .init(changeCount: 2, text: nil), "the count is reported, the text that never came is not")
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(started), 0.45, "every read was tried")
+        XCTAssertEqual(pasteboard.reads, ClipboardWatcher.rereadDelays.count + 1)
+    }
+
+    /// An image copy has no text at any read: reported once, with none,
+    /// after the last read.
     func testACopyWithNoTextIsReportedOnceWithNone() async throws {
         let pasteboard = LatePasteboard()
         let (watcher, changes) = watching(pasteboard)
@@ -69,12 +107,12 @@ final class ClipboardWatcherTests: XCTestCase {
         pasteboard.copy(nil, textAfterReads: 0)
         try await waitUntil { !changes().isEmpty }
         XCTAssertEqual(changes(), [.init(changeCount: 1, text: nil)])
-        XCTAssertEqual(pasteboard.reads, 2)
+        XCTAssertEqual(pasteboard.reads, ClipboardWatcher.rereadDelays.count + 1)
         try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertEqual(changes().count, 1)
     }
 
-    /// A second copy inside the delay: the first is reported with no text,
+    /// A second copy inside the wait: the first is reported with no text,
     /// since its text is gone, and the second after it, with its own.
     func testACopyThatMovedOnDuringTheSecondReadKeepsItsPlaceInOrder() async throws {
         let pasteboard = LatePasteboard()
