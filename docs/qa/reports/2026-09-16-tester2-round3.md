@@ -119,3 +119,97 @@ Opening the two Biggest Downloads residents also revealed their file output in F
 ## Overall
 
 The corrected real-input result is materially different from the earlier report: **the ring, nested folders, Carbon shortcut, and all three active-display edges work**. Python execution works and returns the correct result. The remaining functional issue is selection acquisition for the prompt gizmo (and the first consent-interrupted native run), plus stale tool-only edge placements. A second-display verdict remains unavailable because only one display was online.
+
+## Prompt from the ring, post-fix
+
+This section supersedes the earlier prompt-acquisition failure verdict.
+
+Retested against the Gizmate process started at 21:32:24 KST with fix `7315d50`. I reconnected through `gizmo mcp`, selected text in TextEdit with a real `cliclick` drag, posted Mouse Button 3 and Control-Option-U through the existing CGHID helpers, and kept a second shell running:
+
+```text
+/usr/bin/log stream --style compact --predicate 'subsystem == "com.gizmate.app" AND category == "selection"'
+```
+
+Screenshots were observational only.
+
+### Ring -> One-Line Summary
+
+I selected `Expert tool for the` (19 characters), opened More from the ring, and ran `tester2r3.selection-summary`. The result panel appeared with the selected source and a generated summary; it no longer stayed at `Waiting for input…`.
+
+Evidence: `docs/qa/screenshots/2026-09-16-tester2-round3-postfix-ring-prompt.png`
+
+Selection log:
+
+```text
+2026-09-16 21:35:20.501 snapshot for tester2r3.selection-summary: reading TextEdit
+2026-09-16 21:35:20.501 accessibility gave 19 characters
+2026-09-16 21:35:20.502 snapshot for tester2r3.selection-summary: 19 characters after 0 ms
+```
+
+Verdict: **works post-fix**. The ring passes the already-captured TextEdit selection into the prompt run and produces a result.
+
+### Control-Option-U -> One-Line Summary
+
+With the same 19-character selection, the assigned shortcut opened the result panel and produced a new summary.
+
+Evidence: `docs/qa/screenshots/2026-09-16-tester2-round3-postfix-shortcut-prompt.png`
+
+Selection log:
+
+```text
+2026-09-16 21:35:50.334 snapshot for tester2r3.selection-summary: reading TextEdit
+2026-09-16 21:35:50.334 accessibility gave 19 characters
+2026-09-16 21:35:50.334 snapshot for tester2r3.selection-summary: 19 characters after 0 ms
+```
+
+Verdict: **works post-fix**. The shortcut reaches the prompt gizmo, preserves the selection, and returns a result.
+
+### Gizmate frontmost -> immediate ask fallback
+
+I opened and brought Gizmate's main window to the front, then ran One-Line Summary from the ring. The selection snapshot correctly identified Gizmate, found no selection, and advanced to the `ask` provider. The `source` ask capsule was present in the screenshot taken one second after the ring choice; no Gizmate consent card appeared.
+
+Evidence: `docs/qa/screenshots/2026-09-16-tester2-round3-postfix-main-window-ask.png`
+
+Selection log from the clean rerun:
+
+```text
+2026-09-16 21:37:17.528 snapshot for tester2r3.selection-summary: reading Gizmate
+2026-09-16 21:37:18.043 accessibility gave nothing; the clipboard fallback gave nothing after 513 ms
+2026-09-16 21:37:18.043 snapshot for tester2r3.selection-summary: empty after 515 ms; running with the next provider
+```
+
+Verdict: **works post-fix**. The former indefinite wait is gone; the empty Gizmate snapshot advances to the next provider in 515 ms and presents the ask capsule without a permission card.
+
+### Python and native controls
+
+`r3.word-char-count` read the 19-character TextEdit selection and returned `4 words, 19 characters (16 without spaces)`.
+
+Evidence: `docs/qa/screenshots/2026-09-16-tester2-round3-postfix-word-count.png`
+
+```text
+2026-09-16 21:37:50.658 snapshot for r3.word-char-count: reading TextEdit
+2026-09-16 21:37:50.663 accessibility gave 19 characters
+2026-09-16 21:37:50.663 snapshot for r3.word-char-count: 19 characters after 4 ms
+```
+
+Verdict: **works**. The count is correct for `Expert tool for the`.
+
+`r3.read-aloud` also read the same selection and completed without an error after approval. The visible control path is verified; audible speech is not independently captured by a screenshot.
+
+Evidence: `docs/qa/screenshots/2026-09-16-tester2-round3-postfix-read-aloud.png`
+
+```text
+2026-09-16 21:38:32.908 snapshot for r3.read-aloud: reading TextEdit
+2026-09-16 21:38:32.913 accessibility gave 19 characters
+2026-09-16 21:38:32.913 snapshot for r3.read-aloud: 19 characters after 4 ms
+```
+
+Verdict: **works at the ring/native-delivery surface; audible speech remains outside screenshot evidence**.
+
+### Separate consent/environment interruptions
+
+- At 21:34:38 KST, macOS showed `cmux wants access to control Calendar`; I clicked **Allow**. This OS Automation dialog blocked input but was not a Gizmate gizmo-consent card.
+- At 21:38:10 KST, the Python control showed `Allow Word & Character Count?` for `execution.trusted-local`; I clicked **Allow**, and the run then completed.
+- At 21:38:42 KST, the native control showed `Allow Read Aloud?`; I clicked **Allow**, and the control then completed.
+
+These first-use control cards are the known separate consent issue. The post-fix prompt runs themselves showed no consent card.
