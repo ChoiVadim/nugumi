@@ -37,6 +37,7 @@ final class GizmoSystemAppearanceTests: XCTestCase {
         let dark = try GizmoNativeExecutors.setAppearance(context(manifest(), mode: "toggle")) { ran.append($0); return true }
         XCTAssertEqual(ran, [SystemAppearance.script(for: .toggle)])
         XCTAssertEqual(dark.outputs["text"], .string("Dark mode is on."))
+        XCTAssertEqual(dark.logs, "Dark mode is on.", "the Ring's confirmation for a tool with no outputs")
         XCTAssertEqual(dark.outputs["dark"], .bool(true))
         XCTAssertEqual(dark.receipt["mode"], .string("toggle"))
         let light = try GizmoNativeExecutors.setAppearance(context(manifest(outputs: [.init(name: "text", type: .text)]), mode: "light")) { _ in false }

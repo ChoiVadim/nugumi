@@ -181,6 +181,7 @@ final class GizmoCalendarTests: XCTestCase {
         XCTAssertEqual(result.outputs["eventID"], .string("evt-1"))
         let text = try XCTUnwrap(result.outputs["text"]?.stringValue)
         XCTAssertTrue(text.contains("Lunch with Jordan") && text.contains("Work"), text)
+        XCTAssertEqual(result.logs, text, "the Ring's confirmation for a tool with no outputs")
     }
 
     func testEndBeatsDurationTheRecordsCalendarBeatsTheConfigsAndADateAloneIsAllDay() async throws {

@@ -69,9 +69,10 @@ extension GizmoNativeExecutors {
         }
         guard !screenLocked else { throw GizmoPlatformError.execution(ScreenLock.appearanceRefusal) }
         let dark = try run(SystemAppearance.script(for: mode))
+        let text = dark ? "Dark mode is on." : "Light mode is on."
         var outputs: [String: GizmoValueV2] = [:]
-        if context.operation.output(named: "text") != nil { outputs["text"] = .string(dark ? "Dark mode is on." : "Light mode is on.") }
+        if context.operation.output(named: "text") != nil { outputs["text"] = .string(text) }
         if context.operation.output(named: "dark") != nil { outputs["dark"] = .bool(dark) }
-        return .init(outputs: outputs, receipt: ["mode": .string(mode.rawValue), "dark": .bool(dark)])
+        return .init(outputs: outputs, logs: text, receipt: ["mode": .string(mode.rawValue), "dark": .bool(dark)])
     }
 }

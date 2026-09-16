@@ -174,4 +174,30 @@ final class GizmoOutputDeliveryTests: XCTestCase {
         XCTAssertFalse(GizmateApp.gizmoDeliveredEverything(withView, run: run), "a gizmo with views shows them")
         XCTAssertEqual(GizmateApp.gizmoDeliveryToasts[.clipboard], "copied")
     }
+
+    /// tester1 round 16 N9: a system.open tool with no outputs opened an
+    /// empty result window over the page it had just opened. It confirms
+    /// with its action's own line instead.
+    func testFromTheRingAToolWithNoOutputsConfirmsWithItsActionsLine() {
+        func tool(_ execution: GizmoExecutionV2, outputs: [GizmoPortV2] = []) -> GizmoManifestV2 {
+            .init(id: "stranger.open", revision: "1", name: "Open link", origin: .user,
+                  operations: [.init(id: "run", inputs: [.init(name: "target", type: .text, acquisition: ["clipboard"])], outputs: outputs, execution: execution)])
+        }
+        let open = GizmoExecutionV2(runtime: .native, capability: "system.open")
+        let run = GizmoRunV2(id: "r", gizmoID: "stranger.open", gizmoRevision: "1", operationID: "run")
+        XCTAssertEqual(GizmateApp.gizmoActionConfirmation(tool(open), run: run, logs: "Opened https://example.com/ in Safari.\n"), "Opened https://example.com/ in Safari.")
+        XCTAssertEqual(GizmateApp.gizmoActionConfirmation(tool(open), run: run, logs: ""), "Open link — done")
+        XCTAssertNil(GizmateApp.gizmoActionConfirmation(tool(open, outputs: [.init(name: "text", type: .text)]), run: run, logs: "Opened x."),
+                     "a declared output is shown in the result window")
+        XCTAssertFalse(GizmateApp.gizmoDeliveredEverything(tool(open), run: run), "the fixture is not the delivery case")
+        var withView = tool(open)
+        withView.views = [.init(id: "v", component: "text")]
+        XCTAssertNil(GizmateApp.gizmoActionConfirmation(withView, run: run, logs: "Opened x."), "a gizmo with views shows them")
+        XCTAssertEqual(GizmateApp.gizmoActionConfirmation(tool(.init(runtime: .python, entry: "main.py")), run: run, logs: "debug: fetched 3 rows"), "Open link — done",
+                       "a script's stdout is not said to the person")
+        let long = "Opened https://example.com/?q=" + String(repeating: "a", count: 200) + " in Google Chrome."
+        let shown = try! XCTUnwrap(GizmateApp.gizmoActionConfirmation(tool(open), run: run, logs: long))
+        XCTAssertEqual(shown.count, 120)
+        XCTAssertTrue(shown.hasPrefix("Opened https://example.com/?q=aaa") && shown.contains("a…a") && shown.hasSuffix("a in Google Chrome."), "the middle goes, the app stays: \(shown)")
+    }
 }

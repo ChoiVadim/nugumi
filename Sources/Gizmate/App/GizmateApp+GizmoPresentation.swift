@@ -83,6 +83,20 @@ extension GizmateApp {
         return !operation.outputs.isEmpty && operation.outputs.allSatisfy { $0.delivery != nil }
     }
 
+    /// A tool with no views that declares no outputs did everything it does
+    /// when it ran: system.open opened the page, window.place moved the
+    /// window. The Ring confirms with the line its native action logged, or
+    /// that it is done, rather than opening an empty result window over what
+    /// it just opened (tester1 round 16 N9). Nil for every other run.
+    static func gizmoActionConfirmation(_ manifest: GizmoManifestV2, run: GizmoRunV2, logs: String?) -> String? {
+        guard manifest.views.isEmpty, let operation = manifest.operation(id: run.operationID), operation.outputs.isEmpty else { return nil }
+        // A script's logs are its stdout, not something said to the person.
+        let line = operation.execution.runtime == .native ? (logs ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        guard !line.isEmpty else { return "\(manifest.name) — done" }
+        // The end names the application, so a long link loses its middle.
+        return line.count > 120 ? line.prefix(80) + "…" + line.suffix(39) : line
+    }
+
     /// Speech and a replaced selection confirm themselves.
     static let gizmoDeliveryToasts: [GizmoDeliveryV2?: String] = [.clipboard: "copied", .notes: "saved to notes", .notification: "notified"]
 
@@ -283,6 +297,9 @@ extension GizmateApp {
                         if let done = Self.gizmoDeliveryToasts[manifest.operation(id: run.operationID)?.outputs.first?.delivery] {
                             ToastHUD.shared.show(text: "\(manifest.name) — \(done)")
                         }
+                    } else if let confirmation = Self.gizmoActionConfirmation(manifest, run: run, logs: self.gizmoPlatform.logs[run.id]) {
+                        progressPanel?.close()
+                        ToastHUD.shared.show(text: confirmation)
                     } else {
                         self.presentGizmo(manifest: manifest, inputs: run.inputs, run: run)
                     }

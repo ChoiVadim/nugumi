@@ -70,7 +70,7 @@ enum GizmoNativeExecutors {
         let when = draft.allDay ? "\(day.string(from: created.start)), all day"
             : "\(day.string(from: created.start)) \(clock.string(from: created.start))–\(clock.string(from: created.end))"
         let text = "Added \"\(created.title)\" to \(created.calendar), \(when)."
-        return .init(outputs: ["eventID": .string(created.id), "text": .string(text)],
+        return .init(outputs: ["eventID": .string(created.id), "text": .string(text)], logs: text,
                      receipt: ["eventID": .string(created.id), "calendar": .string(created.calendar)])
     }
 

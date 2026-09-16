@@ -90,6 +90,7 @@ final class GizmoWindowPlacementTests: XCTestCase {
         let result = try GizmoNativeExecutors.placeWindow(context(manifest(), region: "leftHalf"), driver: stub)
         XCTAssertEqual(stub.moves.frames, [CGRect(x: 0, y: 25, width: 720, height: 795)])
         XCTAssertEqual(result.outputs["text"], .string("Moved Safari's window to the left half of its screen."))
+        XCTAssertEqual(result.logs, "Moved Safari's window to the left half of its screen.", "the Ring's confirmation for a tool with no outputs")
         XCTAssertEqual(result.receipt["region"], .string("leftHalf"))
         XCTAssertEqual(result.receipt["width"], .number(720))
         XCTAssertEqual(try GizmoNativeExecutors.placeWindow(context(manifest(output: false), region: "full"), driver: stub).outputs, [:], "an undeclared output is not written")
@@ -192,6 +193,6 @@ final class GizmoWindowPlacementTests: XCTestCase {
         XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("window.place moves and sizes the front window to a named region of its screen"))
         // tester1 round 13 N4: a preview of either acts on the person's Mac, and the guide did not say so.
         XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("Neither has a dry run: a preview of window.place moves the person's front window (an agent's own terminal, when that is in front) and a preview of system.appearance switches the whole Mac's appearance, so an agent previews them on purpose"))
-        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("A preview delivers for real: it copies, speaks and saves the note, a delivery.reveal operation opens Finder on the person's screen, and window.place and system.appearance act on the person's window and Mac"))
+        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("A preview delivers for real: it copies, speaks and saves the note, a delivery.reveal operation opens Finder on the person's screen, a system.open operation opens its page or file there, and window.place and system.appearance act on the person's window and Mac"))
     }
 }

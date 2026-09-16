@@ -53,6 +53,9 @@ struct GizmoExecutionContext: Sendable {
 struct GizmoExecutionResult: Sendable {
     var outputs: [String: GizmoValueV2]
     var state: GizmoValueV2? = nil
+    /// A script's stdout and stderr; for a native action, the line saying
+    /// what it did ("Opened … in Safari."), which the Ring shows for a tool
+    /// that declares no outputs.
     var logs: String = ""
     /// What a delivery action did beyond its outputs, for the run's reply:
     /// the id of the note it saved, the bytes it copied, the path it revealed.

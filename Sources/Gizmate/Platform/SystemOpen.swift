@@ -103,27 +103,35 @@ enum SystemOpen {
     }
 
     /// Opens through NSWorkspace, in the named application when there is
-    /// one. Its errors say what macOS said ("no application knows how to
-    /// open" a scheme, an app that would not launch).
+    /// one, and returns the name of the application that opened it. Its
+    /// errors say what macOS said ("no application knows how to open" a
+    /// scheme, an app that would not launch).
     @MainActor
-    static func perform(_ target: URL, with application: URL?) async throws {
+    static func perform(_ target: URL, with application: URL?) async throws -> String? {
         let configuration = NSWorkspace.OpenConfiguration()
+        let opened: NSRunningApplication
         do {
             if let application {
-                _ = try await NSWorkspace.shared.open([target], withApplicationAt: application, configuration: configuration)
+                opened = try await NSWorkspace.shared.open([target], withApplicationAt: application, configuration: configuration)
             } else {
-                _ = try await NSWorkspace.shared.open(target, configuration: configuration)
+                opened = try await NSWorkspace.shared.open(target, configuration: configuration)
             }
         } catch {
             throw GizmoPlatformError.execution("\(target.isFileURL ? target.path : target.absoluteString) was not opened: \(error.localizedDescription)")
         }
+        return opened.localizedName ?? opened.bundleURL.map(appName)
     }
+
+    static func appName(_ url: URL) -> String { url.deletingPathExtension().lastPathComponent }
 }
 
 extension GizmoNativeExecutors {
     /// `system.open`: the target input, a URL or a file, in its default
-    /// application or in the one config.app names; `open` performs it.
-    static func open(_ context: GizmoExecutionContext, open: (URL, URL?) async throws -> Void) async throws -> GizmoExecutionResult {
+    /// application or in the one config.app names; `open` performs it and
+    /// names the application that opened it. The line saying so is the text
+    /// output and the run's log, which the Ring shows for a tool that
+    /// declares no outputs (tester1 round 16 N9).
+    static func open(_ context: GizmoExecutionContext, open: (URL, URL?) async throws -> String?) async throws -> GizmoExecutionResult {
         let target = try SystemOpen.target(context.inputs["target"])
         var application: URL?
         if let name = context.operation.execution.config["app"]?.stringValue {
@@ -132,14 +140,13 @@ extension GizmoNativeExecutors {
             }
             application = url
         }
-        try await open(target, application)
+        let opener = try await open(target, application) ?? application.map(SystemOpen.appName)
         let what = target.isFileURL ? target.path : target.absoluteString
-        let with = application.map { " in \($0.deletingPathExtension().lastPathComponent)" } ?? ""
-        let text = "Opened \(what)\(with)."
+        let text = "Opened \(what)\(opener.map { " in \($0)" } ?? "")."
         var outputs: [String: GizmoValueV2] = [:]
         if context.operation.output(named: "text") != nil { outputs["text"] = .string(text) }
         var receipt: [String: GizmoValueV2] = [target.isFileURL ? "path" : "url": .string(what)]
-        if let application { receipt["app"] = .string(application.deletingPathExtension().lastPathComponent) }
-        return .init(outputs: outputs, receipt: receipt)
+        if let opener { receipt["app"] = .string(opener) }
+        return .init(outputs: outputs, logs: text, receipt: receipt)
     }
 }

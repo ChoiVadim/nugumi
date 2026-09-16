@@ -279,7 +279,7 @@ extension GizmoNativeExecutors {
         let text = "Moved \(app.name)'s window to \(region.spoken) of its screen."
         var outputs: [String: GizmoValueV2] = [:]
         if context.operation.output(named: "text") != nil { outputs["text"] = .string(text) }
-        return .init(outputs: outputs, receipt: ["app": .string(app.name), "region": .string(region.rawValue),
+        return .init(outputs: outputs, logs: text, receipt: ["app": .string(app.name), "region": .string(region.rawValue),
                                                  "x": .number(target.minX), "y": .number(target.minY), "width": .number(target.width), "height": .number(target.height)])
     }
 }
