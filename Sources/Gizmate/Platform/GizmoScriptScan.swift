@@ -1,0 +1,135 @@
+import Foundation
+import GizmateToolAgentCore
+
+/// A python gizmo's script may not work the Mac around the closed catalog:
+/// AppleScript, Scripting Bridge, a private framework or Accessibility calls.
+/// The guide said never to each, and staging took all four of tester1's
+/// packages that did anyway (round 13 N3). An agent that already knows the
+/// old trick has no reason to read a rule against it, and the trick passes
+/// previews, then raises a permission prompt that no agent can answer, or
+/// breaks with the next macOS. Breadth that produces a broken
+/// thing is worse than a refusal: staging refuses the script, names the
+/// line, and names the catalog entry that does the job, or says none does.
+///
+/// A text scan, so a script written to fool it can. It catches the agent
+/// that reached for the answer it already knew, which is the case that
+/// happens.
+enum GizmoScriptScan {
+    /// A way around the catalog, known by a name on a line of code.
+    struct Route {
+        let does: String
+        let markers: [String]
+    }
+
+    static let routes: [Route] = [
+        .init(does: "runs AppleScript", markers: ["osascript", "NSAppleScript", "import applescript", "from applescript", "import appscript", "from appscript"]),
+        .init(does: "drives an application through Scripting Bridge", markers: ["SBApplication", "ScriptingBridge"]),
+        .init(does: "loads a private framework", markers: ["PrivateFrameworks"]),
+        .init(does: "calls Accessibility", markers: ["AXUIElement"]),
+    ]
+
+    /// What such a script is for, read from its code, and what does that in
+    /// the catalog. `entries` are the capabilities_list names the sentence
+    /// relies on; none means no entry does it, and the request is a gap.
+    struct Need {
+        let markers: [String]
+        let says: String
+        let entries: [String]
+    }
+
+    static let needs: [Need] = [
+        .init(markers: ["dark mode", "appearance preferences", "AppleInterfaceStyle", "AppearanceTheme", "SkyLight"],
+              says: "switching light and dark is the native capability system.appearance", entries: ["system.appearance"]),
+        .init(markers: ["AXPosition", "AXSize", "AXFrame", "set position", "set size", "set bounds"],
+              says: "moving or sizing the front window is the native capability window.place", entries: ["window.place"]),
+        .init(markers: ["display notification"],
+              says: "a notification is delivery notification on a text output", entries: ["delivery.notification"]),
+        .init(markers: ["application \"Calendar\"", "application \\\"Calendar\\\"", "application \"iCal\""],
+              says: "reading the calendar is the native capability calendar.events, and adding an event is calendar.createEvent", entries: ["calendar.events", "calendar.createEvent"]),
+        .init(markers: ["application \"Notes\"", "application \\\"Notes\\\""],
+              says: "writing a note is delivery notes on a text output", entries: ["delivery.notes"]),
+        .init(markers: ["say \"", "say \\\""],
+              says: "speaking text is delivery speak on a text output", entries: ["delivery.speak"]),
+        .init(markers: ["the clipboard"],
+              says: "the clipboard is the acquisition clipboard on an input and delivery clipboard on an output", entries: ["clipboard", "delivery.clipboard"]),
+        .init(markers: ["reveal"],
+              says: "showing a file in Finder is delivery reveal on a file output", entries: ["delivery.reveal"]),
+        .init(markers: ["get selection", "selection as alias"],
+              says: "the files selected in Finder are the acquisition finderSelection on a file input", entries: ["finderSelection"]),
+        .init(markers: ["display dialog", "display alert", "choose from list"],
+              says: "asking the person for text is the acquisition ask on a text input; a run never waits on a dialog", entries: ["ask"]),
+        .init(markers: ["front window", "frontmost", "AXFocusedWindow", "AXFocusedApplication", "AXTitle", "active tab", "current tab", "front document"],
+              says: "what the front application shows (its name, window title, a browser's page address, Finder's folder and selection) is the acquisition frontWindow on a record input", entries: ["frontWindow"]),
+        .init(markers: ["keystroke", "key code", "click menu item", "click button"],
+              says: "typing keys or clicking in another application (delivery replace only puts a text output in place of the selected text)", entries: []),
+    ]
+
+    /// Refuses the first script, by path, that takes a route around the
+    /// catalog. Scripts are the python operations' entries and any other
+    /// .py file beside them.
+    static func validate(_ manifest: GizmoManifestV2, files: [String: Data]) throws {
+        let entries = Set(manifest.operations.filter { $0.execution.runtime == .python }.compactMap(\.execution.entry))
+        guard !entries.isEmpty else { return }
+        for path in files.keys.sorted() where entries.contains(path) || path.hasSuffix(".py") {
+            guard let data = files[path], let refusal = refusal(file: path, source: String(decoding: data, as: UTF8.self)) else { continue }
+            throw GizmoPlatformError.execution(refusal)
+        }
+    }
+
+    static func refusal(file: String, source: String) -> String? {
+        let code = source.components(separatedBy: .newlines).map(withoutComment)
+        var found: [String] = []
+        for route in routes {
+            let lines = code.indices.filter { index in route.markers.contains { code[index].localizedCaseInsensitiveContains($0) } }
+            guard let first = lines.first else { continue }
+            let more = lines.count > 1 ? " (and \(lines.count - 1) more \(lines.count == 2 ? "line" : "lines"))" : ""
+            found.append("line \(first + 1) \(route.does)\(more): \(excerpt(code[first]))")
+        }
+        guard !found.isEmpty else { return nil }
+
+        let text = code.joined(separator: "\n")
+        var matched = needs.filter { need in need.markers.contains { text.localizedCaseInsensitiveContains($0) } }
+        // Placing a window finds the front one first; the need is the placing.
+        if matched.contains(where: { $0.entries.contains("window.place") }) {
+            matched.removeAll { $0.entries.contains("frontWindow") }
+        }
+        let covered = matched.filter { !$0.entries.isEmpty }.map(\.says)
+        let gaps = matched.filter(\.entries.isEmpty).map(\.says)
+
+        var message = "\(file) \(found.joined(separator: "; ")). A gizmo's script never works the Mac around the catalog, with AppleScript, Scripting Bridge, a private framework or Accessibility calls: macOS answers AppleScript and Accessibility with a permission prompt no agent can answer and that outlives the run, and a private framework changes with any macOS update, so staging refuses it."
+        if !covered.isEmpty {
+            message += " What it does here is in capabilities_list: \(covered.joined(separator: "; ")). Build it with \(covered.count == 1 ? "that" : "those") instead and call gizmos_stage again."
+        }
+        if !gaps.isEmpty {
+            message += " \(covered.isEmpty ? "What it does here" : "The rest") is not in the catalog: \(gaps.joined(separator: "; ")). That cannot be built yet; tell the person so rather than building around it."
+        }
+        if matched.isEmpty {
+            message += " Build what it does with the capabilities_list entry that does it and call gizmos_stage again; if no entry does, that cannot be built yet, so tell the person so rather than building around it."
+        }
+        return message
+    }
+
+    /// The line without a trailing # comment; a # inside a string stays.
+    private static func withoutComment(_ line: String) -> String {
+        var quote: Character?
+        var escaped = false
+        for index in line.indices {
+            let character = line[index]
+            if escaped { escaped = false; continue }
+            if character == "\\" { escaped = true; continue }
+            if let open = quote {
+                if character == open { quote = nil }
+            } else if character == "\"" || character == "'" {
+                quote = character
+            } else if character == "#" {
+                return String(line[..<index])
+            }
+        }
+        return line
+    }
+
+    private static func excerpt(_ line: String) -> String {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        return trimmed.count > 120 ? String(trimmed.prefix(119)) + "…" : trimmed
+    }
+}

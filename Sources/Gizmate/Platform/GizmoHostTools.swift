@@ -224,6 +224,7 @@ final class GizmoHostTools {
                 guard let text = value.stringValue else { throw GizmoPlatformError.execution("Package files must be UTF-8 text.") }
                 files[name] = Data(text.utf8)
             }
+            try GizmoScriptScan.validate(manifest, files: files)
             let draft = try platform.packages.stage(manifest, files: files)
             grant.drafts.insert(draft.id)
             try save(grant, sessionID: sessionID)
