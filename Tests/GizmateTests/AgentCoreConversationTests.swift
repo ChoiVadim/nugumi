@@ -4,6 +4,76 @@ import GizmateToolAgentCore
 
 @MainActor
 final class AgentCoreConversationTests: XCTestCase {
+    func testChatConfigurationPersistsIndependentlyAndSurvivesClear() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let initial = AgentCoreChatConfiguration(
+            modelID: "codex/gpt-test",
+            reasoningEffort: .high,
+            permissionMode: .justRead,
+            confirmBigActions: false
+        )
+        let service = AgentCoreService(dataRoot: root) { _, _, _ in .null }
+        let conversation = service.conversation(defaultConfiguration: initial)
+        XCTAssertEqual(conversation.configuration, initial)
+
+        let changed = AgentCoreChatConfiguration(
+            modelID: "claude-code/sonnet-test",
+            reasoningEffort: .low,
+            permissionMode: .workAnywhere,
+            confirmBigActions: true
+        )
+        await conversation.updateConfiguration(changed)
+        await conversation.clear()
+
+        let reloaded = AgentCoreService(dataRoot: root) { _, _, _ in .null }
+            .conversation(defaultConfiguration: initial)
+        XCTAssertEqual(reloaded.configuration, changed)
+    }
+
+    func testLegacySnapshotModelSeedsMissingChatConfiguration() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let initial = AgentCoreChatConfiguration(
+            modelID: "default/model",
+            reasoningEffort: .medium,
+            permissionMode: .workWithCare,
+            confirmBigActions: true
+        )
+        let conversation = AgentCoreService(dataRoot: root) { _, _, _ in .null }
+            .conversation(defaultConfiguration: initial)
+        conversation.handle(.object(["type": .string("text"), "delta": .string("persist")]))
+        let display = conversation.workspaceURL
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("display.json")
+        var snapshot = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: display)) as? [String: Any])
+        snapshot["modelID"] = "legacy/model"
+        snapshot.removeValue(forKey: "configuration")
+        try JSONSerialization.data(withJSONObject: snapshot).write(to: display)
+
+        let migrated = AgentCoreService(dataRoot: root) { _, _, _ in .null }
+            .conversation(defaultConfiguration: initial)
+        XCTAssertEqual(migrated.configuration.modelID, "legacy/model")
+        XCTAssertEqual(migrated.configuration.reasoningEffort, .medium)
+        XCTAssertEqual(migrated.configuration.permissionMode, .workWithCare)
+        XCTAssertTrue(migrated.configuration.confirmBigActions)
+    }
+
+    func testHomeCommandRegistryHandlesKnownAndUnknownCommandsLocally() {
+        XCTAssertEqual(AgentCoreCommandRegistry.resolve("/clear"), .clear)
+        XCTAssertEqual(AgentCoreCommandRegistry.resolve("/compact"), .compact)
+        XCTAssertEqual(AgentCoreCommandRegistry.resolve("/model"), .openModel)
+        XCTAssertEqual(AgentCoreCommandRegistry.resolve("/thinking"), .openThinking)
+        XCTAssertEqual(AgentCoreCommandRegistry.resolve("/permissions"), .openPermissions)
+        XCTAssertEqual(AgentCoreCommandRegistry.resolve("/usage"), .openUsage)
+        XCTAssertEqual(AgentCoreCommandRegistry.resolve("/wat"), .unknown("/wat"))
+        XCTAssertNil(AgentCoreCommandRegistry.resolve("explain /clear"))
+        XCTAssertEqual(AgentCoreCommandRegistry.suggestions.map(\.trigger), [
+            "/clear", "/compact", "/model", "/thinking", "/permissions", "/usage"
+        ])
+    }
+
     func testDurableStreamProjectionPreservesDraftAndStructuredEvents() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

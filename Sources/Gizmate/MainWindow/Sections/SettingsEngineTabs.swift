@@ -10,15 +10,15 @@ struct ModelsTab: View {
         Group {
             ModelScopeCard(scope: .fast,
                            title: "Fast",
-                           subtitle: "Quick, bounded text work: translate, rewrite, replies.",
+                           subtitle: "Default for quick prompt gizmos: translate, rewrite, replies.",
                            onOpenPicker: { bridge.modelPickerScope = .fast })
             ModelScopeCard(scope: .standard,
                            title: "Standard",
-                           subtitle: "Conversation and screen questions. Vision-capable models only.",
+                           subtitle: "Default for legacy Ask and screen tools. Home chat has its own model.",
                            onOpenPicker: { bridge.modelPickerScope = .standard })
             ModelScopeCard(scope: .deep,
                            title: "Deep",
-                           subtitle: "Hard reasoning: building and fixing gizmos.",
+                           subtitle: "Default for building, fixing, and agent gizmos.",
                            onOpenPicker: { bridge.modelPickerScope = .deep })
         }
     }

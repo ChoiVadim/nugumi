@@ -135,7 +135,15 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
             try await self.gizmoHostTools.handle(method, params: params, sessionID: sessionID)
         }
     }
-    lazy var homeChat = agentCore.conversation(id: "home")
+    lazy var homeChat = agentCore.conversation(
+        id: "home",
+        defaultConfiguration: .init(
+            modelID: askGizmateModelID,
+            reasoningEffort: AgentReasoningEffort(rawValue: askGizmateThinkingLevel.rawValue) ?? .medium,
+            permissionMode: .workWithCare,
+            confirmBigActions: true
+        )
+    )
     lazy var creationUI = makeGizmoUIContext()
     let gizmoCaptureProvenance = GizmoCaptureProvenance()
     let gizmoAgentPermissionOwners = GizmoAgentPermissionOwners()

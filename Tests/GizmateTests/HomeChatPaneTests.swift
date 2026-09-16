@@ -3,6 +3,24 @@ import GizmateToolAgentCore
 @testable import Gizmate
 
 final class HomeChatPaneTests: XCTestCase {
+    func testSlashCompletionOnlyAppearsAtMessageStartAndFiltersCommands() {
+        XCTAssertEqual(HomeChatCommandCompletion.matches("/").map(\.trigger), AgentCoreCommandRegistry.suggestions.map(\.trigger))
+        XCTAssertEqual(HomeChatCommandCompletion.matches("/th").map(\.trigger), ["/thinking"])
+        XCTAssertTrue(HomeChatCommandCompletion.matches("explain /th").isEmpty)
+    }
+
+    func testImageValidationUsesConversationModelInsteadOfToolDefaults() {
+        XCTAssertNil(HomeChatModelPolicy.imageProblem(hasImages: true, model: .init(
+            id: "vision", shortName: "Vision", displayName: "Vision", backend: .ollama(requiresAccount: false), supportsImages: true
+        )))
+        XCTAssertEqual(HomeChatModelPolicy.imageProblem(hasImages: true, model: .init(
+            id: "text", shortName: "Text", displayName: "Text", backend: .ollama(requiresAccount: false), supportsImages: false
+        )), "Choose a model that can see images for this conversation.")
+        XCTAssertNil(HomeChatModelPolicy.imageProblem(hasImages: false, model: .init(
+            id: "text", shortName: "Text", displayName: "Text", backend: .ollama(requiresAccount: false), supportsImages: false
+        )))
+    }
+
     func testVisibleProjectionKeepsMessagesDraftsArtifactsFailuresAndConversationErrors() {
         let timeline: [AgentCoreTimelineItem] = [
             .init(kind: .message, referenceID: "message"),

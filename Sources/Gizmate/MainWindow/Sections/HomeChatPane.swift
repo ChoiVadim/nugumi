@@ -109,6 +109,7 @@ struct HomeChatPane: View {
     @State private var problem: String?
     @State private var isDropTarget = false
     @State private var composerKeys: Any?
+    @State private var openControl: HomeChatControl?
     @FocusState private var composerFocused: Bool
     static let column: CGFloat = 580
     private static let bottomAnchor = "home.chat.bottom"
@@ -211,6 +212,8 @@ struct HomeChatPane: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let problem { ChatProblemText(message: problem) }
+            let commands = HomeChatCommandCompletion.matches(draft)
+            if !commands.isEmpty { commandList(commands) }
             if let fragment = ToolMentionCompletion.activeFragment(in: draft) { mentionList(fragment) }
             if !ui.attachments.isEmpty || !ui.mentions.isEmpty {
                 ScrollView(.horizontal) {
@@ -227,14 +230,14 @@ struct HomeChatPane: View {
             TextField(conversation.isRunning ? "Add a direction while Gizmate works" : "Ask, or describe what you want to create", text: $draft, axis: .vertical)
                 .textFieldStyle(.plain).font(.system(size: 13)).lineLimit(1...6)
                 .focused($composerFocused).onSubmit(send)
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 Button {
                     let panel = NSOpenPanel(); panel.allowsMultipleSelection = true; panel.canChooseDirectories = false
                     if panel.runModal() == .OK { importFiles(panel.urls) }
                     composerFocused = true
                 } label: { Image(systemName: "paperclip").frame(width: 22, height: 22) }
                     .plainButton().help("Attach files or images. You can also drag or paste them.")
-                Spacer()
+                HomeChatTuneBar(conversation: conversation, openControl: $openControl)
                 ChatSendDisc(
                     idle: draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && ui.attachments.isEmpty && ui.mentions.isEmpty,
                     action: send,
@@ -250,6 +253,27 @@ struct HomeChatPane: View {
         .onAppear { if composerFocused { startWatchingComposerKeys() } }
         .onChange(of: composerFocused) { _, focused in if focused { startWatchingComposerKeys() } else { stopWatchingComposerKeys() } }
         .onDisappear(perform: stopWatchingComposerKeys)
+    }
+    private func commandList(_ commands: [AgentCoreCommandDescriptor]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(commands) { command in
+                Button {
+                    draft = command.trigger
+                    send()
+                } label: {
+                    HStack {
+                        Text(command.label).font(.system(size: 11.5, weight: .semibold))
+                        Text(command.hint).font(.system(size: 11)).foregroundStyle(FlowTheme.inkTertiary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .contentShape(Rectangle())
+                }.plainButton()
+            }
+        }
+        .padding(5)
+        .background(Color(white: 0.13), in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(FlowTheme.hairline))
     }
 
     private func starter(_ title: String, prompt: String) -> some View {
@@ -323,6 +347,27 @@ struct HomeChatPane: View {
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !ui.attachments.isEmpty || !ui.mentions.isEmpty else { return }
+        if let command = AgentCoreCommandRegistry.resolve(text) {
+            draft = ""
+            problem = nil
+            switch command {
+            case .clear:
+                Task { await conversation.clear() }
+            case .compact:
+                Task { await conversation.compact() }
+            case .openModel:
+                openControl = .model
+            case .openThinking:
+                openControl = .thinking
+            case .openPermissions:
+                openControl = .permissions
+            case .openUsage:
+                openControl = .usage
+            case .unknown(let value):
+                problem = "Unknown command \(value). Try /clear, /compact, /model, /thinking, /permissions, or /usage."
+            }
+            return
+        }
         do {
             let references = ui.attachments
             var attachments = try references.map { ref -> AgentCoreAttachment in
@@ -333,6 +378,14 @@ struct HomeChatPane: View {
             }
             let mentions = Set(ui.mentions + platform.catalog.filter { text.localizedCaseInsensitiveContains("@" + $0.name) }.map(\.id))
             attachments += mentions.sorted().map { id in .init(name: platform.catalog.first(where: { $0.id == id })?.name ?? id, gizmoID: id) }
+            if let imageProblem = HomeChatModelPolicy.imageProblem(
+                hasImages: attachments.contains(where: { $0.mimeType?.hasPrefix("image/") == true }),
+                model: LLMModel.option(id: conversation.configuration.modelID)
+            ) {
+                problem = imageProblem
+                openControl = .model
+                return
+            }
             if conversation.isRunning, !attachments.isEmpty {
                 problem = "Keep these attachments for the next message, or stop the current run to send them."
                 return
@@ -341,7 +394,7 @@ struct HomeChatPane: View {
             draft = ""; ui.attachments = []; ui.mentions = []; problem = nil
             Task {
                 if conversation.isRunning { await conversation.steer(text) }
-                else { await conversation.send(text.isEmpty ? "Use the attached context." : text, modelID: bridge.settings.askGizmateModelID, attachments: attachments, reasoning: bridge.settings.askGizmateThinkingLevel.rawValue) }
+                else { await conversation.send(text.isEmpty ? "Use the attached context." : text, attachments: attachments) }
             }
         } catch { problem = error.localizedDescription }
     }

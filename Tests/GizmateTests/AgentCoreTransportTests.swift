@@ -4,6 +4,54 @@ import GizmateToolAgentCore
 
 @MainActor
 final class AgentCoreTransportTests: XCTestCase {
+    func testTuneUsageAndCompactFramesUpdateConversationWithoutClearingTranscript() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let script = root.appendingPathComponent("controls.mjs")
+        try #"""
+        import {createInterface} from 'node:readline';
+        const emit = value => process.stdout.write(JSON.stringify(value)+'\n');
+        createInterface({input:process.stdin}).on('line',line=>{
+          const frame=JSON.parse(line);
+          if(frame.type==='open') emit({type:'response',requestID:frame.requestID,result:{}});
+          if(frame.type==='prompt') {
+            emit({type:'text',delta:'kept transcript'});
+            emit({type:'response',requestID:frame.requestID,result:{outputs:null}});
+          }
+          if(frame.type==='tune') {
+            emit({type:'response',requestID:frame.requestID,result:{reasoning:frame.reasoning,model:frame.model}});
+          }
+          if(frame.type==='usage') {
+            const value={context:{tokens:120,contextWindow:1000,percent:12},session:{inputTokens:80,outputTokens:40,cacheReadTokens:5,cacheWriteTokens:2,cost:0.01},providerLimits:{state:'unavailable'}};
+            emit({type:'usage',value}); emit({type:'response',requestID:frame.requestID,result:value});
+          }
+          if(frame.type==='compact') {
+            const value={context:{tokens:30,contextWindow:1000,percent:3},session:null,providerLimits:{state:'unavailable'}};
+            emit({type:'usage',value}); emit({type:'response',requestID:frame.requestID,result:value});
+          }
+        });
+        """#.write(to: script, atomically: true, encoding: .utf8)
+        let node = try ToolAgentRuntimeLocation.resolve(entry: "core-agent-service.mjs").node
+        let initial = AgentCoreChatConfiguration(modelID: "gpt-oss:20b", reasoningEffort: .medium, permissionMode: .workAnywhere, confirmBigActions: false)
+        let service = AgentCoreService(dataRoot: root, host: { _, _, _ in .null }, runtime: .init(node: node, agent: script))
+        let conversation = service.conversation(defaultConfiguration: initial)
+        await conversation.send("hello")
+        let originalMessages = conversation.messages
+
+        var changed = initial
+        changed.reasoningEffort = .high
+        await conversation.updateConfiguration(changed)
+        await conversation.refreshUsage()
+        XCTAssertEqual(conversation.usage?.context?.percent, 12)
+        XCTAssertEqual(conversation.usage?.session?.outputTokens, 40)
+        XCTAssertEqual(conversation.messages, originalMessages)
+
+        await conversation.compact()
+        XCTAssertEqual(conversation.usage?.context?.tokens, 30)
+        XCTAssertEqual(conversation.messages, originalMessages)
+    }
+
     func testJSONLReaderContinuesWhilePromptWaitsForHostAndQuestion() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

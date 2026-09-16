@@ -108,9 +108,20 @@ public final class AgentCoreService: ObservableObject {
     private var conversations: [String: AgentCoreConversation] = [:]
     public init(dataRoot: URL, host: @escaping Host) { self.dataRoot = dataRoot; self.host = host; self.runtimeOverride = nil }
     init(dataRoot: URL, host: @escaping Host, runtime: ToolAgentRuntimeLocation) { self.dataRoot = dataRoot; self.host = host; self.runtimeOverride = runtime }
-    public func conversation(id: String = "home", instruction: String? = nil) -> AgentCoreConversation {
+    public func conversation(
+        id: String = "home",
+        instruction: String? = nil,
+        defaultConfiguration: AgentCoreChatConfiguration = .fallback
+    ) -> AgentCoreConversation {
         if let existing = conversations[id] { return existing }
-        let value = AgentCoreConversation(id: id, instruction: instruction, dataRoot: dataRoot, host: host, runtime: runtimeOverride)
+        let value = AgentCoreConversation(
+            id: id,
+            instruction: instruction,
+            dataRoot: dataRoot,
+            host: host,
+            runtime: runtimeOverride,
+            defaultConfiguration: defaultConfiguration
+        )
         conversations[id] = value
         return value
     }
@@ -139,6 +150,9 @@ public final class AgentCoreConversation: ObservableObject {
     /// survives moving away from Home and returning during the same turn.
     @Published public private(set) var runningSince: Date?
     @Published public private(set) var error: String?
+    @Published public private(set) var configuration: AgentCoreChatConfiguration
+    @Published private(set) var usage: AgentCoreUsage?
+    @Published private(set) var capabilities: AgentCoreCapabilities?
     public private(set) var outputs: [String: GizmoValueV2]?
     private let instruction: String?
     private let root: URL
@@ -167,26 +181,97 @@ public final class AgentCoreConversation: ObservableObject {
     private var requests: [String: CheckedContinuation<GizmoValueV2, Error>] = [:]
     private var hostTasks: [String: Task<Void, Never>] = [:]
     private var questionContinuation: CheckedContinuation<GizmoValueV2, Error>?
+    private var pendingPolicyRequestID: String?
+    private var policyRevision = UUID()
     private var assistantID: String?
     private var restoreTranscriptBeforePendingMessage = false
     private var processGeneration = UUID()
     private var opened = false
     private struct Snapshot: Codable {
-        var epoch: String; var modelID: String?; var messages: [AgentCoreMessage]; var events: [AgentCoreToolEvent]; var drafts: [AgentCoreDraft]; var timeline: [AgentCoreTimelineItem]?
+        var epoch: String
+        var modelID: String?
+        var configuration: AgentCoreChatConfiguration?
+        var messages: [AgentCoreMessage]
+        var events: [AgentCoreToolEvent]
+        var drafts: [AgentCoreDraft]
+        var timeline: [AgentCoreTimelineItem]?
     }
-    init(id: String, instruction: String?, dataRoot: URL, host: @escaping AgentCoreService.Host, runtime: ToolAgentRuntimeLocation? = nil) {
-        self.id = id; self.instruction = instruction; self.host = host; self.runtimeOverride = runtime
+    init(
+        id: String,
+        instruction: String?,
+        dataRoot: URL,
+        host: @escaping AgentCoreService.Host,
+        runtime: ToolAgentRuntimeLocation? = nil,
+        defaultConfiguration: AgentCoreChatConfiguration = .fallback
+    ) {
+        self.id = id
+        self.instruction = instruction
+        self.host = host
+        self.runtimeOverride = runtime
+        self.configuration = defaultConfiguration
+        self.modelID = defaultConfiguration.modelID.isEmpty ? nil : defaultConfiguration.modelID
         let hash = SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined()
         self.sessionKey = hash
         self.root = dataRoot.appendingPathComponent("conversations").appendingPathComponent(hash)
         if let data = try? Data(contentsOf: root.appendingPathComponent("display.json")), let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) {
-            epoch = snapshot.epoch; modelID = snapshot.modelID; messages = snapshot.messages; events = snapshot.events; drafts = snapshot.drafts
+            epoch = snapshot.epoch
+            modelID = snapshot.modelID
+            var migrated = snapshot.configuration ?? defaultConfiguration
+            if snapshot.configuration == nil, let legacyModelID = snapshot.modelID { migrated.modelID = legacyModelID }
+            configuration = migrated
+            messages = snapshot.messages; events = snapshot.events; drafts = snapshot.drafts
             // Older snapshots did not record cross-kind ordering. Preserve every
             // item deterministically; all new events use the persisted timeline.
             timeline = snapshot.timeline ?? messages.map { .init(kind: .message, referenceID: $0.id) }
                 + events.map { .init(kind: .tool, referenceID: $0.id) }
                 + drafts.map { .init(kind: .draft, referenceID: $0.id) }
             if normalizeInterruptedTools() { persist() }
+        }
+    }
+    public func updateConfiguration(_ value: AgentCoreChatConfiguration) async {
+        let modelChanged = configuration.modelID != value.modelID
+        let reasoningChanged = configuration.reasoningEffort != value.reasoningEffort
+        let permissionsChanged = configuration.permissionMode != value.permissionMode
+            || configuration.confirmBigActions != value.confirmBigActions
+        if isRunning, modelChanged || permissionsChanged {
+            cancel()
+            await withCheckedContinuation { idleWaiters.append($0) }
+        }
+        configuration = value
+        modelID = value.modelID.isEmpty ? modelID : value.modelID
+        if permissionsChanged {
+            policyRevision = UUID()
+            if pendingPolicyRequestID != nil {
+                questionContinuation?.resume(throwing: AgentCoreError.failure("Permissions changed while approval was pending."))
+                questionContinuation = nil
+                pendingQuestion = nil
+                pendingPolicyRequestID = nil
+            }
+        }
+        persist()
+        guard opened else { return }
+        do {
+            if modelChanged {
+                stopProcess()
+                try await ensureOpen(modelID: value.modelID)
+            }
+            if reasoningChanged || modelChanged {
+                if modelChanged,
+                   let available = capabilities?.reasoning.available,
+                   !available.contains(configuration.reasoningEffort) {
+                    configuration.reasoningEffort = available.contains(.medium)
+                        ? .medium
+                        : (available.first ?? .off)
+                    persist()
+                }
+                let response = try await request([
+                    "type": .string("tune"),
+                    "reasoning": .string(configuration.reasoningEffort.rawValue)
+                ])
+                decodeCapabilities(response["capabilities"])
+            }
+        } catch {
+            self.error = Self.errorMessage(error)
         }
     }
     /// A new client has no live child process for cached running tool events.
@@ -209,8 +294,34 @@ public final class AgentCoreConversation: ObservableObject {
         do { try await performSend(text, modelID: modelID, attachments: attachments, reasoning: reasoning) }
         catch { self.error = Self.errorMessage(error) }
     }
+    public func send(_ text: String, attachments: [AgentCoreAttachment] = []) async {
+        guard !configuration.modelID.isEmpty else {
+            error = "Choose a model for this conversation."
+            return
+        }
+        await send(
+            text,
+            modelID: configuration.modelID,
+            attachments: attachments,
+            reasoning: configuration.reasoningEffort.rawValue
+        )
+    }
+    public func refreshUsage() async {
+        guard opened else { return }
+        do {
+            let value = try await request(["type": .string("usage")])
+            usage = try value.decode(AgentCoreUsage.self)
+        } catch { self.error = Self.errorMessage(error) }
+    }
+    public func compact() async {
+        guard opened else { return }
+        do {
+            let value = try await request(["type": .string("compact")])
+            usage = try value.decode(AgentCoreUsage.self)
+        } catch { self.error = Self.errorMessage(error) }
+    }
     func performSend(_ text: String, modelID: String, attachments: [AgentCoreAttachment], maxSteps: Int? = nil, reasoning: String = "medium") async throws {
-        guard ["off", "low", "medium", "high"].contains(reasoning) else { throw AgentCoreError.failure("Unsupported agent reasoning level") }
+        guard AgentReasoningEffort(rawValue: reasoning) != nil else { throw AgentCoreError.failure("Unsupported agent reasoning level") }
         if let maxSteps, !(1...100).contains(maxSteps) { throw AgentCoreError.failure("Agent maxSteps must be between 1 and 100") }
         guard !isRunning else { throw AgentCoreError.failure("This conversation is already running") }
         markRunning(); error = nil; outputs = nil; currentTurnID = UUID(); turnCancelled = false
@@ -253,7 +364,7 @@ public final class AgentCoreConversation: ObservableObject {
     }
     public func cancel() {
         turnCancelled = true
-        questionContinuation?.resume(throwing: CancellationError()); questionContinuation = nil; pendingQuestion = nil
+        questionContinuation?.resume(throwing: CancellationError()); questionContinuation = nil; pendingQuestion = nil; pendingPolicyRequestID = nil
         for task in hostTasks.values { task.cancel() }
         hostTasks.removeAll()
         Task { _ = try? await request(["type": .string("cancel")]) }
@@ -308,7 +419,9 @@ public final class AgentCoreConversation: ObservableObject {
         switch model.backend { case .ollama: provider = "ollama"; case .cloud(let value): provider = value.rawValue }
         var frame: [String: GizmoValueV2] = ["type": .string("open"), "sessionID": .string(id), "dataRoot": .string(root.appendingPathComponent(epoch).path), "model": .object(["provider": .string(provider), "id": .string(model.apiModelID), "supportsImages": .bool(model.supportsImages)])]
         if let instruction { frame["instruction"] = .string(instruction) }
-        _ = try await request(frame); opened = true; persist()
+        let response = try await request(frame)
+        decodeCapabilities(response["capabilities"])
+        opened = true; persist()
     }
     private func launch() throws {
         if process?.isRunning == true { return }
@@ -388,9 +501,15 @@ public final class AgentCoreConversation: ObservableObject {
             guard let draft = value["value"], let draftID = draft["draftID"]?.stringValue ?? draft["id"]?.stringValue else { return }
             drafts.removeAll { $0.id == draftID }; drafts.append(.init(id: draftID, value: draft)); recordTimeline(.draft, referenceID: draftID); persist()
         case "outputs": outputs = value["value"]?.objectValue
+        case "usage":
+            if let payload = value["value"] { usage = try? payload.decode(AgentCoreUsage.self) }
         case "host_request": handleHost(value)
         default: break
         }
+    }
+    private func decodeCapabilities(_ value: GizmoValueV2?) {
+        guard let value, let decoded = try? value.decode(AgentCoreCapabilities.self) else { return }
+        capabilities = decoded
     }
     private func handleHost(_ value: GizmoValueV2) {
         guard let requestID = value["requestID"]?.stringValue, let method = value["method"]?.stringValue else { return }
@@ -408,13 +527,44 @@ public final class AgentCoreConversation: ObservableObject {
                         self.questionContinuation?.resume(throwing: AgentCoreError.failure("Question superseded"))
                         self.questionContinuation = continuation; self.pendingQuestion = .init(id: requestID, items: items)
                     }
-                } else { result = try await self.host(method, params, self.id) }
+                } else {
+                    try await self.authorizeHostMethod(method, requestID: requestID)
+                    result = try await self.host(method, params, self.id)
+                }
                 try Task.checkCancellation()
                 guard self.processGeneration == generation else { return }
                 try self.write(["type": .string("host_response"), "requestID": .string(requestID), "result": result])
             } catch {
                 guard self.processGeneration == generation else { return }
                 try? self.write(["type": .string("host_response"), "requestID": .string(requestID), "error": .string(Self.errorMessage(error))])
+            }
+        }
+    }
+    private func authorizeHostMethod(_ method: String, requestID: String) async throws {
+        let decision = AgentCorePermissionPolicy(configuration: configuration)
+            .decision(for: .forHostMethod(method))
+        switch decision {
+        case .allow:
+            return
+        case .block(let reason):
+            throw AgentCoreError.failure(reason)
+        case .confirm(let reason):
+            let revision = policyRevision
+            let questionID = "permission-" + requestID
+            let response = try await withCheckedThrowingContinuation { continuation in
+                questionContinuation?.resume(throwing: AgentCoreError.failure("Question superseded"))
+                questionContinuation = continuation
+                pendingPolicyRequestID = questionID
+                pendingQuestion = .init(id: questionID, items: [
+                    .init(question: reason, options: ["Allow once", "Cancel"])
+                ])
+            }
+            pendingPolicyRequestID = nil
+            guard policyRevision == revision else {
+                throw AgentCoreError.failure("Permissions changed while approval was pending.")
+            }
+            guard response["answers"]?.arrayValue?.first?.stringValue == "Allow once" else {
+                throw AgentCoreError.failure("Cancelled")
             }
         }
     }
@@ -475,13 +625,21 @@ public final class AgentCoreConversation: ObservableObject {
     private func persist() {
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            let snapshot = Snapshot(epoch: epoch, modelID: modelID, messages: messages, events: events, drafts: drafts, timeline: timeline)
+            let snapshot = Snapshot(
+                epoch: epoch,
+                modelID: modelID,
+                configuration: configuration,
+                messages: messages,
+                events: events,
+                drafts: drafts,
+                timeline: timeline
+            )
             try JSONEncoder().encode(snapshot).write(to: root.appendingPathComponent("display.json"), options: .atomic)
         } catch { self.error = "Could not save this conversation: " + error.localizedDescription }
     }
     private func failPending(_ message: String) {
         let pending = requests; requests.removeAll(); for value in pending.values { value.resume(throwing: AgentCoreError.failure(message)) }
-        questionContinuation?.resume(throwing: AgentCoreError.failure(message)); questionContinuation = nil; pendingQuestion = nil
+        questionContinuation?.resume(throwing: AgentCoreError.failure(message)); questionContinuation = nil; pendingQuestion = nil; pendingPolicyRequestID = nil
         for task in hostTasks.values { task.cancel() }; hostTasks.removeAll()
     }
     private func stopProcess() {
