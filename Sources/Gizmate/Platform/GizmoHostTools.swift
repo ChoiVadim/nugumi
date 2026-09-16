@@ -66,7 +66,7 @@ final class GizmoHostTools {
         case "capabilities.list":
             return .object(["native": try .init(encoding: GizmoComponentCatalog.nativeCapabilities),
                             "acquisitions": try .init(encoding: GizmoComponentCatalog.acquisitions),
-                            "runtimes": .array(["prompt", "python"].map(GizmoValueV2.string)),
+                            "runtimes": .array(GizmoRuntimeV2.allCases.map { .string($0.rawValue) }),
                             "guide": .string(GizmoComponentCatalog.authoringGuide)])
         case "gizmos.stage":
             guard let payload = params["manifest"] else { throw GizmoPlatformError.execution("Supply manifest and files.") }

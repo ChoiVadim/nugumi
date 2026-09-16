@@ -25,14 +25,50 @@ enum GizmoComponentCatalog {
         .init(id: "button", summary: "Native button; label from title binding or config.label; invokes an operation.", bindings: ["title"], events: ["click"])
     ]
 
-    static let nativeCapabilities: [String: String] = [
-        "capture.extract": "Read text and bounding-box annotations from a supplied image using on-device OCR. Missing image can use screenshot acquisition.",
-        "delivery.clipboard": "Copy a supplied text result.",
-        "delivery.notes": "Save supplied text to the user's Notes in Gizmate.",
-        "delivery.speak": "Read supplied text aloud.",
-        "delivery.replace": "Replace the selection in the originating application.",
-        "legacy.execute": "Compatibility executor for the shipped actions and existing saved tools. Do not generate new tools with this capability."
+    /// One port of a native capability: its name and the data types it takes.
+    struct NativePort: Codable, Sendable {
+        let name: String
+        let types: [GizmoDataTypeV2]
+    }
+
+    /// What a `.native` operation may declare. Every input is required and
+    /// single-valued; outputs are optional and any subset may be declared.
+    /// This is the contract `capabilities.list` hands an agent and the one
+    /// `validate` holds a draft to, so the two cannot disagree (tester1 F2).
+    struct NativeCapability: Codable, Sendable {
+        let summary: String
+        let inputs: [NativePort]
+        let outputs: [NativePort]
+        /// `execution.config` keys by name, with what each one means.
+        let config: [String: String]
+    }
+
+    private static let deliveryText = NativePort(name: "text", types: [.text, .markdown])
+
+    static let nativeCapabilities: [String: NativeCapability] = [
+        "capture.extract": .init(
+            summary: "Read text and bounding-box annotations from the image input with on-device OCR. Give the image input acquisition [\"screenshot\"] so a run from the Ring captures the screen when no image is supplied.",
+            inputs: [.init(name: "image", types: [.image])],
+            outputs: [.init(name: "image", types: [.image]), .init(name: "text", types: [.text]), .init(name: "annotations", types: [.annotations])],
+            config: [:]),
+        "delivery.clipboard": .init(
+            summary: "Copy the text input to the clipboard.",
+            inputs: [deliveryText], outputs: [deliveryText], config: [:]),
+        "delivery.notes": .init(
+            summary: "Save the text input to the user's Notes in Gizmate, titled with the gizmo's name.",
+            inputs: [deliveryText], outputs: [deliveryText], config: [:]),
+        "delivery.speak": .init(
+            summary: "Read the text input aloud.",
+            inputs: [deliveryText], outputs: [deliveryText], config: [:]),
+        "delivery.replace": .init(
+            summary: "Replace the selection in the application the run started from with the text input. Only a run from the Ring or a shortcut has one.",
+            inputs: [deliveryText], outputs: [deliveryText], config: [:]),
     ]
+
+    /// The compatibility executor behind the shipped ring actions and tools
+    /// saved before V2. Not in the catalog an agent sees: nothing new is
+    /// built on it, and its ports are whatever the old definition had.
+    static let legacyCapability = "legacy.execute"
 
     static let acquisitions = ["selection", "ask", "dictation", "files", "screenshot", "screenshotText", "drawnScreen"]
 
@@ -63,13 +99,50 @@ enum GizmoComponentCatalog {
                 }
             }
             if operation.execution.runtime == .native, let capability = operation.execution.capability,
-               nativeCapabilities[capability] == nil { throw GizmoPlatformError.unsupportedCapability(capability) }
+               capability != legacyCapability {
+                guard let contract = nativeCapabilities[capability] else { throw GizmoPlatformError.unsupportedCapability(capability) }
+                try validate(operation, against: contract, capability: capability)
+            }
+        }
+    }
+
+    /// The static half of a native run, checked when a draft is staged so a
+    /// port mistake is a named diagnostic here and never a run-time failure.
+    static func validate(_ operation: GizmoOperationV2, against contract: NativeCapability, capability: String) throws {
+        func list(_ ports: [NativePort]) -> String { ports.map(\.name).joined(separator: ", ") }
+        func types(_ port: NativePort) -> String { port.types.map(\.rawValue).joined(separator: " or ") }
+        func reject(_ reason: String) -> GizmoPlatformError { .execution("operation \"\(operation.id)\": \(reason)") }
+        let inputs = Dictionary(uniqueKeysWithValues: contract.inputs.map { ($0.name, $0) })
+        let outputs = Dictionary(uniqueKeysWithValues: contract.outputs.map { ($0.name, $0) })
+        for port in operation.inputs {
+            guard let expected = inputs[port.name] else {
+                throw reject("\(capability) reads inputs \(list(contract.inputs)); \"\(port.name)\" is not one of them")
+            }
+            guard expected.types.contains(port.type) else {
+                throw reject("input \"\(port.name)\" of \(capability) is \(types(expected)), not \(port.type.rawValue)")
+            }
+            guard !port.multiple else { throw reject("input \"\(port.name)\" of \(capability) takes one value, not multiple") }
+        }
+        let declared = Set(operation.inputs.map(\.name))
+        for port in contract.inputs where !declared.contains(port.name) {
+            throw reject("\(capability) needs input \"\(port.name)\" (\(types(port)))")
+        }
+        for port in operation.outputs {
+            guard let expected = outputs[port.name] else {
+                let allowed = contract.outputs.isEmpty ? "no outputs" : "outputs \(list(contract.outputs))"
+                throw reject("\(capability) writes \(allowed); \"\(port.name)\" is not one of them")
+            }
+            guard expected.types.contains(port.type) else {
+                throw reject("output \"\(port.name)\" of \(capability) is \(types(expected)), not \(port.type.rawValue)")
+            }
+            guard !port.multiple else { throw reject("output \"\(port.name)\" of \(capability) is one value, not multiple") }
         }
     }
 
     static let authoringGuide = """
     A Gizmo V2 package consists of manifest.json and optional relative code/assets. Operations have named typed inputs and outputs; views are independent.
     Runtime prompt: instruction plus inputs -> output. One text/markdown output may be plain text; other output shapes must be a JSON object keyed by output name.
+    Runtime native: execution.capability names one entry of capabilities_list's native catalog and the operation's capabilities array repeats it; there is no entry or instruction. Declare each input the capability lists, by that name and one of its types, never multiple; declare any subset of its outputs, none is fine. config keys are listed per capability. The delivery capabilities read one text input named text and write the same text to a text output if one is declared. Staging rejects any other port by name.
     Runtime python: entry is a PEP 723 Python script; uv runs it in a fresh workspace. Read JSON from os.environ['GIZMO_INPUT_FILE']: {protocolVersion,runID,operationID,inputs,state}. Write JSON to os.environ['GIZMO_RESULT_FILE']: {outputs:{name:value},state?:newState}. stdout/stderr are logs, never results. Create output files under GIZMO_WORKSPACE; return absolute paths. Declared network use is informational for trusted local scripts; execution.trusted-local requires user approval.
     experience app: declare state.defaultValue, state.version and persistent/session; use native view controls/actions and operation results. Python receives the current state and can return a replacement state. Edits use revision/request checks. No arbitrary webview JavaScript or generated SwiftUI is needed.
     Files/images/audio/video values: {path,mediaType?,name?,byteCount?}. Multiple ports take arrays. Collections: [{id,type,value,label?}]. Tables: {columns:[{name,type,label?}],rows:[{id,values:{column:value}}]}. IDs must be stable; values retain their types.

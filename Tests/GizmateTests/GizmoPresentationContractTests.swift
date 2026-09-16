@@ -24,6 +24,42 @@ final class GizmoPresentationContractTests: XCTestCase {
         XCTAssertNoThrow(try GizmoComponentCatalog.validate(manifest))
     }
 
+    /// tester1 F2/F11 (2026-09-16): a native operation with the wrong ports
+    /// staged fine and failed at run time with "This action expects text or
+    /// source and text outputs." The catalog's contract is what staging
+    /// checks, and the diagnostic names the port.
+    func testNativeOperationsAreHeldToTheCapabilityContractWhenStaged() throws {
+        func manifest(_ capability: String, inputs: [GizmoPortV2], outputs: [GizmoPortV2]) -> GizmoManifestV2 {
+            .init(id: "user.native", revision: "1", name: "Native", origin: .user, operations: [
+                .init(id: "run", inputs: inputs, outputs: outputs, execution: .init(runtime: .native, capability: capability), capabilities: [capability]),
+            ])
+        }
+        func message(_ manifest: GizmoManifestV2) -> String? {
+            do { try GizmoComponentCatalog.validate(manifest); return nil } catch { return error.localizedDescription }
+        }
+        XCTAssertNil(message(manifest("delivery.speak", inputs: [.init(name: "text", type: .text)], outputs: [])))
+        XCTAssertNil(message(manifest("delivery.speak", inputs: [.init(name: "text", type: .markdown)], outputs: [.init(name: "text", type: .text)])))
+        XCTAssertEqual(message(manifest("delivery.speak", inputs: [.init(name: "banana", type: .number)], outputs: [])),
+                       "operation \"run\": delivery.speak reads inputs text; \"banana\" is not one of them")
+        XCTAssertEqual(message(manifest("delivery.speak", inputs: [.init(name: "text", type: .number)], outputs: [])),
+                       "operation \"run\": input \"text\" of delivery.speak is text or markdown, not number")
+        XCTAssertEqual(message(manifest("delivery.speak", inputs: [.init(name: "text", type: .text, multiple: true)], outputs: [])),
+                       "operation \"run\": input \"text\" of delivery.speak takes one value, not multiple")
+        XCTAssertEqual(message(manifest("delivery.speak", inputs: [], outputs: [])),
+                       "operation \"run\": delivery.speak needs input \"text\" (text or markdown)")
+        XCTAssertEqual(message(manifest("delivery.speak", inputs: [.init(name: "text", type: .text)], outputs: [.init(name: "whatever", type: .image)])),
+                       "operation \"run\": delivery.speak writes outputs text; \"whatever\" is not one of them")
+        XCTAssertEqual(message(manifest("delivery.clipboard", inputs: [.init(name: "text", type: .text)], outputs: [.init(name: "text", type: .image)])),
+                       "operation \"run\": output \"text\" of delivery.clipboard is text or markdown, not image")
+        XCTAssertNil(message(manifest("capture.extract", inputs: [.init(name: "image", type: .image, acquisition: ["screenshot"])],
+                                      outputs: [.init(name: "text", type: .text), .init(name: "annotations", type: .annotations)])))
+        XCTAssertEqual(message(manifest("capture.extract", inputs: [.init(name: "image", type: .image)], outputs: [.init(name: "boxes", type: .annotations)])),
+                       "operation \"run\": capture.extract writes outputs image, text, annotations; \"boxes\" is not one of them")
+        XCTAssertEqual(message(manifest("delivery.teleport", inputs: [], outputs: [])), "This version of Gizmate does not provide delivery.teleport.")
+        XCTAssertNil(message(manifest("legacy.execute", inputs: [.init(name: "source", type: .text)], outputs: [.init(name: "result", type: .text)])),
+                     "the compatibility executor has no contract to hold to")
+    }
+
     func testSelectedTableCellsAndCollectionItemsKeepTheirOwnTypes() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

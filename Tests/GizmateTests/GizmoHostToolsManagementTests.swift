@@ -325,4 +325,26 @@ final class GizmoHostToolsManagementTests: XCTestCase {
         let inspected = try await host.handle("gizmos.inspect", params: .object(["gizmoID": .string("user.listed")]), sessionID: "mcp")
         XCTAssertEqual(inspected["manifest"]?["operations"]?.arrayValue?.first?["execution"]?["config"]?["definition"], .string(blob), "inspect still carries the whole manifest")
     }
+
+    /// F2: `runtimes` said prompt and python while the schema allowed native,
+    /// and the native catalog was one sentence per capability with no ports.
+    @MainActor
+    func testCapabilitiesListNamesEveryRuntimeAndEachNativePort() async throws {
+        let directory = try root()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        let host = GizmoHostTools(platform: platform, library: GizmoLibraryService(packages: platform.packages, workspace: GizmoWorkspaceStore(root: directory)))
+        let listed = try await host.handle("capabilities.list", params: .object([:]), sessionID: "mcp")
+        XCTAssertEqual(listed["runtimes"], .array(GizmoRuntimeV2.allCases.map { .string($0.rawValue) }))
+        XCTAssertTrue(listed["runtimes"]?.arrayValue?.contains(.string("native")) == true)
+        let speak = try XCTUnwrap(listed["native"]?["delivery.speak"])
+        XCTAssertEqual(speak["inputs"], .array([.object(["name": .string("text"), "types": .array([.string("text"), .string("markdown")])])]))
+        XCTAssertEqual(speak["outputs"], .array([.object(["name": .string("text"), "types": .array([.string("text"), .string("markdown")])])]))
+        XCTAssertEqual(speak["config"], .object([:]))
+        let extract = try XCTUnwrap(listed["native"]?["capture.extract"])
+        XCTAssertEqual(extract["inputs"]?.arrayValue?.map { $0["name"] }, [.string("image")])
+        XCTAssertEqual(extract["outputs"]?.arrayValue?.map { $0["name"] }, [.string("image"), .string("text"), .string("annotations")])
+        XCTAssertNil(listed["native"]?["legacy.execute"], "nothing new is built on the compatibility executor")
+        XCTAssertTrue(listed["guide"]?.stringValue?.contains("Runtime native:") == true)
+    }
 }

@@ -172,7 +172,8 @@ extension GizmateApp {
             case "input.selection": return "Read the text selected in the current application."
             case "input.screenshot", "input.screenshotText", "input.drawnScreen": return "Let you capture part of your screen."
             case "input.dictation": return "Use the microphone while you dictate the input."
-            default: return GizmoComponentCatalog.nativeCapabilities[capability] ?? capability
+            case GizmoComponentCatalog.legacyCapability: return "Run one of Gizmate's shipped actions."
+            default: return GizmoComponentCatalog.nativeCapabilities[capability]?.summary ?? capability
             }
         }.joined(separator: "\n\n")
         let presentingWindow = GizmoPermissionPresentation.presentingWindow { NSApp.keyWindow }
@@ -246,9 +247,10 @@ extension GizmateApp {
     }
 
     private func executeGizmoDelivery(_ capability: String, context: GizmoExecutionContext) throws -> GizmoExecutionResult {
-        guard let text = context.inputs["text"]?.stringValue ?? context.inputs["source"]?.stringValue,
-              context.operation.outputs.allSatisfy({ [.text, .markdown].contains($0.type) && !$0.multiple }) else {
-            throw GizmoPlatformError.execution("This action expects text or source and text outputs.")
+        // The port contract was checked at staging (`GizmoComponentCatalog.validate`);
+        // `source` is the name gizmos saved before that check used.
+        guard let text = context.inputs["text"]?.stringValue ?? context.inputs["source"]?.stringValue else {
+            throw GizmoPlatformError.missingInput("text")
         }
         switch capability {
         case "delivery.clipboard": NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
