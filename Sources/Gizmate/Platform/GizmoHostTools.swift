@@ -239,7 +239,7 @@ final class GizmoHostTools {
             try save(grant, sessionID: sessionID)
             return .object(["run": try .init(encoding: run), "artifacts": try .init(encoding: produced)])
         case "artifacts.list":
-            return try .init(encoding: platform.artifacts.artifacts.filter { grant.artifacts.contains($0.id) })
+            return try Self.artifactPage(platform.artifacts.artifacts.filter { grant.artifacts.contains($0.id) }, params: params)
         case "artifacts.read":
             let reference: GizmoArtifactReferenceV2
             if let payload = params["reference"] { reference = try payload.decode(GizmoArtifactReferenceV2.self) }
@@ -431,6 +431,73 @@ extension GizmoHostTools {
             }
         }
         return bindings
+    }
+
+    nonisolated static let artifactPageSize = 50
+    nonisolated static let maximumArtifactPageSize = 200
+
+    /// One page of the session's artifacts, newest first, as summaries. The
+    /// values are `artifacts.read`'s: inlined here, one 900 KB artifact made
+    /// the whole list 920 KB and unreadable for every later caller (tester1 F35).
+    static func artifactPage(_ visible: [GizmoArtifactV2], params: GizmoValueV2) throws -> GizmoValueV2 {
+        var selected = visible
+        if let gizmoID = params["gizmoID"]?.stringValue { selected = selected.filter { $0.producer.gizmoID == gizmoID } }
+        if let runID = params["runID"]?.stringValue { selected = selected.filter { $0.producer.runID == runID } }
+        if let name = params["type"]?.stringValue {
+            guard let type = GizmoDataTypeV2(rawValue: name) else {
+                throw GizmoPlatformError.execution("type \"\(name)\" is not a data type; use one of \(GizmoDataTypeV2.allCases.map(\.rawValue).joined(separator: ", ")).")
+            }
+            selected = selected.filter { $0.type == type }
+        }
+        let limit = try params["limit"].map { raw in
+            guard let integer = raw.numberValue.flatMap({ Int(exactly: $0) }), (1...maximumArtifactPageSize).contains(integer) else {
+                throw GizmoPlatformError.execution("limit must be an integer from 1 to \(maximumArtifactPageSize); omit it for \(artifactPageSize).")
+            }
+            return integer
+        } ?? artifactPageSize
+        let offset = try params["offset"].map { raw in
+            guard let integer = raw.numberValue.flatMap({ Int(exactly: $0) }), integer >= 0 else {
+                throw GizmoPlatformError.execution("offset must be an integer of 0 or more.")
+            }
+            return integer
+        } ?? 0
+        // Publication order breaks a tie between two artifacts made in the same second.
+        let newestFirst = selected.enumerated()
+            .sorted { ($0.element.createdAt ?? "", $0.offset) > ($1.element.createdAt ?? "", $1.offset) }
+            .map(\.element)
+        let page = newestFirst.dropFirst(offset).prefix(limit)
+        var result: [String: GizmoValueV2] = [
+            "artifacts": .array(page.map(artifactSummary)),
+            "total": .number(Double(newestFirst.count)),
+        ]
+        let shown = min(offset, newestFirst.count) + page.count
+        if shown < newestFirst.count {
+            result["next"] = .string("\(newestFirst.count - shown) older. Call artifacts_list again with offset \(shown).")
+        }
+        return .object(result)
+    }
+
+    /// Enough to choose an artifact without reading it.
+    static func artifactSummary(_ artifact: GizmoArtifactV2) -> GizmoValueV2 {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        var value: [String: GizmoValueV2] = [
+            "id": .string(artifact.id),
+            "revision": .string(artifact.revision),
+            "type": .string(artifact.type.rawValue),
+            "multiple": .bool(artifact.multiple),
+            "status": .string(artifact.status.rawValue),
+            "bytes": .number(Double((try? encoder.encode(artifact.value).count) ?? 0)),
+            "producer": .object([
+                "runID": .string(artifact.producer.runID),
+                "gizmoID": .string(artifact.producer.gizmoID),
+                "gizmoRevision": .string(artifact.producer.gizmoRevision),
+                "outputName": .string(artifact.producer.outputName),
+            ]),
+            "preview": .string(artifact.value.platformPreview),
+        ]
+        if let createdAt = artifact.createdAt { value["createdAt"] = .string(createdAt) }
+        return .object(value)
     }
 
     /// An activate or restore result says whether the gizmo can be reached.

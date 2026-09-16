@@ -188,6 +188,47 @@ final class GizmoGuideContractTests: XCTestCase {
         XCTAssertEqual(ok["revision"], .number(1), "extra keys and matching kinds are fine")
     }
 
+    // F35: artifacts_list inlined every value (920 KB, 900 KB of it one artifact), with no filter or paging.
+    func testArtifactListIsAPageOfSummariesWithFilters() async throws {
+        func publish(_ gizmoID: String, run: String, _ value: GizmoValueV2, type: GizmoDataTypeV2 = .text) throws -> GizmoArtifactV2 {
+            try platform.artifacts.publish(type: type, value: value, producer: .init(runID: run, gizmoID: gizmoID, gizmoRevision: "1", outputName: "result"))
+        }
+        func ids(_ list: GizmoValueV2) -> [String] { list["artifacts"]?.arrayValue?.compactMap { $0["id"]?.stringValue } ?? [] }
+        let bulk = try publish("user.bulk", run: "run-1", .string(String(repeating: "x", count: 900_000)))
+        let hello = try publish("user.words", run: "run-2", .string("hello"))
+        let count = try publish("user.words", run: "run-3", .number(3), type: .number)
+        try host.attach([bulk, hello, count].map { .init(id: $0.id) }, to: "mcp")
+
+        let all = try await host.handle("artifacts.list", params: .object([:]), sessionID: "mcp")
+        XCTAssertEqual(ids(all), [count.id, hello.id, bulk.id], "newest first")
+        XCTAssertEqual(all["total"], .number(3))
+        XCTAssertNil(all["next"])
+        let summary = try XCTUnwrap(all["artifacts"]?.arrayValue?.last)
+        XCTAssertNil(summary["value"], "the value is artifacts_read's")
+        XCTAssertEqual(summary["bytes"], .number(900_002))
+        XCTAssertEqual(summary["type"], .string("text"))
+        XCTAssertEqual(summary["producer"]?["runID"], .string("run-1"))
+        XCTAssertEqual(summary["preview"]?.stringValue?.count, 81)
+        XCTAssertLessThan(try GizmoDisk.encode(all).count, 4_000, "one big artifact no longer makes the list big")
+
+        let first = try await host.handle("artifacts.list", params: .object(["gizmoID": .string("user.words"), "limit": .number(1)]), sessionID: "mcp")
+        XCTAssertEqual(ids(first), [count.id])
+        XCTAssertEqual(first["total"], .number(2))
+        XCTAssertEqual(first["next"], .string("1 older. Call artifacts_list again with offset 1."))
+        let second = try await host.handle("artifacts.list", params: .object(["gizmoID": .string("user.words"), "limit": .number(1), "offset": .number(1)]), sessionID: "mcp")
+        XCTAssertEqual(ids(second), [hello.id])
+        XCTAssertNil(second["next"])
+        let byRun = try await host.handle("artifacts.list", params: .object(["runID": .string("run-2")]), sessionID: "mcp")
+        XCTAssertEqual(ids(byRun), [hello.id])
+        let byType = try await host.handle("artifacts.list", params: .object(["type": .string("number")]), sessionID: "mcp")
+        XCTAssertEqual(ids(byType), [count.id])
+
+        let badType = await message("artifacts.list", .object(["type": .string("txt")]))
+        XCTAssertEqual(badType, "type \"txt\" is not a data type; use one of text, markdown, number, boolean, image, audio, video, file, record, table, collection, annotations.")
+        let badLimit = await message("artifacts.list", .object(["limit": .number(500)]))
+        XCTAssertEqual(badLimit, "limit must be an integer from 1 to 200; omit it for 50.")
+    }
+
     // N10 and the F19 gap: the summary hid defaults and labels, and left deleted gizmos out.
     func testSummaryListCarriesDefaultsLabelsReachabilityAndDeletedGizmos() async throws {
         var manifest = try install("user.explain")

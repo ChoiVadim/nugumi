@@ -63,8 +63,8 @@ final class GizmoPlatformIntegrationTests: XCTestCase {
         let resumed = GizmoHostTools(platform: platform)
         let own = try await resumed.handle("artifacts.list", params: .object([:]), sessionID: "one")
         let other = try await resumed.handle("artifacts.list", params: .object([:]), sessionID: "two")
-        XCTAssertEqual(own.arrayValue?.count, 1)
-        XCTAssertEqual(other.arrayValue?.count, 0)
+        XCTAssertEqual(own["artifacts"]?.arrayValue?.count, 1)
+        XCTAssertEqual(other["artifacts"]?.arrayValue?.count, 0)
     }
 
     @MainActor func testAllLegacyKindsAndBuiltInIDsHaveValidCommonDefinitions() throws {

@@ -135,8 +135,14 @@ enum MCPToolCatalog {
         .init(
             method: "artifacts.list",
             title: "List artifacts",
-            description: "List reusable artifacts visible in this session.",
-            inputSchema: Schema.object([:], required: [])
+            description: "List this session's artifacts newest first, as summaries: id, revision, type, multiple, status, bytes, createdAt, producer (runID, gizmoID, gizmoRevision, outputName) and a short preview. Filter by gizmoID, runID or type; page with limit (default \(GizmoHostTools.artifactPageSize), at most \(GizmoHostTools.maximumArtifactPageSize)) and offset, and total says how many match. The value itself comes from artifacts_read.",
+            inputSchema: Schema.object([
+                "gizmoID": Schema.string,
+                "runID": Schema.string,
+                "type": Schema.literal(GizmoDataTypeV2.allCases.map(\.rawValue)),
+                "limit": Schema.integer(1...GizmoHostTools.maximumArtifactPageSize),
+                "offset": Schema.nonnegativeInteger,
+            ], required: [])
         ),
         .init(
             method: "artifacts.read",
@@ -251,7 +257,15 @@ private enum Schema {
     }
 
     static func literal(_ values: String...) -> GizmoValueV2 {
+        literal(values)
+    }
+
+    static func literal(_ values: [String]) -> GizmoValueV2 {
         .object(["type": .string("string"), "enum": .array(values.map(GizmoValueV2.string))])
+    }
+
+    static func integer(_ range: ClosedRange<Int>) -> GizmoValueV2 {
+        .object(["type": .string("integer"), "minimum": .number(Double(range.lowerBound)), "maximum": .number(Double(range.upperBound))])
     }
 
     static func anyOf(_ variants: [GizmoValueV2]) -> GizmoValueV2 {
