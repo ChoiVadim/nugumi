@@ -857,7 +857,7 @@ preferredTopHeight` lets a resident answer at the width its content will get;
   A layout `tap` names an action bound to a row — open this path, reveal that
   one. The folder hub's click isn't that: a file opens, a folder is browsed
   into, and "browsed into" is a position in a tree the host owns. Adding a case
-  to `ToolAgentLayoutTapV1` would have cost the sidecar schema, the capability
+  to `ToolAgentLayoutTapV1` would have cost the wire schema, the capability
   description and a parity test to serve the one caller that isn't a gizmo, so
   the hub installs a handler through `EnvironmentValues.surfaceActivate`
   instead and `SurfaceCard` reads it. The handler _replaces_ the layout tap

@@ -15,11 +15,10 @@ access only to reduce line count.
 | Global shortcuts | `Sources/Gizmate/App/Shortcuts/` |
 | Onboarding | `Sources/Gizmate/App/Onboarding/` |
 | Live translation pipeline | `Sources/Gizmate/Live/` |
-| Tool-agent coordinator | `Sources/Gizmate/App/ToolAgentLiveBuilder.swift` |
-| Tool-agent runtime/validation support | `Sources/Gizmate/App/ToolAgentRuntimeLocation.swift`, `Sources/Gizmate/App/ToolAgentFixtureHistory.swift`, `Sources/Gizmate/App/ToolAgentHostCandidateValidator.swift`, `Sources/Gizmate/App/ToolAgentModelActionValidation.swift` |
-| Tool-agent protocol foundations | `Sources/GizmateToolAgentCore/ToolAgentProtocolTypes.swift` |
-| Tool-agent candidate models | `Sources/GizmateToolAgentCore/ToolAgentModels.swift` |
-| Tool-agent request/fingerprint contracts | `Sources/GizmateToolAgentCore/ToolAgentContracts.swift` |
+| MCP server and the shim agents spawn | `Sources/Gizmate/MCP/`, `Sources/GizmoCLI/` |
+| Gizmo runtime, host tools, package store | `Sources/Gizmate/Platform/` |
+| Gizmo wire protocol (generated from `Schemas/gizmo-v2.schema.json`) | `Sources/GizmateToolAgentCore/GizmoProtocol/` |
+| Surface layout language | `Sources/GizmateToolAgentCore/ToolAgentLayoutV1.swift` |
 | Ring geometry | `Sources/Gizmate/Ring/RadialMenuLayoutPolicy.swift` |
 | Ring interaction state | `Sources/Gizmate/Ring/RadialMenuController.swift` |
 | Ask response parsing | `Sources/Gizmate/Ask/AskGizmateResponse.swift` |

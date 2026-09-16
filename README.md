@@ -155,7 +155,6 @@ Gizmate is a native Swift Package, not a web app. The main app lives under `Sour
 ### Local Development
 
 ```sh
-Scripts/prepare-tool-agent-runtime.sh
 swift build
 swift test
 swift run Gizmate
@@ -196,7 +195,8 @@ swift test --filter LiveTranslationTests
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | App lifecycle, menu actions                   | `Sources/Gizmate/App/GizmateApp.swift`, `Sources/Gizmate/App/GizmateApp+*.swift`                                                                                |
 | Providers, OAuth, LLM clients                 | `Sources/Gizmate/LLM/` (`LLMCore.swift`, `OllamaClient.swift`, `OpenAIChatClient.swift`, `CodexClient.swift`, `ClaudeCodeClient.swift`, `ModelDiscovery.swift`) |
-| Agent tool building and validation            | `Sources/Gizmate/App/ToolAgent*.swift`, `Sources/Gizmate/Tools/`, `Sources/GizmateToolAgentCore/`                                                               |
+| MCP server, the `gizmo` shim, Home            | `Sources/Gizmate/MCP/`, `Sources/GizmoCLI/`, `Sources/Gizmate/MainWindow/Sections/AgentConnectView.swift`                                                       |
+| Gizmo runtime and protocol                    | `Sources/Gizmate/Platform/`, `Sources/Gizmate/Tools/`, `Sources/GizmateToolAgentCore/`                                                                          |
 | Modes, prompts, writing styles                | `Sources/Gizmate/Panels/TranslationModes.swift`                                                                                                                 |
 | Result panels and floating button             | `Sources/Gizmate/Panels/` (`TranslationPanel.swift`, `TranslationContentView.swift`, `FloatingButton.swift`)                                                    |
 | Selection capture and text pipeline           | `Sources/Gizmate/Selection/`                                                                                                                                    |
