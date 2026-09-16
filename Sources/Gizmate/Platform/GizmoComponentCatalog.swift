@@ -51,7 +51,7 @@ enum GizmoComponentCatalog {
     /// The one paragraph an agent reads about how an app looks, in the
     /// initialize text and again in components_list. It is the whole of
     /// DESIGN.md §21 that a manifest can act on.
-    static let kitRule = "The components are the whole vocabulary of an app's views, and there is no styling: no colour, size, padding or radius can be named, and staging refuses a config key a component does not list. Every component draws itself through the same kit as Gizmate's own edge residents (Notes, the folder hub, Ask), so an app looks like them by construction. Use stack to group, with a title drawn as a section label; text and markdown for prose; list for records as rows (titleKey, subtitleKey, emptyText); grid for records as cells; gallery for images and files with previews; card for one record in a frame; table for typed columns; file, image and annotations for one typed value; form for controls the person edits; button for one action; timer for elapsed time counted on the screen from an instant in state, with no run per tick. A resident draws no name of its own (its tab has it) and refreshes through a disc only when its lifecycle declares onRefresh or onMount. On an edge a resident is a tab showing its icon, plus one value when the manifest's badge binds a state key ({source: state, path: [temperature]}): a short string or a number, at most five characters, drawn under the icon and kept current as state changes, so a temperature, a count or a time is seen without opening the panel; everything else, its views and the numbers in them, shows only while its panel is open. An input of the operation a resident runs first (its onMount operation, else run, else the first) that no control, action input, lifecycle trigger or acquisition supplies is drawn as a field above its views; bind every such input with a control or an action's inputs, and no field is drawn. An input with an acquisition gets no field: the Mac acquires it when that operation runs, as from any surface."
+    static let kitRule = "The components are the whole vocabulary of an app's views, and there is no styling: no colour, size, padding or radius can be named, and staging refuses a config key a component does not list. Every component draws itself through the same kit as Gizmate's own edge residents (Notes, the folder hub, Ask), so an app looks like them by construction. Use stack to group, with a title drawn as a section label; text and markdown for prose; list for records as rows (titleKey, subtitleKey, emptyText); grid for records as cells; gallery for images and files with previews; card for one record in a frame; table for typed columns; file, image and annotations for one typed value; form for controls the person edits; button for one action; timer for elapsed time counted on the screen from an instant in state, with no run per tick. A resident draws no name of its own (its tab has it) and refreshes through a disc only when its lifecycle declares onRefresh or onMount. On an edge a resident is a tab showing its icon, plus one value when the manifest's badge binds a state key ({source: state, path: [temperature]}): a short string or a number, at most five characters, drawn under the icon and kept current as state changes, so a temperature, a count or a time is seen without opening the panel, and a longer value shows its first five characters, so keep that key short (-40°F, not -40.5°F); everything else, its views and the numbers in them, shows only while its panel is open. An input of the operation a resident runs first (its onMount operation, else run, else the first) that no control, action input, lifecycle trigger or acquisition supplies is drawn as a field above its views; bind every such input with a control or an action's inputs, and no field is drawn. An input with an acquisition gets no field: the Mac acquires it when that operation runs, as from any surface."
 
     /// What a control's `config` may say, for every control kind.
     static let controlConfig = [
@@ -189,6 +189,7 @@ enum GizmoComponentCatalog {
                     throw GizmoPlatformError.unsupportedCapability("event " + action.event + " on " + view.component)
                 }
                 try validateConfig(view.config, of: "view \"\(view.id)\" (\(view.component))", against: component.config)
+                if view.component == "timer" { try validateTimer(view, manifest: manifest) }
                 for control in view.controls {
                     try validateConfig(control.config, of: "control \"\(control.id)\"", against: controlConfig)
                     guard let binding = control.binding, binding.source == .input || binding.source == .state else {
@@ -294,6 +295,25 @@ enum GizmoComponentCatalog {
         for key in config.keys.sorted() where allowed[key] == nil {
             let takes = allowed.isEmpty ? "takes no config keys" : "takes config keys " + allowed.keys.sorted().joined(separator: ", ")
             throw GizmoPlatformError.execution("\(subject) \(takes); \"\(key)\" is not one. There is no styling: every component draws itself through Gizmate's own kit, so remove the key and call gizmos_stage again.")
+        }
+    }
+
+    /// A timer counts only while startedAt is a number (the kit's timer
+    /// reads nothing else), so one that binds no startedAt, or binds it or
+    /// elapsed to a state key whose default is neither a number nor null,
+    /// draws a readout that never moves. The default is known at staging,
+    /// so staging says so; both staged before (tester1 round 16 N10).
+    static func validateTimer(_ view: GizmoViewV2, manifest: GizmoManifestV2) throws {
+        let subject = "view \"\(view.id)\" (timer)"
+        guard let startedAt = view.bindings["startedAt"] else {
+            throw GizmoPlatformError.execution("\(subject) binds no startedAt, so nothing can start it: the readout counts from the instant that key holds. Bind startedAt to a state key ({\"source\": \"state\", \"path\": [\"startedAt\"]}) that the start button's operation sets to time.time() and the stop button's sets back to null, and elapsed to the key holding the seconds counted before it, then call gizmos_stage again.")
+        }
+        for (name, binding) in [("startedAt", startedAt), ("elapsed", view.bindings["elapsed"])] {
+            guard let binding, binding.source == .state, let state = manifest.state,
+                  let value = GizmoValuePath.read(state.defaultValue, path: binding.path),
+                  value.numberValue == nil, value != .null else { continue }
+            let stopped = name == "startedAt" ? "null (stopped) or " : ""
+            throw GizmoPlatformError.execution("\(subject) binds \(name) to state key \(binding.path.joined(separator: ".")), whose default is \(value.platformPreview), \(value.kindName); the readout counts only while startedAt is a number (seconds since 1970, python's time.time()) and shows elapsed only as one. Default it to \(stopped)a number and have the operation that starts the timer write the number there, then call gizmos_stage again.")
         }
     }
 

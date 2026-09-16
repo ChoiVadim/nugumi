@@ -66,6 +66,22 @@ final class DockTabBadgeTests: XCTestCase {
             XCTAssertEqual((error as? GizmoProtocolErrorV2)?.path, "$.badge")
             XCTAssertEqual((error as? GizmoProtocolErrorV2)?.message, "State path [wind] is not declared in the schema or default")
         }
+        // Round 16 N10: a key whose default is an object or a list can never draw,
+        // and the default is known at staging.
+        func defaulting(_ temperature: GizmoValueV2) -> GizmoManifestV2 {
+            var manifest = weather()
+            manifest.state = .init(defaultValue: .object(["temperature": temperature, "summary": .string("")]))
+            return manifest
+        }
+        XCTAssertThrowsError(try defaulting(.object(["c": .number(1)])).validate()) { error in
+            XCTAssertEqual((error as? GizmoProtocolErrorV2)?.path, "$.badge")
+            XCTAssertEqual((error as? GizmoProtocolErrorV2)?.message, "A badge shows a short string or a number, and state key temperature defaults to an object; bind badge to a key whose value is text or a number (null while there is none)")
+        }
+        XCTAssertThrowsError(try defaulting(.array([.number(1)])).validate()) { error in
+            XCTAssertEqual((error as? GizmoProtocolErrorV2)?.message, "A badge shows a short string or a number, and state key temperature defaults to an array; bind badge to a key whose value is text or a number (null while there is none)")
+        }
+        XCTAssertNoThrow(try defaulting(.null).validate(), "nothing to show yet")
+        XCTAssertNoThrow(try defaulting(.number(16)).validate())
         // The wire model and the schema carry the key together: a manifest
         // JSON with badge decodes, and a misspelt key is refused as every
         // unknown key is.
@@ -79,6 +95,8 @@ final class DockTabBadgeTests: XCTestCase {
     func testTheKitRuleSaysWhatATabShows() {
         XCTAssertTrue(GizmoComponentCatalog.kitRule.contains("On an edge a resident is a tab showing its icon, plus one value when the manifest's badge binds a state key ({source: state, path: [temperature]}): a short string or a number, at most five characters, drawn under the icon and kept current as state changes"))
         XCTAssertFalse(GizmoComponentCatalog.kitRule.contains("never a value"))
+        // Round 16 N10: a 7-character value staged, and nothing said what the tab draws past five.
+        XCTAssertTrue(GizmoComponentCatalog.kitRule.contains("a longer value shows its first five characters, so keep that key short (-40°F, not -40.5°F)"))
         XCTAssertTrue(MCPInstructions.text.contains(GizmoComponentCatalog.kitRule))
     }
 }

@@ -49,6 +49,12 @@ extension GizmoManifestV2 {
             guard experience == .app else { throw GizmoProtocolErrorV2("$.badge", "A badge is shown on an edge tab, and only an app has one: a tool goes on the ring and shows a result when run") }
             guard badge.source == .state, !badge.path.isEmpty else { throw GizmoProtocolErrorV2("$.badge", "A badge is bound to state: {source: state, path: [key]}, the key whose value the tab shows") }
             try validateBinding(badge, path: "$.badge")
+            // A tab draws a string or a number, and the default is known here:
+            // a badge bound to a key holding an object or a list staged and
+            // showed nothing (tester1 round 16 N10).
+            if let state, let value = gizmoValueAtPathV2(state.defaultValue, path: badge.path), value.objectValue != nil || value.arrayValue != nil {
+                throw GizmoProtocolErrorV2("$.badge", "A badge shows a short string or a number, and state key \(badge.path.joined(separator: ".")) defaults to \(value.kindName); bind badge to a key whose value is text or a number (null while there is none)")
+            }
         }
     }
 
@@ -283,10 +289,15 @@ func gizmoBindingPathV2(_ path: [String]) throws {
 }
 
 private func gizmoValueHasPathV2(_ value: GizmoValueV2, path: [String]) -> Bool {
-    guard let first = path.first else { return true }
-    if let next = value.objectValue?[first] { return gizmoValueHasPathV2(next, path: Array(path.dropFirst())) }
-    if let array = value.arrayValue, let index = gizmoArrayIndexV2(first), array.indices.contains(index) { return gizmoValueHasPathV2(array[index], path: Array(path.dropFirst())) }
-    return false
+    gizmoValueAtPathV2(value, path: path) != nil
+}
+
+/// The value at a binding path, nil where the path leaves the value.
+private func gizmoValueAtPathV2(_ value: GizmoValueV2, path: [String]) -> GizmoValueV2? {
+    guard let first = path.first else { return value }
+    if let next = value.objectValue?[first] { return gizmoValueAtPathV2(next, path: Array(path.dropFirst())) }
+    if let array = value.arrayValue, let index = gizmoArrayIndexV2(first), array.indices.contains(index) { return gizmoValueAtPathV2(array[index], path: Array(path.dropFirst())) }
+    return nil
 }
 
 private func gizmoSchemaHasPathV2(_ schema: GizmoValueV2, path: [String], multiple: Bool = false) -> Bool {

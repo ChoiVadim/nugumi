@@ -27,6 +27,31 @@ final class KitTimerTests: XCTestCase {
         XCTAssertEqual(KitTimer.readout(-5), "0:00.0")
     }
 
+    /// tester1 round 16 N10: a timer with no bindings staged, and so did one
+    /// whose startedAt defaulted to the string "now"; neither could count,
+    /// and the default that shows it is known at staging.
+    func testStagingRefusesATimerThatCannotCount() {
+        func stopwatch(bindings: [String: GizmoViewBindingV2], startedAt: GizmoValueV2 = .null, elapsed: GizmoValueV2 = .number(0)) -> GizmoManifestV2 {
+            .init(id: "user.stopwatch", revision: "1", name: "Stopwatch", origin: .user, experience: .app,
+                  operations: [.init(id: "start", execution: .init(runtime: .python, entry: "main.py"))],
+                  views: [.init(id: "clock", component: "timer", bindings: bindings)],
+                  state: .init(defaultValue: .object(["startedAt": startedAt, "elapsed": elapsed])))
+        }
+        let bound: [String: GizmoViewBindingV2] = ["startedAt": .init(source: .state, path: ["startedAt"]), "elapsed": .init(source: .state, path: ["elapsed"])]
+        XCTAssertNoThrow(try GizmoComponentCatalog.validate(stopwatch(bindings: bound)))
+        XCTAssertNoThrow(try GizmoComponentCatalog.validate(stopwatch(bindings: bound, startedAt: .number(1_758_000_000))), "born running")
+        XCTAssertNoThrow(try GizmoComponentCatalog.validate(stopwatch(bindings: ["startedAt": bound["startedAt"]!])), "elapsed is optional")
+        XCTAssertThrowsError(try GizmoComponentCatalog.validate(stopwatch(bindings: [:]))) { error in
+            XCTAssertEqual(error.localizedDescription, "view \"clock\" (timer) binds no startedAt, so nothing can start it: the readout counts from the instant that key holds. Bind startedAt to a state key ({\"source\": \"state\", \"path\": [\"startedAt\"]}) that the start button's operation sets to time.time() and the stop button's sets back to null, and elapsed to the key holding the seconds counted before it, then call gizmos_stage again.")
+        }
+        XCTAssertThrowsError(try GizmoComponentCatalog.validate(stopwatch(bindings: bound, startedAt: .string("now")))) { error in
+            XCTAssertEqual(error.localizedDescription, "view \"clock\" (timer) binds startedAt to state key startedAt, whose default is \"now\", a string; the readout counts only while startedAt is a number (seconds since 1970, python's time.time()) and shows elapsed only as one. Default it to null (stopped) or a number and have the operation that starts the timer write the number there, then call gizmos_stage again.")
+        }
+        XCTAssertThrowsError(try GizmoComponentCatalog.validate(stopwatch(bindings: bound, elapsed: .string("0")))) { error in
+            XCTAssertEqual(error.localizedDescription, "view \"clock\" (timer) binds elapsed to state key elapsed, whose default is \"0\", a string; the readout counts only while startedAt is a number (seconds since 1970, python's time.time()) and shows elapsed only as one. Default it to a number and have the operation that starts the timer write the number there, then call gizmos_stage again.")
+        }
+    }
+
     /// The component is in the catalog with the two keys the readout reads,
     /// and the kit rule and the guide name it; the parity test holds the
     /// renderer to it.
