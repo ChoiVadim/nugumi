@@ -6,6 +6,7 @@
 #
 #   Scripts/stranger-eval.sh                every case
 #   Scripts/stranger-eval.sh calendar       only cases whose id or request contains "calendar"
+#   Scripts/stranger-eval.sh a b            cases matching any of the words
 #   HARNESS=codex Scripts/stranger-eval.sh  through codex exec instead of claude -p
 #
 # Needs a running Gizmate and the gizmo shim (swift build). Environment:
@@ -19,7 +20,8 @@
 # eval.<slug>.<run id>, and deletes (purging their revisions) every eval.* gizmo
 # before and after. A case
 # this copy of Gizmate cannot serve (capabilities_list says unavailable) is
-# skipped, not run. Exits 0 when every case that ran is built, 1 when one is not,
-# 2 when the eval could not run.
+# skipped, not run, and so is a case whose skip says no copy can serve it.
+# Exits 0 when every case that ran is built, 1 when one is not, 2 when the eval
+# could not run.
 set -euo pipefail
 exec /usr/bin/env python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stranger-eval/eval.py" "$@"

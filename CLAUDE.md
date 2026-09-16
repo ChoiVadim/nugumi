@@ -447,6 +447,7 @@ or the guide is not done until it has run.
 ```sh
 Scripts/stranger-eval.sh                 # every case, through claude -p
 Scripts/stranger-eval.sh calendar        # only cases whose id or request contains "calendar"
+Scripts/stranger-eval.sh eval.stopwatch eval.fix-spelling   # cases matching any of the words
 HARNESS=codex Scripts/stranger-eval.sh   # through codex exec instead
 ```
 
@@ -457,9 +458,10 @@ alert left open on the Mac holds the main queue, and every MCP call with it).
 (900), `GIZMO` another shim, which is how a worktree without a build runs it.
 
 `Scripts/stranger-eval/cases.json` holds the requests, `eval.<slug>`, worded the
-way a person types them (tester1's rounds 5, 6, 8 and 10), and what "built"
-means for each: the experience, and the runtime, acquisition, delivery,
-capability or lifecycle the request implies, and the ring or the edge it names.
+way a person types them (tester1's rounds 5, 6, 8, 10, 12 and 15), and what
+"built" means for each: the experience, and the runtime, acquisition, delivery,
+capability, lifecycle, model slot, component, badge or sensitive output the
+request implies, and the ring or the edge it names.
 Its `built` key documents that vocabulary. A run builds each case under its own
 id, `eval.<slug>.<run id>`: a deleted gizmo keeps its revisions and stays
 listed, and a second run under the same id met the first one's tombstone. Each
@@ -474,8 +476,10 @@ harness's reply is kept beside the verdict and never graded.
 A case ends built, built but shape differs, could not build, timed out, harness
 error (a usage limit or a crash, not a finding), not checked (the server
 stopped answering) or skipped. A case is skipped, and no harness runs, when
-every capability (or every acquisition) its shape names is unavailable on this
-copy, as `capabilities_list` reports; that grades the copy, not the model. One
+every capability (or every acquisition, or every delivery) its shape names is
+unavailable on this copy, as `capabilities_list` reports; that grades the copy,
+not the model. A case whose `skip` names a reason is never run: the Wi-Fi name
+is out of the catalog on purpose, and no copy serves it. One
 line per case goes to stdout; the exit is 0 only when every case that ran is
 built. `.build/stranger-eval/report.json` holds each verdict with
 every difference, what the server held (`observed`), the harness's claim, every

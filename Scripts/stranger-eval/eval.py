@@ -185,19 +185,22 @@ def matches(case, word):
 
 
 def skip_reason(case, unavailable):
-    """Why this copy of Gizmate cannot serve the case at all, from
-    capabilities_list, or None. A case asks for one of its capabilities (or
-    acquisitions); it is skipped only when every one of them is unavailable."""
-    for key in ("capability", "acquisition"):
-        wanted = case["built"].get(key) or []
+    """Why the case is not run, or None: its skip, when no copy of Gizmate can
+    serve it (the Wi-Fi name is out of the catalog on purpose), or what this
+    copy cannot, from capabilities_list. A case asks for one of its
+    capabilities (or acquisitions, or deliveries); it is skipped only when
+    every one of them is unavailable."""
+    if case.get("skip"):
+        return case["skip"]
+    built = case["built"]
+    for wanted in (built.get("capability") or [], built.get("acquisition") or [],
+                   [delivery_capability(name) for name in built.get("delivery") or []]):
         if wanted and all(name in unavailable for name in wanted):
             return "capability unavailable on this copy: " + "; ".join("%s: %s" % (name, unavailable[name]) for name in wanted)
     return None
 
 
 def preconditions(argv):
-    if len(argv) > 1:
-        refuse("usage: Scripts/stranger-eval.sh [filter]")
     if HARNESS not in ("claude", "codex"):
         refuse("HARNESS is %r; it is claude or codex." % HARNESS)
     if not shutil.which(HARNESS):
@@ -208,9 +211,9 @@ def preconditions(argv):
         refuse("Gizmate is not running: no socket at %s. Start it (swift run Gizmate) and run again." % socket_path())
     with open(os.path.join(HERE, "cases.json")) as handle:
         cases = json.load(handle)["cases"]
-    selected = [case for case in cases if not argv or matches(case, argv[0])]
+    selected = [case for case in cases if not argv or any(matches(case, word) for word in argv)]
     if not selected:
-        refuse("no case id or request contains %r." % argv[0])
+        refuse("no case id or request contains %s." % " or ".join(repr(word) for word in argv))
     try:
         mcp = MCP(timeout=15)
         mcp.request("ping", {}, 15)
@@ -256,15 +259,19 @@ def deliveries(operation):
     return found
 
 
+def delivery_capability(delivery):
+    """The capability an output's delivery runs, named as
+    GizmoPlatform.capability(of:) names it. A record with delivery calendar
+    writes Calendar as surely as a native calendar.createEvent operation does."""
+    return "calendar.createEvent" if delivery == "calendar" else "delivery." + delivery
+
+
 def capabilities(operation):
     """The native capabilities an operation uses: its own, and the ones its
-    outputs' deliveries run, named as GizmoPlatform.capability(of:) names them.
-    A record with delivery calendar writes Calendar as surely as a native
-    calendar.createEvent operation does."""
+    outputs' deliveries run."""
     execution = operation.get("execution", {})
     used = [execution["capability"]] if execution.get("runtime") == "native" and execution.get("capability") else []
-    return used + ["calendar.createEvent" if port["delivery"] == "calendar" else "delivery." + port["delivery"]
-                   for port in operation.get("outputs", []) if port.get("delivery")]
+    return used + [delivery_capability(port["delivery"]) for port in operation.get("outputs", []) if port.get("delivery")]
 
 
 def acquisitions(operation):
@@ -281,6 +288,14 @@ def speak_rate(operation):
     if isinstance(rate, (int, float)) and not isinstance(rate, bool):
         return "slow" if rate < 0.5 else ("fast" if rate > 0.5 else "normal")
     return rate
+
+
+def model_slot(operation):
+    """The Settings model slot a prompt operation runs on, else None."""
+    execution = operation.get("execution", {})
+    if execution.get("runtime") != "prompt":
+        return None
+    return (execution.get("config") or {}).get("model", "fast")
 
 
 def view_tree(views):
@@ -303,8 +318,14 @@ def observe(manifest, workspace, enabled):
             "acquisition": acquisitions(operation),
             "delivery": deliveries(operation),
             "speakRate": speak_rate(operation),
+            "modelSlot": model_slot(operation),
+            "inputDefaults": {port["name"]: port["defaultValue"] for port in operation.get("inputs", [])
+                              if "defaultValue" in port},
+            "sensitive": [port["name"] for port in operation.get("outputs", []) if port.get("sensitive")],
         } for operation in manifest.get("operations", [])],
         "lifecycle": manifest.get("lifecycle"),
+        "badge": manifest.get("badge"),
+        "components": sorted({view.get("component") for view in views}),
         "events": sorted({action.get("event") for view in views for action in view.get("actions", [])}),
         "controls": sorted({control.get("kind") for view in views for control in view.get("controls", [])}),
         "persistence": manifest["state"].get("persistence", "persistent") if manifest.get("state") else None,
@@ -344,24 +365,52 @@ def differences(want, seen):
     check("delivery", lambda operation: operation["delivery"], "delivery")
     check("capability", lambda operation: operation["capability"], "capability")
     check("speakRate", lambda operation: [operation["speakRate"]] if operation["speakRate"] else [], "speech rate")
+    # A slot is how a prompt is made, not whether one is: it grades only a prompt.
+    prompts = [operation for operation in judged if operation["modelSlot"]]
+    if want.get("modelSlot") and prompts and not any(operation["modelSlot"] in want["modelSlot"] for operation in prompts):
+        found.append("%s on the %s model slot; the request needs %s" % (
+            "its first operation runs" if seen["experience"] == "tool" else "its prompts run",
+            either(sorted({operation["modelSlot"] for operation in prompts})), either(want["modelSlot"])))
+    if want.get("sensitive") and not any(operation["sensitive"] for operation in judged):
+        found.append("%s sensitive output; the request needs one" % (
+            "its first operation has no" if seen["experience"] == "tool" else "none of its operations has a"))
+    for name, values in sorted((want.get("inputDefault") or {}).items()):
+        if not any(operation["inputDefaults"].get(name) in values for operation in judged):
+            have = sorted({json.dumps(operation["inputDefaults"][name]) for operation in judged
+                           if name in operation["inputDefaults"]})
+            found.append("%s input %s defaults to %s; the request needs %s" % (
+                "its first operation's" if seen["experience"] == "tool" else "its operations'", name,
+                either(have) if have else "nothing", either(values)))
     lifecycle = seen["lifecycle"] or {}
-    triggers = [name for name in want.get("lifecycle", []) if lifecycle.get(name)]
-    if want.get("lifecycle") and not triggers:
-        have = sorted(name for name in lifecycle if name.startswith("on") and lifecycle[name])
-        found.append("its lifecycle sets %s; the request needs %s" % (
-            either(have) if have else "no trigger", either(want["lifecycle"])))
+    wanted_triggers = want.get("lifecycle") or []
+    # A list of names is one choice; a list of lists needs one trigger from each.
+    groups = wanted_triggers if wanted_triggers and isinstance(wanted_triggers[0], list) else [wanted_triggers] if wanted_triggers else []
+    have = sorted(name for name in lifecycle if name.startswith("on") and lifecycle[name])
+    triggers = []
+    for group in groups:
+        set_here = [name for name in group if lifecycle.get(name)]
+        if not set_here:
+            found.append("its lifecycle sets %s; the request needs %s" % (
+                either(have) if have else "no trigger", either(group)))
+        triggers += set_here
     if want.get("everySeconds") and triggers:
         interval = {"onRefresh": "refreshIntervalSeconds", "onInterval": "intervalSeconds"}
-        periods = [lifecycle.get(interval.get(name, "")) for name in triggers]
-        if not any(period is not None and period <= want["everySeconds"] for period in periods):
+        timed = [name for name in triggers if name in interval]
+        periods = [lifecycle.get(interval[name]) for name in timed]
+        if timed and not any(period is not None and period <= want["everySeconds"] for period in periods):
             found.append("%s runs every %s s; the request needs %s s or less" % (
-                either(triggers), either([str(period) for period in periods]), want["everySeconds"]))
+                either(timed), either([str(period) for period in periods]), want["everySeconds"]))
     if want.get("event") and not set(want["event"]) & set(seen["events"]):
         found.append("its views have %s actions; the request needs %s" % (
             either(seen["events"]) if seen["events"] else "no", either(want["event"])))
     if want.get("control") and not set(want["control"]) & set(seen["controls"]):
         found.append("its views have %s controls; the request needs %s" % (
             either(seen["controls"]) if seen["controls"] else "no", either(want["control"])))
+    if want.get("component") and not set(want["component"]) & set(seen["components"]):
+        found.append("its views are %s; the request needs %s" % (
+            either(seen["components"]) if seen["components"] else "none", either(want["component"])))
+    if want.get("badge") and not seen["badge"]:
+        found.append("it binds no badge; the request needs a value on its edge tab")
     if want.get("persistence") and seen["persistence"] != want["persistence"]:
         found.append("its state is %s; the request needs %s state" % (
             seen["persistence"] or "not declared", want["persistence"]))
@@ -896,7 +945,7 @@ def main(argv):
     os.makedirs(OUT, exist_ok=True)
     report = {"startedAt": now(), "runID": RUN_ID, "harness": HARNESS, "model": MODEL, "timeoutSeconds": TIMEOUT_SECONDS,
               "unavailable": unavailable,
-              "commit": git_head(), "filter": argv[0] if argv else None, "cases": []}
+              "commit": git_head(), "filter": argv or None, "cases": []}
     say("stranger-eval: %d case(s) through %s%s, %d s each at most" % (
         len(cases), HARNESS, " (%s)" % MODEL if MODEL else "", TIMEOUT_SECONDS))
     # A run killed outright (out of memory, a closed terminal) cleaned up
