@@ -140,7 +140,7 @@ final class MCPSessionTests: XCTestCase {
             _ = try JSONDecoder().decode(GizmoManifestV2.self, from: Data(json.utf8))
             XCTFail("unknown field must be rejected")
         } catch {
-            XCTAssertEqual(MCPSession.errorText(error), "colour: Unknown V2 field: colour")
+            XCTAssertEqual(MCPSession.errorText(error), "$.colour: Unknown V2 field: colour")
         }
         XCTAssertEqual(MCPSession.errorText(CancellationError()), "Cancelled")
     }

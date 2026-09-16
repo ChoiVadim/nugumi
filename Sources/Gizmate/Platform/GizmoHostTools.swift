@@ -70,7 +70,11 @@ final class GizmoHostTools {
                             "guide": .string(GizmoComponentCatalog.authoringGuide)])
         case "gizmos.stage":
             guard let payload = params["manifest"] else { throw GizmoPlatformError.execution("Supply manifest and files.") }
-            let manifest = try payload.decode(GizmoManifestV2.self)
+            let manifest: GizmoManifestV2
+            do { manifest = try payload.decode(GizmoManifestV2.self) } catch let error as DecodingError {
+                throw GizmoPlatformError.execution(GizmoDecodingDiagnostic.message(error, definition: "GizmoManifestV2")
+                    + ". Fix the manifest and call gizmos_stage again; the schema is in capabilities_list.")
+            }
             try manifest.validate()
             try GizmoComponentCatalog.validate(manifest)
             if let installed = try? platform.package(manifest.id) {

@@ -166,24 +166,12 @@ final class MCPSession {
         return (try? encoder.encode(value)).flatMap { String(data: $0, encoding: .utf8) } ?? "null"
     }
 
-    /// `DecodingError.localizedDescription` is "The data couldn't be read
-    /// because it isn't in the correct format." — the coding path and the
-    /// real reason ("Unknown V2 field: foo") live in its context. The sidecar
-    /// never needed this because its prompt pinned the schema; a harness only
-    /// has what this text says.
+    /// A decoding error that reached the wire unhandled still names its
+    /// field and reason rather than Swift's "The data couldn't be read";
+    /// the host methods that decode a known shape say more.
     static func errorText(_ error: Error) -> String {
         if error is CancellationError { return "Cancelled" }
         guard let decoding = error as? DecodingError else { return error.localizedDescription }
-        let context: DecodingError.Context
-        var path: [CodingKey]
-        switch decoding {
-        case .dataCorrupted(let value): context = value; path = value.codingPath
-        case .keyNotFound(let key, let value): context = value; path = value.codingPath + [key]
-        case .typeMismatch(_, let value): context = value; path = value.codingPath
-        case .valueNotFound(_, let value): context = value; path = value.codingPath
-        @unknown default: return error.localizedDescription
-        }
-        let location = path.map { $0.intValue.map(String.init) ?? $0.stringValue }.joined(separator: ".")
-        return location.isEmpty ? context.debugDescription : "\(location): \(context.debugDescription)"
+        return GizmoDecodingDiagnostic.message(decoding)
     }
 }
