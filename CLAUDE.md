@@ -509,6 +509,12 @@ is that there is always someone to hand the next thing to.
   session. Main sends `/clear` before a task that does not continue the
   previous one, and whenever the status line's `ctx` bar is past about
   70%. A full session stops silently; dev1 did, with a task queued.
+- **A locked screen stays dark.** Posted pointer events (computer use,
+  `cliclick`, `CGEvent`) count as user activity and wake the display; the
+  user locked it once and found it lit. While the screen is locked nobody
+  moves the pointer, clicks or screenshots. Main tells the panes when the
+  user is back; until then testers work over MCP only and devs verify with
+  tests and `read-screen`.
 - **The app is shared.** A dev that restarts Gizmate says so in its reply;
   the testers' MCP sessions lose the socket and reconnect with `/mcp`. Main
   does not count that as a finding.
