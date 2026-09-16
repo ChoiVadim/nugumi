@@ -55,6 +55,33 @@ final class GizmoInputRetentionTests: XCTestCase {
         XCTAssertEqual(Set(platform.artifacts.artifacts.map(\.producer.outputName)), ["input.copied", "answer"])
     }
 
+    /// tester1 round 8 N1: 1,368 records on disk already held every copy a
+    /// watcher saw. A launch rewrites them as a record written today is.
+    func testRecordsWrittenBeforeInputsWereWithheldAreScrubbedAtLaunch() async throws {
+        let forgets = manifest(retain: false)
+        let staged = try await host.handle("gizmos.stage", params: .object(["manifest": try .init(encoding: forgets), "files": .object([:])]), sessionID: "mcp")
+        _ = try platform.packages.save(try XCTUnwrap(staged["draftID"]?.stringValue))
+        let runs = directory.appendingPathComponent("Runs")
+        let file = GizmoInputBindingV2.inline(.object(["path": .string("/tmp/kept.png")]))
+        let known = GizmoRunV2(id: "old-known", gizmoID: forgets.id, gizmoRevision: "1", operationID: "run", status: .succeeded,
+                               inputs: ["copied": .inline(.string("old-secret-known"))], createdAt: "2026-09-16T00:00:00Z")
+        let gone = GizmoRunV2(id: "old-gone", gizmoID: "stranger.deleted-draft", gizmoRevision: "1", operationID: "run", status: .succeeded,
+                              inputs: ["text": .inline(.string("old-secret-gone")), "shot": file], createdAt: "2026-09-16T00:00:01Z")
+        for run in [known, gone] { try GizmoDisk.write(run, to: runs.appendingPathComponent(GizmoDisk.key(run.id) + ".json")) }
+
+        let launched = GizmoPlatform(root: directory)
+        let written = try FileManager.default.contentsOfDirectory(at: runs, includingPropertiesForKeys: nil)
+            .map { String(decoding: try Data(contentsOf: $0), as: UTF8.self) }.joined()
+        XCTAssertFalse(written.contains("old-secret"), "no record on disk holds an old input")
+        XCTAssertTrue(written.contains("/tmp/kept.png"), "a file value is kept")
+        let scrubbed = try XCTUnwrap(launched.runs.runs.first { $0.id == "old-gone" })
+        XCTAssertEqual(scrubbed.inputs["text"]?.value?["notKept"]?["bytes"], .number(15))
+        XCTAssertEqual(scrubbed.inputs["shot"], file)
+        let before = try Data(contentsOf: runs.appendingPathComponent(GizmoDisk.key("old-known") + ".json"))
+        _ = GizmoPlatform(root: directory)
+        XCTAssertEqual(try Data(contentsOf: runs.appendingPathComponent(GizmoDisk.key("old-known") + ".json")), before, "a scrubbed record is not written again")
+    }
+
     func testRetainIsAnInputsWord() {
         var wrong = manifest(retain: false)
         wrong.operations[0].outputs[0].retain = true

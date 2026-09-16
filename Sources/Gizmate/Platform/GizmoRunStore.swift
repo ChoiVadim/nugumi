@@ -26,6 +26,17 @@ final class GizmoRunStore: ObservableObject {
         }
     }
 
+    /// Rewrites every record whose inputs `transform` changes, in memory and
+    /// on disk, and leaves the rest untouched.
+    func rewriteInputs(_ transform: (GizmoRunV2) -> [String: GizmoInputBindingV2]) {
+        for index in runs.indices {
+            let inputs = transform(runs[index])
+            guard inputs != runs[index].inputs else { continue }
+            runs[index].inputs = inputs
+            try? persist(runs[index])
+        }
+    }
+
     func put(_ run: GizmoRunV2) throws {
         var next = run
         next.updatedAt = ISO8601DateFormatter().string(from: Date())

@@ -133,6 +133,29 @@ final class GizmoPlatform: ObservableObject {
         for publisher in [packages.objectWillChange, artifacts.objectWillChange, runs.objectWillChange, states.objectWillChange] {
             publisher.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &subscriptions)
         }
+        scrubRecordedInputs()
+    }
+
+    /// Records written before a run's inputs were withheld on disk still hold
+    /// them: every copy a clipboard watcher saw (tester1 round 8 N1). Each is
+    /// rewritten once, as a record written today is; one whose operation can
+    /// no longer be found keeps only its file values. A scrubbed record reads
+    /// back unchanged, so a later launch writes nothing.
+    private func scrubRecordedInputs() {
+        var operations: [String: GizmoOperationV2?] = [:]
+        runs.rewriteInputs { run in
+            let key = run.gizmoID + "\u{0}" + run.gizmoRevision + "\u{0}" + run.operationID
+            if operations[key] == nil {
+                let manifest = (try? packages.package(run.gizmoID, revision: run.gizmoRevision))?.manifest
+                    ?? packages.drafts.first { $0.manifest.id == run.gizmoID && $0.manifest.revision == run.gizmoRevision }?.manifest
+                operations[key] = .some(manifest?.operation(id: run.operationID))
+            }
+            if let operation = operations[key] ?? nil { return Self.recordedInputs(run.inputs, of: operation) }
+            return run.inputs.mapValues { binding in
+                guard binding.kind == .inline, let value = binding.value, !Self.isNotKept(value), !Self.isFileValue(value) else { return binding }
+                return .inline(Self.withheld(value))
+            }
+        }
     }
 
     var catalog: [GizmoManifestV2] {
@@ -501,10 +524,20 @@ final class GizmoPlatform: ObservableObject {
     /// `Inputs/<run>`, which a script may keep in state and a result window
     /// runs again.
     static func recorded(_ value: GizmoValueV2, port: GizmoPortV2) -> GizmoValueV2 {
-        guard ![.file, .image, .audio, .video].contains(port.type) else { return value }
+        guard ![.file, .image, .audio, .video].contains(port.type), !isNotKept(value) else { return value }
+        return withheld(value)
+    }
+
+    static func withheld(_ value: GizmoValueV2) -> GizmoValueV2 {
         let bytes = value.stringValue.map { Data($0.utf8) } ?? (try? JSONEncoder().encode(value)) ?? Data()
         let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
         return .object(["notKept": .object(["bytes": .number(Double(bytes.count)), "sha256": .string(digest)])])
+    }
+
+    /// A file value or a list of them: `{path, …}`.
+    static func isFileValue(_ value: GizmoValueV2) -> Bool {
+        if let items = value.arrayValue { return !items.isEmpty && items.allSatisfy(isFileValue) }
+        return value["path"]?.stringValue != nil
     }
 
     static func isNotKept(_ value: GizmoValueV2?) -> Bool {
