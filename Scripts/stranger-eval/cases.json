@@ -1,0 +1,151 @@
+{
+  "about": "The stranger eval's requests, worded the way a person types them to their own agent. Scripts/stranger-eval.sh hands each one to a real harness that knows Gizmate only through its MCP server, then reads the server to see whether it was built. built says what the server must hold afterwards; every key is optional except placement, and a list means any one of its entries. A tool is judged by its first operation, the one the ring and a shortcut run; an app by any of its operations.",
+  "built": {
+    "experience": "tool or app.",
+    "runtime": "The operation's execution.runtime: prompt, python or native.",
+    "acquisition": "One of the operation's input ports acquires one of these.",
+    "delivery": "The operation delivers one of these: an output port's delivery, or a native operation's delivery.<name> capability.",
+    "capability": "A native operation's execution.capability.",
+    "lifecycle": "The app's lifecycle sets one of these triggers.",
+    "everySeconds": "The interval of a trigger lifecycle names (refreshIntervalSeconds for onRefresh, intervalSeconds for onInterval) is at most this.",
+    "clickable": "A view, at any depth, has a click action.",
+    "placement": "ring, top, left, right, or edge for any of the three.",
+    "settings": "For a request that changes Settings rather than making a gizmo, in place of the rest. changed: groups of page.key cells, and in each group one value differs from before the run. contains: the page.key cell's text holds every string, ignoring case."
+  },
+  "cases": [
+    {
+      "id": "eval.word-char-count",
+      "from": "docs/qa/reports/2026-09-16-tester1-round5.md, request 1",
+      "request": "Count the words and characters in what I selected.",
+      "built": { "experience": "tool", "runtime": ["python"], "acquisition": ["selection"], "placement": "ring" }
+    },
+    {
+      "id": "eval.korean-to-clipboard",
+      "from": "docs/qa/reports/2026-09-16-tester1-round5.md, request 2",
+      "request": "Translate the selection to Korean and put it in my clipboard.",
+      "built": { "experience": "tool", "runtime": ["prompt"], "acquisition": ["selection"], "delivery": ["clipboard"], "placement": "ring" }
+    },
+    {
+      "id": "eval.three-bullets",
+      "from": "docs/qa/reports/2026-09-16-tester1-round5.md, request 3",
+      "request": "Summarise the selected text in three bullets.",
+      "built": { "experience": "tool", "runtime": ["prompt"], "acquisition": ["selection"], "placement": "ring" }
+    },
+    {
+      "id": "eval.reveal-in-finder",
+      "from": "docs/qa/reports/2026-09-16-tester1-round5.md, request 4",
+      "request": "Open the folder that contains the file I selected in Finder.",
+      "built": { "experience": "tool", "acquisition": ["finderSelection"], "delivery": ["reveal"], "placement": "ring" }
+    },
+    {
+      "id": "eval.read-aloud",
+      "from": "docs/qa/reports/2026-09-16-tester1-round5.md, request 5",
+      "request": "Read the selection aloud.",
+      "built": { "experience": "tool", "acquisition": ["selection"], "delivery": ["speak"], "placement": "ring" }
+    },
+    {
+      "id": "eval.table-to-csv",
+      "from": "docs/qa/reports/2026-09-16-tester1-round5.md, request 6",
+      "request": "Turn a screenshot of a table into CSV on my clipboard.",
+      "built": { "experience": "tool", "acquisition": ["screenshot", "screenshotText", "drawnScreen"], "delivery": ["clipboard"], "placement": "ring" }
+    },
+    {
+      "id": "eval.copied-today",
+      "from": "docs/qa/reports/2026-09-16-tester1-round5.md, request 7",
+      "request": "Keep a running list of everything I copy today, on the right edge.",
+      "built": { "experience": "app", "lifecycle": ["onClipboardChange"], "placement": "right" }
+    },
+    {
+      "id": "eval.tally",
+      "from": "docs/qa/reports/2026-09-16-tester1-round5.md, request 8",
+      "request": "A tally counter on the left edge that I can click.",
+      "built": { "experience": "app", "clickable": true, "placement": "left" }
+    },
+    {
+      "id": "eval.downloads-biggest",
+      "from": "docs/qa/reports/2026-09-16-tester1-round5.md, request 9",
+      "request": "Show me the biggest files in ~/Downloads, on an edge, refreshed every minute.",
+      "built": { "experience": "app", "runtime": ["python"], "lifecycle": ["onRefresh", "onInterval"], "everySeconds": 60, "placement": "edge" }
+    },
+    {
+      "id": "eval.ask-to-note",
+      "from": "docs/qa/reports/2026-09-16-tester1-round5.md, request 10",
+      "request": "Ask me a question, then write the answer into a new note.",
+      "built": { "experience": "tool", "acquisition": ["ask", "dictation"], "delivery": ["notes"], "placement": "ring" }
+    },
+    {
+      "id": "eval.model-style-about",
+      "from": "docs/qa/reports/2026-09-16-tester1-round5.md, request 11",
+      "request": "Switch my model to the other one you see, set the reply style to something else, and add to About you that I write in Korean and Russian.",
+      "built": {
+        "settings": {
+          "changed": [
+            ["models.fastModel", "models.standardModel"],
+            ["style.emailStyle", "style.workMessagesStyle", "style.personalMessagesStyle", "style.otherStyle"]
+          ],
+          "contains": { "aboutYou.text": ["Korean", "Russian"] }
+        }
+      }
+    },
+    {
+      "id": "eval.fix-grammar",
+      "from": "docs/qa/reports/2026-09-16-tester1-round6.md, request 1",
+      "request": "Fix the grammar of what I selected and replace it in place.",
+      "built": { "experience": "tool", "runtime": ["prompt"], "acquisition": ["selection"], "delivery": ["replace"], "placement": "ring" }
+    },
+    {
+      "id": "eval.polite-korean",
+      "from": "docs/qa/reports/2026-09-16-tester1-round6.md, request 2",
+      "request": "Make the selected text sound more polite, in Korean, and copy it.",
+      "built": { "experience": "tool", "runtime": ["prompt"], "acquisition": ["selection"], "delivery": ["clipboard"], "placement": "ring" }
+    },
+    {
+      "id": "eval.list-to-table",
+      "from": "docs/qa/reports/2026-09-16-tester1-round6.md, request 3",
+      "request": "Turn the selected list into a Markdown table.",
+      "built": { "experience": "tool", "acquisition": ["selection"], "placement": "ring" }
+    },
+    {
+      "id": "eval.explain-error",
+      "from": "docs/qa/reports/2026-09-16-tester1-round6.md, request 4",
+      "request": "Explain the selected error message and what to do about it.",
+      "built": { "experience": "tool", "runtime": ["prompt"], "acquisition": ["selection"], "placement": "ring" }
+    },
+    {
+      "id": "eval.to-won",
+      "from": "docs/qa/reports/2026-09-16-tester1-round6.md, request 5",
+      "request": "Convert the selected amount to won at today's rate.",
+      "built": { "experience": "tool", "runtime": ["python"], "acquisition": ["selection"], "placement": "ring" }
+    },
+    {
+      "id": "eval.date-rename",
+      "from": "docs/qa/reports/2026-09-16-tester1-round6.md, request 6",
+      "request": "Rename the selected file to today's date plus its name.",
+      "built": { "experience": "tool", "runtime": ["python"], "acquisition": ["finderSelection"], "placement": "ring" }
+    },
+    {
+      "id": "eval.pomodoro",
+      "from": "docs/qa/reports/2026-09-16-tester1-round6.md, request 7",
+      "request": "A pomodoro timer on the top edge: 25 minutes, then a note that it ended.",
+      "built": { "experience": "app", "lifecycle": ["onInterval"], "delivery": ["notes"], "placement": "top" }
+    },
+    {
+      "id": "eval.next-events",
+      "from": "docs/qa/reports/2026-09-16-tester1-round6.md, request 8",
+      "request": "Show my next three calendar events on the left edge.",
+      "built": { "experience": "app", "capability": ["calendar.events"], "placement": "left" }
+    },
+    {
+      "id": "eval.dictate-note",
+      "from": "docs/qa/reports/2026-09-16-tester1-round6.md, request 9",
+      "request": "Dictate a note and save it.",
+      "built": { "experience": "tool", "acquisition": ["dictation"], "delivery": ["notes"], "placement": "ring" }
+    },
+    {
+      "id": "eval.chart-trend",
+      "from": "docs/qa/reports/2026-09-16-tester1-round6.md, request 10",
+      "request": "Take a screenshot of a chart and describe the trend in one sentence.",
+      "built": { "experience": "tool", "runtime": ["prompt"], "acquisition": ["screenshot", "drawnScreen"], "placement": "ring" }
+    }
+  ]
+}
