@@ -93,6 +93,10 @@ final class MCPConnection {
 
     private func readable() {
         var chunk = [UInt8](repeating: 0, count: 64 * 1024)
+        // The last requests and the EOF often arrive in the same pass
+        // (`printf … | gizmo mcp` writes everything and closes at once), so
+        // EOF is noted here and acted on only after those lines are dispatched.
+        var inputEndedNow = false
         reading: while true {
             let count = read(descriptor, &chunk, chunk.count)
             if count > 0 {
@@ -100,7 +104,7 @@ final class MCPConnection {
                 if buffer.count > MCPServer.maximumLineBytes { close(); return }
                 continue
             }
-            if count == 0 { inputEnded(); return }
+            if count == 0 { inputEndedNow = true; break reading }
             switch errno {
             case EAGAIN, EWOULDBLOCK: break reading
             case EINTR: continue
@@ -114,6 +118,7 @@ final class MCPConnection {
             dispatch(Data(line))
         }
         scanned = buffer.count
+        if inputEndedNow { inputEnded() }
     }
 
     private func dispatch(_ line: Data) {

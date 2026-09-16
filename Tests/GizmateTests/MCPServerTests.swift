@@ -145,6 +145,23 @@ final class MCPServerTests: XCTestCase {
         XCTAssertEqual(server.connectionCount, 0)
     }
 
+    /// The exact shape of `printf … | gizmo mcp`: every request and the EOF
+    /// land in one read. Nothing may be dropped.
+    func testRequestsArrivingWithTheEOFAreStillAnswered() async throws {
+        let path = socketPath()
+        let server = makeServer(at: path)
+        server.start()
+        let client = try SocketClient(path: path)
+        // Synchronous on purpose: the shutdown must follow the bytes, not race them.
+        client.sendNow(Data((request(1, "ping") + "\n" + call(2, "gizmos_list") + "\n").utf8))
+        client.shutdownWrite()
+        let first = try await client.readLine()
+        let second = try await client.readLine()
+        XCTAssertEqual(Set([first["id"]?.numberValue, second["id"]?.numberValue]), [1, 2])
+        let ended = try await client.waitForEOF()
+        XCTAssertTrue(ended)
+    }
+
     /// A harness that quit is gone on both sides; its work is cancelled.
     func testAPeerThatWentAwayCancelsItsWork() async throws {
         let path = socketPath()
@@ -295,6 +312,17 @@ private final class SocketClient {
             try await Task.sleep(for: .milliseconds(1))
         }
         return false
+    }
+
+    /// For small payloads that fit the socket buffer, written before returning.
+    func sendNow(_ data: Data) {
+        data.withUnsafeBytes { raw in
+            var offset = 0
+            while offset < data.count {
+                let written = Darwin.write(descriptor, raw.baseAddress! + offset, data.count - offset)
+                if written > 0 { offset += written } else if errno != EAGAIN { return }
+            }
+        }
     }
 
     func shutdownWrite() { shutdown(descriptor, SHUT_WR) }
