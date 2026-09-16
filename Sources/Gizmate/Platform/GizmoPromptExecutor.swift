@@ -46,10 +46,16 @@ enum GizmoPromptExecutor {
     }
 
     /// One text input is the message itself; several are labelled sections.
-    /// Non-text values are shown as JSON under their name.
+    /// Non-text values are shown as JSON under their name. An image is
+    /// attached to the request, so its section says so rather than
+    /// handing the model a path in Gizmate's storage to read out.
     static func plainPrompt(_ inputs: [String: GizmoValueV2], ports: [GizmoPortV2]) -> String {
-        let ordered = ports.compactMap { port in inputs[port.name].map { (port.name, $0) } }
+        let ordered = ports.compactMap { port in inputs[port.name].map { (port, $0) } }
+        let texts = ordered.filter { $0.0.type != .image }
         if ordered.count == 1, let text = ordered[0].1.stringValue { return text }
-        return ordered.map { name, value in "\(name):\n" + (value.stringValue ?? value.platformText) }.joined(separator: "\n\n")
+        if texts.isEmpty, !ordered.isEmpty { return "The image is attached." }
+        return ordered.map { port, value in
+            "\(port.name):\n" + (port.type == .image ? "(attached image)" : value.stringValue ?? value.platformText)
+        }.joined(separator: "\n\n")
     }
 }

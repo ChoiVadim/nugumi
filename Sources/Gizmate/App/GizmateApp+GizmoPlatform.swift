@@ -23,6 +23,11 @@ extension GizmateApp {
             guard let self else { throw CancellationError() }
             return try await GizmoPromptExecutor.execute(context, backend: self.currentBackend, thinking: self.textThinkingLevel)
         }
+        platform.promptModel = { [weak self] in
+            guard let self else { return nil }
+            let model = LLMModel.option(id: self.textModelID)
+            return (model.displayName == model.id ? model.id : "\(model.displayName) (\(model.id))", model.supportsImages)
+        }
         platform.pythonRuntimeReady = { [weak self] in
             guard let self else { return false }
             self.uvBootstrap.refresh()

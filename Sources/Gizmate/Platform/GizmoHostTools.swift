@@ -136,6 +136,7 @@ final class GizmoHostTools {
             }
             try manifest.validate()
             try GizmoComponentCatalog.validate(manifest)
+            for operation in manifest.operations { try platform.checkPromptModelSees(operation, staging: true) }
             if let installed = try? platform.package(manifest.id) {
                 guard manifest.origin == installed.manifest.origin else {
                     throw GizmoPlatformError.execution("An installed gizmo cannot change its origin.")

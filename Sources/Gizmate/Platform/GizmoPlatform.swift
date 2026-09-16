@@ -83,6 +83,9 @@ final class GizmoPlatform: ObservableObject {
     /// the executor; a headless run does not wait (see `run`).
     var pythonRuntimeReady: @MainActor () -> Bool = { true }
     var requestPythonRuntime: @MainActor () -> Void = {}
+    /// The model prompt operations run on (Settings › Models › Fast): its name
+    /// and whether it can see an image. nil where no model is configured.
+    var promptModel: @MainActor () -> (name: String, seesImages: Bool)? = { nil }
     private var tasks: [String: Task<GizmoRunV2, Error>] = [:]
     private var subscriptions: Set<AnyCancellable> = []
 
@@ -169,6 +172,7 @@ final class GizmoPlatform: ObservableObject {
            !unbound.isEmpty {
             throw GizmoPlatformError.execution(Self.unboundInputsMessage(unbound, operationID: operationID, gizmoID: gizmoID))
         }
+        try checkPromptModelSees(operation)
         // The one card an agent's run can still meet. It is shown, never waited
         // on: a call that waits on the person is a hang from outside (tester1 N9).
         if scope.headless, operation.execution.runtime == .python, !pythonRuntimeReady() {
@@ -426,6 +430,18 @@ final class GizmoPlatform: ObservableObject {
     /// of a replace gizmo could succeed, and none could be activated.
     static func skipsDelivery(_ capability: String, scope: GizmoRunScope) -> Bool {
         scope.headless && capability == Self.capability(of: .replace)
+    }
+
+    /// A prompt handed a picture on a model that cannot see one answers
+    /// confidently about nothing, so an image input on a blind model is
+    /// refused when the draft is staged, and again when a run starts after
+    /// the model changed. `staging` picks the call the message ends with.
+    func checkPromptModelSees(_ operation: GizmoOperationV2, staging: Bool = false) throws {
+        guard operation.execution.runtime == .prompt, let port = operation.inputs.first(where: { $0.type == .image }),
+              let model = promptModel(), !model.seesImages else { return }
+        throw GizmoPlatformError.execution("operation \"\(operation.id)\" sends image input \"\(port.name)\" to the model, and prompt gizmos run on \(model.name), which cannot see images. "
+            + "Choose a vision model for them: settings_inspect lists models under options.models with vision true, and settings_apply sets models.fastModel to one (the person can also pick it in Settings › Models › Fast). "
+            + (staging ? "Then call gizmos_stage again." : "Then run it again."))
     }
 
     static let pythonRuntimeWaitMessage = "Waiting for consent in Gizmate: python gizmos run on the uv runtime, which is not installed yet. "
