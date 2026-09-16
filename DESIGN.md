@@ -73,6 +73,10 @@ All spacing maps to the 4px grid.
 ### Grid
 
 - Main window uses a fixed sidebar plus flexible detail panel.
+- The sidebar has two levels — the three places plus a Settings door, and the
+  settings pages behind it — in one 212pt column. The 34pt header slot is
+  shared: the brand mark on the root, a Back row on the settings level, so the
+  rows beneath never move when the level changes.
 - Cards are un-nested `SubCard` panels with constrained text and stable row heights.
 - Setup rows use glyph, text stack, spacer, then compact secondary buttons.
 

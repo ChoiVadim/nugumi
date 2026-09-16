@@ -103,13 +103,21 @@ showing what it has, and you look at it or drag things out of it. The Notes
 list, the built-in folder hub, and any gizmo whose result is `.surface` are all
 of this kind. Nothing about them is a run.
 
-The sidebar has one place per question a person actually has:
+The sidebar has one place per question a person actually has, and one door:
 
-| Section   | The question it answers                      |
-| --------- | -------------------------------------------- |
-| **Home**  | Talk to Gizmate, and build or change a gizmo |
-| **Ring**  | What is under my cursor                      |
-| **Edges** | What is on my screen borders                 |
+| Section      | The question it answers                      |
+| ------------ | -------------------------------------------- |
+| **Home**     | Talk to Gizmate, and build or change a gizmo |
+| **Ring**     | What is under my cursor                      |
+| **Edges**    | What is on my screen borders                 |
+| **Settings** | How is Gizmate set up, and what has it done  |
+
+Settings is not a place: pressing it swaps the sidebar for every settings page
+(General, Models, Providers, Shortcuts; Style, Languages, About you,
+Dictionary, Snippets; Insights, Help), each its own row and its own page, with
+a Back button where the brand mark was. There are no tabs inside a page. The
+Notes page that used to sit beside Ring and Edges is gone: the notes list is a
+resident tool on an edge, and it manages its own tags there.
 
 Rules that fall out of this, all of them paid for:
 
@@ -152,10 +160,13 @@ Rules that fall out of this, all of them paid for:
   inside the test that its own fixture discriminates.
 
 Nothing persists the sidebar selection today — `MainWindowSection` is held
-only as an in-memory `@Published var` on `GizmateSettingsBridge`, reset to
-`.home` on every launch. A rename is currently free. Raw values are still
-cheap to keep stable, though: if launch-to-launch restoration is ever added,
-keeping them stable now is what makes that a no-op instead of a migration.
+only in `GizmateSettingsBridge.navigation`, an in-memory `@Published`
+`MainWindowNavigationState` that starts every launch at `.home`. The two
+memories beside it (`lastPrimarySection`, where Back returns to;
+`lastSettingsPage`, where the Settings row lands) are equally in-memory. A
+rename is currently free. Raw values are still cheap to keep stable, though:
+if launch-to-launch restoration is ever added, keeping them stable now is
+what makes that a no-op instead of a migration.
 
 ## Two lines, and the split between them
 
