@@ -246,7 +246,11 @@ final class GizmoHostTools {
             else { reference = .init(id: try string("id", in: params)) }
             let artifact = try platform.artifacts.artifact(reference)
             guard grant.artifacts.contains(reference.id) else { throw GizmoPlatformError.permissionRequired("this saved result") }
-            return .object(["artifact": try .init(encoding: artifact), "value": try platform.artifacts.value(reference)])
+            // The value once: the record carried it too, so a 900 KB artifact
+            // came back as 1.8 MB and a path read still sent all of it (tester1 F38).
+            var record = try GizmoValueV2(encoding: artifact).objectValue ?? [:]
+            record["value"] = nil
+            return .object(["artifact": .object(record), "value": try platform.artifacts.value(reference)])
         case "settings.inspect":
             return try requiredSettings().inspectSettings()
         case "settings.apply":

@@ -147,7 +147,7 @@ enum MCPToolCatalog {
         .init(
             method: "artifacts.read",
             title: "Read an artifact",
-            description: "Read an artifact and its managed content. Supply id or the full reference to preserve revision and selected item path.",
+            description: "Read one artifact: {artifact, value}, where artifact is its record without the value and value is sent once. Supply id, or reference {id, revision?, path?}; path selects object keys or stable item ids (or array indices), and value is then only that part, so a small piece of a big artifact reads small.",
             inputSchema: Schema.object([
                 "id": Schema.string,
                 "reference": Schema.object([

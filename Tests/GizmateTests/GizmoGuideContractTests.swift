@@ -229,6 +229,30 @@ final class GizmoGuideContractTests: XCTestCase {
         XCTAssertEqual(badLimit, "limit must be an integer from 1 to 200; omit it for 50.")
     }
 
+    // F38: artifacts_read sent the value in artifact.value and again in value, and a path
+    // read still sent the whole artifact beside the part it named.
+    func testArtifactReadSendsTheValueOnce() async throws {
+        let rows = (0..<2_000).map { GizmoTableRowV2(id: "r\($0)", values: ["text": .string(String(repeating: "y", count: 200))]) }
+        let table = try GizmoValueV2(encoding: GizmoTableValueV2(columns: [.init(name: "text", type: .text)], rows: rows))
+        let bulk = try platform.artifacts.publish(type: .table, value: table,
+            producer: .init(runID: "run", gizmoID: "user.bulk", gizmoRevision: "1", outputName: "table"))
+        try host.attach([.init(id: bulk.id)], to: "mcp")
+        let valueBytes = try JSONEncoder().encode(table).count
+
+        let whole = try await host.handle("artifacts.read", params: .object(["id": .string(bulk.id)]), sessionID: "mcp")
+        XCTAssertEqual(whole["value"], table)
+        XCTAssertNil(whole["artifact"]?["value"])
+        XCTAssertEqual(whole["artifact"]?["type"], .string("table"))
+        XCTAssertEqual(whole["artifact"]?["producer"]?["gizmoID"], .string("user.bulk"))
+        XCTAssertLessThan(try JSONEncoder().encode(whole).count, valueBytes + 1_000)
+
+        let cell = try await host.handle("artifacts.read", params: .object(["reference": .object([
+            "id": .string(bulk.id), "path": .array([.string("rows"), .string("r7"), .string("values"), .string("text")]),
+        ])]), sessionID: "mcp")
+        XCTAssertEqual(cell["value"], .string(String(repeating: "y", count: 200)))
+        XCTAssertLessThan(try JSONEncoder().encode(cell).count, 1_000, "a path reads a small part of a big artifact small")
+    }
+
     // N10 and the F19 gap: the summary hid defaults and labels, and left deleted gizmos out.
     func testSummaryListCarriesDefaultsLabelsReachabilityAndDeletedGizmos() async throws {
         var manifest = try install("user.explain")
