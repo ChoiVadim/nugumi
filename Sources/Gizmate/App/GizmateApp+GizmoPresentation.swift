@@ -73,6 +73,22 @@ extension GizmateApp {
         return inputs
     }
 
+    /// A headless gesture must capture its selection while the source app still
+    /// owns focus. The run panel becomes key, so leaving selection acquisition
+    /// to `GizmoPlatform.run` makes AX and Cmd+C inspect Gizmate instead.
+    static func gizmoNeedsSelectionSnapshot(
+        _ manifest: GizmoManifestV2,
+        inputs: [String: GizmoInputBindingV2]
+    ) -> Bool {
+        guard let operation = manifest.operations.first else { return false }
+        return operation.inputs.contains { port in
+            inputs[port.name] == nil
+                && port.acquisition.first == "selection"
+                && !port.multiple
+                && [.text, .markdown].contains(port.type)
+        }
+    }
+
     func runContextualSummary(_ text: String, kind: String) {
         do {
             let manifest = try gizmoPlatform.package(ToolRef.builtIn(.summarize).storageID).manifest
@@ -92,6 +108,50 @@ extension GizmateApp {
     }
 
     func runGizmoFromGesture(_ manifest: GizmoManifestV2, inputs: [String: GizmoInputBindingV2]) {
+        if Self.gizmoNeedsSelectionSnapshot(manifest, inputs: inputs) {
+            snapshotSelectionThenRunGizmo(manifest, inputs: inputs)
+            return
+        }
+        routeGizmoFromGestureNow(manifest, inputs: inputs)
+    }
+
+    private func snapshotSelectionThenRunGizmo(
+        _ manifest: GizmoManifestV2,
+        inputs: [String: GizmoInputBindingV2]
+    ) {
+        guard accessibilityIsTrusted() else {
+            requestAccessibilityPermissionInteractively()
+            return
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self else { return }
+            self.selectionReader.readSelectedTextContext(allowClipboardFallback: true) { [weak self] context in
+                guard let self else { return }
+                let text = TextNormalizer.cleanedSelection(context?.text ?? "")
+                guard !text.isEmpty else {
+                    let missingSelectionPorts = manifest.operations.first?.inputs.filter {
+                        inputs[$0.name] == nil && $0.acquisition.first == "selection"
+                    } ?? []
+                    if missingSelectionPorts.allSatisfy({ $0.acquisition.dropFirst().isEmpty == false }) {
+                        self.routeGizmoFromGestureNow(manifest, inputs: inputs)
+                    } else {
+                        self.presentSelectionTranslationError(
+                            "Gizmate couldn’t read the selected text. Select text in the source app and try again.",
+                            title: manifest.name
+                        )
+                    }
+                    return
+                }
+
+                var captured = Self.gizmoGestureInputs(manifest, selectedText: text)
+                captured.merge(inputs) { _, explicit in explicit }
+                self.routeGizmoFromGestureNow(manifest, inputs: captured)
+            }
+        }
+    }
+
+    private func routeGizmoFromGestureNow(_ manifest: GizmoManifestV2, inputs: [String: GizmoInputBindingV2]) {
         Self.routeGizmoGesture(manifest, inputs: inputs,
             present: { self.presentGizmo(manifest: $0, inputs: $1) },
             execute: { self.executeGizmoFromGesture($0, inputs: $1) })

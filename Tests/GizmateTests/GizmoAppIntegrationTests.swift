@@ -141,6 +141,29 @@ final class GizmoAppIntegrationTests: XCTestCase {
         XCTAssertNil(inputs["language"])
     }
 
+    func testGestureSnapshotsSelectionBeforeLaunchingWhenNoSelectionWasArmed() {
+        let manifest = GizmoManifestV2(id: "test.selection", revision: "1", name: "Selection", origin: .user,
+            operations: [.init(id: "run", inputs: [
+                .init(name: "source", type: .text, acquisition: ["selection"]),
+                .init(name: "question", type: .text, acquisition: ["ask"])
+            ], execution: .init(runtime: .prompt, instruction: "Explain"))])
+
+        XCTAssertTrue(GizmateApp.gizmoNeedsSelectionSnapshot(manifest, inputs: [:]))
+        XCTAssertFalse(GizmateApp.gizmoNeedsSelectionSnapshot(
+            manifest,
+            inputs: ["source": .inline(.string("Already captured"))]
+        ))
+    }
+
+    func testGestureSnapshotsSelectionBeforeTryingASecondaryProvider() {
+        let manifest = GizmoManifestV2(id: "test.fallback", revision: "1", name: "Fallback", origin: .user,
+            operations: [.init(id: "run", inputs: [
+                .init(name: "source", type: .text, acquisition: ["selection", "ask"])
+            ], execution: .init(runtime: .prompt, instruction: "Explain"))])
+
+        XCTAssertTrue(GizmateApp.gizmoNeedsSelectionSnapshot(manifest, inputs: [:]))
+    }
+
     func testInstalledShippedAliasesDoNotCreateGeneratedRingIdentity() {
         var aliases = RingActionID.allCases.map { id in
             GizmoManifestV2(id: ToolRef.builtIn(id).storageID, revision: "2", name: "Edited", origin: .user,

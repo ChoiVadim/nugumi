@@ -1,5 +1,6 @@
 # Lessons
 
+- Any tool that reads macOS selection must snapshot it before Gizmate shows a key window. A unified runner that opens progress UI first changes the AX/clipboard target to Gizmate, so the run records empty inputs even though text was visibly selected in the source app.
 - Treat section-switch reports as lifecycle and observability bugs even when the child PID survives. Agent sessions must be owned outside transient SwiftUI views, and the UI must preserve transcript plus show a compact background status and explicit abnormal exit so users can distinguish continued work from a dead sidecar.
 - A Codex-like transcript requires enforcement in the event pipeline, not prompt wording alone. Buffer assistant text and publish only final response messages; keep reasoning, pre-tool narration, and routine tool events out of the visible conversation.
 - Agent clarification contracts must encode choices at the protocol boundary. If the product promises option-only questions, require 2–4 options in the tool schema and reuse one choice UI everywhere instead of accepting strings and compensating with free-text fields.
