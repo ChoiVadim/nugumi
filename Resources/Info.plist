@@ -24,6 +24,8 @@
 	<string>14.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Gizmate reads your calendar so a gizmo can show your next events.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Gizmate asks Finder which files you have selected, so a gizmo can work on them.</string>
 	<key>NSMicrophoneUsageDescription</key>

@@ -14,6 +14,42 @@ enum GizmoNativeExecutors {
         return text
     }
 
+    /// `calendar.events`: the person's events from now over a window of
+    /// `config.hours` or `config.days` (24 hours by default), soonest first,
+    /// at most `config.limit`, as a table and as one line each. Access is
+    /// the person's to give, once, from the app; a build that cannot ask
+    /// says so instead of letting EventKit end the process.
+    static func calendarEvents(_ context: GizmoExecutionContext, source: any CalendarEventSource,
+                               now: Date = Date(), canAsk: Bool = EventKitCalendarSource.canAsk) async throws -> GizmoExecutionResult {
+        guard canAsk else {
+            throw GizmoPlatformError.execution("Calendar can only be read from the packaged Gizmate.app, which carries the Calendar usage description macOS requires; this build cannot ask for access.")
+        }
+        guard await source.requestAccess() else { throw GizmoPlatformError.permissionRequired("Calendar") }
+        let config = context.operation.execution.config
+        let hours = config["hours"]?.numberValue ?? config["days"]?.numberValue.map { $0 * 24 } ?? 24
+        var events = try await source.events(from: now, to: now.addingTimeInterval(hours * 3600)).sorted { $0.start < $1.start }
+        if let limit = config["limit"]?.numberValue, limit >= 0 { events = Array(events.prefix(Int(limit))) }
+        let iso = ISO8601DateFormatter()
+        let clock = DateFormatter()
+        clock.timeStyle = .short
+        clock.dateStyle = .none
+        let table = GizmoTableValueV2(
+            columns: [.init(name: "title", type: .text, label: "Title"), .init(name: "start", type: .text, label: "Start"),
+                      .init(name: "end", type: .text, label: "End"), .init(name: "calendar", type: .text, label: "Calendar"),
+                      .init(name: "location", type: .text, label: "Location")],
+            rows: events.map { event in
+                .init(id: event.id, values: ["title": .string(event.title), "start": .string(iso.string(from: event.start)),
+                                             "end": .string(iso.string(from: event.end)), "calendar": .string(event.calendar),
+                                             "location": .string(event.location ?? "")])
+            })
+        let lines = events.map { event in
+            "\(clock.string(from: event.start))–\(clock.string(from: event.end)) \(event.title) (\(event.calendar))" + (event.location.map { " · " + $0 } ?? "")
+        }
+        let window = hours == 24 ? "24 hours" : hours.truncatingRemainder(dividingBy: 24) == 0 ? "\(Int(hours / 24)) days" : "\(Int(hours)) hours"
+        let text = lines.isEmpty ? "No events in the next \(window)." : lines.joined(separator: "\n")
+        return .init(outputs: ["events": try .init(encoding: table), "text": .string(text)])
+    }
+
     /// A delivery writes the text it delivered to every output it declares.
     static func delivered(_ text: String, context: GizmoExecutionContext) -> GizmoExecutionResult {
         .init(outputs: Dictionary(uniqueKeysWithValues: context.operation.outputs.map { ($0.name, .string(text)) }))

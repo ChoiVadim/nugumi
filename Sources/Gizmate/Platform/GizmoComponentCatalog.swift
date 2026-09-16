@@ -100,6 +100,13 @@ enum GizmoComponentCatalog {
         "delivery.reveal": .init(
             summary: "Show the file input in Finder, selected in its folder: its originalPath, where the person keeps it, when it came into a run as an input, otherwise its path.",
             inputs: [revealedFile], outputs: [revealedFile], config: [:]),
+        "calendar.events": .init(
+            summary: "Read the person's calendar events from now over a window (config.hours or config.days, 24 hours by default), soonest first, at most config.limit: an events table (title, start, end, calendar, location) and one line each as text. macOS asks the person for Calendar access once, from Gizmate, at first use; a python gizmo cannot read Calendar.",
+            inputs: [],
+            outputs: [.init(name: "events", types: [.table]), .init(name: "text", types: [.text, .markdown])],
+            config: ["hours": "The window from now, in hours (24 when neither hours nor days is set).",
+                     "days": "The window from now, in days; hours wins when both are set.",
+                     "limit": "At most this many events, soonest first."]),
     ]
 
     /// The compatibility executor behind the shipped ring actions and tools
@@ -122,7 +129,8 @@ enum GizmoComponentCatalog {
         "input.screenshot": "Capture a screen area as an image. Implied by acquisition screenshot.",
         "input.screenshotText": "Capture a screen area and read its text. Implied by acquisition screenshotText.",
         "input.drawnScreen": "Let the user draw over the screen and capture it. Implied by acquisition drawnScreen.",
-        "<native capability>": "capture.extract, delivery.clipboard, delivery.notes, delivery.speak, delivery.replace, delivery.reveal: named by a native operation's execution.capability and repeated in its capabilities array, or implied by an output's delivery.",
+        "calendar.events": "Read the events on the person's calendars for a window ahead; macOS asks once for Calendar access, from Gizmate, at first use. Named by a native operation's execution.capability.",
+        "<native capability>": "capture.extract, calendar.events, delivery.clipboard, delivery.notes, delivery.speak, delivery.replace, delivery.reveal: named by a native operation's execution.capability and repeated in its capabilities array, or implied by an output's delivery.",
     ]
 
     static func validate(_ manifest: GizmoManifestV2) throws {

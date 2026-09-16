@@ -48,6 +48,9 @@ extension GizmateApp {
         platform.nativeExecutors["capture.extract"] = { context in
             try await GizmoNativeExecutors.captureExtract(context)
         }
+        platform.nativeExecutors["calendar.events"] = { context in
+            try await GizmoNativeExecutors.calendarEvents(context, source: EventKitCalendarSource())
+        }
         platform.nativeExecutors["delivery.clipboard"] = { context in try GizmoNativeExecutors.copy(context) }
         platform.nativeExecutors["delivery.reveal"] = { context in try GizmoNativeExecutors.reveal(context) }
         for capability in ["delivery.notes", "delivery.speak", "delivery.replace"] {
