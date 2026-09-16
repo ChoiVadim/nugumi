@@ -229,6 +229,21 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         XCTAssertEqual(surplus, "The gizmo is not installed; omit expectedActiveRevision.")
     }
 
+    // tester1 round 6, request 6: an apply chained after a refused activation read
+    // "No gizmo r6.date-rename exists." for the gizmo just staged.
+    func testPlacingAStagedGizmoNamesTheActivationItStillNeeds() async throws {
+        let draft = try await stage(manifest(id: "user.rename"))
+        let fingerprint = try XCTUnwrap(draft.fingerprint.stringValue)
+        let placed = await message("workspace.apply", .object(["expectedRevision": .number(0), "operations": .array([
+            .object(["op": .string("setRingSlot"), "path": .array([]), "index": .number(0), "item": .object(["kind": .string("gizmo"), "id": .string("user.rename")])]),
+        ])]))
+        XCTAssertEqual(placed, "user.rename is staged as draft \(draft.draftID) and not installed, and only an installed gizmo can be placed. Call gizmos_activate with draftID \(draft.draftID) and fingerprint \(fingerprint), then workspace_apply again.")
+        let unknown = await message("workspace.apply", .object(["expectedRevision": .number(0), "operations": .array([
+            .object(["op": .string("setRingSlot"), "path": .array([]), "index": .number(0), "item": .object(["kind": .string("gizmo"), "id": .string("user.never")])]),
+        ])]))
+        XCTAssertEqual(unknown, "No gizmo user.never exists. gizmos_list names the installed ones.")
+    }
+
     // tester1 F22: repeating a successful activate said only "The staged gizmo is unavailable."
     func testConsumedDraftSaysWhatItBecame() async throws {
         let draft = try await stage(manifest())

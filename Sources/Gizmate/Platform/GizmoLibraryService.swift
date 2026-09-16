@@ -442,6 +442,11 @@ final class GizmoLibraryService {
         // moved, which is not the dangling id N6 refuses.
         let stranded = Set(packages.unavailable.map(\.id))
         for id in ids where !stranded.contains(id) && (try? packages.package(id)) == nil && fallbackPackage(id) == nil {
+            // An apply chained after a refused activation read "No gizmo … exists"
+            // for the gizmo the agent had just staged (tester1 round 6, request 6).
+            if let draft = packages.drafts.last(where: { $0.manifest.id == id }) {
+                throw GizmoPlatformError.execution("\(id) is staged as draft \(draft.id) and not installed, and only an installed gizmo can be placed. Call gizmos_activate with draftID \(draft.id) and fingerprint \(draft.fingerprint), then workspace_apply again.")
+            }
             throw GizmoPlatformError.missingPackage(id)
         }
     }
