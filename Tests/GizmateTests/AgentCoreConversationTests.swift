@@ -79,6 +79,13 @@ final class AgentCoreConversationTests: XCTestCase {
         XCTAssertEqual(try AgentCoreConversation.questionItems(from: .object([
             "questions": .array(Array(repeating: maximumQuestion, count: 6))
         ])).count, 6)
+        let maximumMultibyteQuestion = GizmoValueV2.object([
+            "question": .string(String(repeating: "🙂", count: 256)),
+            "options": .array([.string(String(repeating: "🙂", count: 50)), .string("Other")])
+        ])
+        XCTAssertEqual(try AgentCoreConversation.questionItems(from: .object([
+            "questions": .array([maximumMultibyteQuestion])
+        ])).count, 1)
 
         let malformed: [GizmoValueV2] = [
             .object(["questions": .array(Array(repeating: maximumQuestion, count: 7))]),
@@ -97,6 +104,14 @@ final class AgentCoreConversationTests: XCTestCase {
             .object(["questions": .array([.object([
                 "question": .string("Which?"),
                 "options": .array([.string(" " + String(repeating: "o", count: 200)), .string("Two")])
+            ])])]),
+            .object(["questions": .array([.object([
+                "question": .string(String(repeating: "🙂", count: 257)),
+                "options": .array([.string("One"), .string("Two")])
+            ])])]),
+            .object(["questions": .array([.object([
+                "question": .string("Which?"),
+                "options": .array([.string(String(repeating: "🙂", count: 51)), .string("Two")])
             ])])])
         ]
         for payload in malformed {

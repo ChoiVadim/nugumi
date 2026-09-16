@@ -421,14 +421,14 @@ public final class AgentCoreConversation: ObservableObject {
             throw AgentCoreError.failure("No questions supplied")
         }
         return try questions.map { value in
-            guard let rawQuestion = value["question"]?.stringValue, rawQuestion.count <= 1_024,
+            guard let rawQuestion = value["question"]?.stringValue, rawQuestion.utf8.count <= ToolAgentProtocolLimitsV1.askUserQuestionBytes,
                   !rawQuestion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   let rawOptions = value["options"]?.arrayValue, (2...4).contains(rawOptions.count) else {
                 throw AgentCoreError.failure("Each question needs two to four choices")
             }
             let question = rawQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
             let options = rawOptions.compactMap { option -> String? in
-                guard let rawOption = option.stringValue, rawOption.count <= 200 else { return nil }
+                guard let rawOption = option.stringValue, rawOption.utf8.count <= ToolAgentProtocolLimitsV1.askUserOptionBytes else { return nil }
                 return rawOption.trimmingCharacters(in: .whitespacesAndNewlines)
             }
             guard options.count == rawOptions.count, options.allSatisfy({ !$0.isEmpty }) else {
