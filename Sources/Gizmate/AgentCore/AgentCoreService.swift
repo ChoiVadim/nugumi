@@ -3,6 +3,102 @@ import Combine
 import CryptoKit
 import GizmateToolAgentCore
 
+/// Reads sidecar stderr synchronously on its readability callback, so process
+/// termination cannot invalidate a queued main-actor delivery of the last bytes.
+private final class AgentCoreStderrCapture: @unchecked Sendable {
+    private let lock = NSLock()
+    private var line = Data()
+    private var omittingLine = false
+    private var diagnostic = Data()
+
+    func consume(_ handle: FileHandle) {
+        lock.lock()
+        defer { lock.unlock() }
+        append(handle.availableData)
+    }
+
+    func finish(reading handle: FileHandle?) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        handle?.readabilityHandler = nil
+        if let handle { append(handle.availableData) }
+        finishLine()
+        return AgentCoreSidecarDiagnostic.boundedString(diagnostic)
+    }
+
+    func stop(reading handle: FileHandle?) {
+        lock.lock()
+        defer { lock.unlock() }
+        handle?.readabilityHandler = nil
+    }
+
+    private func append(_ data: Data) {
+        for byte in data {
+            if byte == 10 {
+                finishLine()
+                continue
+            }
+            guard !omittingLine else { continue }
+            line.append(byte)
+            if line.count > AgentCoreSidecarDiagnostic.maximumRawLineBytes {
+                line = Data()
+                omittingLine = true
+            }
+        }
+    }
+
+    private func finishLine() {
+        guard !line.isEmpty || omittingLine else { return }
+        if omittingLine {
+            appendDiagnostic("[stderr line omitted after exceeding the diagnostic limit]\n")
+        } else {
+            appendDiagnostic(AgentCoreSidecarDiagnostic.sanitize(line))
+            appendDiagnostic("\n")
+        }
+        line = Data()
+        omittingLine = false
+    }
+
+    private func appendDiagnostic(_ text: String) {
+        diagnostic.append(contentsOf: text.utf8)
+        if diagnostic.count > AgentCoreSidecarDiagnostic.maximumDiagnosticBytes {
+            diagnostic = Data(diagnostic.suffix(AgentCoreSidecarDiagnostic.maximumDiagnosticBytes))
+        }
+    }
+}
+
+private enum AgentCoreSidecarDiagnostic {
+    static let maximumDiagnosticBytes = 4_096
+    static let maximumRawLineBytes = 4_096
+
+    static func sanitize(_ data: Data) -> String {
+        let text = String(decoding: data, as: UTF8.self)
+        let printable = String(text.unicodeScalars.filter {
+            !CharacterSet.controlCharacters.contains($0) || $0 == "\n" || $0 == "\t"
+        })
+        let patterns = [
+            #"(?i)(authorization\s*:\s*bearer\s+)[^\s]+"#,
+            #"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+"#,
+            #"(?i)((?:api[_-]?key|access[_-]?token(?:or[_-]?key)?|token|password|secret|credential)\s*[:=]\s*)(?:\"[^\"]*\"|'[^']*'|\S+)"#
+        ]
+        var redacted = printable
+        for pattern in patterns {
+            guard let expression = try? NSRegularExpression(pattern: pattern) else { continue }
+            let range = NSRange(redacted.startIndex..., in: redacted)
+            redacted = expression.stringByReplacingMatches(in: redacted, range: range, withTemplate: "$1[REDACTED]")
+        }
+        return redacted.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func boundedString(_ data: Data) -> String {
+        var bytes = Data(data.suffix(maximumDiagnosticBytes))
+        while !bytes.isEmpty, String(data: bytes, encoding: .utf8) == nil {
+            bytes.removeFirst()
+        }
+        return String(data: bytes, encoding: .utf8) ?? ""
+    }
+}
+
 @MainActor
 public final class AgentCoreService: ObservableObject {
     public typealias Host = (String, GizmoValueV2, String) async throws -> GizmoValueV2
@@ -63,8 +159,8 @@ public final class AgentCoreConversation: ObservableObject {
     private var input: FileHandle?
     private var output: FileHandle?
     private var errorOutput: FileHandle?
+    private var stderrCapture: AgentCoreStderrCapture?
     private var buffer = Data()
-    private var stderrBuffer = Data()
     private var requests: [String: CheckedContinuation<GizmoValueV2, Error>] = [:]
     private var hostTasks: [String: Task<Void, Never>] = [:]
     private var questionContinuation: CheckedContinuation<GizmoValueV2, Error>?
@@ -207,22 +303,22 @@ public final class AgentCoreConversation: ObservableObject {
         child.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": root.path, "TMPDIR": NSTemporaryDirectory()]
         child.standardInput = stdin; child.standardOutput = stdout; child.standardError = stderr
         let generation = UUID(); processGeneration = generation
+        let stderrCapture = AgentCoreStderrCapture()
         stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             Task { @MainActor [weak self] in guard let self, self.processGeneration == generation else { return }; self.receive(data) }
         }
-        stderr.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            Task { @MainActor [weak self] in guard let self, self.processGeneration == generation else { return }; self.receiveStderr(data) }
+        stderr.fileHandleForReading.readabilityHandler = { handle in
+            stderrCapture.consume(handle)
         }
         child.terminationHandler = { [weak self] child in Task { @MainActor [weak self] in
             guard let self, self.processGeneration == generation else { return }
-            self.receiveStderr(self.errorOutput?.availableData ?? Data())
-            let message = self.terminationMessage(for: child)
+            let diagnostic = self.stderrCapture?.finish(reading: self.errorOutput) ?? ""
+            let message = self.terminationMessage(for: child, diagnostic: diagnostic)
             self.releaseProcessHandles(terminating: false)
             self.failPending(message); self.opened = false
         } }
-        try child.run(); process = child; input = stdin.fileHandleForWriting; output = stdout.fileHandleForReading; errorOutput = stderr.fileHandleForReading; stderrBuffer = Data()
+        try child.run(); process = child; input = stdin.fileHandleForWriting; output = stdout.fileHandleForReading; errorOutput = stderr.fileHandleForReading; self.stderrCapture = stderrCapture
     }
     private func request(_ frame: [String: GizmoValueV2]) async throws -> GizmoValueV2 {
         guard process?.isRunning == true else { throw AgentCoreError.failure("Agent process is unavailable") }
@@ -244,13 +340,6 @@ public final class AgentCoreConversation: ObservableObject {
             let line = buffer[..<newline]; buffer.removeSubrange(...newline)
             guard let value = try? JSONDecoder().decode(GizmoValueV2.self, from: line) else { continue }
             handle(value)
-        }
-    }
-    private func receiveStderr(_ data: Data) {
-        if data.isEmpty { errorOutput?.readabilityHandler = nil; return }
-        stderrBuffer.append(data)
-        if stderrBuffer.count > Self.maximumDiagnosticBytes {
-            stderrBuffer = Data(stderrBuffer.suffix(Self.maximumDiagnosticBytes))
         }
     }
     func handle(_ value: GizmoValueV2) {
@@ -328,15 +417,20 @@ public final class AgentCoreConversation: ObservableObject {
         error is CancellationError ? "Cancelled" : error.localizedDescription
     }
     static func questionItems(from params: GizmoValueV2) throws -> [AgentCoreQuestionItem] {
-        guard let questions = params["questions"]?.arrayValue, !questions.isEmpty else {
+        guard let questions = params["questions"]?.arrayValue, !questions.isEmpty, questions.count <= 6 else {
             throw AgentCoreError.failure("No questions supplied")
         }
         return try questions.map { value in
-            guard let question = value["question"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !question.isEmpty,
+            guard let rawQuestion = value["question"]?.stringValue, rawQuestion.count <= 1_024,
+                  !rawQuestion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   let rawOptions = value["options"]?.arrayValue, (2...4).contains(rawOptions.count) else {
                 throw AgentCoreError.failure("Each question needs two to four choices")
             }
-            let options = rawOptions.compactMap { $0.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            let question = rawQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
+            let options = rawOptions.compactMap { option -> String? in
+                guard let rawOption = option.stringValue, rawOption.count <= 200 else { return nil }
+                return rawOption.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
             guard options.count == rawOptions.count, options.allSatisfy({ !$0.isEmpty }) else {
                 throw AgentCoreError.failure("Each question choice must be nonempty")
             }
@@ -374,44 +468,26 @@ public final class AgentCoreConversation: ObservableObject {
     private func releaseProcessHandles(terminating: Bool) {
         let child = process
         processGeneration = UUID()
-        output?.readabilityHandler = nil; errorOutput?.readabilityHandler = nil
+        output?.readabilityHandler = nil; stderrCapture?.stop(reading: errorOutput)
         try? input?.close()
         child?.terminationHandler = nil
         if terminating, child?.isRunning == true { child?.terminate() }
-        process = nil; input = nil; output = nil; errorOutput = nil; buffer = Data(); stderrBuffer = Data()
+        process = nil; input = nil; output = nil; errorOutput = nil; stderrCapture = nil; buffer = Data()
     }
-    private func terminationMessage(for child: Process) -> String {
+    private func terminationMessage(for child: Process, diagnostic: String) -> String {
         let outcome: String
         switch child.terminationReason {
         case .exit: outcome = "exited with status \(child.terminationStatus)"
         case .uncaughtSignal: outcome = "was terminated by signal \(child.terminationStatus)"
         @unknown default: outcome = "stopped with status \(child.terminationStatus)"
         }
-        let diagnostic = Self.sanitizedDiagnostic(stderrBuffer)
         return diagnostic.isEmpty ? "Agent process \(outcome)" : "Agent process \(outcome): \(diagnostic)"
     }
-    private static let maximumDiagnosticBytes = 4_096
     static func sanitizedDiagnostic(_ data: Data) -> String {
-        let bounded = Data(data.suffix(maximumDiagnosticBytes))
-        let text = String(decoding: bounded, as: UTF8.self)
-        let printable = String(text.unicodeScalars.filter {
-            !CharacterSet.controlCharacters.contains($0) || $0 == "\n" || $0 == "\t"
-        })
-        let patterns = [
-            #"(?i)(authorization\s*:\s*bearer\s+)[^\s]+"#,
-            #"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+"#,
-            #"(?i)((?:api[_-]?key|access[_-]?token(?:or[_-]?key)?|token|password|secret|credential)\s*[:=]\s*)(?:\"[^\"]*\"|'[^']*'|\S+)"#
-        ]
-        var redacted = printable
-        for pattern in patterns {
-            guard let expression = try? NSRegularExpression(pattern: pattern) else { continue }
-            let range = NSRange(redacted.startIndex..., in: redacted)
-            redacted = expression.stringByReplacingMatches(in: redacted, range: range, withTemplate: "$1[REDACTED]")
-        }
-        return redacted.trimmingCharacters(in: .whitespacesAndNewlines)
+        AgentCoreSidecarDiagnostic.boundedString(Data(AgentCoreSidecarDiagnostic.sanitize(data).utf8))
     }
     deinit {
-        output?.readabilityHandler = nil; errorOutput?.readabilityHandler = nil
+        output?.readabilityHandler = nil; stderrCapture?.stop(reading: errorOutput)
         try? input?.close(); process?.terminationHandler = nil; process?.terminate()
     }
 }

@@ -98,7 +98,7 @@ final class AgentCoreTransportTests: XCTestCase {
           const frame=JSON.parse(line);
           if(frame.type==='open') emit({type:'response',requestID:frame.requestID,result:{}});
           if(frame.type==='prompt') {
-            process.stderr.write('x'.repeat(6000)+' fatal api_key=super-secret-value\n');
+            process.stderr.write('api_key=credential-start-'+'x'.repeat(6000)+'\n fatal api_key=super-secret-value\n');
             process.exit(37);
           }
         });
@@ -111,8 +111,37 @@ final class AgentCoreTransportTests: XCTestCase {
         let message = try XCTUnwrap(conversation.error)
         XCTAssertTrue(message.contains("exited with status 37"), message)
         XCTAssertTrue(message.contains("api_key=[REDACTED]"), message)
+        XCTAssertTrue(message.contains("stderr line omitted"), message)
+        XCTAssertFalse(message.contains("credential-start"), message)
+        XCTAssertFalse(message.contains(String(repeating: "x", count: 100)), message)
         XCTAssertFalse(message.contains("super-secret-value"), message)
         XCTAssertLessThan(message.utf8.count, 4_200, message)
         XCTAssertFalse(conversation.isRunning)
+    }
+
+    func testRapidSidecarTerminationRetainsFinalStderrAcrossRepeatedRuns() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let script = root.appendingPathComponent("rapid-crash.mjs")
+        try #"""
+        import {createInterface} from 'node:readline';
+        const emit = value => process.stdout.write(JSON.stringify(value)+'\n');
+        createInterface({input:process.stdin}).on('line',line=>{
+          const frame=JSON.parse(line);
+          if(frame.type==='open') emit({type:'response',requestID:frame.requestID,result:{}});
+          if(frame.type==='prompt') {
+            process.stderr.write('final-stderr-marker');
+            process.exit(47);
+          }
+        });
+        """#.write(to: script, atomically: true, encoding: .utf8)
+        let node = try ToolAgentRuntimeLocation.resolve(entry: "core-agent-service.mjs").node
+
+        for run in 0..<12 {
+            let conversation = AgentCoreConversation(id: "rapid-crash-\(run)", instruction: nil, dataRoot: root, host: { _, _, _ in .null }, runtime: .init(node: node, agent: script))
+            await conversation.send("Crash", modelID: "gpt-oss:20b")
+            XCTAssertTrue(conversation.error?.contains("final-stderr-marker") == true, conversation.error ?? "missing diagnostic")
+        }
     }
 }

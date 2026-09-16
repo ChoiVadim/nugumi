@@ -71,9 +71,49 @@ final class AgentCoreConversationTests: XCTestCase {
         }
     }
 
+    func testQuestionPayloadMatchesTaskOneRequestAndTextLimits() throws {
+        let maximumQuestion = GizmoValueV2.object([
+            "question": .string(String(repeating: "q", count: 1_024)),
+            "options": .array([.string(String(repeating: "o", count: 200)), .string("Other")])
+        ])
+        XCTAssertEqual(try AgentCoreConversation.questionItems(from: .object([
+            "questions": .array(Array(repeating: maximumQuestion, count: 6))
+        ])).count, 6)
+
+        let malformed: [GizmoValueV2] = [
+            .object(["questions": .array(Array(repeating: maximumQuestion, count: 7))]),
+            .object(["questions": .array([.object([
+                "question": .string(String(repeating: "q", count: 1_025)),
+                "options": .array([.string("One"), .string("Two")])
+            ])])]),
+            .object(["questions": .array([.object([
+                "question": .string(" " + String(repeating: "q", count: 1_024)),
+                "options": .array([.string("One"), .string("Two")])
+            ])])]),
+            .object(["questions": .array([.object([
+                "question": .string("Which?"),
+                "options": .array([.string(String(repeating: "o", count: 201)), .string("Two")])
+            ])])]),
+            .object(["questions": .array([.object([
+                "question": .string("Which?"),
+                "options": .array([.string(" " + String(repeating: "o", count: 200)), .string("Two")])
+            ])])])
+        ]
+        for payload in malformed {
+            XCTAssertThrowsError(try AgentCoreConversation.questionItems(from: payload))
+        }
+    }
+
     func testSidecarDiagnosticRedactsAuthBridgeCredentialNames() {
         let diagnostic = AgentCoreConversation.sanitizedDiagnostic(Data("accessTokenOrKey=do-not-show-this".utf8))
         XCTAssertEqual(diagnostic, "accessTokenOrKey=[REDACTED]")
+    }
+
+    func testSidecarDiagnosticRedactsCredentialBeforeApplyingItsByteLimit() {
+        let credential = "credential-start-" + String(repeating: "x", count: 8_192)
+        let diagnostic = AgentCoreConversation.sanitizedDiagnostic(Data("api_key=\(credential)".utf8))
+        XCTAssertEqual(diagnostic, "api_key=[REDACTED]")
+        XCTAssertLessThanOrEqual(diagnostic.utf8.count, 4_096)
     }
 
     func testClearChangesSessionWithoutErasingOtherConversation() async throws {
