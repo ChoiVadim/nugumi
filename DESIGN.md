@@ -1574,3 +1574,48 @@ already holds it off the glass by `DockGeometry.contentMargin`, and no
 longer shows "Inputs and results", which is a run's plumbing. A `tool`
 gizmo's run card keeps its name, its Run and its results: it is a card in a
 window, and this section is about the edges.
+
+## 22. The first run is one window, then Home
+
+What a person sees the first time Gizmate launches, in this order and
+nothing else: what Gizmate is, in one line; the two permissions and why;
+then Home. The README says the same three things in the same order
+("Launch it, grant the two permissions onboarding asks for, and paste the
+line from Home into your agent"), and the first run is that paragraph made
+of screens.
+
+- **One line before anything is asked for.** The window's title is the
+  README's own sentence, "Gizmate is where the things your agent makes for
+  you live.", in the H2 serif (§3), above the checklist rather than a
+  heading about the checklist. "Give Gizmate the access it needs" was what
+  it said, and it said nothing about what Gizmate was. The subtitle joins
+  the line to the grants: the things the agent makes act on what is in
+  front of the person, and that is what the permissions are for.
+- **Two permissions, asked the way macOS asks.** Accessibility and Screen
+  Recording, as cards named for the row the person has to find in System
+  Settings, each with the README's reason ("to read the text you select in
+  any app, and to put a result back in its place"; "for gizmos that take a
+  screenshot"). The right column is a drawn preview of the dialog and the
+  settings list, never a screenshot: a picture of another app's name in a
+  permission prompt is worse than a flat mock that says Gizmate. Every
+  other permission a gizmo can need (Calendar, Automation, Microphone,
+  Full Disk Access) is asked the first time that gizmo runs and is not a
+  step here. Full Disk Access was, for the KakaoTalk chat summary, and
+  that was the language assistant's step.
+- **The last step is Home itself.** The window closes when both grants
+  land or on "Set up later", and the main window opens once, on Home
+  (§20): the line to give the agent, Copy, and whether an agent is here.
+  Onboarding never draws that line; a second copy of Home is a second
+  thing to keep in step with it. Nothing else opens at launch. The first
+  run used to land on Providers when no model was ready, and a timer did
+  the same 800 ms into every later launch; both were the old engine-choice
+  finale by another door, and a model is optional now, since the agent can
+  set one over MCP.
+- **No tour.** The intro clip and the four-feature videos were the old
+  product's (translate, reply, summarize). A hosted video is kept only
+  where it still shows a true screen, and none did. What Gizmate does is
+  what the agent builds, so the tour is the README's "What you can ask
+  for", read by the agent rather than the person.
+- **Reopenable.** Help › Permissions opens the same window in review mode:
+  it shows status, never closes itself, and Continue closes it. A window
+  that only exists on the first run cannot be checked.
