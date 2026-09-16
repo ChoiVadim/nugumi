@@ -1,6 +1,39 @@
 import AVFoundation
 import Foundation
 import NaturalLanguage
+import GizmateToolAgentCore
+
+/// How fast `delivery.speak` reads: the three words the guide gives, or the
+/// synthesizer's own number. tester1 round 10, request 8: "read the selected
+/// Korean aloud slowly" left Gizmate's speech, and the voice the person
+/// chose, for `say -r 110` in a script, because speak had no speed.
+struct GizmoSpeechRate: Equatable, Sendable {
+    /// `AVSpeechUtterance.rate`: 0 to 1, with the system default in the middle.
+    let utteranceRate: Float
+
+    static let defaultUtteranceRate = AVSpeechUtteranceDefaultSpeechRate
+    static let slow = GizmoSpeechRate(utteranceRate: defaultUtteranceRate * 0.75)
+    static let normal = GizmoSpeechRate(utteranceRate: defaultUtteranceRate)
+    static let fast = GizmoSpeechRate(utteranceRate: defaultUtteranceRate * 1.25)
+    static let words: [String: GizmoSpeechRate] = ["slow": .slow, "normal": .normal, "fast": .fast]
+
+    /// What the catalog says `config.rate` takes.
+    static let contract = "How fast to read: slow, normal or fast, or a number on the synthesizer's scale, 0 to 1 (0.5 is normal)."
+
+    init(utteranceRate: Float) { self.utteranceRate = utteranceRate }
+
+    /// From `execution.config.rate`; nil is normal. Anything else is refused
+    /// with what the key takes, at staging and again at the run.
+    init(config value: GizmoValueV2?) throws {
+        guard let value else { self = .normal; return }
+        if let word = value.stringValue, let rate = Self.words[word] { self = rate; return }
+        if let number = value.numberValue, (0...1).contains(number) { self.init(utteranceRate: Float(number)); return }
+        throw GizmoPlatformError.execution("config.rate is \(value.platformPreview); delivery.speak takes rate slow, normal or fast, or a number from 0 to 1 on the synthesizer's scale (0.5 is normal).")
+    }
+
+    /// OpenAI's `speed`: 1 is normal, and its 0.25 to 4 covers the scale above.
+    var openAISpeed: Double { Double(utteranceRate / Self.defaultUtteranceRate) }
+}
 
 /// Reads a gizmo's answer out loud — the `.speak` result mode.
 ///
@@ -33,18 +66,18 @@ enum SpeechOut {
         UserDefaults.standard.string(forKey: "gizmoSpeechVoice") ?? "alloy"
     }
 
-    static func speak(_ text: String) {
+    static func speak(_ text: String, rate: GizmoSpeechRate = .normal) {
         let spoken = String(text.prefix(inputLimit))
         guard !spoken.isEmpty else { return }
         // Two answers talking over each other is worse than either alone.
         stop()
         guard usesOpenAI, let key = KeychainStore.apiKey(for: .openAI) else {
-            speakLocally(spoken)
+            speakLocally(spoken, rate: rate)
             return
         }
         Task { @MainActor in
-            guard let data = try? await synthesize(spoken, key: key), play(data) else {
-                speakLocally(spoken)
+            guard let data = try? await synthesize(spoken, key: key, speed: rate.openAISpeed), play(data) else {
+                speakLocally(spoken, rate: rate)
                 return
             }
         }
@@ -96,8 +129,9 @@ enum SpeechOut {
         return nil
     }
 
-    private static func speakLocally(_ text: String) {
+    private static func speakLocally(_ text: String, rate: GizmoSpeechRate) {
         let utterance = AVSpeechUtterance(string: text)
+        utterance.rate = rate.utteranceRate
         let installed = AVSpeechSynthesisVoice.speechVoices().map {
             VoiceCandidate(identifier: $0.identifier, language: $0.language, quality: $0.quality.rawValue)
         }
@@ -107,7 +141,7 @@ enum SpeechOut {
         synthesizer.speak(utterance)
     }
 
-    private static func synthesize(_ text: String, key: String) async throws -> Data {
+    private static func synthesize(_ text: String, key: String, speed: Double) async throws -> Data {
         var request = URLRequest(url: URL(string: "https://api.openai.com/v1/audio/speech")!)
         request.httpMethod = "POST"
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
@@ -116,6 +150,7 @@ enum SpeechOut {
             "model": "gpt-4o-mini-tts",
             "voice": voice,
             "input": text,
+            "speed": speed,
             "response_format": "mp3"
         ])
         request.timeoutInterval = 60

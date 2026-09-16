@@ -344,7 +344,7 @@ extension GizmateApp {
         var receipt: [String: GizmoValueV2] = [:]
         switch capability {
         case "delivery.notes": receipt["noteID"] = .string(notesStore.add(title: context.package.manifest.name, text: text).id.uuidString)
-        case "delivery.speak": SpeechOut.speak(text)
+        case "delivery.speak": SpeechOut.speak(text, rate: try GizmoSpeechRate(config: context.operation.execution.config["rate"]))
         case "delivery.replace":
             guard let session = context.scope.sessionID, let pid = gizmoReplacementTargets[session] else {
                 throw GizmoPlatformError.execution("Run Replace from the Ring or a shortcut in the application whose selection you want to change.")

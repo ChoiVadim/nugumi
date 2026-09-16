@@ -443,7 +443,7 @@ final class GizmoHostToolsManagementTests: XCTestCase {
         let speak = try XCTUnwrap(listed["native"]?["delivery.speak"])
         XCTAssertEqual(speak["inputs"], .array([.object(["name": .string("text"), "types": .array([.string("text"), .string("markdown")])])]))
         XCTAssertEqual(speak["outputs"], .array([.object(["name": .string("text"), "types": .array([.string("text"), .string("markdown")])])]))
-        XCTAssertEqual(speak["config"], .object([:]))
+        XCTAssertEqual(speak["config"], .object(["rate": .string(GizmoSpeechRate.contract)]), "the one key speak takes, with what it means")
         let extract = try XCTUnwrap(listed["native"]?["capture.extract"])
         XCTAssertEqual(extract["inputs"]?.arrayValue?.map { $0["name"] }, [.string("image")])
         XCTAssertEqual(extract["outputs"]?.arrayValue?.map { $0["name"] }, [.string("image"), .string("text"), .string("annotations")])
