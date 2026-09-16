@@ -155,17 +155,11 @@ struct AskChatView: View {
     /// the whole difference between this and any other chat, and an empty
     /// transcript is the one moment there is room to say so.
     private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Ask about what's on your screen.")
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(FlowTheme.inkSecondary)
-            Text("The camera sends a screenshot with each question. "
-                + "The pencil pins the screen so you can circle something first.")
-                .font(.system(size: 11.5))
-                .foregroundStyle(FlowTheme.inkTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.top, 8)
+        KitEmptyState(
+            text: "Ask about what's on your screen.",
+            detail: "The camera sends a screenshot with each question. "
+                + "The pencil pins the screen so you can circle something first."
+        )
     }
 
     private func question(_ text: String) -> some View { ChatQuestionBubble(text: text) }

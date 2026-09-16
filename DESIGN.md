@@ -350,9 +350,9 @@ share of users regardless of what looks right.
   selected, or it is armed to destroy something. A row of chips each in its own
   painted capsule is six pills competing with the content while saying nothing
   the labels don't — and the same disc drawn filled whether or not it is
-  hovered is a permanent grey circle. `ResetDiscButton` and the folder hub's
-  chips and crumbs all follow this; `FolderHubView.fill(here:folder:)` is the
-  whole rule in four lines.
+  hovered is a permanent grey circle. `ResetDiscButton` and every `KitChip`
+  follow this; `KitChip.fill(isSelected:isArmed:hovering:)` is the whole rule
+  in four lines, and `EdgeKitTests` pins its order.
 - **That rule is about controls, and a card you write in is not one.** A note
   card lifted its fill on hover like a button does, which promises a press that
   does nothing — the card is already open, and the pointer is there to put a
@@ -1475,3 +1475,91 @@ a landing page's: headline, one lighter line close under it, then the box.
 Every further word on this screen is one somebody has to read before pasting,
 so there are none.
 
+## 21. Edge residents share one kit
+
+An app an agent places on an edge has to look like the three residents
+Gizmate ships there, Notes, the folder hub and Ask: the same chips, the same
+rows, the same buttons, the same field. An agent never reads this file; it
+reads `components_list`. So the rule is code: one kit, in `Dock/Kit/` and the
+shared views it names below, and every resident composes it. The Surface
+renderer (`GizmoSurfaceView`, what an `app` gizmo draws through) is the kit
+seen from the manifest side: each component in `GizmoComponentCatalog` is one
+kit view, and `EdgeKitParityTests` fails when a component has no renderer or
+a renderer no component. There is no styling vocabulary. A manifest names a
+component and, where one exists, a semantic prop; it never names a colour,
+a size, a padding or a radius, and the catalog refuses a config key it did
+not list. A new element is added here, with an entry below, and never drawn
+inside one resident.
+
+The kit, with the choice made where two residents drew the same thing
+differently. The rule for choosing was: the newest drawing wins unless this
+file had already settled it.
+
+- **Chip** (`KitChip`, `KitAddChip`): a capsule, 11pt medium, 9pt glyph,
+  8pt by 3pt inset, bare at rest and filled only for a state (§9), in this
+  order: armed to destroy, `danger` at 0.18; selected, `raised`; pointed at,
+  `subtleFill`. Notes painted every chip `subtleFill` and the hub drew an
+  8pt rounded rectangle on the argument that round ends read as a tag and
+  its chips are buttons; §9 had settled the fill, and Notes, the newer of
+  the two, the shape. A chip is a choice in a row whichever way it is
+  pressed, and one shape is the point. The `+` that adds to a row is the
+  same capsule holding only a glyph, bare until hovered. Gestures stay with
+  the caller: Notes reads the click count, the hub arms on a double tap.
+- **Header row**: chips at the leading end, `ResetDiscButton` discs at the
+  trailing end, `KitHairline` under it, as Notes and the hub draw it. It
+  earns its height by the chips it carries (§11); a lone disc does not, so
+  Ask floats its one disc over the transcript instead, and an app with only
+  a refresh to offer does the same. A resident never draws its own name:
+  the name is its tab.
+- **Section label** (`KitSectionLabel`): the Micro level (§3), 11pt
+  semibold, upper case, 0.6 kerning, tertiary ink. The tag editor's "New
+  tag" was this already; the app renderer's 13pt medium titles over a stack
+  or list were a fourth heading size the kit does not have.
+- **Row** (`KitRow`): the row `SurfaceCard` draws for a list of readings
+  (§13): a glyph in a fixed 30pt slot, 13pt semibold title, 12pt tertiary
+  subtitle, the row's own content under them, its controls at the trailing
+  end, 12pt inset, rows ruled apart with a `KitHairline`. The app renderer
+  drew a list row as one 12pt line with a system `Divider`.
+- **Card** (`SubCard`, `MainWindow/Core/MainWindowComponents.swift`): 14pt
+  continuous radius, `subtleFill`, hairline stroke, the note card's chrome.
+  A grid cell keeps `SurfaceCard`'s tighter 10pt radius and 8pt inset (§13:
+  a square cell spends its budget on the preview).
+- **Button** (`SecondaryButton`, `MainWindow/Sections/SharedSectionControls.swift`):
+  13pt medium on a 9pt rounded rectangle, normal or destructive (§5). The
+  app renderer used the system `.bordered` style, which is the one button on
+  the Mac that does not look like Gizmate's.
+- **Header disc** (`ResetDiscButton`, same file) for an action that belongs
+  to the whole panel; **row icon button** (`RowIconButton`, same file) for
+  one that belongs to a row. Both bare until hovered (§9).
+- **Text field** (`KitTextField`): 13pt on a 9pt rounded rectangle, white at
+  0.05, a hairline that turns to the accent while focused; the tag editor's
+  field. Ask's composer is a card holding a bare field, which stays: the
+  card is the composer's shape, and the field inside it is not a second
+  design. The app renderer's controls were a third: 12pt on a 7pt
+  `subtleFill` slab with no focus ring.
+- **Empty state** (`KitEmptyState`): 12pt secondary ink, centred, 24pt
+  under the header, an optional second line in 11.5pt tertiary saying how
+  to fill the list. The legacy surface had this; Ask drew a left-aligned
+  two-line intro at 12.5pt, and the app renderer a 12pt tertiary line.
+- **Hairline** (`KitHairline`): a 1pt rectangle in `hairline`, never a
+  system `Divider`, whose colour is not the theme's.
+- **Problem text** (`ChatProblemText`, `MainWindow/Core/ChatBubbles.swift`):
+  12pt in the danger tint; Ask's and the app renderer's already.
+- **Tab strip** (`DockTabStrip`) and **drag handle** (`DockDragHandle`)
+  are the dock's, not a resident's; one drawing each, and no resident draws
+  its own.
+- **Meter and sparkline** (`SurfaceMeterBar`, `SurfaceSparkline`, in
+  `Dock/Surface/`): the legacy `.surface` renderer's gauges. No catalog
+  component reaches them, so an app cannot draw one today; they join the
+  kit the day a request fails for their absence, not before.
+
+What the app renderer stops doing, all for the same reason: a resident is
+one of the panel's residents, not a run card. It no longer draws the
+gizmo's name and summary (the tab has the name), no longer offers a Refresh
+that runs the first operation (for a tap counter that was "Add one"; a
+refresh disc appears only for an app that declares `onRefresh` or
+`onMount`, and runs that), no longer pads itself by 20pt inside a panel that
+already holds it off the glass by `DockGeometry.contentMargin`, and no
+longer shows "Inputs and results", which is a run's plumbing. A `tool`
+gizmo's run card keeps its name, its Run and its results: it is a card in a
+window, and this section is about the edges.

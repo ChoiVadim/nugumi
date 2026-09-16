@@ -26,10 +26,6 @@ struct FolderHubView: View {
     /// The chip a double-click armed for removal, by path. At most one: arming
     /// a second disarms the first for free, since one string can only hold one.
     @State private var armedChip: String?
-    /// The chip under the pointer, by path — the only thing that gives an
-    /// unselected chip a background. Shared by chips and crumbs; a path
-    /// identifies either one, and only one of the two rows is ever on screen.
-    @State private var hoveredChip: String?
     /// The cards lit for a drag, by row id. Cleared whenever the listing
     /// changes: an id that is no longer on screen would keep contributing a
     /// file to every drag from a folder it isn't even in.
@@ -98,12 +94,6 @@ struct FolderHubView: View {
         return ResetDiscButton.diameter + headerSpacing
             + 2 * cell + SurfaceGridMetrics.spacing + SurfaceView.scrollerGutter
     }
-
-    /// Rounded, not a capsule: fully round ends read as a tag — something the
-    /// content is labelled with — and these are buttons you press. Continuous
-    /// curvature and 8pt keeps them the same family as the 10pt cards below,
-    /// a notch tighter for a control two-thirds their height.
-    private static let chipShape = RoundedRectangle(cornerRadius: 8, style: .continuous)
 
     /// Seeded synchronously, the same reasoning `SurfaceHostView` gives for
     /// seeding `rows` from its cache in `init`: a folder listing costs
@@ -339,46 +329,17 @@ struct FolderHubView: View {
 
     /// A step in the trail. Tapping one goes there, which makes the crumb to
     /// the left of the last one the back button — there is no separate arrow
-    /// to keep in step with the path any more.
+    /// to keep in step with the path any more. The same `KitChip` as a root
+    /// folder's, capped at 140pt because a folder saved by a browser is named
+    /// after a page title, and one of those spends a whole row on its own.
     private func crumb(for folder: URL) -> some View {
-        let isCurrent = folder.path == current?.path
-        return Button {
+        Button {
             show(folder, asRoot: false)
         } label: {
-            HStack(spacing: 4) {
-                if folder.path == selected?.path {
-                    Image(systemName: "folder").font(.system(size: 9))
-                }
-                // Capped: a folder saved by a browser is named after a page
-                // title, and one of those spends a whole row on its own.
-                Text(folder.lastPathComponent)
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-                    .frame(maxWidth: 140, alignment: .leading)
-            }
-            .foregroundStyle(isCurrent ? FlowTheme.ink : FlowTheme.inkSecondary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Self.chipShape.fill(fill(here: isCurrent, folder: folder)))
+            KitChip(symbol: folder.path == selected?.path ? "folder" : nil, title: folder.lastPathComponent,
+                    isSelected: folder.path == current?.path, maxTitleWidth: 140)
         }
         .plainButton()
-        .onHover { inside in
-            if inside {
-                hoveredChip = folder.path
-            } else if hoveredChip == folder.path {
-                hoveredChip = nil
-            }
-        }
-    }
-
-    /// What a chip or crumb is painted with. Bare is the resting state: a row
-    /// of filled capsules is six painted pills saying nothing, and the label
-    /// already carries the meaning. A fill has to earn itself — you are
-    /// pointing at it, it is where you are, or it is armed to be deleted.
-    private func fill(here: Bool, folder: URL) -> Color {
-        if armedChip == folder.path { return FlowTheme.danger.opacity(0.18) }
-        if here { return FlowTheme.raised }
-        return hoveredChip == folder.path ? FlowTheme.subtleFill : .clear
     }
 
     /// A root folder, and the only place one can be taken off the shelf.
@@ -392,36 +353,24 @@ struct FolderHubView: View {
     /// its own button and a button nested in another button's label never gets
     /// the click.
     private func chip(for folder: URL) -> some View {
-        let isSelected = folder.path == selected?.path
         let isArmed = armedChip == folder.path
-        return HStack(spacing: 4) {
-            Image(systemName: "folder").font(.system(size: 9))
-            Text(folder.lastPathComponent)
-                .font(.system(size: 11, weight: .medium))
-                .lineLimit(1)
-                .frame(maxWidth: 140, alignment: .leading)
-            if isArmed {
-                // Inserted rather than faded in, unlike a hover affordance:
-                // arming is a state the user asked for and is looking at, so
-                // the row shifting under a chip that just turned red is the
-                // feedback, not a glitch.
-                Button {
-                    store.remove(folder)
-                    armedChip = nil
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 8, weight: .bold))
-                        .contentShape(Rectangle())
-                }
-                .plainButton()
-                .accessibilityLabel("Remove \(folder.lastPathComponent)")
+        // Inserted rather than faded in, unlike a hover affordance: arming is
+        // a state the user asked for and is looking at, so the row shifting
+        // under a chip that just turned red is the feedback, not a glitch.
+        let remove: AnyView? = isArmed ? AnyView(
+            Button {
+                store.remove(folder)
+                armedChip = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .bold))
+                    .contentShape(Rectangle())
             }
-        }
-        .foregroundStyle(isArmed ? FlowTheme.danger : (isSelected ? FlowTheme.ink : FlowTheme.inkSecondary))
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Self.chipShape.fill(fill(here: isSelected, folder: folder)))
-        .contentShape(Self.chipShape)
+            .plainButton()
+            .accessibilityLabel("Remove \(folder.lastPathComponent)")
+        ) : nil
+        return KitChip(symbol: "folder", title: folder.lastPathComponent,
+                       isSelected: folder.path == selected?.path, isArmed: isArmed, maxTitleWidth: 140, trailing: remove)
         // Declared before the single tap, which is what lets SwiftUI hand a
         // double click to this one instead of firing the single twice.
         .onTapGesture(count: 2) { armedChip = folder.path }
@@ -433,12 +382,7 @@ struct FolderHubView: View {
         // Leaving the chip disarms it: an armed chip left behind is a red
         // capsule sitting in the row with no way back except deleting it.
         .onHover { inside in
-            if inside {
-                hoveredChip = folder.path
-            } else {
-                if hoveredChip == folder.path { hoveredChip = nil }
-                if isArmed { armedChip = nil }
-            }
+            if !inside, isArmed { armedChip = nil }
         }
     }
 

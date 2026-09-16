@@ -39,11 +39,7 @@ struct TagEditorRow: View {
         SubCard(padding: 16) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
-                    Text(onDelete == nil ? "New tag" : "Rename tag")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(FlowTheme.inkTertiary)
-                        .textCase(.uppercase)
-                        .kerning(0.6)
+                    KitSectionLabel(text: onDelete == nil ? "New tag" : "Rename tag")
                     Spacer(minLength: 8)
                     // Up here rather than beside Save: a rare, destructive
                     // action, kept quiet and far from the button the hand goes
@@ -66,25 +62,8 @@ struct TagEditorRow: View {
                 HStack(spacing: 10) {
                     // Sized to what it holds. A tag name is a word, and a
                     // full-width slab promises a paragraph.
-                    TextField("Tag name", text: $name)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 13, weight: .medium))
-                        .padding(.vertical, 8)
-                        .padding(.horizontal, 12)
+                    KitTextField(placeholder: "Tag name", text: $name, weight: .medium, onSubmit: commit, focus: $focused)
                         .frame(width: 220)
-                        .background(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(Color.white.opacity(0.05))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .stroke(
-                                    focused ? FlowTheme.accent.opacity(0.55) : FlowTheme.hairline,
-                                    lineWidth: 1
-                                )
-                        )
-                        .focused($focused)
-                        .onSubmit { commit() }
 
                     SecondaryButton(title: "Save", action: commit)
                         .disabled(trimmed.isEmpty)

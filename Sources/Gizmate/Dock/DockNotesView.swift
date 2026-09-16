@@ -39,7 +39,7 @@ struct DockNotesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
-            Divider().background(FlowTheme.hairline)
+            KitHairline()
             if let tagEditor {
                 TagEditorRow(
                     initialName: name(for: tagEditor),
@@ -99,17 +99,11 @@ struct DockNotesView: View {
     /// Not a Button: a Button next to a rival count-2 gesture doesn't fire
     /// until the double-click interval has run out — a visible stall on every
     /// tag switch. `onClick` reads the click count off the event instead.
+    /// The capsule itself is the kit's (DESIGN.md §21): bare until selected
+    /// or pointed at, which this used to get wrong by painting every chip.
     private func chip(symbol: String, title: String, id: UUID?, onRename: (() -> Void)? = nil) -> some View {
         let selected = selectedTagID == id
-        return HStack(spacing: 4) {
-            Image(systemName: symbol).font(.system(size: 9))
-            Text(title).font(.system(size: 11, weight: .medium))
-        }
-        .foregroundStyle(selected ? FlowTheme.ink : FlowTheme.inkSecondary)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Capsule().fill(selected ? FlowTheme.raised : FlowTheme.subtleFill))
-        .contentShape(Capsule())
+        return KitChip(symbol: symbol, title: title, isSelected: selected)
         .onClick({ selectedTagID = id }, double: onRename)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(title)
@@ -122,20 +116,7 @@ struct DockNotesView: View {
     /// The same capsule as a tag, holding only a `+`: it sits in the row of
     /// things it adds to, which is what says what it adds.
     private var newTagChip: some View {
-        Button {
-            tagEditor = .adding
-        } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(FlowTheme.inkTertiary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4.5)
-                .background(Capsule().fill(FlowTheme.subtleFill))
-                .contentShape(Capsule())
-        }
-        .plainButton()
-        .help("New tag")
-        .accessibilityLabel("New tag")
+        KitAddChip(accessibilityTitle: "New tag") { tagEditor = .adding }
     }
 
     // MARK: - List

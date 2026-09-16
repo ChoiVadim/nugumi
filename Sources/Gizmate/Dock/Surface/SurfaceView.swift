@@ -119,7 +119,7 @@ private struct SurfaceTreeView: View {
         switch node {
         case let .grid(cell, minimumWidth, empty):
             if rows.isEmpty {
-                SurfaceEmptyLabel(text: empty)
+                KitEmptyState(text: empty)
             } else {
                 SurfaceGrid(
                     cell: cell, rows: rows, minimumWidth: CGFloat(minimumWidth),
@@ -129,7 +129,7 @@ private struct SurfaceTreeView: View {
 
         case let .list(rowNode, empty):
             if rows.isEmpty {
-                SurfaceEmptyLabel(text: empty)
+                KitEmptyState(text: empty)
             } else {
                 // A hairline between cards, and nothing between bare text
                 // lines. A card is a block with its own padding, so without a
@@ -140,9 +140,7 @@ private struct SurfaceTreeView: View {
                 VStack(alignment: .leading, spacing: ruled ? 0 : 8) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         if ruled, index > 0 {
-                            Rectangle()
-                                .fill(FlowTheme.hairline)
-                                .frame(height: 1)
+                            KitHairline()
                         }
                         SurfaceLeafView(node: rowNode, row: row, isSelected: selectedIDs.contains(row.id))
                     }
@@ -270,18 +268,6 @@ private struct SurfaceLeafView: View {
         case .grid, .list:
             EmptyView()
         }
-    }
-}
-
-private struct SurfaceEmptyLabel: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.system(size: 12))
-            .foregroundStyle(FlowTheme.inkSecondary)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.top, 24)
     }
 }
 
