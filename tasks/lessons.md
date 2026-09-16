@@ -1,5 +1,7 @@
 # Lessons
 
+- Do not use computer-use Accessibility actions to validate Gizmate's global event tap, Carbon hotkeys, or edge hover monitor. Those actions move a virtual cursor and can change app state without entering the session event stream, so a missing ring/tab is **not observable with computer use**, not a product failure. Post real session-stream input from the shell (`cliclick` for drags/moves/clicks; a CGHID event for unsupported middle-button or key-code events) and reserve computer use or screen capture for observation.
+
 - Before judging Gizmate ring or edge input as unreachable, inspect every display for an app-modal consent card. A modal `Allow <gizmo>?` window can consume all mouse events while leaving the ring and edge surfaces visually absent; record its time, click Allow when the test brief permits it, then repeat the interaction after the modal closes.
 
 - Keep Home agent controls separate from gizmo execution defaults. Settings > Models owns Fast/Standard/Deep defaults for tools; Home chat owns its model, reasoning, permissions, confirmation, commands, and usage as conversation state, so changing one cannot silently retune the other.
