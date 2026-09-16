@@ -87,6 +87,9 @@ final class GizmoPromptOutputTests: XCTestCase {
     /// Round 13 N1: told the weekday, gpt-oss:20b still counted "on Monday"
     /// to a Saturday nine times in thirteen, so today and the next seven
     /// days are listed with their weekdays and a relative day is a lookup.
+    /// Round 15 N3: handed the table, a model added "(2026-09-22)" after a
+    /// "next Tuesday" in an email whose bullets gave no date, so the table
+    /// is said to be context for a date the person wrote, never something to add.
     func testEveryPromptIsToldTheLocalDateAndTheNextSevenDaysBeforeItsInstruction() async throws {
         let directory = try GizmoDisk.ensure(FileManager.default.temporaryDirectory.appendingPathComponent("prompt-date-\(UUID().uuidString)"))
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -106,7 +109,7 @@ final class GizmoPromptOutputTests: XCTestCase {
         }
         _ = try await platform.run(gizmoID: manifest.id, inputs: ["text": .inline(.string("tomorrow at 3"))])
         XCTAssertEqual(backend.calls.first?.system, """
-            The current date and time is Thursday, 2026-09-17 02:07 (Asia/Seoul, UTC+09:00). "Next" before a weekday means the first such day after today, never the one a week after it. Resolve a relative day such as "tomorrow", "next Friday" or "on Monday" by looking it up in this table of today and the next seven days, never by counting:
+            The current date and time is Thursday, 2026-09-17 02:07 (Asia/Seoul, UTC+09:00). It and the table below are context for resolving a date the person wrote, never something to add: put a date, weekday or time in an answer only where the input names one or the instruction asks for one, and leave a relative day as the person wrote it ("next Tuesday", without its date) unless the instruction asks for the date. "Next" before a weekday means the first such day after today, never the one a week after it. Resolve a relative day such as "tomorrow", "next Friday" or "on Monday" by looking it up in this table of today and the next seven days, never by counting:
             2026-09-17 Thursday (today)
             2026-09-18 Friday (tomorrow)
             2026-09-19 Saturday

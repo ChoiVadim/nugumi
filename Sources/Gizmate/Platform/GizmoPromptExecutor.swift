@@ -104,7 +104,10 @@ enum GizmoPromptExecutor {
     /// the table exactly once (today's twice, today and a week on). "Next
     /// Friday" was still read two ways, the first Friday or the one a week
     /// later, and the second is not in the table (tester1 round 14 R1), so
-    /// the header says which it means.
+    /// the header says which it means. Handed a table, a model also wrote
+    /// "(2026-09-22)" after a "next Tuesday" in an email that asked for no
+    /// dates (round 15 N3), so the header says the table resolves a date
+    /// the person wrote and never adds one.
     static func dateTable(_ now: Date, in zone: TimeZone) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -112,7 +115,7 @@ enum GizmoPromptExecutor {
         formatter.dateFormat = "EEEE, yyyy-MM-dd HH:mm"
         let offset = zone.secondsFromGMT(for: now)
         let utc = String(format: "UTC%@%02d:%02d", offset < 0 ? "-" : "+", abs(offset) / 3600, abs(offset) % 3600 / 60)
-        let header = "The current date and time is \(formatter.string(from: now)) (\(zone.identifier), \(utc)). \"Next\" before a weekday means the first such day after today, never the one a week after it. Resolve a relative day such as \"tomorrow\", \"next Friday\" or \"on Monday\" by looking it up in this table of today and the next seven days, never by counting:"
+        let header = "The current date and time is \(formatter.string(from: now)) (\(zone.identifier), \(utc)). It and the table below are context for resolving a date the person wrote, never something to add: put a date, weekday or time in an answer only where the input names one or the instruction asks for one, and leave a relative day as the person wrote it (\"next Tuesday\", without its date) unless the instruction asks for the date. \"Next\" before a weekday means the first such day after today, never the one a week after it. Resolve a relative day such as \"tomorrow\", \"next Friday\" or \"on Monday\" by looking it up in this table of today and the next seven days, never by counting:"
         // Days are added on the calendar, not as 86400 s, so a table across
         // a daylight-saving change still lists eight consecutive dates.
         var calendar = Calendar(identifier: .gregorian)

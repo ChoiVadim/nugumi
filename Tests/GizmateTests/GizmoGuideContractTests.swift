@@ -416,6 +416,8 @@ final class GizmoGuideContractTests: XCTestCase {
             "Every prompt is told the current local date, weekday, time and time zone before its instruction, then today and the next seven days each with its weekday",
             // tester1 round 14 R1: "next Friday" was read as the first Friday and as the one after it.
             "resolve the same on any model (\"next Friday\" is the first Friday after today)",
+            // tester1 round 15 N3: a table-fed model added a date the bullets did not give.
+            "The prompt is also told these are context for a date the person wrote, never something to add",
             "config.titleKey", "config.emptyText", "config.placeholder", "gizmos_activate installs the exact draft",
             // tester1 round 10 N6: tombstones are left out of the list unless asked for.
             "counted in deletedOmitted; gizmos_list with includeDeleted true lists it",
