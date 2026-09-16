@@ -39,13 +39,17 @@ extension GizmateApp {
             guard let self else { throw CancellationError() }
             return try await self.acquireGizmoInput(port)
         }
+        // The slot the operation names, fast by default: its model and its
+        // thinking level together, as the Models page pairs them.
         platform.promptExecutor = { [weak self] context in
             guard let self else { throw CancellationError() }
-            return try await GizmoPromptExecutor.execute(context, backend: self.currentBackend, thinking: self.textThinkingLevel)
+            let scope = GizmoPromptModelTier.tier(of: context.operation).scope
+            return try await GizmoPromptExecutor.execute(context, backend: LLMBackendFactory.backend(for: self.modelID(for: scope)),
+                                                         thinking: self.thinkingLevel(for: scope))
         }
-        platform.promptModel = { [weak self] in
+        platform.promptModel = { [weak self] tier in
             guard let self else { return nil }
-            let model = LLMModel.option(id: self.textModelID)
+            let model = LLMModel.option(id: self.modelID(for: tier.scope))
             return (model.displayName == model.id ? model.id : "\(model.displayName) (\(model.id))", model.supportsImages)
         }
         platform.pythonRuntimeReady = { [weak self] in

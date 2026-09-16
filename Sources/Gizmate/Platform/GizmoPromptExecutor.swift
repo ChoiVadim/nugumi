@@ -1,6 +1,40 @@
 import Foundation
 import GizmateToolAgentCore
 
+/// The Settings › Models slot a prompt operation runs on, named in its
+/// `execution.config.model`, with that slot's model and thinking level.
+///
+/// tester1 round 15, request 1: "fix the spelling without changing anything
+/// else" ran on the fast slot's 20B model at low thinking, which changed a
+/// URL or an identifier in five runs of six, and the guide gave a prompt
+/// exactly one model. The three slots are the person's; the operation says
+/// which weight of work it is.
+enum GizmoPromptModelTier: String, CaseIterable, Sendable {
+    case fast, standard, deep
+
+    static let configKey = "model"
+    static let names = allCases.map(\.rawValue).joined(separator: ", ")
+
+    var scope: ModelUseScope {
+        switch self {
+        case .fast: .fast
+        case .standard: .standard
+        case .deep: .deep
+        }
+    }
+
+    /// settings_inspect's cell for the slot's model.
+    var settingsKey: String { rawValue + "Model" }
+    /// The slot's name on the Settings › Models page.
+    var pageName: String { rawValue.capitalized }
+
+    /// The operation's slot, fast when it names none. A value staging would
+    /// refuse runs as fast rather than not at all.
+    static func tier(of operation: GizmoOperationV2) -> GizmoPromptModelTier {
+        operation.execution.config[configKey]?.stringValue.flatMap(GizmoPromptModelTier.init(rawValue:)) ?? .fast
+    }
+}
+
 @MainActor
 enum GizmoPromptExecutor {
     static func execute(_ context: GizmoExecutionContext, backend: any LLMBackend, thinking: ThinkingLevel,

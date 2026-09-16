@@ -50,12 +50,13 @@ enum MCPInstructions {
     options: options.models gives each model's id, name, provider, ready, vision and the \
     scopes it can fill, and options.languages the language ids. A model cell takes a model \
     whose scopes include the cell's scope; a language cell takes a language id. The Models \
-    page has three slots: fastModel runs every prompt gizmo and the shipped text actions \
-    (translate, rewrite, replies, summaries); standardModel runs Ask and the screen tools, \
-    so only vision models fill it; deepModel runs nothing today, so changing it changes no \
-    gizmo. Each *Thinking value is the reasoning effort of that slot's model. When a \
-    person says "my model" about their gizmos they mean fastModel; if the request does not \
-    settle which slot, ask.
+    page has three slots: fastModel runs every prompt gizmo that names no other slot and \
+    the shipped text actions (translate, rewrite, replies, summaries); standardModel runs \
+    Ask, the screen tools and a prompt gizmo whose execution.config.model is standard, so \
+    only vision models fill it; deepModel runs a prompt gizmo whose config.model is deep \
+    and nothing else. Each *Thinking value is the reasoning effort of that slot's model. \
+    When a person says "my model" about their gizmos they mean fastModel; if the request \
+    does not settle which slot, ask.
 
     Revisions are optimistic-concurrency tokens. Every expectedRevision, \
     expectedActiveRevision and expectedWorkspaceRevision must come from a prior inspect; \

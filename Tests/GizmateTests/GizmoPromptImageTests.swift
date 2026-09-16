@@ -49,7 +49,7 @@ final class GizmoPromptImageTests: XCTestCase {
     }
 
     func testAPromptWithAnImagePortSendsThePictureAndDeliversItsText() async throws {
-        platform.promptModel = { ("Gemma 4 (vision) (gemma4)", true) }
+        platform.promptModel = { _ in ("Gemma 4 (vision) (gemma4)", true) }
         var seen: (prompt: String, images: [ImageInput])?
         platform.promptExecutor = { context in
             try await GizmoPromptExecutor.execute(context, backend: RecordingBackend { prompt, images in
@@ -71,17 +71,17 @@ final class GizmoPromptImageTests: XCTestCase {
     }
 
     func testABlindPromptModelIsRefusedAtStagingAndAtRunTimeByName() async throws {
-        platform.promptModel = { ("gpt-oss:20b", false) }
+        platform.promptModel = { _ in ("gpt-oss:20b", false) }
         let refused = await stage()
         XCTAssertNil(refused.draftID)
-        XCTAssertEqual(refused.error, "operation \"run\" sends image input \"table\" to the model, and prompt gizmos run on gpt-oss:20b, which cannot see images. Choose a vision model for them: settings_inspect lists models under options.models with vision true, and settings_apply sets models.fastModel to one (the person can also pick it in Settings › Models › Fast). Then call gizmos_stage again.")
+        XCTAssertEqual(refused.error, "operation \"run\" sends image input \"table\" to the model, and this prompt runs on gpt-oss:20b, the fast slot's model, which cannot see images. Choose a vision model for that slot: settings_inspect lists models under options.models with vision true, and settings_apply sets models.fastModel to one (the person can also pick it in Settings › Models › Fast), or set execution.config.model to standard, whose model can see. Then call gizmos_stage again.")
 
         // Staged on a vision model, then the model changed: the run says the same, before asking for a screenshot.
-        platform.promptModel = { ("Gemma 4 (vision) (gemma4)", true) }
+        platform.promptModel = { _ in ("Gemma 4 (vision) (gemma4)", true) }
         let staged = await stage()
         let draftID = try XCTUnwrap(staged.draftID, staged.error ?? "")
         _ = try platform.packages.save(draftID)
-        platform.promptModel = { ("gpt-oss:20b", false) }
+        platform.promptModel = { _ in ("gpt-oss:20b", false) }
         var acquired = false
         platform.acquire = { _ in acquired = true; throw GizmoPlatformError.cancelled }
         do {
@@ -89,7 +89,7 @@ final class GizmoPromptImageTests: XCTestCase {
             XCTFail("a blind model must not be handed a picture")
         } catch {
             XCTAssertTrue(error.localizedDescription.hasSuffix("Then run it again."), error.localizedDescription)
-            XCTAssertTrue(error.localizedDescription.contains("prompt gizmos run on gpt-oss:20b, which cannot see images"))
+            XCTAssertTrue(error.localizedDescription.contains("this prompt runs on gpt-oss:20b, the fast slot's model, which cannot see images"))
         }
         XCTAssertFalse(acquired, "nobody was asked for a screenshot first")
     }

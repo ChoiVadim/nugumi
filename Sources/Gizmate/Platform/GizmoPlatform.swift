@@ -125,9 +125,10 @@ final class GizmoPlatform: ObservableObject {
     /// the executor; a headless run does not wait (see `run`).
     var pythonRuntimeReady: @MainActor () -> Bool = { true }
     var requestPythonRuntime: @MainActor () -> Void = {}
-    /// The model prompt operations run on (Settings › Models › Fast): its name
-    /// and whether it can see an image. nil where no model is configured.
-    var promptModel: @MainActor () -> (name: String, seesImages: Bool)? = { nil }
+    /// The model a prompt operation runs on, by the Settings › Models slot it
+    /// names: its name and whether it can see an image. nil where no model
+    /// is configured.
+    var promptModel: @MainActor (GizmoPromptModelTier) -> (name: String, seesImages: Bool)? = { _ in nil }
     private var tasks: [String: Task<GizmoRunV2, Error>] = [:]
     private var subscriptions: Set<AnyCancellable> = []
 
@@ -744,10 +745,12 @@ final class GizmoPlatform: ObservableObject {
     /// refused when the draft is staged, and again when a run starts after
     /// the model changed. `staging` picks the call the message ends with.
     func checkPromptModelSees(_ operation: GizmoOperationV2, staging: Bool = false) throws {
-        guard operation.execution.runtime == .prompt, let port = operation.inputs.first(where: { $0.type == .image }),
-              let model = promptModel(), !model.seesImages else { return }
-        throw GizmoPlatformError.execution("operation \"\(operation.id)\" sends image input \"\(port.name)\" to the model, and prompt gizmos run on \(model.name), which cannot see images. "
-            + "Choose a vision model for them: settings_inspect lists models under options.models with vision true, and settings_apply sets models.fastModel to one (the person can also pick it in Settings › Models › Fast). "
+        guard operation.execution.runtime == .prompt, let port = operation.inputs.first(where: { $0.type == .image }) else { return }
+        let tier = GizmoPromptModelTier.tier(of: operation)
+        guard let model = promptModel(tier), !model.seesImages else { return }
+        let elsewhere = tier == .standard ? "" : ", or set execution.config.model to standard, whose model can see"
+        throw GizmoPlatformError.execution("operation \"\(operation.id)\" sends image input \"\(port.name)\" to the model, and this prompt runs on \(model.name), the \(tier.rawValue) slot's model, which cannot see images. "
+            + "Choose a vision model for that slot: settings_inspect lists models under options.models with vision true, and settings_apply sets models.\(tier.settingsKey) to one (the person can also pick it in Settings › Models › \(tier.pageName))\(elsewhere). "
             + (staging ? "Then call gizmos_stage again." : "Then run it again."))
     }
 
