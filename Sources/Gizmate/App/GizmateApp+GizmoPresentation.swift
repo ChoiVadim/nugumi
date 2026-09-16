@@ -84,7 +84,7 @@ extension GizmateApp {
     }
 
     /// Speech and a replaced selection confirm themselves.
-    static let gizmoDeliveryToasts: [GizmoDeliveryV2?: String] = [.clipboard: "copied", .notes: "saved to notes"]
+    static let gizmoDeliveryToasts: [GizmoDeliveryV2?: String] = [.clipboard: "copied", .notes: "saved to notes", .notification: "notified"]
 
     /// What a selection read hands a gizmo, or nil when nothing is selected:
     /// the text as selected (`TextNormalizer.selectedText`), never the prose

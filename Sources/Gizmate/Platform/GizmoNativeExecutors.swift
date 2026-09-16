@@ -93,6 +93,16 @@ enum GizmoNativeExecutors {
         return .init(outputs: ["file": file], receipt: ["path": .string(path)])
     }
 
+    /// `delivery.notification`: the gizmo's name is the title and the text
+    /// the body; `post` shows it. tester1 round 12, request 5: a reminder
+    /// had no way to notify, and a note is silent.
+    static func notify(_ context: GizmoExecutionContext, post: (String, String) throws -> Void) throws -> GizmoExecutionResult {
+        let text = try deliveryText(context)
+        let title = context.package.manifest.name
+        try post(title, text)
+        return delivered(text, context: context, receipt: ["title": .string(title)])
+    }
+
     /// A sensitive output's copy carries the concealed mark password
     /// managers use, so clipboard history tools skip it and Gizmate's own
     /// residents do too (tester1 round 12 N4).

@@ -4,6 +4,7 @@ import AVFoundation
 import Combine
 import Foundation
 import GizmateToolAgentCore
+import UserNotifications
 
 extension GizmateApp {
     /// Why dictation cannot be served on this copy right now, for
@@ -101,6 +102,14 @@ extension GizmateApp {
             return try await Task.detached { try GizmoNativeExecutors.placeWindow(context, driver: driver) }.value
         }
         platform.nativeExecutors["delivery.clipboard"] = { context in try GizmoNativeExecutors.copy(context) }
+        // UNUserNotificationCenter aborts the process outside an app bundle
+        // (`swift run`): unavailable there, with the reason, never a crash.
+        platform.unavailability["delivery.notification"] = { [weak self] in self?.isRunningFromAppBundle == true ? nil : Self.notificationsNeedBundleReason }
+        platform.nativeExecutors["delivery.notification"] = { [weak self] context in
+            guard let self else { throw CancellationError() }
+            guard self.isRunningFromAppBundle else { throw GizmoPlatformError.execution(Self.notificationsNeedBundleReason) }
+            return try GizmoNativeExecutors.notify(context) { title, body in Self.postGizmoNotification(title: title, body: body) }
+        }
         platform.nativeExecutors["delivery.reveal"] = { context in try GizmoNativeExecutors.reveal(context) }
         for capability in ["delivery.notes", "delivery.speak", "delivery.replace"] {
             platform.nativeExecutors[capability] = { [weak self] context in
@@ -376,6 +385,29 @@ extension GizmateApp {
         }
         try value.validate(for: port)
         return value
+    }
+
+    static let notificationsNeedBundleReason = "This copy of Gizmate runs outside an app bundle (swift run), and macOS shows notifications only for an app bundle, so nothing can be notified. Run the packaged Gizmate.app."
+
+    /// A gizmo's notification: asks once when macOS has not been asked, and
+    /// shows nothing when the person said no.
+    nonisolated static func postGizmoNotification(title: String, body: String) {
+        func show() {
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.sound = .default
+            let request = UNNotificationRequest(identifier: "gizmate.gizmo.\(UUID().uuidString)", content: content, trigger: nil)
+            UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
+        }
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            switch settings.authorizationStatus {
+            case .authorized, .provisional, .ephemeral: show()
+            case .notDetermined:
+                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in if granted { show() } }
+            default: break
+            }
+        }
     }
 
     private func executeGizmoDelivery(_ capability: String, context: GizmoExecutionContext) throws -> GizmoExecutionResult {
