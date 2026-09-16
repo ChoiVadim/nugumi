@@ -42,7 +42,13 @@ enum GizmoPromptExecutor {
         do {
             let values = try JSONDecoder().decode([String: GizmoValueV2].self, from: Data(json.utf8))
             return .init(outputs: values)
-        } catch { throw GizmoPlatformError.execution("The prompt returned invalid structured outputs.\n" + error.localizedDescription) }
+        } catch {
+            // Which outputs were asked for and what came back, not "the data
+            // couldn't be read" (tester1 round 8 N5).
+            let names = outputs.map { "\($0.name) (\($0.type.rawValue)\($0.multiple ? ", multiple" : ""))" }.joined(separator: ", ")
+            let preview = json.count > 300 ? String(json.prefix(300)) + "…" : json
+            throw GizmoPlatformError.execution("The prompt was asked for one JSON object with \(names) and did not return one; it returned \"\(preview)\". Spell that object in the instruction, for example {\(outputs.map { "\"\($0.name)\": …" }.joined(separator: ", "))}, and run it again.")
+        }
     }
 
     /// One text input is the message itself; several are labelled sections.
