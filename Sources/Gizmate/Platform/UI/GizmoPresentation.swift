@@ -136,6 +136,15 @@ enum GizmoSurfaceActions {
         default: return []
         }
     }
+
+    /// What an action's button reads: its id as words, save_city as "Save
+    /// City", and Save for the button a form with no action gets. A form's
+    /// one button reads config.label when the form sets it; the guide said
+    /// so while staging refused the key on a form (tester1 round 15 N1).
+    static func title(of action: GizmoActionV2?, in view: GizmoViewV2) -> String {
+        if view.component == "form", global(view).count <= 1, let label = view.config["label"]?.stringValue { return label }
+        return action.map { $0.id.replacingOccurrences(of: "_", with: " ").capitalized } ?? "Save"
+    }
 }
 
 @MainActor

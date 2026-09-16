@@ -55,6 +55,61 @@ final class EdgeKitTests: XCTestCase {
         }
     }
 
+    private enum Configured: Equatable { case prompt, python, native(String), control, view(String) }
+
+    /// The other way round. The guide said a form's Save button is
+    /// "labelled by config.label", and staging refused label on a form,
+    /// while the test above passed because button lists it (tester1 round
+    /// 15 N1). Every config key the guide names is pinned here, in the
+    /// guide's order, with what it configures, and staged there: a new
+    /// mention fails until it says what it names, and one staging refuses
+    /// fails outright.
+    func testEveryConfigKeyTheGuideNamesStagesWhereItSays() {
+        let named: [(key: String, on: [Configured])] = [
+            ("model", [.prompt]), ("model", [.prompt]), ("model", [.prompt]), ("model", [.prompt]),
+            ("timeoutSeconds", [.python]), ("app", [.native("system.open")]),
+            ("placeholder", [.control]), ("typedJSON", [.control]),
+            ("label", [.view("button"), .view("form")]),
+            ("titleKey", [.view("list"), .view("grid")]), ("subtitleKey", [.view("list"), .view("grid")]),
+            ("emptyText", [.view("list"), .view("grid"), .view("gallery")]),
+            ("label", [.view("form")]), ("label", [.view("form")]),
+        ]
+        let guide = MCPInstructions.text
+        let mentions = guide.matches(of: #/config\.([A-Za-z]+)/#).map { String($0.output.1) }
+        XCTAssertEqual(mentions, named.map(\.key), "every config key the guide names is pinned here, in order")
+        for (key, places) in named {
+            for place in places {
+                XCTAssertNoThrow(try GizmoComponentCatalog.validate(manifest(configuring: key, on: place)), "the guide names config.\(key) on \(place), and staging refuses it")
+            }
+        }
+        // The fixture discriminates: a key on a component that does not take it is refused.
+        XCTAssertThrowsError(try GizmoComponentCatalog.validate(manifest(configuring: "label", on: .view("text"))))
+        XCTAssertThrowsError(try GizmoComponentCatalog.validate(manifest(configuring: "label", on: .control)))
+    }
+
+    private func manifest(configuring key: String, on place: Configured) -> GizmoManifestV2 {
+        let value: GizmoValueV2 = key == "timeoutSeconds" ? .number(60) : key == "typedJSON" ? .bool(true) : key == "model" ? .string("standard") : .string("name")
+        var manifest = GizmoManifestV2(id: "user.configured", revision: "1", name: "Configured", origin: .user, experience: .app,
+            operations: [.init(id: "run", execution: .init(runtime: .prompt, instruction: "Run"))],
+            views: [.init(id: "text", component: "text")], state: .init(defaultValue: .object(["text": .string("")])))
+        switch place {
+        case .prompt:
+            manifest.operations[0].execution.config = [key: value]
+        case .python:
+            manifest.operations[0].execution = .init(runtime: .python, entry: "main.py", config: [key: value])
+        case .native(let capability):
+            let contract = GizmoComponentCatalog.nativeCapabilities[capability]
+            manifest.operations[0] = .init(id: "run", inputs: (contract?.inputs ?? []).map { .init(name: $0.name, type: $0.types[0]) },
+                execution: .init(runtime: .native, capability: capability, config: [key: value]), capabilities: [capability])
+        case .control:
+            manifest.views = [.init(id: "form", component: "form",
+                controls: [.init(id: "text", kind: .text, binding: .init(source: .state, path: ["text"]), config: [key: value])])]
+        case .view(let component):
+            manifest.views = [.init(id: "configured", component: component, config: [key: value])]
+        }
+        return manifest
+    }
+
     /// N6: a four-column table on a side edge was clipped, and the kit
     /// allows no width or column config, so the component says how it
     /// lays columns out and the agent chooses how many to declare.

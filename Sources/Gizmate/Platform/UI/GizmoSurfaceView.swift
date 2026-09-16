@@ -442,7 +442,7 @@ struct GizmoComponentView: View {
     private func itemActions(_ child: GizmoValueV2) -> some View {
         HStack(spacing: 8) {
             ForEach(GizmoSurfaceActions.perItem(view), id: \.id) { action in
-                SecondaryButton(title: Self.label(for: action)) { model.run(action: action, item: child) }
+                SecondaryButton(title: GizmoSurfaceActions.title(of: action, in: view)) { model.run(action: action, item: child) }
                     .disabled(!model.canRun(action.operation))
             }
         }
@@ -471,10 +471,6 @@ struct GizmoComponentView: View {
         }
     }
 
-    private static func label(for action: GizmoActionV2) -> String {
-        action.id.replacingOccurrences(of: "_", with: " ").capitalized
-    }
-
     private func bound(_ key: String) -> GizmoValueV2? { view.bindings[key].flatMap { model.value($0, item: item) } }
     private var filteredItems: [GizmoValueV2] {
         let items = bound("items")?.arrayValue ?? []
@@ -501,14 +497,14 @@ struct GizmoComponentView: View {
         if !actions.isEmpty {
             HStack(spacing: 10) {
                 ForEach(actions, id: \.id) { action in
-                    SecondaryButton(title: Self.label(for: action)) {
+                    SecondaryButton(title: GizmoSurfaceActions.title(of: action, in: view)) {
                         if isForm { model.submit(view, action: action, item: item) } else { model.run(action: action, item: item) }
                     }
                     .disabled(!model.canRun(action.operation))
                 }
             }
         } else if isForm, GizmoSurfaceModel.formNeedsSaveButton(view) {
-            SecondaryButton(title: view.config["label"]?.stringValue ?? "Save") { model.submit(view, action: nil, item: item) }
+            SecondaryButton(title: GizmoSurfaceActions.title(of: nil, in: view)) { model.submit(view, action: nil, item: item) }
                 .disabled(!model.holdsStateEdits(in: view, item: item) || !model.canRun())
         }
     }

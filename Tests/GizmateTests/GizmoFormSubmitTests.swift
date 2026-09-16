@@ -84,6 +84,26 @@ final class GizmoFormSubmitTests: XCTestCase {
         XCTAssertEqual(try model.platform.artifacts.value(XCTUnwrap(run.outputs["answer"])), .string("sent"), "the operation saw the written state")
     }
 
+    /// tester1 round 15 N1: an agent could not tell what a form's button
+    /// says, and config.label, which the guide named, was refused on a form.
+    func testAFormsOneButtonReadsItsConfigLabel() {
+        let submit = GizmoActionV2(id: "update_city", event: "submit", operation: "run")
+        var form = GizmoViewV2(id: "form", component: "form", controls: [textControl])
+        XCTAssertEqual(GizmoSurfaceActions.title(of: nil, in: form), "Save")
+        form.actions = [submit]
+        XCTAssertEqual(GizmoSurfaceActions.title(of: submit, in: form), "Update City", "an action reads its id as words")
+        form.config = ["label": .string("Update")]
+        XCTAssertEqual(GizmoSurfaceActions.title(of: submit, in: form), "Update")
+        form.actions = []
+        XCTAssertEqual(GizmoSurfaceActions.title(of: nil, in: form), "Update", "the Save button too")
+
+        let search = GizmoActionV2(id: "search", event: "submit", operation: "run")
+        form.actions = [submit, search]
+        XCTAssertEqual([submit, search].map { GizmoSurfaceActions.title(of: $0, in: form) }, ["Update City", "Search"], "two buttons are not both the one label")
+        let card = GizmoViewV2(id: "card", component: "card", actions: [.init(id: "open_link", event: "click", operation: "run")], config: ["label": .string("Ignored")])
+        XCTAssertEqual(GizmoSurfaceActions.title(of: card.actions[0], in: card), "Open Link", "config.label names a form's button, not a card's")
+    }
+
     func testTheGuideSaysWhatAFormDoes() {
         let guide = GizmoComponentCatalog.authoringGuide
         XCTAssertTrue(guide.contains("Forms submit explicitly: a control in a form holds what the person edits until the form's button"))
