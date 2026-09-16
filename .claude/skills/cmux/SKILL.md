@@ -96,6 +96,12 @@ one stops working silently (dev1 sat idle at 90% with a task queued). Rules:
   role line ("You are dev1. Read CLAUDE.md 'Panes and roles'") and say
   whether anything is in progress in the worktree.
 
+- A dispatch that says "the app is restarting, wait for it" makes an
+  agent wait for a second message that never comes (tester1 idled 35
+  minutes on 2026-09-17). Give it the check instead: "when `pgrep -x
+  Gizmate` shows one instance and `.build/debug/gizmo mcp` answers
+  `tools/list`, go on", or dispatch after the restart is confirmed.
+
 ## Attach Gizmate to the agent
 
 Gizmate is an MCP server on `~/Library/Application Support/Gizmate/mcp.sock`;
