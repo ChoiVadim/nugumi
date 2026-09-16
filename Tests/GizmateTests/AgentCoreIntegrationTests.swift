@@ -46,6 +46,12 @@ final class AgentCoreIntegrationTests: XCTestCase {
             return .null
         }, runtime: .init(node: runtime.node, agent: script))
         conversation = service.conversation(id: "custom-image-agent", instruction: "Inspect the attached image")
+        await conversation.updateConfiguration(.init(
+            modelID: "gpt-oss:20b",
+            reasoningEffort: .high,
+            permissionMode: .workAnywhere,
+            confirmBigActions: false
+        ))
         let reference = GizmoArtifactReferenceV2(id: "image-artifact", revision: "revision-4", path: ["items", "2"])
         let attachment = AgentCoreAttachment(name: "Selected image", mimeType: "image/png", dataBase64: "aGVsbG8=", artifactReference: reference, gizmoID: "gizmo.inspect-image")
         let outputs = try await service.runAgent(sessionID: conversation.id, instruction: "Inspect the attached image", input: .string("Describe it"), modelID: "gpt-oss:20b", attachments: [attachment], maxSteps: 3, reasoning: "high")
