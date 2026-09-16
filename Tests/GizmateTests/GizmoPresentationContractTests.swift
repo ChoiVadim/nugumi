@@ -55,7 +55,17 @@ final class GizmoPresentationContractTests: XCTestCase {
                                       outputs: [.init(name: "text", type: .text), .init(name: "annotations", type: .annotations)])))
         XCTAssertEqual(message(manifest("capture.extract", inputs: [.init(name: "image", type: .image)], outputs: [.init(name: "boxes", type: .annotations)])),
                        "operation \"run\": capture.extract writes outputs image, text, annotations; \"boxes\" is not one of them")
-        XCTAssertEqual(message(manifest("delivery.teleport", inputs: [], outputs: [])), "This version of Gizmate does not provide delivery.teleport.")
+        // tester1 round 10 N3: the operation, the name and what exists, not
+        // "This version of Gizmate does not provide calendar.addEvent."
+        let capabilities = GizmoComponentCatalog.nativeCapabilities.keys.sorted().joined(separator: ", ")
+        XCTAssertTrue(capabilities.contains("delivery.clipboard"), "the fixture lists the catalog")
+        XCTAssertEqual(message(manifest("delivery.teleport", inputs: [], outputs: [])),
+                       "operation \"run\" runs native capability \"delivery.teleport\", which does not exist. The native capabilities are \(capabilities); capabilities_list says what each takes and returns. Call gizmos_stage again.")
+        var clipboard = manifest("delivery.speak", inputs: [.init(name: "url", type: .text, acquisition: ["clipboard"])], outputs: [])
+        clipboard.operations[0].execution = .init(runtime: .prompt, instruction: "Clean the URL.")
+        clipboard.operations[0].capabilities = []
+        XCTAssertEqual(message(clipboard),
+                       "input \"url\" of operation \"run\" asks for acquisition \"clipboard\", which does not exist. The acquisitions are selection, ask, dictation, finderSelection, files, screenshot, screenshotText, drawnScreen, frontWindow; capabilities_list describes each. Call gizmos_stage again.")
         XCTAssertNil(message(manifest("legacy.execute", inputs: [.init(name: "source", type: .text)], outputs: [.init(name: "result", type: .text)])),
                      "the compatibility executor has no contract to hold to")
     }

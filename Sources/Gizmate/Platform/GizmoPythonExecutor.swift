@@ -55,10 +55,6 @@ enum GizmoPythonExecutor {
         FileManager.default.createFile(atPath: logFile.path, contents: nil)
         let log = try FileHandle(forWritingTo: logFile)
         defer { try? log.close() }
-        let process = Process()
-        process.executableURL = uv
-        process.arguments = ["run", "--no-project", "--script", script.path]
-        process.currentDirectoryURL = context.workspace
         let source = runtimeEnvironment ?? UVBootstrap.environment()
         let names = ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "SSL_CERT_FILE", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "UV_PYTHON", "UV_PYTHON_PREFERENCE", "UV_PYTHON_DOWNLOADS", "UV_NO_MODIFY_PATH"]
         var environment = source.filter { names.contains($0.key) }
@@ -66,44 +62,79 @@ enum GizmoPythonExecutor {
         environment["GIZMO_RESULT_FILE"] = resultFile.path
         environment["GIZMO_WORKSPACE"] = context.workspace.path
         environment["PYTHONUNBUFFERED"] = "1"
-        process.environment = environment
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = log
-        process.standardError = log
         let seconds = timeoutSeconds(context.operation.execution.config["timeoutSeconds"]?.numberValue)
-        try Task.checkCancellation()
-        let launched = Date()
-        do { try process.run() } catch { throw ToolRunError.launchFailed(error.localizedDescription) }
         let deadline = Date().addingTimeInterval(TimeInterval(seconds))
-        var stopped: Error?
-        while process.isRunning {
-            let bytes = ((try? FileManager.default.attributesOfItem(atPath: logFile.path)[.size]) as? NSNumber)?.intValue ?? 0
-            if Task.isCancelled || Date() > deadline || bytes > 1024 * 1024 {
-                await ToolRunner.killTree(process)
-                if Task.isCancelled { stopped = CancellationError() }
-                else if bytes > 1024 * 1024 { stopped = GizmoPlatformError.execution("The script exceeded the log limit.") }
-                else { stopped = ToolRunError.timedOut(seconds: seconds) }
-                break
-            }
-            try? await Task.sleep(nanoseconds: 100_000_000)
+        func launch(_ arguments: [String]) throws -> Process {
+            let process = Process()
+            process.executableURL = uv
+            process.arguments = arguments
+            process.currentDirectoryURL = context.workspace
+            process.environment = environment
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = log
+            process.standardError = log
+            try Task.checkCancellation()
+            do { try process.run() } catch { throw ToolRunError.launchFailed(error.localizedDescription) }
+            return process
         }
+        func logBytes() -> Int { ((try? FileManager.default.attributesOfItem(atPath: logFile.path)[.size]) as? NSNumber)?.intValue ?? 0 }
+        // Polls from 10 ms up to 100 ms, so a sync that finds everything
+        // installed costs its own few milliseconds and not a whole tick.
+        func wait(_ process: Process) async throws {
+            var interval: UInt64 = 10_000_000
+            while process.isRunning {
+                let bytes = logBytes()
+                if Task.isCancelled || Date() > deadline || bytes > 1024 * 1024 {
+                    await ToolRunner.killTree(process)
+                    if Task.isCancelled { throw CancellationError() }
+                    if bytes > 1024 * 1024 { throw GizmoPlatformError.execution("The script exceeded the log limit.") }
+                    throw ToolRunError.timedOut(seconds: seconds)
+                }
+                try? await Task.sleep(nanoseconds: interval)
+                interval = min(interval * 2, 100_000_000)
+            }
+        }
+        // uv's own progress (resolving, downloading, installing the packages
+        // the PEP 723 header names) goes to the log but not into the error the
+        // person reads: a first run's refusal started with "Downloading
+        // pillow-heif (4.1MiB)" above the script's one sentence (tester1
+        // round 10 N5). So the environment is installed first, on its own,
+        // and the script then runs with uv quiet. uv refuses to sync a script
+        // without a header, and such a script has no packages to install.
+        let setupStarted = Date()
+        if try String(contentsOf: script, encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false)
+            .contains(where: { $0.trimmingCharacters(in: .newlines) == "# /// script" }) {
+            let sync = try launch(["sync", "--script", script.path])
+            try await wait(sync)
+            if sync.terminationStatus != 0 {
+                throw GizmoPlatformError.execution("uv could not install what the script's PEP 723 header asks for (uv exited with status \(sync.terminationStatus)).\n" + String(try readLogs(logFile).suffix(4096)).trimmingCharacters(in: .newlines))
+            }
+        }
+        let setup = Date().timeIntervalSince(setupStarted)
+        let scriptOutputStart = logBytes()
+        let launched = Date()
+        let process = try launch(["run", "--quiet", "--no-project", "--script", script.path])
+        var stopped: Error?
+        do { try await wait(process) } catch { stopped = error }
         // Nothing the script started outlives its run, however it ended.
         await ToolRunner.stopLeftovers(group: process.processIdentifier, workspace: context.workspace, since: launched)
         if let stopped { throw stopped }
         try Task.checkCancellation()
         let logs = try readLogs(logFile)
+        let scriptLogs = String(decoding: Data(logs.utf8).dropFirst(scriptOutputStart), as: UTF8.self)
         guard process.terminationStatus == 0 else {
-            throw GizmoPlatformError.execution("Script exited with status \(process.terminationStatus).\n" + String(logs.suffix(4096)))
+            let installed = setup >= 1 ? "Installing the script's Python environment took \(Int(setup.rounded())) s, and then the script exited with status \(process.terminationStatus).\n" : "Script exited with status \(process.terminationStatus).\n"
+            throw GizmoPlatformError.execution(installed + String(scriptLogs.suffix(4096)).trimmingCharacters(in: .newlines))
         }
         guard FileManager.default.fileExists(atPath: resultFile.path) else {
-            throw GizmoPlatformError.execution("The script exited 0 without writing GIZMO_RESULT_FILE. Write {\"outputs\": {name: value}} to that path.\n" + String(logs.suffix(4096)))
+            throw GizmoPlatformError.execution("The script exited 0 without writing GIZMO_RESULT_FILE. Write {\"outputs\": {name: value}} to that path.\n" + String(scriptLogs.suffix(4096)))
         }
         let file = try GizmoDisk.regularFile(resultFile, within: [context.workspace], maximumBytes: 4 * 1024 * 1024)
         let response: Response
         do { response = try GizmoDisk.read(Response.self, from: file) } catch let error as DecodingError {
-            throw GizmoPlatformError.execution("GIZMO_RESULT_FILE is not {\"outputs\": {name: value}, \"state\"?: value}: " + GizmoDecodingDiagnostic.message(error) + ".\n" + String(logs.suffix(4096)))
+            throw GizmoPlatformError.execution("GIZMO_RESULT_FILE is not {\"outputs\": {name: value}, \"state\"?: value}: " + GizmoDecodingDiagnostic.message(error) + ".\n" + String(scriptLogs.suffix(4096)))
         } catch {
-            throw GizmoPlatformError.execution("GIZMO_RESULT_FILE is not JSON: \(error.localizedDescription)\n" + String(logs.suffix(4096)))
+            throw GizmoPlatformError.execution("GIZMO_RESULT_FILE is not JSON: \(error.localizedDescription)\n" + String(scriptLogs.suffix(4096)))
         }
         return GizmoExecutionResult(outputs: response.outputs, state: response.state, logs: logs)
     }

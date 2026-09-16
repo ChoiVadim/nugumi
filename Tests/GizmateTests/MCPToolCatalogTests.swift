@@ -175,4 +175,16 @@ final class MCPToolCatalogTests: XCTestCase {
         let properties = MCPToolCatalog.tool(named: "state_update")?.inputSchema["properties"]?.objectValue
         XCTAssertNil(properties?["requestID"], "the host never reads it; advertising it would be a lie")
     }
+
+    /// tester1 round 10 N4: gizmos_run listed instanceID and itemID and
+    /// described neither, and itemID filled no item binding.
+    func testGizmosRunDescribesInstanceIDAndNoLongerTakesItemID() throws {
+        let run = try XCTUnwrap(MCPToolCatalog.tool(named: "gizmos_run"))
+        let properties = run.inputSchema["properties"]?.objectValue
+        XCTAssertNotNil(properties?["instanceID"])
+        XCTAssertNil(properties?["itemID"], "it keyed a row's request lock and filled nothing an agent could see")
+        XCTAssertTrue(run.description.contains("instanceID names the app state the run reads and writes: omitted, it is \"default\", the instance the gizmo's ring slot or edge tab shows"), run.description)
+        XCTAssertTrue(run.description.contains("An action that binds item values (a row's button) runs here with those values passed inline under inputs."), run.description)
+        XCTAssertFalse(try hostToolsSource.contains("params[\"itemID\"]"), "the host reads no itemID either")
+    }
 }

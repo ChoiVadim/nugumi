@@ -175,8 +175,11 @@ enum GizmoComponentCatalog {
         try validateDisclosure(manifest)
         for operation in manifest.operations {
             for input in operation.inputs {
+                // Which port, which operation and what exists, like every
+                // other refusal, not "does not provide input clipboard"
+                // (tester1 round 10 N3).
                 for acquisition in input.acquisition where !acquisitions.contains(acquisition) {
-                    throw GizmoPlatformError.unsupportedCapability("input " + acquisition)
+                    throw GizmoPlatformError.execution("input \"\(input.name)\" of operation \"\(operation.id)\" asks for acquisition \"\(acquisition)\", which does not exist. The acquisitions are \(acquisitions.joined(separator: ", ")); capabilities_list describes each. Call gizmos_stage again.")
                 }
                 // The front window is one record; a text port would refuse it at
                 // the first run, after the build.
@@ -195,7 +198,9 @@ enum GizmoComponentCatalog {
             }
             if operation.execution.runtime == .native, let capability = operation.execution.capability,
                capability != legacyCapability {
-                guard let contract = nativeCapabilities[capability] else { throw GizmoPlatformError.unsupportedCapability(capability) }
+                guard let contract = nativeCapabilities[capability] else {
+                    throw GizmoPlatformError.execution("operation \"\(operation.id)\" runs native capability \"\(capability)\", which does not exist. The native capabilities are \(nativeCapabilities.keys.sorted().joined(separator: ", ")); capabilities_list says what each takes and returns. Call gizmos_stage again.")
+                }
                 try validate(operation, against: contract, capability: capability)
             }
             if operation.execution.runtime != .native, let capability = operation.capabilities.first(where: { nativeCapabilities[$0] != nil }) {

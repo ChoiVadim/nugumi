@@ -316,9 +316,11 @@ final class GizmoHostTools {
                 return draftID == nil ? GizmoPlatform.installedInstanceID(gizmoID: gizmoID, instanceID: name)
                     : GizmoPlatform.appInstanceID(sessionID: sessionID, gizmoID: gizmoID, instanceID: name, draftID: draftID)
             }
+            // No itemID: it only keyed a row's request lock, filled no item
+            // binding, and nothing said so (tester1 round 10 N4). A row's
+            // values arrive as inputs, as the refusal for a missing one says.
             let run = try await platform.run(gizmoID: gizmoID, operationID: operationID, inputs: inputs, scope: scope,
-                instanceID: instanceID,
-                itemID: params["itemID"]?.stringValue, draftID: draftID)
+                instanceID: instanceID, draftID: draftID)
             let produced = try run.outputs.values.map { try platform.artifacts.artifact($0) }
             // Merge grants again after await: a user's attachment may have
             // arrived while the executor was running.
