@@ -137,6 +137,8 @@ Known separate consent cards appeared and were recorded at: Capture 21:46:50, Sl
 - Final `gizmos_list`: 15 active IDs, all `builtin.*` or `bundled.*`; no active non-bundled ID remains.
 - Final `workspace_inspect`: revision **157**, root slots are the bundled defaults, More contains only bundled Note at slot 8 and Summarize at slot 9, left/right edges are empty, and top is `builtin.ask`.
 - Retained revisions remain for **71** deleted gizmos and each of those entries reports non-empty `availableRevisions`. Two obsolete runtime-only records (`tester2.decision-coach` and `tester1.tldr-agent`) disappeared entirely after `gizmos_delete` and cannot be inspected or restored; this is the only exception to retained-history confirmation.
+- 2026-09-17 MCP cleanup: inspected `r7.pomodoro` at active revision 1, retried after the workspace advanced from 377 to 379, deleted it, and restored top-edge `builtin.ask` with dismissal `pinned`; `r7.pomodoro` is no longer active or placed.
+- Verification reached the requested bundled-only placement at workspace revision 383, but a concurrent tester then activated and placed `r12.standup-reminder`; revision 386 still has pinned `builtin.ask` on top and no `r7.pomodoro`, while the strict “only `builtin.*`/`bundled.*` active and placed” inventory cannot be confirmed without touching that other tester's live gizmo.
 
 ## Selection on the 23:30 build
 
