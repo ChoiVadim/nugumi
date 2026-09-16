@@ -117,7 +117,7 @@ enum GizmoComponentCatalog {
         "input.screenshot": "Capture a screen area as an image. Implied by acquisition screenshot.",
         "input.screenshotText": "Capture a screen area and read its text. Implied by acquisition screenshotText.",
         "input.drawnScreen": "Let the user draw over the screen and capture it. Implied by acquisition drawnScreen.",
-        "<native capability>": "capture.extract, delivery.clipboard, delivery.notes, delivery.speak, delivery.replace: named by execution.capability and repeated in the operation's capabilities array.",
+        "<native capability>": "capture.extract, delivery.clipboard, delivery.notes, delivery.speak, delivery.replace: named by a native operation's execution.capability and repeated in its capabilities array, or implied by an output's delivery.",
     ]
 
     static func validate(_ manifest: GizmoManifestV2) throws {
@@ -156,7 +156,31 @@ enum GizmoComponentCatalog {
                 guard let contract = nativeCapabilities[capability] else { throw GizmoPlatformError.unsupportedCapability(capability) }
                 try validate(operation, against: contract, capability: capability)
             }
+            if operation.execution.runtime != .native, let capability = operation.capabilities.first(where: { nativeCapabilities[$0] != nil }) {
+                throw misplacedNativeCapability(capability, operation: operation)
+            }
         }
+        // Declared once for the whole package, a native name is only the
+        // declaration of an operation that runs it; alone it ran nothing.
+        let performed = Set(manifest.operations.compactMap { $0.execution.runtime == .native ? $0.execution.capability : nil })
+        if let capability = manifest.capabilities.first(where: { nativeCapabilities[$0] != nil && !performed.contains($0) }),
+           let operation = manifest.operations.first(where: { $0.execution.runtime != .native }) {
+            throw misplacedNativeCapability(capability, operation: operation)
+        }
+    }
+
+    /// A native catalog name declared where no native operation runs it
+    /// staged, previewed "succeeded" and copied nothing (tester1 round 3 F2).
+    private static func misplacedNativeCapability(_ capability: String, operation: GizmoOperationV2) -> GizmoPlatformError {
+        let runtime = operation.execution.runtime.rawValue
+        let fix: String
+        if capability.hasPrefix("delivery."), let delivery = GizmoDeliveryV2(rawValue: String(capability.dropFirst("delivery.".count))) {
+            let output = operation.outputs.first { [.text, .markdown].contains($0.type) && !$0.multiple }?.name ?? "result"
+            fix = "To send this operation's text there, put it in delivery on the output port: {\"name\": \"\(output)\", \"type\": \"text\", \"delivery\": \"\(delivery.rawValue)\"}"
+        } else {
+            fix = "To use it, add an operation with execution {\"runtime\": \"native\", \"capability\": \"\(capability)\"} and \"capabilities\": [\"\(capability)\"]"
+        }
+        return .execution("operation \"\(operation.id)\" runs \(runtime), and capabilities names \(capability), which only a native operation performs, so this operation would never do it. \(fix), and remove \(capability) from capabilities. Call gizmos_stage again.")
     }
 
     /// A config key the component does not list is refused with the keys it
@@ -224,7 +248,9 @@ enum GizmoComponentCatalog {
     Runtime prompt: instruction is the system prompt, or entry names a package file holding it (never both). Inputs are sent as text; one text/markdown output comes back as plain text, any other output set as a JSON object keyed by output name.
     Runtime python: entry is a PEP 723 script and the only file uv runs. Read JSON from os.environ['GIZMO_INPUT_FILE']: {protocolVersion, runID, operationID, inputs, state}. Write JSON to os.environ['GIZMO_RESULT_FILE']: {outputs: {name: value}, state?: newState}. stdout/stderr are logs, never results. Create output files under GIZMO_WORKSPACE and return absolute paths. config.timeoutSeconds is the one python config key: the seconds before the script is stopped, default \(GizmoPythonExecutor.defaultTimeoutSeconds), from \(GizmoPythonExecutor.minimumTimeoutSeconds) to at most \(GizmoPythonExecutor.maximumTimeoutSeconds); a value outside that range is refused at staging. The script runs with the user's own file and network access; the user is asked to allow it once per package.
     Runtime native: execution.capability names one entry of capabilities_list's native catalog and the operation's capabilities array repeats it; there is no entry or instruction. Declare each input the capability lists, by that name and one of its types, never multiple; declare any subset of its outputs (the rest are dropped). Only the config keys the capability lists are accepted. The delivery capabilities read one text input named text and write the same text to a text output if one is declared.
-    Capabilities: an operation's capabilities array must name the native capability it uses. Nothing else needs declaring: execution.trusted-local is implied by runtime python, input.<acquisition> by an input's acquisition list, and the user is asked for each on first use. Any other string you list (network.http) is informational.
+    Runs: one run executes exactly one operation, and operations never chain: no output feeds another operation's input in the same run. The Ring and a shortcut run a tool's first operation; an app opens its views instead (onMount runs), and a button or form runs the operation its action names. gizmos_run without operationID runs the first operation, as the Ring does.
+    Delivery: an output of one text or markdown value may carry delivery clipboard, replace, speak or notes. When the operation succeeds, that value also goes there in the same run, through the same action as delivery.clipboard, delivery.replace, delivery.speak or delivery.notes, so a prompt or python operation that produces text and puts it somewhere is one operation, not two. replace types over the selection the Ring or shortcut run started from; a run over MCP has none, so it skips replace and its reply's deliveries says so. A preview delivers for real: it copies, speaks and saves the note. From the Ring, a tool with no views whose every output has a delivery confirms briefly instead of opening a result window.
+    Capabilities: a native operation's capabilities array must name the native capability it runs, and only a native operation may name one: a native name on a prompt or python operation is refused at staging, because that operation would never perform it (give its output a delivery instead). Nothing else needs declaring: execution.trusted-local is implied by runtime python, input.<acquisition> by an input's acquisition list, delivery.<name> by an output's delivery, and the user is asked for each on first use. Any other string you list (network.http) is informational.
     Acquisition: when an input has no binding and no default, the Mac supplies it in the order listed: selection = the text selected in the front app; ask = a text prompt panel; dictation = the microphone; files = an open panel (arrays when multiple); screenshot = a screen area as an image; screenshotText = a screen area read by OCR, as text; drawnScreen = a drawing over the screen as an image. This happens whichever surface started the run. A run over MCP is headless: nothing is acquired and nothing is shown, so pass every required input yourself; a run missing one fails at once and names it.
     experience: a tool runs when invoked and shows its result; an app resides, with state and views. Either can take a ring slot; only an app can be placed on an edge.
     Lifecycle (apps): onMount runs when the app is shown, onRefresh every refreshIntervalSeconds (1…86400) while shown, onUnmount when hidden; onClipboardChange runs on every change of the clipboard while the app is installed and placed on the ring or an edge, shown or not, with the capabilities already approved for it, and changes during a run coalesce into one more run; none may wait on the user. Declare state.defaultValue (an object), state.version and persistence persistent or session. Python receives the current state and may return a replacement; without a state.schema the default's shape is enforced.

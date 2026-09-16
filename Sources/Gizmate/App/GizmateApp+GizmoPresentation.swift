@@ -60,6 +60,18 @@ extension GizmateApp {
         } catch { presentSelectionTranslationError(error.localizedDescription, title: id.summary) }
     }
 
+    /// A tool with no views whose every output went where its `delivery`
+    /// says has nothing left to show: it confirms the way `ToolOutput.clipboard`
+    /// always did rather than opening a result window over the app the person
+    /// is working in.
+    static func gizmoDeliveredEverything(_ manifest: GizmoManifestV2, run: GizmoRunV2) -> Bool {
+        guard manifest.views.isEmpty, let operation = manifest.operation(id: run.operationID) else { return false }
+        return !operation.outputs.isEmpty && operation.outputs.allSatisfy { $0.delivery != nil }
+    }
+
+    /// Speech and a replaced selection confirm themselves.
+    static let gizmoDeliveryToasts: [GizmoDeliveryV2?: String] = [.clipboard: "copied", .notes: "saved to notes"]
+
     static func gizmoGestureInputs(_ manifest: GizmoManifestV2, selectedText: String, option: String? = nil) -> [String: GizmoInputBindingV2] {
         guard let operation = manifest.operations.first else { return [:] }
         var inputs: [String: GizmoInputBindingV2] = [:]
@@ -228,7 +240,14 @@ extension GizmateApp {
                     near: invocationPoint,
                     preparedPanel: nativePanel
                 ) {
-                    self.presentGizmo(manifest: manifest, inputs: run.inputs, run: run)
+                    if Self.gizmoDeliveredEverything(manifest, run: run) {
+                        progressPanel?.close()
+                        if let done = Self.gizmoDeliveryToasts[manifest.operation(id: run.operationID)?.outputs.first?.delivery] {
+                            ToastHUD.shared.show(text: "\(manifest.name) — \(done)")
+                        }
+                    } else {
+                        self.presentGizmo(manifest: manifest, inputs: run.inputs, run: run)
+                    }
                 } else { progressPanel?.close() }
             } catch {
                 guard self.gizmoForegroundTokens[key] == token else { return }

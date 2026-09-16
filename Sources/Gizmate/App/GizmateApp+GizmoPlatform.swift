@@ -43,7 +43,8 @@ extension GizmateApp {
         platform.nativeExecutors["capture.extract"] = { context in
             try await GizmoNativeExecutors.captureExtract(context)
         }
-        for capability in ["delivery.clipboard", "delivery.notes", "delivery.speak", "delivery.replace"] {
+        platform.nativeExecutors["delivery.clipboard"] = { context in try GizmoNativeExecutors.copy(context) }
+        for capability in ["delivery.notes", "delivery.speak", "delivery.replace"] {
             platform.nativeExecutors[capability] = { [weak self] context in
                 guard let self else { throw CancellationError() }
                 return try self.executeGizmoDelivery(capability, context: context)
@@ -275,13 +276,8 @@ extension GizmateApp {
     }
 
     private func executeGizmoDelivery(_ capability: String, context: GizmoExecutionContext) throws -> GizmoExecutionResult {
-        // The port contract was checked at staging (`GizmoComponentCatalog.validate`);
-        // `source` is the name gizmos saved before that check used.
-        guard let text = context.inputs["text"]?.stringValue ?? context.inputs["source"]?.stringValue else {
-            throw GizmoPlatformError.missingInput("text")
-        }
+        let text = try GizmoNativeExecutors.deliveryText(context)
         switch capability {
-        case "delivery.clipboard": NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
         case "delivery.notes": notesStore.add(title: context.package.manifest.name, text: text)
         case "delivery.speak": SpeechOut.speak(text)
         case "delivery.replace":
@@ -292,6 +288,6 @@ extension GizmateApp {
             replaceCurrentSelection(with: text)
         default: throw GizmoPlatformError.unsupportedCapability(capability)
         }
-        return .init(outputs: Dictionary(uniqueKeysWithValues: context.operation.outputs.map { ($0.name, .string(text)) }))
+        return GizmoNativeExecutors.delivered(text, context: context)
     }
 }

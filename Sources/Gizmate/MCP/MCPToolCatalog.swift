@@ -70,7 +70,7 @@ enum MCPToolCatalog {
         .init(
             method: "gizmos.run",
             title: "Run a gizmo or preview a draft",
-            description: "Run a saved gizmo by gizmoID or preview draftID with the draft manifest gizmoID. Inputs map names to inline bindings (kind=inline, value=JSON) or artifact bindings (kind=artifact, artifact={id:ID}). Returns run and typed artifacts.",
+            description: "Run a saved gizmo by gizmoID or preview draftID with the draft manifest gizmoID. One run executes one operation: operationID, or the first operation (the one the Ring and a shortcut run) when omitted. Inputs map names to inline bindings (kind=inline, value=JSON) or artifact bindings (kind=artifact, artifact={id:ID}). Outputs with a delivery are delivered for real. Returns run, typed artifacts, and deliveries when an output has one.",
             inputSchema: Schema.object([
                 "gizmoID": Schema.string,
                 "draftID": Schema.string,

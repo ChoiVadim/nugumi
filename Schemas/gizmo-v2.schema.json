@@ -112,6 +112,16 @@
         "complete"
       ]
     },
+    "GizmoDeliveryV2": {
+      "type": "string",
+      "enum": [
+        "clipboard",
+        "replace",
+        "speak",
+        "notes"
+      ],
+      "description": "Where an output's text also goes once its operation succeeds, in the same run: clipboard copies it, replace types it over the selection the run started from (a run from the Ring or a shortcut has one; a run over MCP skips it), speak reads it aloud, notes saves it as a note titled with the gizmo's name."
+    },
     "GizmoManifestV2": {
       "type": "object",
       "additionalProperties": false,
@@ -257,6 +267,10 @@
             "type": "string"
           },
           "default": []
+        },
+        "delivery": {
+          "$ref": "#/$defs/GizmoDeliveryV2",
+          "description": "Outputs only: a single text or markdown output of any runtime. The value is delivered after the run's outputs are published."
         }
       },
       "required": [

@@ -1,8 +1,31 @@
+import AppKit
 import Foundation
 import Vision
 import GizmateToolAgentCore
 
 enum GizmoNativeExecutors {
+    /// The text a delivery acts on. The port contract was checked at staging
+    /// (`GizmoComponentCatalog.validate`); `source` is the name gizmos saved
+    /// before that check used.
+    static func deliveryText(_ context: GizmoExecutionContext) throws -> String {
+        guard let text = context.inputs["text"]?.stringValue ?? context.inputs["source"]?.stringValue else {
+            throw GizmoPlatformError.missingInput("text")
+        }
+        return text
+    }
+
+    /// A delivery writes the text it delivered to every output it declares.
+    static func delivered(_ text: String, context: GizmoExecutionContext) -> GizmoExecutionResult {
+        .init(outputs: Dictionary(uniqueKeysWithValues: context.operation.outputs.map { ($0.name, .string(text)) }))
+    }
+
+    static func copy(_ context: GizmoExecutionContext, to pasteboard: NSPasteboard = .general) throws -> GizmoExecutionResult {
+        let text = try deliveryText(context)
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        return delivered(text, context: context)
+    }
+
     static func captureExtract(_ context: GizmoExecutionContext) async throws -> GizmoExecutionResult {
         guard let image = context.inputs["image"], let path = image["path"]?.stringValue else { throw GizmoPlatformError.missingInput("image") }
         let file = try GizmoDisk.regularFile(URL(fileURLWithPath: path), within: context.scope.fileRoots)

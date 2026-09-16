@@ -203,7 +203,6 @@ final class GizmoHostTools {
             return try .init(encoding: result)
         case "gizmos.run":
             let gizmoID = try string("gizmoID", in: params)
-            let operationID = params["operationID"]?.stringValue ?? "run"
             let draftID = params["draftID"]?.stringValue
             if let draftID, !grant.drafts.contains(draftID) {
                 guard platform.packages.drafts.contains(where: { $0.id == draftID }) else { throw platform.packages.draftError(draftID) }
@@ -220,6 +219,9 @@ final class GizmoHostTools {
                 snapshot = .init(manifest: draft.manifest, directory: draft.directory)
             } else { snapshot = try platform.package(gizmoID) }
             let manifest = snapshot.manifest
+            // The operation the Ring and a shortcut run, so a preview without
+            // operationID tries what the person will get (tester1 round 3).
+            let operationID = params["operationID"]?.stringValue ?? manifest.operations.first?.id ?? "run"
             scope.capabilities = try recordHarnessConsent(snapshot, sessionID: sessionID)
             // A preview keeps its own state per session; an installed gizmo has
             // one state per instance, the one its ring or edge surface shows.
@@ -238,7 +240,11 @@ final class GizmoHostTools {
             let created = Set(produced.map(\.id)).union(run.inputs.values.compactMap { $0.artifact?.id })
             grant.artifacts.formUnion(created)
             try save(grant, sessionID: sessionID)
-            return .object(["run": try .init(encoding: run), "artifacts": try .init(encoding: produced)])
+            var reply: [String: GizmoValueV2] = ["run": try .init(encoding: run), "artifacts": try .init(encoding: produced)]
+            if let operation = manifest.operation(id: operationID), case let deliveries = Self.deliveries(operation, run: run, scope: scope), !deliveries.isEmpty {
+                reply["deliveries"] = .array(deliveries)
+            }
+            return .object(reply)
         case "artifacts.list":
             return try Self.artifactPage(platform.artifacts.artifacts.filter { grant.artifacts.contains($0.id) }, params: params)
         case "artifacts.read":
@@ -503,6 +509,23 @@ extension GizmoHostTools {
         ]
         if let createdAt = artifact.createdAt { value["createdAt"] = .string(createdAt) }
         return .object(value)
+    }
+
+    /// What left the run besides its artifacts. A preview's clipboard,
+    /// speech and notes are real, so the agent is told they happened, and
+    /// told why a replace did not.
+    static func deliveries(_ operation: GizmoOperationV2, run: GizmoRunV2, scope: GizmoRunScope) -> [GizmoValueV2] {
+        operation.outputs.compactMap { port in
+            guard let delivery = port.delivery, run.outputs[port.name] != nil else { return nil }
+            var entry: [String: GizmoValueV2] = ["output": .string(port.name), "delivery": .string(delivery.rawValue)]
+            if GizmoPlatform.skipsDelivery(GizmoPlatform.capability(of: delivery), scope: scope) {
+                entry["delivered"] = .bool(false)
+                entry["reason"] = .string("A run over MCP has no selection to type over. From the Ring or a shortcut this output replaces the selection the run started from.")
+            } else {
+                entry["delivered"] = .bool(true)
+            }
+            return .object(entry)
+        }
     }
 
     /// An activate or restore result says whether the gizmo can be reached.

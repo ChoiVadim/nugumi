@@ -288,9 +288,7 @@ final class GizmoPlatform: ObservableObject {
                         }
                     }
                 }
-                var required = Set(snapshot.manifest.capabilities + operation.capabilities)
-                if operation.execution.runtime == .python { required.insert("execution.trusted-local") }
-                if let capability = operation.execution.capability { required.insert(capability) }
+                let required = Set(snapshot.manifest.capabilities).union(Self.executionCapabilities(operation))
                 try await permit(required, package: snapshot, scope: &runScope)
                 try Task.checkCancellation()
                 run.status = .running
@@ -301,6 +299,8 @@ final class GizmoPlatform: ObservableObject {
                 let executor: Executor?
                 if legacyPackages.contains(where: { $0.manifest.id == gizmoID }) && !packages.packages.contains(where: { $0.manifest.id == gizmoID }) {
                     executor = legacyExecutor
+                } else if let capability = operation.execution.capability, Self.skipsDelivery(capability, scope: runScope) {
+                    executor = { context in GizmoNativeExecutors.delivered(try GizmoNativeExecutors.deliveryText(context), context: context) }
                 } else {
                     switch operation.execution.runtime {
                     case .prompt: executor = promptExecutor
@@ -354,6 +354,20 @@ final class GizmoPlatform: ObservableObject {
                     _ = try states.update(instanceID: instanceID, expectedRevision: state.revision, value: value,
                                            itemID: itemID ?? "$app", requestID: requestID, definition: snapshot.manifest.state)
                 }
+                // An output's delivery is the same native action a delivery
+                // operation runs, on this run's own text: "translate and copy"
+                // is one run (tester1 round 3 F1).
+                for port in operation.outputs {
+                    guard let delivery = port.delivery, let value = produced[port.name] else { continue }
+                    let capability = Self.capability(of: delivery)
+                    guard !Self.skipsDelivery(capability, scope: runScope) else { continue }
+                    guard let deliver = nativeExecutors[capability] else { throw GizmoPlatformError.unsupportedCapability(capability) }
+                    try Task.checkCancellation()
+                    let action = GizmoOperationV2(id: operation.id, inputs: [.init(name: "text", type: port.type)],
+                                                  execution: .init(runtime: .native, capability: capability))
+                    _ = try await deliver(.init(package: snapshot, operation: action, runID: runID, inputs: ["text": value],
+                                                workspace: workspace, scope: runScope, state: nil))
+                }
                 run.status = .succeeded
                 try runs.put(run)
                 if let draftID { try packages.recordPreview(draftID, runID: runID, succeeded: true) }
@@ -388,12 +402,30 @@ final class GizmoPlatform: ObservableObject {
     static func requestedCapabilities(_ manifest: GizmoManifestV2) -> Set<String> {
         var requested = Set(manifest.capabilities)
         for operation in manifest.operations {
-            requested.formUnion(operation.capabilities)
-            if operation.execution.runtime == .python { requested.insert("execution.trusted-local") }
-            if let capability = operation.execution.capability { requested.insert(capability) }
+            requested.formUnion(executionCapabilities(operation))
             for port in operation.inputs { requested.formUnion(port.acquisition.map { "input." + $0 }) }
         }
         return requested
+    }
+
+    /// What running one operation asks consent for, before its inputs'
+    /// acquisitions: its declarations, its runtime, and where its outputs go.
+    static func executionCapabilities(_ operation: GizmoOperationV2) -> Set<String> {
+        var capabilities = Set(operation.capabilities)
+        if operation.execution.runtime == .python { capabilities.insert("execution.trusted-local") }
+        if let capability = operation.execution.capability { capabilities.insert(capability) }
+        capabilities.formUnion(operation.outputs.compactMap { $0.delivery.map(Self.capability(of:)) })
+        return capabilities
+    }
+
+    /// The native action that performs an output's delivery.
+    static func capability(of delivery: GizmoDeliveryV2) -> String { "delivery." + delivery.rawValue }
+
+    /// A run over MCP has no selection of its own to type over, so a replace
+    /// is skipped there and the rest of the run stands: otherwise no preview
+    /// of a replace gizmo could succeed, and none could be activated.
+    static func skipsDelivery(_ capability: String, scope: GizmoRunScope) -> Bool {
+        scope.headless && capability == Self.capability(of: .replace)
     }
 
     static let pythonRuntimeWaitMessage = "Waiting for consent in Gizmate: python gizmos run on the uv runtime, which is not installed yet. "

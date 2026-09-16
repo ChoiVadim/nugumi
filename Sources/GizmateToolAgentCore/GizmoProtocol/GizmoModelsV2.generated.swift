@@ -51,6 +51,10 @@ public enum GizmoArtifactStatusV2: String, Codable, Equatable, Sendable, CaseIte
     case partial, complete
 }
 
+public enum GizmoDeliveryV2: String, Codable, Equatable, Sendable, CaseIterable {
+    case clipboard, replace, speak, notes
+}
+
 public struct GizmoManifestV2: Codable, Equatable, Sendable {
     public var schemaVersion: Int
     public var id: String
@@ -172,6 +176,7 @@ public struct GizmoPortV2: Codable, Equatable, Sendable {
     public var schema: GizmoValueV2?
     public var defaultValue: GizmoValueV2?
     public var acquisition: [String]
+    public var delivery: GizmoDeliveryV2?
 
     public init(
         name: String,
@@ -181,7 +186,8 @@ public struct GizmoPortV2: Codable, Equatable, Sendable {
         multiple: Bool = false,
         schema: GizmoValueV2? = nil,
         defaultValue: GizmoValueV2? = nil,
-        acquisition: [String] = []
+        acquisition: [String] = [],
+        delivery: GizmoDeliveryV2? = nil
     ) {
         self.name = name
         self.type = type
@@ -191,10 +197,11 @@ public struct GizmoPortV2: Codable, Equatable, Sendable {
         self.schema = schema
         self.defaultValue = defaultValue
         self.acquisition = acquisition
+        self.delivery = delivery
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case name, type, label, required, multiple, schema, defaultValue, acquisition
+        case name, type, label, required, multiple, schema, defaultValue, acquisition, delivery
     }
 
     public init(from decoder: Decoder) throws {
@@ -208,6 +215,7 @@ public struct GizmoPortV2: Codable, Equatable, Sendable {
         self.schema = container.contains(.schema) ? try container.decode(GizmoValueV2.self, forKey: .schema) : nil
         self.defaultValue = container.contains(.defaultValue) ? try container.decode(GizmoValueV2.self, forKey: .defaultValue) : nil
         self.acquisition = container.contains(.acquisition) ? try container.decode([String].self, forKey: .acquisition) : []
+        self.delivery = container.contains(.delivery) ? try container.decode(GizmoDeliveryV2.self, forKey: .delivery) : nil
     }
 }
 

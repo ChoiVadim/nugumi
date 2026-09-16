@@ -129,8 +129,18 @@ extension GizmoOperationV2 {
         try gizmoUniqueV2(inputs.map(\.name), path: "\(path).inputs")
         try gizmoUniqueV2(outputs.map(\.name), path: "\(path).outputs")
         try gizmoUniqueV2(capabilities, path: "\(path).capabilities")
-        for port in inputs { try port.validate(path: "\(path).inputs.\(port.name)") }
-        for port in outputs { try port.validate(path: "\(path).outputs.\(port.name)") }
+        for port in inputs {
+            try port.validate(path: "\(path).inputs.\(port.name)")
+            if let delivery = port.delivery {
+                throw GizmoProtocolErrorV2("\(path).inputs.\(port.name).delivery", "delivery \(delivery.rawValue) belongs on an output port: it says where a result goes, and an input's source is its acquisition")
+            }
+        }
+        for port in outputs {
+            try port.validate(path: "\(path).outputs.\(port.name)")
+            if let delivery = port.delivery, port.multiple || ![.text, .markdown].contains(port.type) {
+                throw GizmoProtocolErrorV2("\(path).outputs.\(port.name).delivery", "delivery \(delivery.rawValue) takes one text or markdown value; output \"\(port.name)\" is \(port.multiple ? "multiple " : "")\(port.type.rawValue)")
+            }
+        }
         try execution.validate(path: "\(path).execution")
     }
 }
