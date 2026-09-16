@@ -110,6 +110,43 @@ final class DockGeometryTests: XCTestCase {
         XCTAssertEqual(right.height, plainFrame.height)
     }
 
+    // MARK: - Which screen
+
+    /// The arrangement the right edge failed on
+    /// (`docs/qa/reports/2026-09-16-tester2.md`): the 1728x1117 built-in
+    /// display with the menu bar, and a 1920x1080 external stacked directly
+    /// above it. The pointer at the external's right bezel is inside no
+    /// reveal zone of the built-in's — which is what `NSScreen.main` names for
+    /// an app with no key window — and inside the external's right zone. The
+    /// dock has to ask the screen under the pointer, which is what
+    /// `EdgeDockController.pointerMoved` does through
+    /// `DockGeometry.screen(under:)`.
+    func testARightBezelOnASecondDisplayIsInThatDisplaysZoneAndNoneOfTheMainScreens() {
+        let builtIn = NSRect(x: 0, y: 0, width: 1728, height: 1117)
+        let external = NSRect(x: 0, y: 1117, width: 1920, height: 1080)
+        // Where tester2 clicked: the last column of the external, mid-height.
+        let pointer = NSPoint(x: 1919, y: 1650)
+
+        XCTAssertFalse(builtIn.contains(pointer))
+        XCTAssertTrue(external.contains(pointer))
+        for edge in DockEdge.allCases {
+            let zone = DockGeometry.revealZone(
+                for: edge, screenFrame: builtIn, menuBarHeight: 33, auxLeft: nil, auxRight: nil
+            )
+            XCTAssertFalse(zone.contains(pointer), "the built-in's \(edge) zone answered for another display")
+        }
+        let zone = DockGeometry.revealZone(
+            for: .right, screenFrame: external, menuBarHeight: 30, auxLeft: nil, auxRight: nil
+        )
+        XCTAssertTrue(zone.contains(pointer))
+
+        // Half-open: the seam between the two belongs to the upper display, so
+        // a pointer there is on exactly one screen.
+        let seam = NSPoint(x: 100, y: 1117)
+        XCTAssertFalse(builtIn.contains(seam))
+        XCTAssertTrue(external.contains(seam))
+    }
+
     func testProximityIgnoresYAndFallsOffWithDistance() {
         XCTAssertEqual(
             DockGeometry.proximity(pointerX: plainFrame.maxX, edge: .right, screenFrame: plainFrame),

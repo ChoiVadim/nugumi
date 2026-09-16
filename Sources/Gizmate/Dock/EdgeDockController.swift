@@ -74,10 +74,29 @@ final class EdgeDockController {
     /// to linger over someone's work.
     private static let pointerLeftGrace: TimeInterval = 0.4
 
-    /// ponytail: main screen only. Per-screen docks are a loop over
-    /// `NSScreen.screens` here and a key change in `DockStore`; nothing below
-    /// forbids it.
-    private var screen: NSScreen? { NSScreen.main }
+    /// The screen this dock is showing on. Chosen when it reveals — the screen
+    /// the pointer is on, see `DockGeometry.screen(under:)` — and kept until
+    /// it hides, so a pointer wandering to another display while a panel is
+    /// open does not drag the frame along with it. `nil` while hidden: no
+    /// window, no screen.
+    ///
+    /// This used to be `NSScreen.main`. That is the screen with Gizmate's key
+    /// window, or the menu-bar screen when it has none, which is almost
+    /// always: the reveal zones sat on the built-in display's edges whatever
+    /// the pointer did, and jumped to another display whenever a Gizmate
+    /// window took focus there. The right edge of an external display stacked
+    /// above the built-in one could therefore never open, because the pointer
+    /// at its bezel was being checked against the built-in's frame.
+    private var activeScreen: NSScreen?
+
+    /// Where a dock should appear when something other than the pointer
+    /// reaching a bezel opens it — a shortcut, a result routed to this edge:
+    /// the screen the pointer is on, because that is where the person is
+    /// looking. A dock already showing keeps the screen it is on.
+    private func revealScreen() -> NSScreen? {
+        if state != .hidden, let activeScreen { return activeScreen }
+        return DockGeometry.screen(under: NSEvent.mouseLocation) ?? NSScreen.main
+    }
 
     /// What a top dock has to keep clear at its own top edge.
     ///
@@ -89,7 +108,7 @@ final class EdgeDockController {
     /// hub's chips landed in exactly that strip. Zero for the side docks,
     /// which have no such overlap to pay for.
     private var topContentInset: CGFloat {
-        guard edge == .top, let screen else { return 0 }
+        guard edge == .top, let screen = activeScreen else { return 0 }
         return DockGeometry.menuBarHeight(of: screen)
     }
 
@@ -162,7 +181,6 @@ final class EdgeDockController {
     // MARK: - Hover
 
     func pointerMoved(to point: NSPoint) {
-        guard let screen else { return }
         // A result is showing: it owns the edge until it closes itself.
         guard transientResult == nil else { return }
         // A menu is open somewhere — see `observeMenuTracking`.
@@ -170,6 +188,22 @@ final class EdgeDockController {
         let items = dockItems()
         guard !items.isEmpty else { return }
 
+        if state == .hidden {
+            // The zone is on the screen the pointer is on — see `activeScreen`
+            // for why it is not `NSScreen.main`'s.
+            guard let screen = DockGeometry.screen(under: point),
+                  DockGeometry.revealZone(edge, on: screen).contains(point)
+            else { return }
+            activeScreen = screen
+            // The notch is a handle you can already see, so hovering it can
+            // commit. The side edges show nothing until you get there, so their
+            // hover has to produce the affordance first — otherwise crossing
+            // the screen opens a panel.
+            transition(to: edge == .top ? .expanded(itemID: items[0].id) : .strip)
+            return
+        }
+
+        guard let screen = activeScreen else { return }
         // A revealed side strip tracks the pointer: the closer it gets to the
         // bezel, the further the tab comes out to meet it. Horizontal distance
         // only — how far down the screen the pointer is says nothing about
@@ -178,20 +212,10 @@ final class EdgeDockController {
             resizeStrip(items: items, pointerX: point.x, on: screen)
         }
 
-        if state != .hidden, panel.frame.insetBy(dx: -12, dy: -12).contains(point) {
+        if panel.frame.insetBy(dx: -12, dy: -12).contains(point) {
             // Back over the dock — cancel any pending close.
             pointerLeftTimer?.invalidate()
             pointerLeftTimer = nil
-            return
-        }
-
-        if state == .hidden {
-            guard DockGeometry.revealZone(edge, on: screen).contains(point) else { return }
-            // The notch is a handle you can already see, so hovering it can
-            // commit. The side edges show nothing until you get there, so their
-            // hover has to produce the affordance first — otherwise crossing
-            // the screen opens a panel.
-            transition(to: edge == .top ? .expanded(itemID: items[0].id) : .strip)
             return
         }
 
@@ -260,7 +284,8 @@ final class EdgeDockController {
     }
 
     private func presentResult(_ view: NSView) {
-        guard let screen else { return }
+        guard let screen = revealScreen() else { return }
+        activeScreen = screen
         view.autoresizingMask = [.width, .height]
         // A window still fading out counts as visible: a new result replacing
         // one that closed a moment ago rides in from wherever the old one got
@@ -377,6 +402,7 @@ final class EdgeDockController {
     @discardableResult
     func reveal(itemID: String) -> Bool {
         guard dockItems().contains(where: { $0.id == itemID }) else { return false }
+        activeScreen = revealScreen()
         transition(to: .expanded(itemID: itemID))
         SelfActivationGuard.activate()
         panel.makeKeyAndOrderFront(nil)
@@ -412,11 +438,14 @@ final class EdgeDockController {
     }
 
     private func transition(to next: DockState) {
-        guard next != state, let screen else { return }
+        guard next != state else { return }
         let items = dockItems()
-        guard !items.isEmpty, next != .hidden else {
+        // Nothing to show, nowhere to show it, or asked to hide: all three
+        // end the same way.
+        guard !items.isEmpty, next != .hidden, let screen = activeScreen else {
             if state != .hidden { fadeOut() }
             state = .hidden
+            activeScreen = nil
             removeDismissMonitors()
             return
         }
@@ -429,6 +458,7 @@ final class EdgeDockController {
             fadeOut()
             removeDismissMonitors()
             state = .hidden
+            activeScreen = nil
 
         case .strip:
             install(view: hostingView(

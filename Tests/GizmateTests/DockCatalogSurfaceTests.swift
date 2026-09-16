@@ -61,6 +61,64 @@ final class DockCatalogSurfaceTests: XCTestCase {
             ToolRef.generated(GizmoPresentation.toolID(manifest.id)).storageID))
     }
 
+    /// The path an MCP placement takes into a dock: `workspace_apply` writes
+    /// the versioned workspace, the app projects it into `DockStore`, and
+    /// `EdgeDockController.dockItems()` resolves each id there through this
+    /// catalog. A gizmo that survives the first two steps and fails the third
+    /// is an edge holding one id and showing nothing — the first thing the
+    /// right-edge report (`docs/qa/reports/2026-09-16-tester2.md`) had to rule
+    /// out, so it stays ruled out here.
+    func testAnAppGizmoPlacedOnAnEdgeOverMCPResolvesAsThatEdgesSurface() async throws {
+        let host = StubSettingsHost()
+        let manifest = try host.install(id: "tester1.clipboard-history", experience: .app)
+        let workspace = GizmoWorkspaceStore(root: host.platform.root)
+        let tools = GizmoHostTools(
+            platform: host.platform,
+            library: GizmoLibraryService(packages: host.platform.packages, workspace: workspace)
+        )
+
+        _ = try await tools.handle(
+            "workspace.apply",
+            params: .object([
+                "expectedRevision": .number(0),
+                "operations": .array([
+                    .object([
+                        "op": .string("setEdge"),
+                        "edge": .string("right"),
+                        "gizmoIDs": .array([.string(manifest.id)]),
+                    ]),
+                    .object([
+                        "op": .string("setDismissal"),
+                        "gizmoID": .string(manifest.id),
+                        "dismissal": .string("pinned"),
+                    ]),
+                ]),
+            ]),
+            sessionID: "mcp"
+        )
+        GizmoWorkspaceLegacyProjection.apply(
+            workspace.snapshot(),
+            ring: host.ringLayout,
+            dock: host.dock,
+            overrides: host.builtInOverrides,
+            manifests: host.platform.catalog,
+            defaults: host.defaults
+        )
+
+        let placed = host.dock.items(on: .right)
+        XCTAssertEqual(placed.count, 1)
+        let id = try XCTUnwrap(placed.first)
+        XCTAssertEqual(id, ToolRef.generated(GizmoPresentation.toolID(manifest.id)).storageID)
+        let item = try XCTUnwrap(
+            DockCatalog.item(id: id, host: host),
+            "the right edge holds an id the catalog cannot resolve, so it would never reveal"
+        )
+        XCTAssertEqual(item.title, manifest.name)
+        XCTAssertEqual(host.dock.dismissal(of: id), .pinned)
+        // Rendering proves the surface itself resolves, not just the tab.
+        XCTAssertFalse(item.makeView().translatesAutoresizingMaskIntoConstraints)
+    }
+
     func testBuiltInCanBecomeAnAppWhileAnOrdinaryPackageUsesItsProjectedID() throws {
         let host = StubSettingsHost()
         let builtIn = try host.install(id: ToolRef.builtIn(.explain).storageID, experience: .app)
@@ -74,20 +132,26 @@ final class DockCatalogSurfaceTests: XCTestCase {
     }
 }
 
-/// The smallest `SettingsHost` `DockCatalog.gizmos` needs: it only ever
-/// reaches into `host.tools`. `tools` is a real, disk-backed `ToolsStore`
-/// under a scratch directory — the same isolation `ToolsStoreTests` uses —
-/// because `gizmos` reads it through `usableTools()`, a real filter over
-/// real data, not something worth mocking. Everything else on `SettingsHost`
-/// is wired to `fatalError` on purpose: if a later test on this stub needs
-/// one, the crash names exactly which member still wants a real body.
+/// The smallest `SettingsHost` `DockCatalog` needs: `tools`, the platform,
+/// and the three stores a workspace projects into. `tools` is a real,
+/// disk-backed `ToolsStore` under a scratch directory — the same isolation
+/// `ToolsStoreTests` uses — because `gizmos` reads it through
+/// `usableTools()`, a real filter over real data, not something worth
+/// mocking; `dock`, `ringLayout` and `builtInOverrides` are real stores on a
+/// scratch defaults suite for the same reason. Everything else on
+/// `SettingsHost` is wired to `fatalError` on purpose: if a later test on
+/// this stub needs one, the crash names exactly which member still wants a
+/// real body.
 @MainActor
 private final class StubSettingsHost: SettingsHost {
     private let toolsDirectory = FileManager.default.temporaryDirectory
         .appending(path: "gizmate-dock-catalog-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
     lazy var tools = ToolsStore(directoryURL: toolsDirectory, migrateLegacy: false)
     private let defaultsSuite = "gizmate-dock-catalog-\(UUID().uuidString)"
-    lazy var builtInOverrides = BuiltInOverridesStore(defaults: UserDefaults(suiteName: defaultsSuite)!)
+    lazy var defaults = UserDefaults(suiteName: defaultsSuite)!
+    lazy var builtInOverrides = BuiltInOverridesStore(defaults: defaults)
+    lazy var dock = DockStore(defaults: defaults)
+    lazy var ringLayout = RingLayoutStore(defaults: defaults)
     lazy var platform = GizmoPlatform(root: toolsDirectory.appendingPathComponent("Platform"))
     var gizmoPlatformService: GizmoPlatform? { platform }
     var gizmoUIContext: GizmoUIContext? = GizmoUIContext()
@@ -112,8 +176,6 @@ private final class StubSettingsHost: SettingsHost {
     var usageStats: UsageStatsStore { fatalError("unused by DockCatalogSurfaceTests") }
     var snippets: SnippetsStore { fatalError("unused by DockCatalogSurfaceTests") }
     var notes: NotesStore { fatalError("unused by DockCatalogSurfaceTests") }
-    var ringLayout: RingLayoutStore { fatalError("unused by DockCatalogSurfaceTests") }
-    var dock: DockStore { fatalError("unused by DockCatalogSurfaceTests") }
     var folderHub: FolderHubStore { fatalError("unused by DockCatalogSurfaceTests") }
     var askConversation: AskConversationStore { fatalError("unused by DockCatalogSurfaceTests") }
     var surfaceRows: SurfaceRowsCache { fatalError("unused by DockCatalogSurfaceTests") }

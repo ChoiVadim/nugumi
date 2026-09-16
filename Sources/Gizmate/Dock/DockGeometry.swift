@@ -32,6 +32,24 @@ enum DockGeometry {
     /// Gap between the notch's bottom edge and a strip hanging below it.
     static let topStripGap: CGFloat = 0
 
+    // MARK: - Screens
+
+    /// The screen the pointer is on, out of every one attached. A dock answers
+    /// to this screen's edges and no other's: the bezel the pointer has reached
+    /// is on the display under it, not on whichever display `NSScreen.main`
+    /// names. That is the screen with the key window, or the menu-bar screen
+    /// when there is none, which for a menu-bar app is nearly always — so the
+    /// docks used to live on the built-in display whatever the pointer did,
+    /// and a pointer at the right bezel of an external display never entered
+    /// a reveal zone at all (`docs/qa/reports/2026-09-16-tester2.md`).
+    ///
+    /// `nil` between displays, or for the instant after one is unplugged.
+    /// `NSRect.contains` is half-open, so a pointer on the seam between two
+    /// adjoining displays belongs to exactly one of them.
+    static func screen(under point: NSPoint) -> NSScreen? {
+        NSScreen.screens.first { $0.frame.contains(point) }
+    }
+
     // MARK: - Notch
 
     static func notchRect(
