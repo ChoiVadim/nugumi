@@ -25,15 +25,15 @@ function requestPayload(
         typeof question === "string" &&
         question.length > 0 &&
         Buffer.byteLength(question) <= 1_024 &&
-        (options === undefined ||
-          (Array.isArray(options) &&
-            options.length <= 6 &&
-            options.every(
-              (option) =>
-                typeof option === "string" &&
-                option.length > 0 &&
-                Buffer.byteLength(option) <= 200,
-            )))
+        Array.isArray(options) &&
+        options.length >= 2 &&
+        options.length <= 4 &&
+        options.every(
+          (option) =>
+            typeof option === "string" &&
+            option.length > 0 &&
+            Buffer.byteLength(option) <= 200,
+        )
       );
     });
   if (!valid) {
@@ -274,16 +274,15 @@ export function createTools(runtime: SidecarRuntime) {
     tool({
       name: "ask_user",
       description:
-        "Ask every bounded clarification you need, in one call. Offer options when the useful answers are a short closed set; the user can always type their own instead.",
+        "Ask every bounded clarification you need in one call. Every question requires two to four nonempty choices.",
       parameters: Type.Object({
         questions: Type.Array(
           Type.Object({
             question: Type.String({ minLength: 1, maxLength: 1_024 }),
-            options: Type.Optional(
-              Type.Array(Type.String({ minLength: 1, maxLength: 200 }), {
-                maxItems: 6,
-              }),
-            ),
+            options: Type.Array(Type.String({ minLength: 1, maxLength: 200 }), {
+              minItems: 2,
+              maxItems: 4,
+            }),
           }),
           { minItems: 1, maxItems: 6 },
         ),

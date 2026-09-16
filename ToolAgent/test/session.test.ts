@@ -1101,7 +1101,7 @@ test("same live Pi edit session receives exact clarification answer before writi
           action: "toolCall",
           name: "ask_user",
           arguments: {
-            questions: [{ question: "Which app should receive the selected text?" }],
+            questions: [{ question: "Which app should receive the selected text?", options: ["Notes", "Mail"] }],
           },
         },
         {

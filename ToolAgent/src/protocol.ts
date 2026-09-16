@@ -9,7 +9,7 @@ export const LIMITS = {
   askUserBytes: 1024,
   // Mirrors ToolAgentProtocolLimitsV1.askUser*.
   askUserQuestionCount: 6,
-  askUserOptionCount: 6,
+  askUserOptionCount: 4,
   askUserOptionLabelBytes: 200,
   nameBytes: 128,
   briefBytes: 1024,
@@ -675,8 +675,8 @@ export const askUserRequestSchema = z
             question: byteString(LIMITS.askUserBytes),
             options: z
               .array(byteString(LIMITS.askUserOptionLabelBytes))
-              .max(LIMITS.askUserOptionCount)
-              .optional(),
+              .min(2)
+              .max(LIMITS.askUserOptionCount),
           })
           .strict(),
       )
