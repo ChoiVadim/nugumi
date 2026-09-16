@@ -117,7 +117,8 @@ final class GizmoHostTools {
                 "workspace": try .init(encoding: librarySnapshot.workspace),
             ])
         case "components.list":
-            return .object(["components": try .init(encoding: GizmoComponentCatalog.components), "guide": .string(MCPInstructions.guidePointer)])
+            return .object(["components": try .init(encoding: GizmoComponentCatalog.components), "kit": .string(GizmoComponentCatalog.kitRule),
+                            "guide": .string(MCPInstructions.guidePointer)])
         case "capabilities.list":
             return .object(["native": try .init(encoding: GizmoComponentCatalog.nativeCapabilities),
                             "acquisitions": try .init(encoding: GizmoComponentCatalog.acquisitions),

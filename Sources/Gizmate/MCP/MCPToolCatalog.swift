@@ -49,7 +49,7 @@ enum MCPToolCatalog {
         .init(
             method: "components.list",
             title: "List view components",
-            description: "Discover native component schemas, supported bindings and events.",
+            description: "The whole vocabulary of an app's views: each component with what it is for, its bindings, events and config keys, and the kit rule (there is no styling; every component draws like Gizmate's own edge residents).",
             inputSchema: Schema.object([:], required: [])
         ),
         .init(

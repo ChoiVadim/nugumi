@@ -47,6 +47,11 @@ enum GizmoComponentCatalog {
         .init(id: "button", summary: "The kit's button; label from title binding or config.label; invokes an operation.", bindings: ["title"], events: ["click"], config: ["label": "The button's label when no title is bound."])
     ]
 
+    /// The one paragraph an agent reads about how an app looks, in the
+    /// initialize text and again in components_list. It is the whole of
+    /// DESIGN.md §21 that a manifest can act on.
+    static let kitRule = "The components are the whole vocabulary of an app's views, and there is no styling: no colour, size, padding or radius can be named, and staging refuses a config key a component does not list. Every component draws itself through the same kit as Gizmate's own edge residents (Notes, the folder hub, Ask), so an app looks like them by construction. Use stack to group, with a title drawn as a section label; text and markdown for prose; list for records as rows (titleKey, subtitleKey, emptyText); grid for records as cells; gallery for images and files with previews; card for one record in a frame; table for typed columns; file, image and annotations for one typed value; form for controls the person edits; button for one action. A resident draws no name of its own (its tab has it) and refreshes through a disc only when its lifecycle declares onRefresh or onMount."
+
     /// What a control's `config` may say, for every control kind.
     static let controlConfig = [
         "placeholder": "Placeholder text for a text, textarea or number control.",
@@ -226,6 +231,7 @@ enum GizmoComponentCatalog {
     Sensitive content: a resident that keeps clipboard or screen content keeps everything the person copies or shows, passwords included; its name and description must say so.
     Files/images/audio/video values: {path, mediaType?, name?, byteCount?}; over MCP path may be any readable file. Multiple ports take arrays; one artifact into a multiple port becomes a list of one. Collections: [{id, type, value, label?}]. Tables: {columns: [{name, type, label?}], rows: [{id, values: {column: value}}]}. IDs must be stable; values keep their types.
     Bindings use source input/output/state/item/constant/run. Output bindings carry operation and name; input bindings name the operation's port. path selects object keys or stable item IDs. Constants use value.
+    Views: \(kitRule)
     Controls: {id, kind: text|textarea|number|toggle|select|file|drop, label?, binding, options?, config?}; config.placeholder for a text control, config.typedJSON true to edit a non-text value as JSON. Views: {id, component, bindings, actions, controls, children, config}; config.label names a button, config.titleKey and config.subtitleKey pick a list or grid row's title and second line, config.emptyText is shown when a list, grid or gallery has nothing. Actions: {id, event, operation, inputs: {port: binding}, stateTarget?}, using only the events components_list names. Forms submit explicitly; file/drop controls bind to named input ports and cannot bind to state. List/grid/table/gallery selection supplies the selected item; bind item.id into an operation input for per-item actions.
     Workflow: gizmos_stage validates and stages a draft (nothing installs). gizmos_run with gizmoID and draftID previews it for real. gizmos_activate installs the exact draft: pass its fingerprint, and expectedActiveRevision from gizmos_inspect when the gizmo already exists. workspace_apply places it; a gizmo on no ring slot and no edge is installed but unreachable.
     """
