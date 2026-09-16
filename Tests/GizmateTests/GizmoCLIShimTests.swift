@@ -1,3 +1,4 @@
+import Darwin
 import XCTest
 import GizmateToolAgentCore
 @testable import Gizmate
@@ -90,18 +91,78 @@ final class GizmoCLIShimTests: XCTestCase {
         XCTAssertEqual(run.stdout.fileHandleForReading.readDataToEndOfFile(), Data())
     }
 
+    private static let initialize = #"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}"#
+
+    /// What a harness shows: the error its `initialize` got back.
+    private func handshakeError(_ run: Run) async throws -> String {
+        run.stdin.fileHandleForWriting.write(Data(Self.initialize.utf8 + [10]))
+        var reply: String?
+        for try await line in run.stdout.fileHandleForReading.bytes.lines {
+            reply = line
+            break
+        }
+        let decoded = try JSONDecoder().decode(GizmoValueV2.self, from: Data(try XCTUnwrap(reply, "the harness's initialize is answered").utf8))
+        XCTAssertEqual(decoded["id"], .number(0), "the error answers the harness's own request")
+        return try XCTUnwrap(decoded["error"]?["message"]?.stringValue)
+    }
+
     func testReportsWhenGizmateIsNotRunning() async throws {
         let run = try launch(["mcp", "--socket", FileManager.default.temporaryDirectory.appendingPathComponent("absent.sock").path])
+        let shown = try await handshakeError(run)
+        XCTAssertTrue(shown.contains("Gizmate is not running"), shown)
         let status = try await waitForExit(run.process)
         XCTAssertEqual(status, 1)
         let message = String(data: run.stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
         XCTAssertTrue(message.contains("Gizmate is not running"), message)
-        XCTAssertEqual(run.stdout.fileHandleForReading.readDataToEndOfFile(), Data(), "stdout stays clean")
+    }
+
+    /// tester1 round 7 N2: a Gizmate stuck behind a dialog was reported as
+    /// not running, and an agent following that would launch a second copy.
+    func testASocketThatRefusesIsNotCalledNotRunning() async throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("refuse-\(UUID().uuidString.prefix(6)).sock").path
+        socketPath = path
+        // Bound and never listened on: the file exists and connect is refused.
+        let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
+        var address = MCPServer.address(for: path)
+        _ = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        defer { close(descriptor) }
+
+        let run = try launch(["mcp", "--socket", path])
+        let shown = try await handshakeError(run)
+        XCTAssertFalse(shown.contains("not running"), shown)
+        XCTAssertTrue(shown.contains("refused the connection") && shown.contains("dialog on the Mac"), shown)
+        let status = try await waitForExit(run.process)
+        XCTAssertEqual(status, 1)
+    }
+
+    func testASocketThatTakesTheConnectionAndNeverAnswersSaysSo() async throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("silent-\(UUID().uuidString.prefix(6)).sock").path
+        socketPath = path
+        // Listening and never accepting: the kernel takes the connection, as
+        // it did for the Gizmate whose main queue a modal alert held.
+        let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
+        var address = MCPServer.address(for: path)
+        _ = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        listen(descriptor, 4)
+        defer { close(descriptor) }
+
+        let run = try launch(["mcp", "--socket", path])
+        let shown = try await handshakeError(run)
+        XCTAssertTrue(shown.contains("Gizmate is running") && shown.contains("has not answered in \(10) seconds"), shown)
+        let status = try await waitForExit(run.process, timeout: .seconds(5))
+        XCTAssertEqual(status, 1)
+        let message = String(data: run.stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        XCTAssertTrue(message.contains("has not answered"), message)
     }
 
     func testDefaultSocketFollowsTheDataRootOverride() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("root-\(UUID().uuidString.prefix(6))").path
         let run = try launch(["mcp"], environment: ["GIZMATE_DATA_ROOT": root, "HOME": NSHomeDirectory()])
+        try run.stdin.fileHandleForWriting.close()
         _ = try await waitForExit(run.process)
         let message = String(data: run.stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
         XCTAssertTrue(message.contains(root + "/mcp.sock"), message)
