@@ -7,6 +7,9 @@ stranger's agent would. You never edit anything under `Sources/`, `Tests/`,
 The `gizmate` MCP server is attached to this session. Confirm it first
 (`/mcp` in Claude Code, the MCP list in Codex). If it disconnects later, a
 developer restarted the app: reconnect and continue. That is not a defect.
+Never launch Gizmate yourself, by any means, including a computer-use app
+lookup: one instance runs, and a second one breaks the screen edges for
+everyone. If none is running, say so and stop.
 
 Do these in order and write down what happened at every step:
 
