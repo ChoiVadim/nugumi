@@ -151,8 +151,16 @@ extension GizmateApp {
     /// Projections are transient: the package remains the single definition.
     var runnableGizmoTools: [GizmateTool] {
         let packages = Self.projectedPackageTools(gizmoPlatform.packages.packages.map(\.manifest))
+            + Self.projectedUnavailableTools(gizmoPlatform.packages.unavailable)
         let projected = Set(packages.map(\.id))
         return toolsStore.tools.filter { !projected.contains($0.id) && toolsStore.isRunnable($0) } + packages
+    }
+
+    /// Unavailable gizmos stay in the runnable set on purpose: that is what
+    /// keeps their ring slots, shortcuts and edge tabs from being pruned as
+    /// dangling, and a press on one presents the reason (tester1 F39).
+    static func projectedUnavailableTools(_ stranded: [GizmoUnavailablePackage]) -> [GizmateTool] {
+        stranded.map { GizmoPresentation.unavailableTool(id: $0.id, name: $0.name, reason: $0.reason) }
     }
 
     static func projectedPackageTools(_ manifests: [GizmoManifestV2]) -> [GizmateTool] {

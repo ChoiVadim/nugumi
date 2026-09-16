@@ -88,9 +88,18 @@ final class GizmoHostTools {
                 entry["availableRevisions"] = .array(retained.map(GizmoValueV2.string))
                 entries.append(.object(entry))
             }
+            // Never silently absent (tester1 F39): the slot it holds is the
+            // user's, and the reason is the whole of what an agent can do.
+            for stranded in platform.packages.unavailable {
+                entries.append(Self.unavailableEntry(stranded, reachable: workspace.places(stranded.id), workspaceRevision: workspace.revision))
+            }
             return .array(entries)
         case "gizmos.inspect":
             let gizmoID = try string("gizmoID", in: params)
+            if let stranded = platform.packages.unavailable.first(where: { $0.id == gizmoID }) {
+                let workspace = library.workspace.snapshot()
+                return Self.unavailableEntry(stranded, reachable: workspace.places(gizmoID), workspaceRevision: workspace.revision)
+            }
             // A deleted gizmo keeps its revisions; inspect is how an agent in
             // a later session learns which one to restore (tester1 F19).
             if (try? platform.package(gizmoID)) == nil, case let retained = platform.packages.retainedRevisions(for: gizmoID), !retained.isEmpty {
@@ -577,6 +586,15 @@ extension GizmoHostTools {
     /// `execution.config` and instructions are `gizmos.inspect`; a legacy
     /// gizmo's `config.definition` alone is 16 KB, and the full manifests
     /// made this list 77 KB, which Claude Code refuses to read.
+    static func unavailableEntry(_ stranded: GizmoUnavailablePackage, reachable: Bool, workspaceRevision: Int) -> GizmoValueV2 {
+        .object([
+            "id": .string(stranded.id), "name": .string(stranded.name), "activeRevision": .string(stranded.revision),
+            "unavailable": .string(stranded.reason), "enabled": .bool(false), "reachable": .bool(reachable),
+            "workspaceRevision": .number(Double(workspaceRevision)),
+            "next": .string("Nothing but gizmos_delete acts on \(stranded.id): call it with expectedActiveRevision \"\(stranded.revision)\" and expectedWorkspaceRevision \(workspaceRevision)."),
+        ])
+    }
+
     static func listEntry(_ manifest: GizmoManifestV2, reachable: Bool, enabled: Bool) -> GizmoValueV2 {
         // Enough to call the operation without inspecting: a default makes an
         // input optional in practice, and the label is what the user sees (N10).

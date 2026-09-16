@@ -164,6 +164,9 @@ final class GizmoLibraryService {
 
     @discardableResult
     func delete(_ request: GizmoDeleteRequest) throws -> GizmoLibrarySnapshot {
+        if let stranded = packages.unavailable.first(where: { $0.id == request.gizmoID }) {
+            return try deleteUnavailable(stranded, request)
+        }
         let package = (try? packages.package(request.gizmoID)) ?? fallbackPackage(request.gizmoID)
         guard let package else { throw GizmoPlatformError.missingPackage(request.gizmoID) }
         guard package.manifest.revision == request.expectedActiveRevision else {
@@ -201,11 +204,33 @@ final class GizmoLibraryService {
         return .init(items: [], workspace: workspace.snapshot())
     }
 
+    /// The one call that acts on an unavailable gizmo: the same revision
+    /// checks as any delete, the workspace first because an active pointer
+    /// this build cannot decode cannot be put back if the write fails.
+    private func deleteUnavailable(_ stranded: GizmoUnavailablePackage, _ request: GizmoDeleteRequest) throws -> GizmoLibrarySnapshot {
+        guard stranded.revision == request.expectedActiveRevision else {
+            throw GizmoLibraryError.staleActiveRevision(expected: request.expectedActiveRevision, actual: stranded.revision)
+        }
+        let before = workspace.snapshot()
+        guard before.revision == request.expectedWorkspaceRevision else {
+            throw GizmoWorkspaceError.staleRevision(expected: request.expectedWorkspaceRevision, actual: before.revision)
+        }
+        let placement = GizmoRemovedPlacement(of: request.gizmoID, in: before)
+        _ = try workspace.apply(expectedRevision: request.expectedWorkspaceRevision, operations: cleanupOperations(for: request.gizmoID, workspace: before))
+        workspaceObserver(workspace.snapshot())
+        try packages.delete(request.gizmoID)
+        try rememberPlacement(placement, of: request.gizmoID)
+        return .init(items: [], workspace: workspace.snapshot())
+    }
+
     @discardableResult
     func restore(_ request: GizmoRestoreRequest) throws -> GizmoLibrarySnapshot {
         let before = workspace.snapshot()
         guard before.revision == request.expectedWorkspaceRevision else {
             throw GizmoWorkspaceError.staleRevision(expected: request.expectedWorkspaceRevision, actual: before.revision)
+        }
+        if let stranded = packages.unavailable.first(where: { $0.id == request.gizmoID }) {
+            throw GizmoPlatformError.unavailable(request.gizmoID, reason: stranded.reason)
         }
 
         let placement = rememberedPlacement(of: request.gizmoID)?.restoreOperations(for: request.gizmoID, in: before) ?? []
@@ -278,6 +303,9 @@ final class GizmoLibraryService {
         guard !state.disabledBundledGizmos.contains(request.gizmoID) else {
             throw GizmoLibraryError.disabled(request.gizmoID)
         }
+        if let stranded = packages.unavailable.first(where: { $0.id == request.gizmoID }) {
+            throw GizmoPlatformError.unavailable(request.gizmoID, reason: stranded.reason)
+        }
         let package = (try? packages.package(request.gizmoID)) ?? fallbackPackage(request.gizmoID)
         guard let package else { throw GizmoPlatformError.missingPackage(request.gizmoID) }
         try opener(package)
@@ -344,7 +372,10 @@ final class GizmoLibraryService {
                 ids.insert(id)
             }
         }
-        for id in ids where (try? packages.package(id)) == nil && fallbackPackage(id) == nil {
+        // An unavailable gizmo is still the user's: its slot may be kept or
+        // moved, which is not the dangling id N6 refuses.
+        let stranded = Set(packages.unavailable.map(\.id))
+        for id in ids where !stranded.contains(id) && (try? packages.package(id)) == nil && fallbackPackage(id) == nil {
             throw GizmoPlatformError.missingPackage(id)
         }
     }

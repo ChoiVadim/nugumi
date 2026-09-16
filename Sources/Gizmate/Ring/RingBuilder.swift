@@ -81,6 +81,14 @@ enum RingBuilder {
                 guard let tool = configuration.tools.first(where: { $0.id == id }),
                       let run = handlers.tool
                 else { return nil }
+                // Still in its slot, saying so; the press presents the reason
+                // (tester1 F39: the slot used to be a silent gap).
+                if tool.unavailableReason != nil {
+                    return RingItem.symbol("nosign", label: tool.name + " (unavailable)") {
+                        dismiss()
+                        run(tool)
+                    }
+                }
                 guard tool.options.isEmpty else {
                     // The choice rides inside the value: a copy with
                     // `chosenOption` set is still the same gizmo by id, so the

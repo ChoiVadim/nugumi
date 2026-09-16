@@ -364,8 +364,10 @@ struct GizmateTool: Codable, Equatable, Identifiable {
         brief: String = "",
         usesVoice: Bool = false,
         usesNotes: Bool = false,
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        unavailableReason: String? = nil
     ) {
+        self.unavailableReason = unavailableReason
         self.id = id
         self.name = name
         self.symbolName = symbolName
@@ -424,6 +426,12 @@ struct GizmateTool: Codable, Equatable, Identifiable {
 
     // Lenient decoding, same reasoning as `Snippet`: a field added in a later
     // version must not throw away every tool the user already saved.
+    /// Set on the projection of an installed gizmo this Gizmate can no
+    /// longer run (`GizmoUnavailablePackage`): it keeps its ring slot and
+    /// its shortcut, the ring says so, and a press presents this reason.
+    /// Never stored: the reason is the store's, recomputed on every load.
+    var unavailableReason: String? = nil
+
     private enum CodingKeys: String, CodingKey {
         case id, name, symbolName, kind, input, output, options
         case prompt, appliesTargetLanguage

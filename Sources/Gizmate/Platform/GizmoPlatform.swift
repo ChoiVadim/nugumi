@@ -106,6 +106,7 @@ final class GizmoPlatform: ObservableObject {
     }
 
     func package(_ id: String, revision: String? = nil) throws -> GizmoPackageSnapshot {
+        if let stranded = packages.unavailable.first(where: { $0.id == id }) { throw GizmoPlatformError.unavailable(id, reason: stranded.reason) }
         if packages.packages.contains(where: { $0.manifest.id == id }) {
             return try packages.package(id, revision: revision)
         }

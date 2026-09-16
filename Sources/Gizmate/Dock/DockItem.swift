@@ -151,7 +151,14 @@ enum DockCatalog {
         let native = packages
             .filter { $0.manifest.experience == .app && !isBuiltInAlias($0.manifest.id) }
             .map { nativeItem(manifest: $0.manifest, host: host) }
-        return legacy + native
+        // An unavailable gizmo keeps its tab, and the tab is the reason
+        // (tester1 F39): a tab that vanished was a placement lost in silence.
+        let unavailable = (host.gizmoPlatformService?.packages.unavailable ?? []).map { stranded in
+            DockItem(id: GizmoPresentation.placementRef(stranded.id).storageID, title: stranded.name, icon: .symbol("nosign")) {
+                hosted(AnyView(KitEmptyState(text: "\(stranded.name) is unavailable.", detail: stranded.reason)))
+            }
+        }
+        return legacy + native + unavailable
     }
 
     /// An edited built-in keeps the placement its original Ring action uses.

@@ -217,6 +217,19 @@ Rules that fall out of this, all of them paid for:
   reachable — shipped three times in three days before they were written.
   Build them from live sets typed out independently on both sides, and assert
   inside the test that its own fixture discriminates.
+- **Removing a case whose raw value is on disk is a migration, and it needs
+  a test that loads the old value.** The `agent` kind left on 2026-09-16
+  with no such test, and every install that held one found out its own way
+  (tester1 F39, N4, N5): a package whose manifest named the removed runtime
+  vanished from `gizmos_list` while its ring slot stayed, a migrated legacy
+  tool of that kind ran as a prompt and failed a minute later with the wrong
+  message, and a retained revision answered `gizmos_restore` with a decode
+  trace. No parity test can catch a removal; `GizmoUnavailablePackageTests`
+  is the shape that does. The decision, taken once for every place a gizmo
+  shows: such a gizmo is unavailable, never gone. `GizmoPackageStore` keeps
+  a `GizmoUnavailablePackage` with the reason, the list and inspect say it,
+  run, open and restore refuse with it, the ring slot and the edge tab show
+  it, and `gizmos_delete` is the one call that acts on it.
 
 Nothing persists the sidebar selection today — `MainWindowSection` is held
 only in `GizmateSettingsBridge.navigation`, an in-memory `@Published`

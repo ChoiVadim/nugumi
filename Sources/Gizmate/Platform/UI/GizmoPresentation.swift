@@ -47,6 +47,14 @@ enum GizmoPresentation {
                            bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
     }
 
+    /// The ring's and the shortcuts' view of an unavailable gizmo: the same
+    /// placement identity as the package it was, a slashed glyph, and the
+    /// reason for the press to present.
+    static func unavailableTool(id: String, name: String, reason: String) -> GizmateTool {
+        GizmateTool(id: toolID(id), name: name, symbolName: "nosign", kind: .native, input: .none, output: .panel,
+            nativeAction: .openApp, target: "gizmo:" + id, brief: reason, unavailableReason: reason)
+    }
+
     static func tool(_ manifest: GizmoManifestV2) -> GizmateTool {
         GizmateTool(id: toolID(manifest.id), name: manifest.name, symbolName: manifest.icon ?? "sparkles",
             kind: .native, input: .none, output: manifest.experience == .app ? .surface : .panel,

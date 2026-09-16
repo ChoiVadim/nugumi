@@ -2,6 +2,18 @@ import Combine
 import Foundation
 import GizmateToolAgentCore
 
+/// An installed gizmo this Gizmate can no longer run: its manifest names a
+/// runtime, or its legacy definition a tool kind, that was removed. Kept as
+/// a record with the reason rather than skipped (tester1 F39, N4, N5): its
+/// ring slot and edge tab are the user's, the list and inspect say why, and
+/// delete is the one call that acts on it.
+struct GizmoUnavailablePackage: Equatable, Sendable {
+    let id: String
+    let name: String
+    let revision: String
+    let reason: String
+}
+
 struct GizmoPackageSnapshot: Sendable {
     let manifest: GizmoManifestV2
     let directory: URL
@@ -24,6 +36,8 @@ struct GizmoStagedPackage: Identifiable {
 final class GizmoPackageStore: ObservableObject {
     @Published private(set) var packages: [GizmoPackageSnapshot] = []
     @Published private(set) var drafts: [GizmoStagedPackage] = []
+    /// Active pointers whose gizmo cannot run in this Gizmate; see the type.
+    @Published private(set) var unavailable: [GizmoUnavailablePackage] = []
     @Published private(set) var loadErrors: [String] = []
     /// Drafts consumed by activation this launch, so a repeated activate can
     /// say what the draft became instead of "unavailable" (tester1 F22).
@@ -221,6 +235,7 @@ final class GizmoPackageStore: ObservableObject {
 
     func reload() {
         var next: [GizmoPackageSnapshot] = []
+        var stranded: [GizmoUnavailablePackage] = []
         var errors: [String] = []
         let directories = (try? FileManager.default.contentsOfDirectory(at: packagesRoot, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []
         for directory in directories {
@@ -228,14 +243,23 @@ final class GizmoPackageStore: ObservableObject {
             guard FileManager.default.fileExists(atPath: pointer.path) else { continue }
             do {
                 let active = try GizmoDisk.read(Active.self, from: pointer)
-                let snapshot = try package(active.id, revision: active.revision)
+                let snapshot: GizmoPackageSnapshot
+                do { snapshot = try package(active.id, revision: active.revision) } catch let error as DecodingError {
+                    // A manifest this build cannot read is a gizmo the user
+                    // still has, not a file to step over: keep it, with why.
+                    stranded.append(strandedRecord(for: active, error: error))
+                    continue
+                }
                 let metadata = try GizmoDisk.read(Revision.self, from: snapshot.directory.appendingPathComponent(".revision.json"))
                 guard metadata.fingerprint == active.fingerprint,
                       try Self.fingerprint(snapshot.directory) == active.fingerprint else { throw GizmoPlatformError.immutableRevision }
-                next.append(snapshot)
+                if let reason = Self.removedKindReason(snapshot.manifest) {
+                    stranded.append(.init(id: active.id, name: snapshot.manifest.name, revision: active.revision, reason: reason))
+                } else { next.append(snapshot) }
             } catch { errors.append(error.localizedDescription) }
         }
         packages = next.sorted { $0.manifest.name.localizedStandardCompare($1.manifest.name) == .orderedAscending }
+        unavailable = stranded.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         let draftDirectories = (try? FileManager.default.contentsOfDirectory(at: draftsRoot, includingPropertiesForKeys: nil)) ?? []
         drafts = draftDirectories.compactMap { directory in
             do {
@@ -249,6 +273,40 @@ final class GizmoPackageStore: ObservableObject {
             } catch { errors.append(error.localizedDescription); return nil }
         }
         loadErrors = errors
+    }
+
+    static let removalDate = "2026-09-16"
+
+    /// Why an active revision that no longer decodes cannot run, read off the
+    /// raw JSON: the removed runtime, by name, when that is what broke it;
+    /// otherwise the decoder's own diagnosis.
+    private func strandedRecord(for active: Active, error: DecodingError) -> GizmoUnavailablePackage {
+        let file = revisionDirectory(id: active.id, revision: active.revision).appendingPathComponent("manifest.json")
+        let raw = (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] ?? [:]
+        let name = raw["name"] as? String ?? active.id
+        let runtimes = ((raw["operations"] as? [[String: Any]]) ?? []).compactMap { ($0["execution"] as? [String: Any])?["runtime"] as? String }
+        let known = Set(GizmoRuntimeV2.allCases.map(\.rawValue))
+        let reason: String
+        if let runtime = runtimes.first(where: { !known.contains($0) }) {
+            reason = "\(name) was made with the \"\(runtime)\" runtime, which Gizmate removed on \(Self.removalDate), so it cannot run. Call gizmos_delete with expectedActiveRevision \"\(active.revision)\" to take it off the ring and the edges, or gizmos_stage a new revision with runtime prompt, python or native."
+        } else {
+            reason = "\(name)'s manifest no longer loads: \(GizmoDecodingDiagnostic.message(error)). Call gizmos_delete with expectedActiveRevision \"\(active.revision)\" to take it off the ring and the edges, or gizmos_stage a new revision."
+        }
+        return .init(id: active.id, name: name, revision: active.revision, reason: reason)
+    }
+
+    /// A migrated legacy tool carries its own JSON inside `legacy.execute`,
+    /// kind included; a kind that is no longer a `ToolKind` is the same
+    /// removal seen from the other side (tester1 N4), and the lenient decoder
+    /// that turned it into a prompt made it fail a minute later with the
+    /// wrong message.
+    static func removedKindReason(_ manifest: GizmoManifestV2) -> String? {
+        let known = Set(ToolKind.allCases.map(\.rawValue))
+        for operation in manifest.operations where operation.execution.capability == GizmoComponentCatalog.legacyCapability {
+            guard let kind = operation.execution.config["definition"]?["kind"]?.stringValue, !known.contains(kind) else { continue }
+            return "\(manifest.name) was made with the \"\(kind)\" tool kind, which Gizmate removed on \(removalDate), so it cannot run. Call gizmos_delete with expectedActiveRevision \"\(manifest.revision)\" to take it off the ring and the edges, or build it again as a prompt, python or native gizmo."
+        }
+        return nil
     }
 
     private func packageDirectory(_ id: String) -> URL { packagesRoot.appendingPathComponent(GizmoDisk.key(id), isDirectory: true) }

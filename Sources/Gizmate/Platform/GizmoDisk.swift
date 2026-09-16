@@ -66,6 +66,7 @@ enum GizmoDisk {
 enum GizmoPlatformError: LocalizedError, Equatable {
     case invalidPackagePath(String)
     case missingPackage(String)
+    case unavailable(String, reason: String)
     case missingDraft(String)
     case draftConsumed(String, gizmoID: String, revision: String)
     case draftOfAnotherGizmo(String, gizmoID: String)
@@ -87,6 +88,7 @@ enum GizmoPlatformError: LocalizedError, Equatable {
         switch self {
         case .invalidPackagePath(let path): return "\"\(path)\" is not a safe relative package path: no leading slash, no \"..\", no symlinks, and not a reserved name."
         case .missingPackage(let id): return "No gizmo \(id) exists. gizmos_list names the installed ones."
+        case .unavailable(let id, let reason): return "\(id) is unavailable: \(reason)"
         case .missingDraft(let id): return "Draft \(id) is not staged. Activation consumes a draft; call gizmos_stage for a new one."
         case .draftConsumed(let id, let gizmoID, let revision): return "Draft \(id) was already activated as \(gizmoID) revision \"\(revision)\". Call gizmos_inspect to see it, or gizmos_stage to change it."
         case .draftOfAnotherGizmo(let id, let gizmoID): return "Draft \(id) belongs to \(gizmoID). Call gizmos_run again with gizmoID \(gizmoID)."
