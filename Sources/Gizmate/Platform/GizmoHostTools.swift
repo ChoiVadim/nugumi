@@ -49,6 +49,8 @@ final class GizmoHostTools {
             return GizmoPlatformError.execution(error.localizedDescription + " Call gizmos_inspect and retry with its activeRevision as expectedActiveRevision.")
         case GizmoPlatformError.staleStateRevision:
             return GizmoPlatformError.execution(error.localizedDescription + " Call state_read and retry with its revision as expectedRevision.")
+        case GizmoPlatformError.stateShape:
+            return GizmoPlatformError.execution(error.localizedDescription + " Call state_update again with a value shaped like the app's default state.")
         default:
             return error
         }
@@ -190,6 +192,7 @@ final class GizmoHostTools {
             var scope = GizmoRunScope()
             scope.sessionID = sessionID
             scope.artifactIDs = grant.artifacts
+            scope.allowsInlineFiles = true
             let manifest: GizmoManifestV2
             if let draftID, let draft = platform.packages.drafts.first(where: { $0.id == draftID && $0.manifest.id == gizmoID }) {
                 manifest = draft.manifest

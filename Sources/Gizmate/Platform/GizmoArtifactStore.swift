@@ -146,7 +146,9 @@ extension GizmoValueV2 {
 
     /// The value as one short JSON line for an error message.
     var platformPreview: String {
-        let json = (try? JSONEncoder().encode(self)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let json = (try? encoder.encode(self)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
         return json.count > 80 ? String(json.prefix(80)) + "…" : json
     }
 }

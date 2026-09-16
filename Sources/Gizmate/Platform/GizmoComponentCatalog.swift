@@ -108,35 +108,37 @@ enum GizmoComponentCatalog {
 
     /// The static half of a native run, checked when a draft is staged so a
     /// port mistake is a named diagnostic here and never a run-time failure.
+    /// Every problem at once, so one round trip fixes the operation (tester1 F11).
     static func validate(_ operation: GizmoOperationV2, against contract: NativeCapability, capability: String) throws {
         func list(_ ports: [NativePort]) -> String { ports.map(\.name).joined(separator: ", ") }
         func types(_ port: NativePort) -> String { port.types.map(\.rawValue).joined(separator: " or ") }
-        func reject(_ reason: String) -> GizmoPlatformError { .execution("operation \"\(operation.id)\": \(reason)") }
         let inputs = Dictionary(uniqueKeysWithValues: contract.inputs.map { ($0.name, $0) })
         let outputs = Dictionary(uniqueKeysWithValues: contract.outputs.map { ($0.name, $0) })
+        var problems: [String] = []
         for port in operation.inputs {
             guard let expected = inputs[port.name] else {
-                throw reject("\(capability) reads inputs \(list(contract.inputs)); \"\(port.name)\" is not one of them")
+                problems.append("\(capability) reads inputs \(list(contract.inputs)); \"\(port.name)\" is not one of them"); continue
             }
-            guard expected.types.contains(port.type) else {
-                throw reject("input \"\(port.name)\" of \(capability) is \(types(expected)), not \(port.type.rawValue)")
-            }
-            guard !port.multiple else { throw reject("input \"\(port.name)\" of \(capability) takes one value, not multiple") }
+            if !expected.types.contains(port.type) { problems.append("input \"\(port.name)\" of \(capability) is \(types(expected)), not \(port.type.rawValue)") }
+            if port.multiple { problems.append("input \"\(port.name)\" of \(capability) takes one value, not multiple") }
         }
         let declared = Set(operation.inputs.map(\.name))
         for port in contract.inputs where !declared.contains(port.name) {
-            throw reject("\(capability) needs input \"\(port.name)\" (\(types(port)))")
+            problems.append("\(capability) needs input \"\(port.name)\" (\(types(port)))")
         }
         for port in operation.outputs {
             guard let expected = outputs[port.name] else {
                 let allowed = contract.outputs.isEmpty ? "no outputs" : "outputs \(list(contract.outputs))"
-                throw reject("\(capability) writes \(allowed); \"\(port.name)\" is not one of them")
+                problems.append("\(capability) writes \(allowed); \"\(port.name)\" is not one of them"); continue
             }
-            guard expected.types.contains(port.type) else {
-                throw reject("output \"\(port.name)\" of \(capability) is \(types(expected)), not \(port.type.rawValue)")
-            }
-            guard !port.multiple else { throw reject("output \"\(port.name)\" of \(capability) is one value, not multiple") }
+            if !expected.types.contains(port.type) { problems.append("output \"\(port.name)\" of \(capability) is \(types(expected)), not \(port.type.rawValue)") }
+            if port.multiple { problems.append("output \"\(port.name)\" of \(capability) is one value, not multiple") }
         }
+        for key in operation.execution.config.keys.sorted() where contract.config[key] == nil {
+            let allowed = contract.config.isEmpty ? "takes no config keys" : "takes config keys " + contract.config.keys.sorted().joined(separator: ", ")
+            problems.append("\(capability) \(allowed); \"\(key)\" is not one")
+        }
+        guard problems.isEmpty else { throw GizmoPlatformError.execution("operation \"\(operation.id)\": " + problems.joined(separator: "; ")) }
     }
 
     static let authoringGuide = """

@@ -40,7 +40,7 @@ final class GizmoPresentationContractTests: XCTestCase {
         XCTAssertNil(message(manifest("delivery.speak", inputs: [.init(name: "text", type: .text)], outputs: [])))
         XCTAssertNil(message(manifest("delivery.speak", inputs: [.init(name: "text", type: .markdown)], outputs: [.init(name: "text", type: .text)])))
         XCTAssertEqual(message(manifest("delivery.speak", inputs: [.init(name: "banana", type: .number)], outputs: [])),
-                       "operation \"run\": delivery.speak reads inputs text; \"banana\" is not one of them")
+                       "operation \"run\": delivery.speak reads inputs text; \"banana\" is not one of them; delivery.speak needs input \"text\" (text or markdown)")
         XCTAssertEqual(message(manifest("delivery.speak", inputs: [.init(name: "text", type: .number)], outputs: [])),
                        "operation \"run\": input \"text\" of delivery.speak is text or markdown, not number")
         XCTAssertEqual(message(manifest("delivery.speak", inputs: [.init(name: "text", type: .text, multiple: true)], outputs: [])),

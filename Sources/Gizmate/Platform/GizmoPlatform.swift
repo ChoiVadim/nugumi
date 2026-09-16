@@ -8,6 +8,11 @@ struct GizmoRunScope: Sendable {
     /// attached to their conversation or produced by their own calls.
     var artifactIDs: Set<String>? = nil
     var fileRoots: [URL] = []
+    /// An agent already has the user's file access, so an inline file value
+    /// it sends may name any readable file; the file's directory joins
+    /// `fileRoots` when it is checked (tester1 N7). A ring or surface run
+    /// keeps the rule that a path must come from the user's own pick.
+    var allowsInlineFiles = false
     /// Which invocation this run belongs to — the MCP session, a ring or
     /// shortcut invocation, a surface panel. `delivery.replace` uses it to
     /// find the application whose selection that invocation captured.
@@ -192,12 +197,15 @@ final class GizmoPlatform: ObservableObject {
                             guard runScope.artifactIDs?.contains(reference.id) != false else {
                                 throw GizmoPlatformError.permissionRequired("this saved result")
                             }
+                            var value = try artifacts.value(reference)
                             if reference.path.isEmpty {
-                                guard Self.compatible(artifact.type, with: port.type), artifact.multiple == port.multiple else {
-                                    throw GizmoPlatformError.execution("input \"\(port.name)\" of operation \"\(operationID)\" expects \(Self.portType(port)); artifact \(reference.id) is \(artifact.multiple ? "multiple " : "")\(artifact.type.rawValue). Call gizmos_run again with a matching value.")
+                                // One image may feed a multiple file port as a list of one (N11).
+                                guard Self.compatible(artifact.type, with: port.type), !(artifact.multiple && !port.multiple) else {
+                                    throw GizmoPlatformError.execution("input \"\(port.name)\" of operation \"\(operationID)\" expects \(Self.portType(port)); artifact \(reference.id) is \(artifact.multiple ? "an array of " : "")\(artifact.type.rawValue)\(artifact.multiple ? " values" : ""). Call gizmos_run again with a matching value.")
                                 }
+                                if port.multiple, !artifact.multiple { value = .array([value]) }
                             }
-                            values[port.name] = try artifacts.value(reference)
+                            values[port.name] = value
                             references.append(reference)
                             boundArtifact = reference
                             runScope.fileRoots.append(try artifacts.managedDirectory(reference))
@@ -228,9 +236,23 @@ final class GizmoPlatform: ObservableObject {
                         catch let error as GizmoProtocolErrorV2 {
                             throw GizmoPlatformError.execution("input \"\(port.name)\" of operation \"\(operationID)\" expects \(Self.portType(port)); got \(value.kindName) \(value.platformPreview)\(error.path == "$" ? "" : " (\(error.path): \(error.message))"). Call gizmos_run again with a \(port.type.rawValue) value.")
                         }
-                        // Inline file paths are permitted only when the user
-                        // selected them, or when a scoped parent provided them.
-                        try Self.validateFileAccess(value, type: port.type, multiple: port.multiple, roots: runScope.fileRoots)
+                        // Inline file paths are permitted when the user selected
+                        // them, a scoped parent provided them, or an agent with the
+                        // user's file access named them (`allowsInlineFiles`).
+                        if runScope.allowsInlineFiles, boundArtifact == nil {
+                            for url in Self.filePaths(in: value, type: port.type, multiple: port.multiple) {
+                                var isDirectory: ObjCBool = false
+                                guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue,
+                                      FileManager.default.isReadableFile(atPath: url.path) else {
+                                    throw GizmoPlatformError.execution("input \"\(port.name)\": \"\(url.path)\" is not a readable file. Pass an existing file's absolute path, or an artifact from artifacts_list.")
+                                }
+                                runScope.fileRoots.append(url.deletingLastPathComponent())
+                            }
+                        }
+                        do { try Self.validateFileAccess(value, type: port.type, multiple: port.multiple, roots: runScope.fileRoots) }
+                        catch GizmoPlatformError.fileOutsideRun {
+                            throw GizmoPlatformError.execution("input \"\(port.name)\" names a file this run may not read. A path must come from the user's own pick (files, screenshot) or an artifact from artifacts_list.")
+                        }
                         if boundArtifact == nil {
                             let saved = try artifacts.publish(type: port.type, value: value, multiple: port.multiple, schema: port.schema,
                                 producer: .init(runID: runID, gizmoID: gizmoID, gizmoRevision: snapshot.manifest.revision,
@@ -345,6 +367,22 @@ final class GizmoPlatform: ObservableObject {
     static func compatible(_ from: GizmoDataTypeV2, with to: GizmoDataTypeV2) -> Bool {
         from == to || ([.text, .markdown].contains(from) && [.text, .markdown].contains(to)) ||
         ([.image, .audio, .video].contains(from) && to == .file)
+    }
+
+    /// Every file path a typed value names, for the agent's inline check.
+    static func filePaths(in value: GizmoValueV2, type: GizmoDataTypeV2, multiple: Bool) -> [URL] {
+        if multiple, let values = value.arrayValue { return values.flatMap { filePaths(in: $0, type: type, multiple: false) } }
+        if [.file, .image, .audio, .video].contains(type), let path = value.objectValue?["path"]?.stringValue { return [URL(fileURLWithPath: path)] }
+        if type == .collection, let items = value.arrayValue {
+            return items.flatMap { item -> [URL] in
+                guard let name = item["type"]?.stringValue, let itemType = GizmoDataTypeV2(rawValue: name), let payload = item["value"] else { return [] }
+                return filePaths(in: payload, type: itemType, multiple: false)
+            }
+        }
+        if type == .table, let table = try? value.decode(GizmoTableValueV2.self) {
+            return table.rows.flatMap { row in table.columns.flatMap { column in row.values[column.name].map { filePaths(in: $0, type: column.type, multiple: false) } ?? [] } }
+        }
+        return []
     }
 
     static func validateFileAccess(_ value: GizmoValueV2, type: GizmoDataTypeV2, multiple: Bool, roots: [URL]) throws {

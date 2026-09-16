@@ -77,6 +77,7 @@ enum GizmoPlatformError: LocalizedError, Equatable {
     case fileTooLarge
     case staleState
     case staleStateRevision(expected: Int, actual: Int)
+    case stateShape(path: String, expected: String, found: String)
     case permissionRequired(String)
     case unsupportedCapability(String)
     case cancelled
@@ -97,6 +98,7 @@ enum GizmoPlatformError: LocalizedError, Equatable {
         case .fileTooLarge: return "The result file exceeds the size limit."
         case .staleState: return "This item changed while the operation was running. The result was kept in its run history."
         case .staleStateRevision(let expected, let actual): return "The state is at revision \(actual), not \(expected)."
+        case .stateShape(let path, let expected, let found): return "\(path): Expected \(expected) but found \(found)."
         case .permissionRequired(let capability): return "Allow \(capability) before running this operation."
         case .unsupportedCapability(let name): return "This version of Gizmate does not provide \(name)."
         case .cancelled: return "Stopped."

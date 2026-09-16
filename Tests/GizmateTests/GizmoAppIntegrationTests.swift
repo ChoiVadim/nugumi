@@ -50,7 +50,9 @@ final class GizmoAppIntegrationTests: XCTestCase {
         do {
             _ = try await platform.run(gizmoID: manifest.id, inputs: ["file": .inline(.object(["path": .string(secret.path)]))], scope: scope)
             XCTFail("A sibling workspace must not be accessible")
-        } catch { XCTAssertEqual(error as? GizmoPlatformError, .fileOutsideRun) }
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "input \"file\" names a file this run may not read. A path must come from the user's own pick (files, screenshot) or an artifact from artifacts_list.")
+        }
     }
 
     func testCaptureProvenanceKeepsOriginalDisplayAfterManagedImport() throws {

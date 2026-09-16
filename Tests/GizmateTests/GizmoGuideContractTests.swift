@@ -89,4 +89,102 @@ final class GizmoGuideContractTests: XCTestCase {
         ])]))
         XCTAssertEqual(orphan, "user.app has a dismissal mode but is on no edge; place it with setEdge, or clear it with setDismissal null.")
     }
+
+    private func nativeManifest(_ id: String, outputs: [GizmoPortV2], config: [String: GizmoValueV2] = [:]) -> GizmoManifestV2 {
+        .init(id: id, revision: "1", name: id, origin: .user, operations: [
+            .init(id: "run", inputs: [.init(name: "image", type: .image)], outputs: outputs,
+                  execution: .init(runtime: .native, capability: "capture.extract", config: config), capabilities: ["capture.extract"]),
+        ])
+    }
+
+    private func sampleImage() throws -> URL {
+        let url = directory.appendingPathComponent("sample.png")
+        try Data([0x89, 0x50, 0x4E, 0x47]).write(to: url)
+        return url
+    }
+
+    // N1: capture.extract with a subset of its outputs failed every run with "undeclared output".
+    func testNativeOperationKeepsOnlyTheOutputsItDeclares() async throws {
+        let manifest = nativeManifest("user.ocr", outputs: [.init(name: "text", type: .text)])
+        let draft = try platform.packages.stage(manifest, files: [:])
+        _ = try platform.packages.save(draft.id)
+        platform.authorize = { _, _ in true }
+        platform.nativeExecutors["capture.extract"] = { context in
+            .init(outputs: ["image": context.inputs["image"] ?? .null, "text": .string("Invoice 4471"), "annotations": .array([])])
+        }
+        let image = try sampleImage()
+        let result = try await host.handle("gizmos.run", params: .object(["gizmoID": .string("user.ocr"), "inputs": .object([
+            "image": .object(["kind": .string("inline"), "value": .object(["path": .string(image.path), "mediaType": .string("image/png")])]),
+        ])]), sessionID: "mcp")
+        let run = try XCTUnwrap(result["run"]).decode(GizmoRunV2.self)
+        XCTAssertEqual(run.status, .succeeded)
+        XCTAssertEqual(Set(run.outputs.keys), ["text"])
+        XCTAssertEqual(try platform.artifacts.value(XCTUnwrap(run.outputs["text"])), .string("Invoice 4471"))
+    }
+
+    // N7: an inline file path from an agent was refused as "The result file is outside this run's allowed files."
+    func testAgentInlineFilePathsAreReadAndARingRunStillIsNot() async throws {
+        let manifest = nativeManifest("user.ocr2", outputs: [.init(name: "text", type: .text)])
+        let draft = try platform.packages.stage(manifest, files: [:])
+        _ = try platform.packages.save(draft.id)
+        platform.authorize = { _, _ in true }
+        platform.nativeExecutors["capture.extract"] = { _ in .init(outputs: ["text": .string("ok")]) }
+        let missing = await message("gizmos.run", .object(["gizmoID": .string("user.ocr2"), "inputs": .object([
+            "image": .object(["kind": .string("inline"), "value": .object(["path": .string(directory.appendingPathComponent("nope.png").path)])]),
+        ])]))
+        XCTAssertEqual(missing, "input \"image\": \"\(directory.appendingPathComponent("nope.png").path)\" is not a readable file. Pass an existing file's absolute path, or an artifact from artifacts_list.")
+        let image = try sampleImage()
+        let binding: [String: GizmoInputBindingV2] = ["image": .inline(.object(["path": .string(image.path)]))]
+        do {
+            _ = try await platform.run(gizmoID: "user.ocr2", inputs: binding, scope: .init(sessionID: "ring"))
+            XCTFail("a ring run may not read an arbitrary path")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "input \"image\" names a file this run may not read. A path must come from the user's own pick (files, screenshot) or an artifact from artifacts_list.")
+        }
+    }
+
+    // N8 and the F11 leftover: an unlisted config key staged cleanly, and only the first port problem was reported.
+    func testNativeStagingReportsEveryPortAndConfigProblemAtOnce() async throws {
+        var manifest = nativeManifest("user.probe", outputs: [.init(name: "whatever", type: .image)], config: ["language": .string("ko")])
+        manifest.operations[0].inputs = [.init(name: "banana", type: .number)]
+        let text = await message("gizmos.stage", .object(["manifest": try .init(encoding: manifest), "files": .object([:])]))
+        XCTAssertEqual(text, "operation \"run\": capture.extract reads inputs image; \"banana\" is not one of them; capture.extract needs input \"image\" (image); capture.extract writes outputs image, text, annotations; \"whatever\" is not one of them; capture.extract takes no config keys; \"language\" is not one")
+    }
+
+    // N11: an image artifact could not feed a multiple file port.
+    func testOneImageArtifactFeedsAMultipleFilePortAsAListOfOne() async throws {
+        let manifest = GizmoManifestV2(id: "user.batch", revision: "1", name: "Batch", origin: .user, operations: [
+            .init(id: "run", inputs: [.init(name: "files", type: .file, multiple: true)], outputs: [.init(name: "count", type: .number)],
+                  execution: .init(runtime: .prompt, instruction: "Count")),
+        ])
+        let draft = try platform.packages.stage(manifest, files: [:])
+        _ = try platform.packages.save(draft.id)
+        let image = try sampleImage()
+        let producer = GizmoArtifactProducerV2(runID: "r", gizmoID: "user.batch", gizmoRevision: "1", outputName: "image")
+        let artifact = try platform.artifacts.publish(type: .image, value: .object(["path": .string(image.path), "mediaType": .string("image/png")]), producer: producer, fileRoots: [directory])
+        try host.attach([.init(id: artifact.id)], to: "mcp")
+        platform.promptExecutor = { context in .init(outputs: ["count": .number(Double(context.inputs["files"]?.arrayValue?.count ?? -1))]) }
+        let result = try await host.handle("gizmos.run", params: .object(["gizmoID": .string("user.batch"), "inputs": .object([
+            "files": .object(["kind": .string("artifact"), "artifact": .object(["id": .string(artifact.id)])]),
+        ])]), sessionID: "mcp")
+        let run = try XCTUnwrap(result["run"]).decode(GizmoRunV2.self)
+        XCTAssertEqual(try platform.artifacts.value(XCTUnwrap(run.outputs["count"])), .number(1))
+    }
+
+    // F34: state_update accepted "not an object at all" over a {count: 0} default.
+    func testStateUpdateIsHeldToTheDefaultStateShape() async throws {
+        let manifest = GizmoManifestV2(id: "user.tally", revision: "1", name: "Tally", origin: .user, experience: .app,
+            operations: [.init(id: "increment", execution: .init(runtime: .prompt, instruction: "x"))],
+            views: [.init(id: "v", component: "text")], state: .init(defaultValue: .object(["count": .number(0), "meta": .object(["label": .string("")])])))
+        let draft = try platform.packages.stage(manifest, files: [:])
+        _ = try platform.packages.save(draft.id)
+        let string = await message("state.update", .object(["gizmoID": .string("user.tally"), "expectedRevision": .number(0), "value": .string("not an object at all")]))
+        XCTAssertEqual(string, "$: Expected an object like the app's default state {\"count\":0,\"meta\":{\"label\":\"\"}} but found a string. Call state_update again with a value shaped like the app's default state.")
+        let kind = await message("state.update", .object(["gizmoID": .string("user.tally"), "expectedRevision": .number(0), "value": .object(["count": .string("many")])]))
+        XCTAssertEqual(kind, "$.count: Expected a number (the app's default state has count: 0) but found a string. Call state_update again with a value shaped like the app's default state.")
+        let nested = await message("state.update", .object(["gizmoID": .string("user.tally"), "expectedRevision": .number(0), "value": .object(["meta": .object(["label": .number(1)])])]))
+        XCTAssertEqual(nested, "$.meta.label: Expected a string (the app's default state has label: \"\") but found a number. Call state_update again with a value shaped like the app's default state.")
+        let ok = try await host.handle("state.update", params: .object(["gizmoID": .string("user.tally"), "expectedRevision": .number(0), "value": .object(["count": .number(3), "extra": .string("fine")])]), sessionID: "mcp")
+        XCTAssertEqual(ok["revision"], .number(1), "extra keys and matching kinds are fine")
+    }
 }

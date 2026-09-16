@@ -61,6 +61,7 @@ final class GizmoStateStore: ObservableObject {
         }
         try value.validate()
         if let schema = definition?.schema { try value.validate(as: .record, schema: schema) }
+        else if let shape = definition?.defaultValue { try Self.validate(value, like: shape) }
         let next = GizmoStateSnapshot(instanceID: instanceID, version: current.version, revision: current.revision + 1,
                                      value: value, requests: current.requests)
         if definition?.persistence != .session { try GizmoDisk.write(next, to: path(instanceID)) }
@@ -99,6 +100,29 @@ final class GizmoStateStore: ObservableObject {
             }
         }
         return found.sorted()
+    }
+
+    /// With no schema declared, the default value is the declared shape: the
+    /// value is an object, and every key the default has keeps its kind
+    /// (null allowed). A string stored over `{count: 0}` had the edge
+    /// rendering from a shape its views never knew (tester1 F34).
+    static func validate(_ value: GizmoValueV2, like shape: GizmoValueV2, path: String = "$") throws {
+        guard let fields = shape.objectValue else { return }
+        guard let object = value.objectValue else {
+            throw GizmoPlatformError.stateShape(path: path, expected: "an object like the app's default state \(shape.platformPreview)", found: value.kindName)
+        }
+        for (key, expected) in fields {
+            guard let actual = object[key], actual != .null, expected != .null else { continue }
+            let same: Bool
+            switch (expected, actual) {
+            case (.object, .object), (.array, .array), (.string, .string), (.number, .number), (.bool, .bool): same = true
+            default: same = false
+            }
+            guard same else {
+                throw GizmoPlatformError.stateShape(path: "\(path).\(key)", expected: "\(expected.kindName) (the app's default state has \(key): \(expected.platformPreview))", found: actual.kindName)
+            }
+            if case .object = expected { try validate(actual, like: expected, path: "\(path).\(key)") }
+        }
     }
 
     private func compatible(_ state: GizmoStateSnapshot, with definition: GizmoStateDefinitionV2?) throws -> GizmoStateSnapshot {
