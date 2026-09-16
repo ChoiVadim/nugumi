@@ -63,15 +63,3 @@ struct VoiceSection: View {
         }
     }
 }
-
-private struct StyleTab: View {
-    @EnvironmentObject var bridge: GizmateSettingsBridge
-
-    var body: some View {
-        Group {
-            ForEach(AppCategory.allCases, id: \.self) { category in
-                StyleCard(category: category, selection: bridge.writingStyleBinding(category))
-            }
-        }
-    }
-}

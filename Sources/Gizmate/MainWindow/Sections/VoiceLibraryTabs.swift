@@ -4,8 +4,7 @@ import SwiftUI
 
 /// The words Gizmate reuses: names it must keep verbatim, and shorthand it
 /// expands. Both are the same list over a different `SnippetKind`. `isAddingNew`
-/// is owned by `VoiceSection` because the "Add" button that flips it lives in
-/// the section header alongside the tab bar.
+/// is owned by the page (`DictionaryPage` / `SnippetsPage`) because the "Add" disc that flips it lives in the page header.
 struct SnippetsList: View {
     @ObservedObject var store: SnippetsStore
     let kind: SnippetKind
