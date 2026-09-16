@@ -270,7 +270,7 @@ struct GizmoControlView: View {
 /// and the exhaustive switch in `GizmoComponentView` is what keeps a case
 /// from joining here without a drawing.
 enum KitComponent: String, CaseIterable {
-    case stack, text, markdown, table, list, grid, gallery, card, file, image, annotations, form, button
+    case stack, text, markdown, table, list, grid, gallery, card, file, image, annotations, form, button, timer
 }
 
 /// One view of a manifest, drawn as the kit view its component names
@@ -298,6 +298,7 @@ struct GizmoComponentView: View {
         case .image?: labelled { data(.image) }
         case .file?: labelled { data(.file) }
         case .annotations?: labelled { annotations }
+        case .timer?: labelled { timer }
         case nil: Text("This view needs a newer version of Gizmate.").font(.system(size: 12)).foregroundStyle(FlowTheme.inkTertiary)
         }
     }
@@ -410,6 +411,12 @@ struct GizmoComponentView: View {
         if !GizmoSurfaceActions.perItem(view).isEmpty, let value = bound("content"), let table = try? value.decode(GizmoTableValueV2.self) {
             selectableTable(table)
         } else { data(.table) }
+    }
+
+    /// The kit's readout, counting from the instant state holds; a null or
+    /// absent startedAt is stopped, and a non-number elapsed is none.
+    private var timer: some View {
+        KitTimer(startedAt: bound("startedAt")?.numberValue, elapsed: bound("elapsed")?.numberValue ?? 0)
     }
 
     @ViewBuilder private var annotations: some View {

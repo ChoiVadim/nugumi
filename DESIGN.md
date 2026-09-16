@@ -1563,6 +1563,18 @@ file had already settled it.
   `Dock/Surface/`): the legacy `.surface` renderer's gauges. No catalog
   component reaches them, so an app cannot draw one today; they join the
   kit the day a request fails for their absence, not before.
+- **Timer readout** (`KitTimer`): elapsed time in tenths, `m:ss.t` under an
+  hour and `h:mm:ss.t` from one, at the H2 level (§3, 29pt regular) with
+  monospaced digits in the primary ink, the one number a resident shows
+  large. It counts on the screen from an instant the app's state holds
+  (`startedAt`, seconds since 1970, null while stopped) plus what was
+  counted before it (`elapsed`), redrawing ten times a second while
+  counting and only with state while stopped; start, stop and reset are
+  the app's own kit buttons, and their operations write those two keys.
+  Joined the kit the day a stopwatch was built as a python run every second
+  at whole seconds, because a view could not count (tester1 round 15,
+  request 6). The only component that draws the time; a countdown joins it
+  the day a request fails for its absence.
 
 What the app renderer stops doing, all for the same reason: a resident is
 one of the panel's residents, not a run card. It no longer draws the
