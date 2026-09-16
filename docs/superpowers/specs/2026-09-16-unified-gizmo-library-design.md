@@ -1,8 +1,8 @@
 # Unified Gizmo Library
 
 **Date:** 2026-09-16  
-**Status:** Approved direction  
-**Scope:** One definition contract and one workspace configuration contract for every Gizmate tool, with full Home Agent management and no `Your Gizmos` rail.
+**Status:** Proposed for review
+**Scope:** One definition contract and one workspace configuration contract for every Gizmate tool, plus Codex-style per-conversation controls for the Home Agent and no `Your Gizmos` rail.
 
 ## 1. Problem
 
@@ -27,6 +27,9 @@ The visible consequence is that tools in `Your Gizmos` have different settings a
 6. Saved agent gizmos do not receive library management access unless their manifest explicitly declares `library.manage` and the user approves that capability.
 7. A bundled gizmo is "deleted" by disabling it and removing its placements. It can be restored. A user-created gizmo loses its active package pointer but retains immutable revisions for recovery.
 8. Runtime state, artifacts, run history, permissions, approvals, and credentials remain outside both the manifest and workspace layout document.
+9. Home chat has its own persisted model, reasoning, permission, confirmation, and usage state. Changing a Home chat setting never changes the model used by ordinary gizmo runs.
+10. Settings > Models remains the source of execution defaults for tools: Fast for short prompt work, Standard for legacy Ask/screen flows while they remain, and Deep for building and agent gizmos.
+11. Home commands are host-owned actions. A recognized slash command is never sent to the model, and an unknown slash command produces a local error.
 
 "One format" means one lifecycle and one management contract. It does not mean showing irrelevant fields: a Python gizmo still has network and timeout configuration, while a prompt gizmo has instructions and a stateful app has views and state.
 
@@ -95,6 +98,53 @@ Every update supplies `expectedRevision`. A stale update fails without changing 
 - credentials remain in their existing protected storage;
 - capability permissions and approval hashes remain host-owned security data;
 - conversation history remains owned by AgentCore sessions.
+
+### 3.4 Home chat configuration
+
+Add a separate conversation-owned value:
+
+```swift
+struct AgentCoreChatConfiguration: Codable, Equatable {
+    var modelID: String
+    var reasoningEffort: AgentReasoningEffort
+    var permissionMode: AgentPermissionMode
+    var confirmBigActions: Bool
+}
+```
+
+It is stored with the AgentCore conversation snapshot, not in `GizmoManifestV2`, `GizmoWorkspaceV1.json`, or Settings > Models.
+
+A Home conversation created after migration is seeded once from the current Standard model and thinking defaults, with `workWithCare` and `confirmBigActions = true`. After that, its values are independent. New Chat clears the transcript and runtime session while retaining the user's last Home chat controls.
+
+The model catalog exposed to Home uses one descriptor:
+
+```swift
+struct AgentChatModelDescriptor {
+    var id: String
+    var name: String
+    var provider: String
+    var supportsImages: Bool
+    var reasoningEfforts: [AgentReasoningEffort]
+    var defaultReasoningEffort: AgentReasoningEffort
+    var availability: ModelAvailability
+}
+```
+
+Reasoning choices come from actual model capability metadata. The initial implementation supports the levels the runtime truthfully advertises; it must not show an effort that the selected model will silently ignore. When a model changes, retain the current effort if supported, otherwise choose the model default, then Medium, then its first supported effort, then Off.
+
+Home may show non-vision models. Sending image attachments with one is blocked locally with a direct path to choose a vision-capable model.
+
+### 3.5 Home usage
+
+Add an `AgentCoreUsage` snapshot separate from the existing `UsageStatsStore` run analytics:
+
+- current context tokens, context window, and percentage;
+- session input, output, cache-read, and cache-write tokens where reported;
+- estimated session cost only where the runtime supplies trustworthy pricing;
+- provider quota windows with percent used and reset time for isolated Codex and Claude accounts;
+- explicit `unavailable` states instead of displaying missing data as zero.
+
+The sidecar publishes usage after each completed turn and compaction and answers an explicit usage request. Provider quota polling uses the existing Gizmate credential brokers and never reads unrelated global CLI credentials.
 
 Moving a tool, pinning an Edge, or changing a shortcut must never create a package revision or invalidate execution approval.
 
@@ -199,7 +249,41 @@ A saved agent may receive `library.manage` only when:
 2. the user approves the exact revision;
 3. the current invocation scope includes it.
 
-The Home Agent may execute a destructive mutation when the user's current request explicitly asks for it. If intent is ambiguous, it uses the existing option-only question contract. Validation failures are returned as tool errors and no partial mutation remains.
+When `Confirm big actions` is off, an explicit request for a named destructive mutation is sufficient authorization. When it is on, the Home Agent asks one option-only confirmation immediately before the mutation. Ambiguous requests always require choices. Validation failures are returned as tool errors and no partial mutation remains.
+
+### 5.4 Home session tuning
+
+Add a `tune` transport request that applies an `AgentCoreChatConfiguration` to the running conversation.
+
+- Thinking changes apply before the next model call and update a compatible live session immediately.
+- Model changes are allowed between turns and preserve the visible transcript and model context. Switching runtime families may restart the sidecar, but it reopens the same persisted conversation. A switch failure leaves the prior model active and surfaces a recoverable error.
+- Changing model or permissions during an active turn cancels that turn explicitly before applying the new configuration.
+- Permission changes clear temporary path grants and invalidate pending approvals. The host compares the current policy again after every approval response so an answer to an old prompt cannot authorize work under a newer policy.
+
+The Home permission policy is enforced at the host-tool boundary and remains separate from package capability approval and macOS consent:
+
+| Mode | Behavior |
+|---|---|
+| Just read | Catalog, inspect, artifact, state, and other read operations only. Blocks runs and mutations. |
+| Work with care | Default. Allows reversible library and workspace edits; asks for arbitrary execution, external effects, unsafe paths, activation/replacement, and destructive changes. |
+| Work anywhere | Allows routine host mutations without per-action approval. Package capability checks and macOS consent still apply. |
+
+`Confirm big actions` independently requires confirmation for deleting or disabling gizmos, destructive workspace resets, external send/publish/submit/purchase actions, and other operations marked irreversible by typed risk metadata.
+
+Permission decisions use operation metadata (`read`, `reversibleWrite`, `execute`, `external`, `destructive`) rather than command-name string matching. The upcoming `GizmoLibraryService` and existing host tools pass that metadata into one policy evaluator immediately before execution.
+
+### 5.5 Home commands
+
+Add a typed local command registry shared by completion and dispatch:
+
+- `/clear` — start a new conversation after stopping the current turn;
+- `/compact` — compact the current model context while preserving the visible transcript;
+- `/model` — open the model control;
+- `/thinking` — open the reasoning control;
+- `/permissions` — open the permission control;
+- `/usage` — open the usage control.
+
+Commands appear when `/` is the first character in the composer. Keyboard selection can either execute an immediate command or insert one that takes arguments. `/split` is not ported because it is specific to Leviosa's multi-agent team workflow. Unknown slash commands stay local and never become prompts.
 
 ## 6. User Interface
 
@@ -218,6 +302,17 @@ Keep:
 - New Chat;
 - attachments and `@gizmo` completion;
 - result and activity presentation.
+
+Add a compact control strip inside the Home composer footer:
+
+- Permissions and `Confirm big actions`;
+- Usage;
+- Model;
+- Thinking.
+
+Only one control popover is open at a time. Model rows show provider, availability, and image capability. Thinking lists only efforts supported by the selected model. Usage shows context first, then the selected provider's limits. The controls remain visible while the agent works; changing model or permissions during a run uses the explicit cancel-and-apply behavior above.
+
+The existing paperclip and send/stop disc remain in the composer. The control strip must collapse labels before it pushes either action out of reach in a narrow window.
 
 Users manage the library conversationally: "delete Reading Inbox", "put Explain in Ring slot 3", "pin Ask on the right Edge", or "change this script to produce files".
 
@@ -240,7 +335,7 @@ Behavior editing continues in the Home conversation. Type-specific details are r
 
 ### 6.3 Questions and destructive actions
 
-Agent clarification remains option-only. There is no free-text `ask_user` input. A direct request such as "delete X" is sufficient authorization for the requested deletion. A request such as "clean up my tools" requires choices before destructive changes.
+Agent clarification remains option-only. There is no free-text `ask_user` input. A direct request such as "delete X" proceeds without a second prompt only when `Confirm big actions` is off. A request such as "clean up my tools" always requires choices before destructive changes.
 
 ## 7. Migration
 
@@ -252,6 +347,7 @@ Migration is versioned and idempotent.
 2. Route current Ring, Dock, shortcut, package, and override mutations through the service.
 3. Add AgentCore activate/delete/restore/open/workspace tools.
 4. Keep existing persistence temporarily behind adapters.
+5. Add conversation-owned chat configuration, local commands, usage transport, and the permission policy wrapper.
 
 This delivers agent control without making a large storage migration the first dependency.
 
@@ -278,6 +374,8 @@ This delivers agent control without making a large storage migration the first d
 1. Verify the Home Agent can list, inspect, edit, activate, delete, restore, place, pin, and assign shortcuts.
 2. Remove the `Your Gizmos` rail and toggle.
 3. Verify all library management remains possible through conversation and Ring/Edges.
+4. Verify model, thinking, permissions, confirmation, commands, and usage remain available without opening Settings.
+5. Update Settings > Models copy so it clearly describes tool execution defaults rather than Home chat state.
 
 ## 8. Error and Recovery Behavior
 
@@ -290,6 +388,11 @@ This delivers agent control without making a large storage migration the first d
 - malformed workspace JSON falls back to the last valid backup and reports a visible recovery error;
 - disabled bundled gizmos are absent from normal catalog results but visible to Restore queries;
 - retained package revisions and artifacts are never presented as active after deletion.
+- an unavailable Home model leaves the previous working model selected and explains how to reconnect it;
+- unsupported reasoning falls back deterministically and reports the applied value;
+- a permission change invalidates outstanding approvals and temporary grants;
+- missing context, token, price, or quota data is displayed as unavailable, never as zero;
+- unknown slash commands are handled locally.
 
 ## 9. Verification
 
@@ -317,6 +420,21 @@ This delivers agent control without making a large storage migration the first d
 - ordinary saved agents cannot mutate the library;
 - an approved `library.manage` agent can mutate only inside its invocation scope;
 - ambiguous destructive requests produce option-only questions.
+- every host operation is covered by the permission-mode and risk-metadata matrix;
+- package capability approval and macOS consent still run in Work anywhere mode;
+- changing permissions while approval is pending cannot execute the old action.
+
+### Home chat control tests
+
+- existing conversations migrate their model from the stored snapshot and seed missing controls from Standard once;
+- a new conversation retains the last Home controls but does not mutate Settings > Models;
+- same-runtime and cross-runtime model changes preserve transcript and usable context;
+- model-switch failure retains the prior model;
+- effort choices and fallback match model capabilities;
+- image attachments are rejected locally for non-vision models;
+- `/clear`, `/compact`, `/model`, `/thinking`, `/permissions`, and `/usage` share one registry and never reach the model;
+- unknown slash commands stay local;
+- usage refreshes after turns and compaction and distinguishes unavailable values from zero.
 
 ### Live acceptance
 
@@ -330,6 +448,12 @@ Using the packaged app:
 6. Ask Home to delete a user gizmo and a bundled gizmo, then restore both.
 7. Restart Gizmate and verify definitions, placements, pin state, shortcuts, disabled state, and artifacts.
 8. Confirm Home contains no `Your Gizmos` rail and `@` completion still exposes enabled tools.
+9. Switch Home between two available models and multiple supported thinking levels without losing the transcript.
+10. Run the same safe mutation under Just read, Work with care, and Work anywhere; verify the policy result and keep package/macOS capability gates active.
+11. Turn on Confirm big actions and verify delete requires a choice, then turn it off and verify an explicit delete request proceeds.
+12. Exercise every slash command and confirm no command text appears in model history.
+13. Open Usage before and after a turn and compaction; verify context changes and provider quotas show their real availability/reset state.
+14. Restart Gizmate and verify Home controls persist independently from Fast/Standard/Deep tool defaults.
 
 ## 10. Completion Criteria
 
@@ -342,4 +466,7 @@ The migration is complete when:
 - saved agents lack management access by default;
 - legacy editors, adapters, and persistence are removed;
 - the `Your Gizmos` rail is removed;
+- Home chat owns independent model, reasoning, permission, confirmation, command, and usage controls;
+- Settings > Models controls tool execution defaults and does not silently change an existing Home conversation;
+- Home permissions are enforced at execution time and cannot bypass package capability or macOS consent;
 - the packaged-app acceptance flow passes after restart.

@@ -1,5 +1,7 @@
 # Lessons
 
+- Keep Home agent controls separate from gizmo execution defaults. Settings > Models owns Fast/Standard/Deep defaults for tools; Home chat owns its model, reasoning, permissions, confirmation, commands, and usage as conversation state, so changing one cannot silently retune the other.
+
 - During an agent run, the composer send disc owns cancellation: replace its arrow with a stop square instead of adding a detached `Stop` button above the composer. Keep real runtime activity visible in a compact disclosure so an apparently quiet transcript does not look dead and the user can inspect the full observable work log.
 
 - A unified tool protocol must not replace established built-in presentation. Keep execution and artifacts shared underneath, then deliver Explain, Reply, Capture, and Summarize through the existing compact `TranslationPanelController`; reserve the full `GizmoSurfaceView` for tools whose manifest actually defines that surface.
