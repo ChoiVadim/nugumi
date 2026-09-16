@@ -11,7 +11,11 @@ Never launch Gizmate yourself, by any means, including a computer-use app
 lookup: one instance runs, and a second one breaks the screen edges for
 everyone. If none is running, say so and stop. When main says the screen
 is locked, no computer use at all: a posted click wakes the display the
-user just turned off.
+user just turned off. And when a test needs Gizmate itself to see a click
+or a key (the ring shortcut, an edge tab, a gizmo shortcut), post it with
+`cliclick` from the shell: computer use clicks are Accessibility actions
+that Gizmate's event tap and hotkeys never receive, so a "ring did not
+appear" from computer use proves nothing.
 
 Do these in order and write down what happened at every step:
 

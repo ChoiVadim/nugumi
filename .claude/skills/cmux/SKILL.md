@@ -73,7 +73,7 @@ Three traps, all measured:
 | `claude-2025` | Claude Code, `CLAUDE_CONFIG_DIR=~/.claude-2025`                             |
 | `claude-2026` | Claude Code, `~/.claude-2026`, own OAuth token                              |
 | `claude-2027` | Claude Code, `~/.claude-2027`, own OAuth token                              |
-| `codex`       | OpenAI Codex CLI; `codex exec "<task>"` is the non-interactive form. Has computer use: real clicks, screenshots, reading the screen. Any test that needs a pointer or eyes goes here |
+| `codex`       | OpenAI Codex CLI; `codex exec "<task>"` is the non-interactive form. Has computer use: screenshots, reading the screen, clicking apps. Its clicks are Accessibility actions with a virtual cursor, not HID events, so Gizmate's event tap, hotkeys and edge hover never see them (tester1's diagnosis, 2026-09-16). To drive Gizmate's own input from a pane use `cliclick` (posts HID-level events) while input is idle; use computer use only for eyes and for other apps |
 
 The three Claudes are three accounts with separate usage limits. The status
 line at the bottom of a Claude pane shows `Hourly` / `Weekly` bars; when one is
