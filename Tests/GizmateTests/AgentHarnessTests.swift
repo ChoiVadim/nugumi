@@ -67,4 +67,17 @@ final class AgentHarnessTests: XCTestCase {
         let silent = await AgentHarnessRegistrar.run(executable: sh, arguments: ["-c", "exit 2"], home: "/tmp/h")
         XCTAssertEqual(silent, .failure("sh exited with status 2."))
     }
+
+    /// The one line Home shows. Short enough to paste into any agent's chat,
+    /// self-contained enough that the agent needs nothing else from us.
+    func testTheHomeLineTellsTheAgentToRunSetup() {
+        XCTAssertEqual(
+            AgentConnectCommand.line(shim: shim, socket: nil),
+            "Set up Gizmate: run \"\(shim.path) setup\" and follow what it prints."
+        )
+        XCTAssertEqual(
+            AgentConnectCommand.line(shim: shim, socket: URL(fileURLWithPath: "/tmp/g/mcp.sock")),
+            "Set up Gizmate: run \"\(shim.path) setup --socket /tmp/g/mcp.sock\" and follow what it prints."
+        )
+    }
 }

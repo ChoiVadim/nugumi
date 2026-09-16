@@ -126,6 +126,16 @@ enum AgentHarnessRegistrar {
     }
 }
 
+/// The one line Home shows. It names `gizmo setup`, which prints everything an
+/// agent needs — so the line stays short and the instructions can grow.
+enum AgentConnectCommand {
+    static func line(shim: URL, socket: URL?) -> String {
+        var command = "\(shim.path) setup"
+        if let socket { command += " --socket \(socket.path)" }
+        return "Set up Gizmate: run \"\(command)\" and follow what it prints."
+    }
+}
+
 /// The config every other MCP client reads: Claude Desktop, Cursor, and the
 /// rest all take this `mcpServers` shape.
 enum MCPClientConfig {

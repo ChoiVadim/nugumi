@@ -12,8 +12,16 @@ struct GizmoCLI {
         let arguments = Array(CommandLine.arguments.dropFirst())
         switch arguments.first {
         case "mcp":
-            guard let socket = socketPath(from: Array(arguments.dropFirst())) else { usage(); exit(2) }
+            guard let options = Options.parse(Array(arguments.dropFirst())) else { usage(); exit(2) }
+            let socket = options.socket ?? GizmoCLIPaths.defaultSocketPath(
+                environment: ProcessInfo.processInfo.environment,
+                home: NSHomeDirectory()
+            )
             exit(StdioBridge.run(socketPath: socket))
+        case "setup":
+            guard let options = Options.parse(Array(arguments.dropFirst())) else { usage(); exit(2) }
+            FileHandle.standardOutput.write(Data(SetupText.render(shim: executablePath, socket: options.socket).utf8))
+            exit(0)
         case "help", "--help", "-h":
             usage()
             exit(0)
@@ -23,33 +31,39 @@ struct GizmoCLI {
         }
     }
 
-    /// The default mirrors `GizmatePaths` without linking it (its initializer
-    /// seeds and creates directories): `GIZMATE_DATA_ROOT`, else Application
-    /// Support. `--socket` is for an app running on an isolated root.
-    static func socketPath(from options: [String]) -> String? {
-        var socket = GizmoCLIPaths.defaultSocketPath(
-            environment: ProcessInfo.processInfo.environment,
-            home: NSHomeDirectory()
-        )
-        var index = 0
-        while index < options.count {
-            guard options[index] == "--socket", index + 1 < options.count else { return nil }
-            socket = options[index + 1]
-            index += 2
+    struct Options {
+        /// `--socket PATH`, for an app running on an isolated data root the
+        /// shim could not otherwise know about. nil means the default.
+        var socket: String?
+
+        /// nil on a usage error.
+        static func parse(_ options: [String]) -> Options? {
+            var parsed = Options()
+            var index = 0
+            while index < options.count {
+                guard options[index] == "--socket", index + 1 < options.count else { return nil }
+                parsed.socket = options[index + 1]
+                index += 2
+            }
+            return parsed
         }
-        return socket
+    }
+
+    /// Absolute, so the registrations `setup` prints work from any directory.
+    static var executablePath: String {
+        Bundle.main.executableURL?.standardizedFileURL.path
+            ?? URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.path
     }
 
     /// stdout is the protocol channel and carries nothing else, ever.
     static func usage() {
         FileHandle.standardError.write(Data("""
-        usage: gizmo mcp [--socket PATH]
+        usage: gizmo setup [--socket PATH]
+               gizmo mcp   [--socket PATH]
 
-        Connects a Model Context Protocol client on stdin/stdout to the running
-        Gizmate app. Register it with your agent, for example:
-
-          claude mcp add --scope user gizmate -- \(CommandLine.arguments[0]) mcp
-          codex mcp add gizmate -- \(CommandLine.arguments[0]) mcp
+        setup  prints what an agent needs to register Gizmate as an MCP server.
+        mcp    connects a Model Context Protocol client on stdin/stdout to the
+               running Gizmate app (this is the command the registration runs).
 
         """.utf8))
     }

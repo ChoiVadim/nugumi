@@ -107,12 +107,35 @@ final class GizmoCLIShimTests: XCTestCase {
         XCTAssertTrue(message.contains(root + "/mcp.sock"), message)
     }
 
+    /// `gizmo setup` is what the Home page tells an agent to run. It must
+    /// name its own absolute path in every registration it prints.
+    func testSetupPrintsRegistrationForEveryHarness() async throws {
+        let run = try launch(["setup"])
+        let status = try await waitForExit(run.process)
+        XCTAssertEqual(status, 0)
+        let out = String(data: run.stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let shim = try self.shim.path
+        XCTAssertTrue(out.contains("claude mcp add --scope user gizmate -- \"\(shim)\" mcp"), out)
+        XCTAssertTrue(out.contains("codex mcp add gizmate -- \"\(shim)\" mcp"), out)
+        XCTAssertTrue(out.contains(#""mcpServers""#), out)
+        XCTAssertTrue(out.contains("capabilities_list"), "tells the agent where the workflow is")
+        XCTAssertEqual(run.stderr.fileHandleForReading.readDataToEndOfFile(), Data())
+    }
+
+    func testSetupCarriesAnExplicitSocketIntoEveryCommand() async throws {
+        let run = try launch(["setup", "--socket", "/tmp/g/mcp.sock"])
+        _ = try await waitForExit(run.process)
+        let out = String(data: run.stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        XCTAssertEqual(out.components(separatedBy: "mcp --socket /tmp/g/mcp.sock").count - 1, 2, "both CLI commands carry it")
+        XCTAssertTrue(out.contains(#"["mcp","--socket","/tmp/g/mcp.sock"]"#), out)
+    }
+
     func testUsageErrorsExitTwoOnStderr() async throws {
         let run = try launch(["mcp", "--socket"])
         let status = try await waitForExit(run.process)
         XCTAssertEqual(status, 2)
         let usage = String(data: run.stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        XCTAssertTrue(usage.contains("usage: gizmo mcp"), usage)
+        XCTAssertTrue(usage.contains("usage: gizmo setup"), usage)
         XCTAssertEqual(run.stdout.fileHandleForReading.readDataToEndOfFile(), Data())
     }
 }
