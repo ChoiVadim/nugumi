@@ -6,6 +6,9 @@ import os
 /// instruments (docs/qa/mcp-tester-brief.md, "Reading the ring").
 enum GizmateLog {
     static let subsystem = "com.gizmate.app"
+    /// A selection snapshot for a gesture: which app was read, what AX gave,
+    /// what the clipboard fallback gave, and where the run went.
+    static let selection = Logger(subsystem: subsystem, category: "selection")
     /// The middle-click tap and the ring it toggles. Lines here are notices,
     /// not info: a bare `log stream` shows notice and above, and info is
     /// neither shown nor kept unless the reader remembers `--level info`.

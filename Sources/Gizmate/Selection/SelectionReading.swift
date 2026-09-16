@@ -1,4 +1,5 @@
 import AppKit
+import os
 import ApplicationServices
 import Carbon.HIToolbox
 import CoreServices
@@ -58,20 +59,26 @@ final class SelectionReader {
         }
 
         if let selection = readSelectedTextContext() {
+            GizmateLog.selection.notice("accessibility gave \(selection.text.count, privacy: .public) characters")
             completion(selection)
             return
         }
 
         guard allowClipboardFallback else {
+            GizmateLog.selection.notice("accessibility gave nothing and no clipboard fallback was allowed")
             completion(nil)
             return
         }
 
+        let started = Date()
         ClipboardSelectionReader.readSelectedText(pasteboardBaseline: pasteboardBaseline) { selectedText in
+            let elapsed = Int(Date().timeIntervalSince(started) * 1000)
             guard let selectedText else {
+                GizmateLog.selection.notice("accessibility gave nothing; the clipboard fallback gave nothing after \(elapsed, privacy: .public) ms")
                 completion(nil)
                 return
             }
+            GizmateLog.selection.notice("accessibility gave nothing; the clipboard fallback gave \(selectedText.count, privacy: .public) characters after \(elapsed, privacy: .public) ms")
 
             completion(SelectedTextContext(text: selectedText, selectionRect: nil))
         }

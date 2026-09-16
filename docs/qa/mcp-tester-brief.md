@@ -29,6 +29,11 @@ means the OS switched the tap off for slowness and the click that raised it
 got through to the app under the pointer. No tap line at all means the
 click never reached Gizmate's session event stream; no ring line after a
 `bound, consumed` line is a defect in the toggle.
+The `selection` category tells the rest of a ring or shortcut run: `snapshot
+for <gizmo>: reading <app>`, then what Accessibility gave, what the clipboard
+fallback gave and how long it took, then either the character count or `empty
+…; running with the next provider`. A run that read Gizmate itself, or that
+read the wrong app, says so in the first line.
 
 Do these in order and write down what happened at every step:
 

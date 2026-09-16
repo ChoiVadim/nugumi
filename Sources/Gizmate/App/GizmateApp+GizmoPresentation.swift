@@ -100,6 +100,14 @@ extension GizmateApp {
         }
     }
 
+    /// What the gesture already tried before handing the run over: a
+    /// selection port still unbound after `runGizmoFromGesture` was read once,
+    /// with the source app still in front, and came back empty. The run must
+    /// not read it again (`GizmoRunScope.triedAcquisitions`).
+    static func gestureTriedAcquisitions(_ manifest: GizmoManifestV2, inputs: [String: GizmoInputBindingV2]) -> Set<String> {
+        gizmoNeedsSelectionSnapshot(manifest, inputs: inputs) ? ["selection"] : []
+    }
+
     func runContextualSummary(_ text: String, kind: String) {
         do {
             let manifest = try gizmoPlatform.package(ToolRef.builtIn(.summarize).storageID).manifest
@@ -137,16 +145,22 @@ extension GizmateApp {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             guard let self else { return }
+            let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
+            let started = Date()
+            GizmateLog.selection.notice("snapshot for \(manifest.id, privacy: .public): reading \(front, privacy: .public)")
             self.selectionReader.readSelectedTextContext(allowClipboardFallback: true) { [weak self] context in
                 guard let self else { return }
                 let text = TextNormalizer.cleanedSelection(context?.text ?? "")
+                let elapsed = Int(Date().timeIntervalSince(started) * 1000)
                 guard !text.isEmpty else {
                     let missingSelectionPorts = manifest.operations.first?.inputs.filter {
                         inputs[$0.name] == nil && $0.acquisition.first == "selection"
                     } ?? []
                     if missingSelectionPorts.allSatisfy({ $0.acquisition.dropFirst().isEmpty == false }) {
+                        GizmateLog.selection.notice("snapshot for \(manifest.id, privacy: .public): empty after \(elapsed, privacy: .public) ms; running with the next provider")
                         self.routeGizmoFromGestureNow(manifest, inputs: inputs)
                     } else {
+                        GizmateLog.selection.notice("snapshot for \(manifest.id, privacy: .public): empty after \(elapsed, privacy: .public) ms; nothing else supplies it")
                         self.presentSelectionTranslationError(
                             "Gizmate couldn’t read the selected text. Select text in the source app and try again.",
                             title: manifest.name
@@ -155,6 +169,7 @@ extension GizmateApp {
                     return
                 }
 
+                GizmateLog.selection.notice("snapshot for \(manifest.id, privacy: .public): \(text.count, privacy: .public) characters after \(elapsed, privacy: .public) ms")
                 var captured = Self.gizmoGestureInputs(manifest, selectedText: text)
                 captured.merge(inputs) { _, explicit in explicit }
                 self.routeGizmoFromGestureNow(manifest, inputs: captured)
@@ -224,6 +239,7 @@ extension GizmateApp {
             do {
                 let snapshot = try self.gizmoPlatform.package(manifest.id, revision: manifest.revision)
                 var scope = GizmoRunScope(capabilities: self.gizmoPlatform.approvedPackageCapabilities(snapshot), sessionID: sessionID)
+                scope.triedAcquisitions = Self.gestureTriedAcquisitions(manifest, inputs: inputs)
                 // Choosing a built-in/legacy tool is consent to its visible Mac
                 // action. Script execution still has its separate exact hash gate.
                 if manifest.operations.first?.execution.capability == "legacy.execute" {

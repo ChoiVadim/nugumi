@@ -26,6 +26,13 @@ struct GizmoRunScope: Sendable {
     /// prompt that no agent can answer (tester1 F24). Consent to a capability
     /// is still the person's to give.
     var headless = false
+    /// Acquisition providers the invoker already tried before any Gizmate
+    /// window was key, and found nothing. `run` never tries them again: a
+    /// second `selection` read behind the progress panel inspects Gizmate
+    /// itself, and the consent card it raises first asks about a read that
+    /// cannot succeed (tester2 round 3, "Waiting for input…" with an empty
+    /// source). The port's next provider is tried at once instead.
+    var triedAcquisitions: Set<String> = []
 }
 
 struct GizmoExecutionContext: Sendable {
@@ -239,7 +246,7 @@ final class GizmoPlatform: ObservableObject {
                     } else if let value = port.defaultValue { values[port.name] = value }
                     else {
                         // A headless run acquires nothing; its required inputs were checked above.
-                        for provider in port.acquisition where !runScope.headless {
+                        for provider in port.acquisition where !runScope.headless && !runScope.triedAcquisitions.contains(provider) {
                             try await permit(["input." + provider], package: snapshot, scope: &runScope)
                             try Task.checkCancellation()
                             run.status = .awaitingInput
