@@ -3,7 +3,9 @@ import AppKit
 /// One change of the pasteboard: its change count and the text it held at
 /// the moment the change was seen, so a run fired for it gets that copy and
 /// not whatever is on the pasteboard by the time it runs (tester1 round 5,
-/// N2: a copy 0.3 s before the next one never reached the resident).
+/// N2: a copy 0.3 s before the next one never reached the resident). The
+/// text is nil when the pasteboard held no text, and for a copy that came
+/// and went between two polls, whose count was seen and whose text was not.
 struct ClipboardChange: Equatable, Sendable {
     let changeCount: Int
     let text: String?
@@ -73,11 +75,23 @@ final class ClipboardWatcher {
         if ownWrites == 0 { lastChangeCount = pasteboard.changeCount }
     }
 
+    /// Two copies inside one poll are two changes: the count passed twice.
+    /// The earlier copy's text is gone from the pasteboard, so its change
+    /// carries the count and no text rather than being dropped (tester1
+    /// round 7, N4: a burst 50 ms apart lost one copy in five, and the gizmo
+    /// saw the gap in changeCount). At most this many are reported for one
+    /// jump; the trigger's queue holds no more anyway.
+    static let missedChangeLimit = 32
+
     private func tick() {
         let count = pasteboard.changeCount
         guard count != lastChangeCount else { return }
+        let previous = lastChangeCount
         lastChangeCount = count
         guard ownWrites == 0 else { return }
+        for missed in max(previous + 1, count - Self.missedChangeLimit)..<max(previous + 1, count) {
+            onChange?(ClipboardChange(changeCount: missed, text: nil))
+        }
         onChange?(ClipboardChange(changeCount: count, text: pasteboard.string(forType: .string)))
     }
 }

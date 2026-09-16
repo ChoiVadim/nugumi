@@ -219,6 +219,43 @@ final class GizmoClipboardTriggerTests: XCTestCase {
         XCTAssertEqual(received, ["probe D"])
     }
 
+    /// tester1 round 7, N4: copies closer together than the watcher's poll
+    /// were lost, and the gizmo saw the gap in changeCount. Every count the
+    /// watcher sees pass is a change: a copy the poll missed runs too, with
+    /// its count and no text, since the pasteboard no longer holds it.
+    func testTwoCopiesFiftyMillisecondsApartAreTwoRunsEvenWhenThePollMissesOne() async throws {
+        let directory = try root()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        try installListener(platform)
+        var received: [(text: String?, count: Double?)] = []
+        platform.pythonExecutor = { context in
+            received.append((context.inputs["text"]?.stringValue, context.inputs["changeCount"]?.numberValue))
+            return .init(outputs: [:])
+        }
+        let pasteboard = NSPasteboard(name: .init("gizmate-clipboard-burst-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let watcher = ClipboardWatcher(pasteboard: pasteboard, interval: 0.4)  // slower than the copies, so one poll sees both
+        let trigger = GizmoClipboardTrigger(platform: platform, watcher: watcher) { _ in true }
+        trigger.refresh()
+
+        pasteboard.clearContents(); pasteboard.setString("first", forType: .string)
+        let first = pasteboard.changeCount
+        try await Task.sleep(nanoseconds: 50_000_000)
+        pasteboard.clearContents(); pasteboard.setString("second", forType: .string)
+        let second = pasteboard.changeCount
+        XCTAssertEqual(second, first + 1, "the fixture discriminates: two copies, two counts")
+        try await waitUntil { received.count == 2 }
+        XCTAssertEqual(received.map(\.count), [Double(first), Double(second)], "both counts ran, in order")
+        XCTAssertEqual(received.map(\.text), [nil, "second"], "the copy the poll missed keeps its count; its text is gone")
+    }
+
+    /// The guide says what a missed copy looks like to the gizmo.
+    func testTheGuideSaysAMissedCopyRunsWithItsCountAndNoText() {
+        let guide = GizmoComponentCatalog.authoringGuide
+        XCTAssertTrue(guide.contains("a copy that came and went between two polls still runs, with its changeCount and no text"), guide)
+    }
+
     private func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() {
