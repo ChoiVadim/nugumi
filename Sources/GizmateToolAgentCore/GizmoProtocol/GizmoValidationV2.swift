@@ -137,6 +137,9 @@ extension GizmoOperationV2 {
         }
         for port in outputs {
             try port.validate(path: "\(path).outputs.\(port.name)")
+            if port.retain {
+                throw GizmoProtocolErrorV2("\(path).outputs.\(port.name).retain", "retain belongs on an input port: every output is kept as an artifact already")
+            }
             if let delivery = port.delivery, port.multiple || ![.text, .markdown].contains(port.type) {
                 throw GizmoProtocolErrorV2("\(path).outputs.\(port.name).delivery", "delivery \(delivery.rawValue) takes one text or markdown value; output \"\(port.name)\" is \(port.multiple ? "multiple " : "")\(port.type.rawValue)")
             }

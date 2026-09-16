@@ -268,6 +268,11 @@
           },
           "default": []
         },
+        "retain": {
+          "type": "boolean",
+          "default": false,
+          "description": "Inputs only. An input is used by its run and not kept, since an artifact is an output; true also keeps the value this input received as an artifact (outputName input.<name>), listed by artifacts_list and readable by every connected agent."
+        },
         "delivery": {
           "$ref": "#/$defs/GizmoDeliveryV2",
           "description": "Outputs only: a single text or markdown output of any runtime. The value is delivered after the run's outputs are published."

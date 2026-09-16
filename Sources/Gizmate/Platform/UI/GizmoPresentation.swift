@@ -359,7 +359,9 @@ final class GizmoSurfaceModel: ObservableObject {
             do {
                 // File values read from immutable results are explicitly
                 // granted by the currently displayed instance's bindings.
-                var fileRoots = allowedFiles
+                // A person's own run may read every kept input, as it may every
+                // artifact: a shown run's record names its input files inline.
+                var fileRoots = allowedFiles + [platform.inputsRoot]
                 for run in operationRuns.values {
                     fileRoots += run.outputs.values.compactMap { try? platform.artifacts.managedDirectory($0) }
                 }

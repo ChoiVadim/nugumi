@@ -70,14 +70,14 @@ final class GizmoPlatformTests: XCTestCase {
             scope: .init(fileRoots: [files]))
         XCTAssertEqual(captureCount, 0)
         XCTAssertEqual(run.status, .succeeded)
-        XCTAssertEqual(run.inputs["source"]?.kind, .artifact)
+        XCTAssertEqual(run.inputs["source"]?.kind, .inline, "an input is not an artifact (tester1 F36)")
         try FileManager.default.removeItem(at: files)
         let restarted = GizmoArtifactStore(directory: platform.artifacts.directory)
         let output = try restarted.value(XCTUnwrap(run.outputs["answer"]))
         let outputPath = try XCTUnwrap(output["path"]?.stringValue)
         XCTAssertEqual(try String(contentsOfFile: outputPath, encoding: .utf8), "durable")
-        let input = try restarted.value(XCTUnwrap(run.inputs["source"]?.artifact))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(input["path"]?.stringValue)))
+        let input = try XCTUnwrap(run.inputs["source"]?.value)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(input["path"]?.stringValue)), "its copy outlives the source and the workspace")
     }
 
     @MainActor func testPermissionPrecedesAcquisitionAndTypeMismatchPreventsExecution() async throws {

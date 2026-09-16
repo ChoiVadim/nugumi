@@ -56,7 +56,9 @@ enum MCPInstructions {
     settle blocks you, ask the user in your own chat.
 
     Draft and artifact grants are shared by every connected agent under one session, so \
-    a draft staged earlier is still previewable after a restart until it is activated.
+    a draft staged earlier is still previewable after a restart until it is activated. \
+    Artifacts are outputs: the inputs you pass a run are not kept as artifacts, so other \
+    agents do not list them, unless the gizmo's input port says retain.
 
     You act as the person whose Mac this is. state_read returns what a resident gizmo \
     collected from their screen and clipboard, passwords included when it keeps clipboard \

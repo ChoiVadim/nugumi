@@ -279,7 +279,23 @@ final class GizmoPlatform: ObservableObject {
                         catch GizmoPlatformError.fileOutsideRun {
                             throw GizmoPlatformError.execution("input \"\(port.name)\" names a file this run may not read. A path must come from the user's own pick (files, screenshot) or an artifact from artifacts_list.")
                         }
-                        if boundArtifact == nil {
+                        if boundArtifact == nil, !Self.keepsInput(port, of: operation) {
+                            // Not an artifact: an artifact is an output, and an
+                            // input artifact was listed to and readable by every
+                            // agent on the session (tester1 F36). A file is still
+                            // copied, beside the run rather than in the artifact
+                            // store, because a script may keep its path in state
+                            // (Reading Inbox does) and the result window runs it
+                            // again; the run record holds the copy's value inline.
+                            let directory = inputsDirectory(runID: runID).appendingPathComponent(port.name, isDirectory: true)
+                            // A run again from the result window passes copies already kept.
+                            let kept = Self.filePaths(in: value, type: port.type, multiple: port.multiple).allSatisfy { $0.path.hasPrefix(inputsRoot.path + "/") } ? value
+                                : try GizmoArtifactStore.importFiles(value, type: port.type, multiple: port.multiple,
+                                    pending: directory, final: directory, fileRoots: runScope.fileRoots, recordingOriginalPaths: true)
+                            run.inputs[port.name] = .inline(kept)
+                            values[port.name] = kept
+                            runScope.fileRoots.append(directory)
+                        } else if boundArtifact == nil {
                             let saved = try artifacts.publish(type: port.type, value: value, multiple: port.multiple, schema: port.schema,
                                 producer: .init(runID: runID, gizmoID: gizmoID, gizmoRevision: snapshot.manifest.revision,
                                                 outputName: "input." + port.name), fileRoots: runScope.fileRoots, recordingOriginalPaths: true)
@@ -398,6 +414,21 @@ final class GizmoPlatform: ObservableObject {
         else { allowed = try await authorize(package.manifest, missing) }
         guard allowed else { throw GizmoPlatformError.permissionRequired(missing.sorted().joined(separator: ", ")) }
         scope.capabilities.formUnion(missing)
+    }
+
+    /// Where runs keep input files that are not artifacts, one folder a run.
+    var inputsRoot: URL { root.appendingPathComponent("Inputs", isDirectory: true) }
+
+    func inputsDirectory(runID: String) -> URL {
+        inputsRoot.appendingPathComponent(GizmoDisk.key(runID), isDirectory: true)
+    }
+
+    /// Whether a run keeps what this input received as an artifact: when the
+    /// port says `retain`, and always for the compatibility executor, whose
+    /// annotate delivery reads its screenshot back from that artifact and
+    /// whose packages predate the declaration.
+    static func keepsInput(_ port: GizmoPortV2, of operation: GizmoOperationV2) -> Bool {
+        port.retain || operation.execution.capability == GizmoComponentCatalog.legacyCapability
     }
 
     /// Everything a package can ask consent for, across every operation:

@@ -47,7 +47,7 @@ final class GizmoOriginalPathTests: XCTestCase {
         XCTAssertEqual(file["originalPath"], .string(original.path))
         let copy = try XCTUnwrap(file["path"]?.stringValue)
         XCTAssertNotEqual(copy, original.path)
-        XCTAssertTrue(copy.hasPrefix(platform.artifacts.directory.path), "path is Gizmate's copy: \(copy)")
+        XCTAssertTrue(copy.hasPrefix(platform.inputsRoot.path), "path is Gizmate's copy, kept beside the run: \(copy)")
         XCTAssertEqual(try String(contentsOfFile: copy, encoding: .utf8), "quarterly")
         XCTAssertEqual(file["name"], .string("report.txt"))
     }

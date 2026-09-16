@@ -106,7 +106,7 @@ final class GizmoExamplesTests: XCTestCase {
         let articleID = try XCTUnwrap(initialItems[0]["id"]?.stringValue)
         let fileID = try XCTUnwrap(initialItems[1]["id"]?.stringValue)
         let path = try XCTUnwrap(initialItems[1]["attachments"]?.arrayValue?.first?["path"]?.stringValue)
-        XCTAssertTrue(path.contains("Artifacts"))
+        XCTAssertTrue(path.contains("/Inputs/"), "the attachment is the input's kept copy: \(path)")
         try FileManager.default.removeItem(at: material)
         platform = try pythonPlatform(directory)
         state = try platform.states.state(instanceID: instanceID).value

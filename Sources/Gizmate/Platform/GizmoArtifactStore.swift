@@ -74,7 +74,7 @@ final class GizmoArtifactStore: ObservableObject {
         let pending = directory.appendingPathComponent(".pending-\(id)", isDirectory: true)
         _ = try GizmoDisk.ensure(pending)
         do {
-            let imported = try importFiles(value, type: type, multiple: multiple, pending: pending,
+            let imported = try Self.importFiles(value, type: type, multiple: multiple, pending: pending,
                                            final: target, fileRoots: fileRoots, recordingOriginalPaths: recordingOriginalPaths)
             let artifact = GizmoArtifactV2(id: id, type: type, value: imported, multiple: multiple, schema: schema,
                                           producer: producer, derivedFrom: derivedFrom,
@@ -94,8 +94,10 @@ final class GizmoArtifactStore: ObservableObject {
     /// Gizmate's storage instead (tester1 round 3 F4). An output file's source
     /// is the run's scratch workspace, which is gone once the run ends, so it
     /// records nothing.
-    private func importFiles(_ value: GizmoValueV2, type: GizmoDataTypeV2, multiple: Bool,
-                             pending: URL, final: URL, fileRoots: [URL], recordingOriginalPaths: Bool) throws -> GizmoValueV2 {
+    /// Also how a run holds an input it does not keep: copied into the run's
+    /// workspace, where `pending` and `final` are the same directory.
+    static func importFiles(_ value: GizmoValueV2, type: GizmoDataTypeV2, multiple: Bool,
+                            pending: URL, final: URL, fileRoots: [URL], recordingOriginalPaths: Bool) throws -> GizmoValueV2 {
         func child(_ value: GizmoValueV2, _ type: GizmoDataTypeV2) throws -> GizmoValueV2 {
             try importFiles(value, type: type, multiple: false, pending: pending, final: final, fileRoots: fileRoots, recordingOriginalPaths: recordingOriginalPaths)
         }
