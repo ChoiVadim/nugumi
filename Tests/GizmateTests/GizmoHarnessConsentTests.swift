@@ -105,4 +105,25 @@ final class GizmoHarnessConsentTests: XCTestCase {
         let file = try GizmoPackagePermission.file(try platform.package("user.counter"), root: directory)
         XCTAssertEqual(try GizmoDisk.read(Set<String>.self, from: file), Self.requested)
     }
+
+    /// An open is a harness's call too: a resident opened for a look ran its
+    /// onMount into "Allow execution.trusted-local before running" (tester1
+    /// round 5, seen on gizmos_open of an unapproved app).
+    func testOpeningThroughMCPRecordsTheApprovalToo() async throws {
+        let directory = try root()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = platform(at: directory)
+        platform.authorizePackage = { _, _ in XCTFail("the harness already asked"); return false }
+        let library = GizmoLibraryService(packages: platform.packages, workspace: GizmoWorkspaceStore(root: directory), opener: { _ in })
+        let host = GizmoHostTools(platform: platform, library: library)
+        let (draftID, fingerprint) = try await stage(host, sessionID: MCPSession.sessionID)
+        _ = try await host.handle("gizmos.run", params: .object(["gizmoID": .string("user.counter"), "draftID": .string(draftID)]), sessionID: MCPSession.sessionID)
+        _ = try await host.handle("gizmos.activate", params: .object(["draftID": .string(draftID), "fingerprint": .string(fingerprint)]), sessionID: MCPSession.sessionID)
+        try FileManager.default.removeItem(at: try GizmoPackagePermission.file(try platform.package("user.counter"), root: directory))
+
+        _ = try await host.handle("gizmos.open", params: .object(["gizmoID": .string("user.counter")]), sessionID: MCPSession.sessionID)
+
+        let file = try GizmoPackagePermission.file(try platform.package("user.counter"), root: directory)
+        XCTAssertEqual(try GizmoDisk.read(Set<String>.self, from: file), Self.requested)
+    }
 }

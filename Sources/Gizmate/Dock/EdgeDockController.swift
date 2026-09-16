@@ -707,6 +707,14 @@ final class EdgeDockController {
             // during this fade would otherwise be ordered out by it.
             guard let self, self.state == .hidden else { return }
             self.panel.orderOut(nil)
+            // Torn down, not just hidden: a hosted SwiftUI view keeps its
+            // lifecycle tasks while it is in a window, and a resident's
+            // onRefresh loop ran every ten seconds for seven minutes with
+            // nothing on screen (tester1 round 6, N3). Hidden means gone;
+            // the next reveal installs a fresh view, as it always did.
+            self.glass?.removeFromSuperview()
+            self.glass = nil
+            self.transientResult = nil
         }
     }
 

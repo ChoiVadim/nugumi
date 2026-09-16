@@ -21,7 +21,7 @@ enum MCPOperationRisk: String, Equatable {
             return .reversibleWrite
         case "gizmos.delete", "gizmos.restore", "gizmos.activate":
             return .destructive
-        case "gizmos.open":
+        case "gizmos.open", "gizmos.close":
             return .external
         case "gizmos.run":
             return .execute

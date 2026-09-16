@@ -32,6 +32,7 @@ extension GizmateApp {
         if let resultHost {
             gizmoPanels[manifest.id]?.close()
             resultHost.present(hosted)
+            if let edge = dockStore.edge(of: ref.storageID) { gizmoDockResults[edge] = manifest.id }
             return
         }
         let key = draftID.map { "draft:" + $0 } ?? manifest.id
@@ -39,6 +40,19 @@ extension GizmateApp {
         panel.contentView = hosted
         panel.makeKeyAndOrderFront(nil)
         SelfActivationGuard.activate()
+    }
+
+    /// The counterpart of `presentGizmo` for an agent's `gizmos_close`: the
+    /// gizmo's own window, and the dock result it was presented into, if that
+    /// dock is still showing it. A resident's pinned tab is the person's and
+    /// is not touched.
+    func dismissGizmo(id: String) {
+        gizmoPanels[id]?.close()
+        gizmoPanels[id] = nil
+        for (edge, shown) in gizmoDockResults where shown == id {
+            dockControllers.first { $0.edge == edge }?.resultHost().dismiss()
+            gizmoDockResults[edge] = nil
+        }
     }
 
     func runRegisteredGizmo(_ tool: GizmateTool, selection: String) {

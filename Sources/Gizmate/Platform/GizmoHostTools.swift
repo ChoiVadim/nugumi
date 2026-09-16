@@ -209,8 +209,15 @@ final class GizmoHostTools {
             ))
             return try Self.libraryResponse(result, isPackage: result.items.first.map { item in platform.packages.packages.contains { $0.manifest.id == item.manifest.id } } ?? false)
         case "gizmos.open":
-            try library.open(.init(gizmoID: try string("gizmoID", in: params)))
+            let gizmoID = try string("gizmoID", in: params)
+            // An open runs the resident's onMount: a harness's call is its
+            // consent, as it is for run and activate.
+            if let package = try? platform.package(gizmoID) { try recordHarnessConsent(package, sessionID: sessionID) }
+            try library.open(.init(gizmoID: gizmoID))
             return .object(["opened": .bool(true)])
+        case "gizmos.close":
+            library.close(.init(gizmoID: try string("gizmoID", in: params)))
+            return .object(["closed": .bool(true)])
         case "workspace.inspect":
             return try withUnrenderable(library.workspace.snapshot())
         case "workspace.apply":

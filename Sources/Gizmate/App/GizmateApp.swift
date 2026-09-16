@@ -92,6 +92,9 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         opener: { [weak self] package in
             self?.presentGizmo(id: package.manifest.id)
         },
+        closer: { [weak self] id in
+            self?.dismissGizmo(id: id)
+        },
         workspaceObserver: { [weak self] snapshot in
             self?.applyGizmoWorkspace(snapshot)
         },
@@ -124,6 +127,9 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     lazy var creationUI = makeGizmoUIContext()
     let gizmoCaptureProvenance = GizmoCaptureProvenance()
     var gizmoPanels: [String: NSPanel] = [:]
+    /// Which gizmo's result each dock is showing, for `gizmos_close` to put
+    /// away exactly what `gizmos_open` presented there and nothing else.
+    var gizmoDockResults: [DockEdge: String] = [:]
     var gizmoReplacementTargets: [String: pid_t] = [:]
     var gizmoSubscriptions: Set<AnyCancellable> = []
     /// Runs placed residents' `onClipboardChange` on every copy; built in

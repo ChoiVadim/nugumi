@@ -96,12 +96,15 @@ enum GizmoLibraryError: Error, Equatable, LocalizedError {
 @MainActor
 final class GizmoLibraryService {
     typealias Opener = (GizmoPackageSnapshot) throws -> Void
+    /// Closes what `Opener` opened for this gizmo id, if anything is open.
+    typealias Closer = (String) -> Void
     typealias WorkspaceObserver = (GizmoWorkspaceV1) -> Void
     typealias FallbackPackage = (String) -> GizmoPackageSnapshot?
 
     let packages: GizmoPackageStore
     let workspace: GizmoWorkspaceStore
     private let opener: Opener
+    private let closer: Closer
     private let workspaceObserver: WorkspaceObserver
     private let fallbackPackage: FallbackPackage
     private let shippedOriginal: (String) -> GizmoShippedOriginal?
@@ -110,6 +113,7 @@ final class GizmoLibraryService {
         packages: GizmoPackageStore,
         workspace: GizmoWorkspaceStore,
         opener: @escaping Opener = { _ in },
+        closer: @escaping Closer = { _ in },
         workspaceObserver: @escaping WorkspaceObserver = { _ in },
         fallbackPackage: @escaping FallbackPackage = { _ in nil },
         shippedOriginal: @escaping (String) -> GizmoShippedOriginal? = { _ in nil }
@@ -117,6 +121,7 @@ final class GizmoLibraryService {
         self.packages = packages
         self.workspace = workspace
         self.opener = opener
+        self.closer = closer
         self.workspaceObserver = workspaceObserver
         self.fallbackPackage = fallbackPackage
         self.shippedOriginal = shippedOriginal
@@ -350,6 +355,13 @@ final class GizmoLibraryService {
         let package = (try? packages.package(request.gizmoID)) ?? fallbackPackage(request.gizmoID)
         guard let package else { throw GizmoPlatformError.missingPackage(request.gizmoID) }
         try opener(package)
+    }
+
+    /// The counterpart of `open` (tester1 round 5, N7): an agent that opened
+    /// a resident to look at it can put it away again. Nothing to check: a
+    /// gizmo that is not open, or does not exist, closes to nothing.
+    func close(_ request: GizmoOpenRequest) {
+        closer(request.gizmoID)
     }
 
     private var placementsDirectory: URL { workspace.fileURL.deletingLastPathComponent().appendingPathComponent("RemovedPlacements", isDirectory: true) }

@@ -114,7 +114,13 @@ enum MCPToolCatalog {
         .init(
             method: "gizmos.open",
             title: "Open a gizmo",
-            description: "Open an enabled gizmo in its normal Gizmate surface.",
+            description: "Open an enabled gizmo in its normal Gizmate surface, on the person's screen, until gizmos_close or the person closes it.",
+            inputSchema: Schema.object(["gizmoID": Schema.string], required: ["gizmoID"])
+        ),
+        .init(
+            method: "gizmos.close",
+            title: "Close a gizmo",
+            description: "Close what gizmos_open opened: the gizmo's own window, or the edge panel it was shown in. A resident the person keeps pinned is left alone.",
             inputSchema: Schema.object(["gizmoID": Schema.string], required: ["gizmoID"])
         ),
         .init(
