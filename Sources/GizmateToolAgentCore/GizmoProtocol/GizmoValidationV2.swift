@@ -13,7 +13,7 @@ extension GizmoManifestV2 {
         try gizmoUniqueV2(operations.map(\.id), path: "$.operations")
         try gizmoUniqueV2(capabilities, path: "$.capabilities")
         for operation in operations {
-            try operation.validate()
+            try operation.validate(path: "$.operations.\(operation.id)")
             if let capability = operation.execution.capability,
                !Set(capabilities + operation.capabilities).contains(capability) {
                 throw GizmoProtocolErrorV2("$.operations.\(operation.id)", "Native executor capability must be declared")
@@ -48,62 +48,72 @@ extension GizmoManifestV2 {
         try gizmoNonemptyV2(view.component, path: "$.views.\(view.id).component")
         for (name, binding) in view.bindings {
             try gizmoNonemptyV2(name, path: "$.views.\(view.id).bindings")
-            try validateBinding(binding)
+            try validateBinding(binding, path: "$.views.\(view.id).bindings.\(name)")
         }
         try gizmoUniqueV2(view.controls.map(\.id), path: "$.views.\(view.id).controls")
         for control in view.controls {
-            if let binding = control.binding { try validateBinding(binding) }
+            if let binding = control.binding { try validateBinding(binding, path: "$.views.\(view.id).controls.\(control.id).binding") }
             if control.kind == .select, control.options.isEmpty { throw GizmoProtocolErrorV2("$.views.\(view.id).controls", "Select controls require options") }
         }
         try gizmoUniqueV2(view.actions.map(\.id), path: "$.views.\(view.id).actions")
         for action in view.actions {
             try gizmoNonemptyV2(action.event, path: "$.views.\(view.id).actions")
-            guard let target = operation(id: action.operation) else { throw GizmoProtocolErrorV2("$.views.\(view.id).actions", "Action refers to unknown operation \(action.operation)") }
+            let actionPath = "$.views.\(view.id).actions.\(action.id)"
+            guard let target = operation(id: action.operation) else { throw GizmoProtocolErrorV2("\(actionPath).operation", "Unknown operation \"\(action.operation)\"; operations: \(operationIDs)") }
             for (name, binding) in action.inputs {
-                guard target.input(named: name) != nil else { throw GizmoProtocolErrorV2("$.views.\(view.id).actions", "Action supplies unknown input \(name)") }
-                try validateBinding(binding)
+                guard target.input(named: name) != nil else { throw GizmoProtocolErrorV2("\(actionPath).inputs.\(name)", "Operation \"\(action.operation)\" has no input \"\(name)\"; inputs: \(target.inputs.map(\.name).joined(separator: ", "))") }
+                try validateBinding(binding, path: "\(actionPath).inputs.\(name)")
                 if binding.source == .constant, let value = binding.value, let port = target.input(named: name) { try value.validate(for: port) }
             }
-            if let target = action.stateTarget { try validateStatePath(target) }
+            if let target = action.stateTarget { try validateStatePath(target, at: "\(actionPath).stateTarget") }
         }
         for child in view.children { try validateView(child, ids: &ids, count: &count) }
     }
 
-    private func validateBinding(_ binding: GizmoViewBindingV2) throws {
+    private var operationIDs: String { operations.map(\.id).joined(separator: ", ") }
+
+    /// `path` is the binding's own location, so the error names the view,
+    /// the binding and the thing it could not find (tester1 F26).
+    private func validateBinding(_ binding: GizmoViewBindingV2, path: String) throws {
         try gizmoBindingPathV2(binding.path)
         switch binding.source {
         case .constant:
-            guard binding.value != nil, binding.operation == nil, binding.name == nil, binding.path.isEmpty else { throw GizmoProtocolErrorV2("$.views.bindings", "Constant binding requires only a value") }
+            guard binding.value != nil, binding.operation == nil, binding.name == nil, binding.path.isEmpty else { throw GizmoProtocolErrorV2(path, "Constant binding requires only a value") }
         case .input, .output:
-            guard binding.value == nil, let operationID = binding.operation, let name = binding.name,
-                  let target = operation(id: operationID) else { throw GizmoProtocolErrorV2("$.views.bindings", "Input/output binding requires a known operation and port name") }
+            guard binding.value == nil, let operationID = binding.operation, let name = binding.name else {
+                throw GizmoProtocolErrorV2(path, "An \(binding.source.rawValue) binding requires operation and name and no value")
+            }
+            guard let target = operation(id: operationID) else { throw GizmoProtocolErrorV2(path, "Unknown operation \"\(operationID)\"; operations: \(operationIDs)") }
             let port = binding.source == .input ? target.input(named: name) : target.output(named: name)
-            guard let port else { throw GizmoProtocolErrorV2("$.views.bindings", "Unknown \(binding.source.rawValue) port \(name)") }
+            guard let port else {
+                let ports = (binding.source == .input ? target.inputs : target.outputs).map(\.name).joined(separator: ", ")
+                throw GizmoProtocolErrorV2(path, "Operation \"\(operationID)\" has no \(binding.source.rawValue) \"\(name)\"; \(binding.source.rawValue)s: \(ports)")
+            }
             if !binding.path.isEmpty {
-                if port.multiple, gizmoArrayIndexV2(binding.path[0]) == nil { throw GizmoProtocolErrorV2("$.views.bindings", "Multiple-value bindings require an array index") }
+                if port.multiple, gizmoArrayIndexV2(binding.path[0]) == nil { throw GizmoProtocolErrorV2(path, "Multiple-value bindings require an array index") }
                 let valuePath = port.multiple ? Array(binding.path.dropFirst()) : binding.path
-                if [.text, .markdown, .number, .boolean].contains(port.type), !valuePath.isEmpty { throw GizmoProtocolErrorV2("$.views.bindings", "Primitive values have no child fields") }
+                if [.text, .markdown, .number, .boolean].contains(port.type), !valuePath.isEmpty { throw GizmoProtocolErrorV2(path, "Primitive values have no child fields") }
             }
             if let schema = port.schema, !binding.path.isEmpty, !gizmoSchemaHasPathV2(schema, path: binding.path, multiple: port.multiple) {
-                throw GizmoProtocolErrorV2("$.views.bindings", "Binding path is not declared by the port schema")
+                throw GizmoProtocolErrorV2(path, "Binding path is not declared by the port schema")
             }
         case .state:
-            guard binding.value == nil, binding.operation == nil, binding.name == nil else { throw GizmoProtocolErrorV2("$.views.bindings", "State bindings use only a path") }
-            try validateStatePath(binding.path)
+            guard binding.value == nil, binding.operation == nil, binding.name == nil else { throw GizmoProtocolErrorV2(path, "State bindings use only a path") }
+            try validateStatePath(binding.path, at: path)
         case .item:
-            guard binding.value == nil, binding.operation == nil, binding.name == nil else { throw GizmoProtocolErrorV2("$.views.bindings", "Item bindings use only a path") }
+            guard binding.value == nil, binding.operation == nil, binding.name == nil else { throw GizmoProtocolErrorV2(path, "Item bindings use only a path") }
         case .run:
             guard binding.value == nil, binding.path.isEmpty, let name = binding.name,
                   ["id", "status", "error", "operationID", "requestID"].contains(name),
-                  binding.operation == nil || operation(id: binding.operation!) != nil else { throw GizmoProtocolErrorV2("$.views.bindings", "Invalid run binding") }
+                  binding.operation == nil || operation(id: binding.operation!) != nil else { throw GizmoProtocolErrorV2(path, "Invalid run binding") }
         }
     }
 
-    private func validateStatePath(_ path: [String]) throws {
+    private func validateStatePath(_ path: [String], at location: String) throws {
         try gizmoBindingPathV2(path)
-        guard let state else { throw GizmoProtocolErrorV2("$.views.bindings", "State binding requires a state definition") }
+        guard let state else { throw GizmoProtocolErrorV2(location, "State binding requires a state definition") }
         guard path.isEmpty || gizmoValueHasPathV2(state.defaultValue, path: path) || (state.schema.map { gizmoSchemaHasPathV2($0, path: path) } ?? false) else {
-            throw GizmoProtocolErrorV2("$.views.bindings", "State path is not declared in the schema or default")
+            throw GizmoProtocolErrorV2(location, "State path [\(path.joined(separator: ", "))] is not declared in the schema or default")
         }
     }
 }
@@ -112,49 +122,51 @@ extension GizmoOperationV2 {
     public func input(named name: String) -> GizmoPortV2? { inputs.first { $0.name == name } }
     public func output(named name: String) -> GizmoPortV2? { outputs.first { $0.name == name } }
 
-    public func validate() throws {
-        try gizmoIdentifierV2(id, path: "$.operation.id")
-        guard inputs.count <= GizmoProtocolLimitsV2.maxPorts, outputs.count <= GizmoProtocolLimitsV2.maxPorts else { throw GizmoProtocolErrorV2("$.operation", "Too many ports") }
-        try gizmoUniqueV2(inputs.map(\.name), path: "$.operation.inputs")
-        try gizmoUniqueV2(outputs.map(\.name), path: "$.operation.outputs")
-        try gizmoUniqueV2(capabilities, path: "$.operation.capabilities")
-        for port in inputs + outputs { try port.validate() }
-        try execution.validate()
+    /// `path` locates this operation in its manifest (`$.operations.run`).
+    public func validate(path: String = "$.operation") throws {
+        try gizmoIdentifierV2(id, path: "\(path).id")
+        guard inputs.count <= GizmoProtocolLimitsV2.maxPorts, outputs.count <= GizmoProtocolLimitsV2.maxPorts else { throw GizmoProtocolErrorV2(path, "Too many ports") }
+        try gizmoUniqueV2(inputs.map(\.name), path: "\(path).inputs")
+        try gizmoUniqueV2(outputs.map(\.name), path: "\(path).outputs")
+        try gizmoUniqueV2(capabilities, path: "\(path).capabilities")
+        for port in inputs { try port.validate(path: "\(path).inputs.\(port.name)") }
+        for port in outputs { try port.validate(path: "\(path).outputs.\(port.name)") }
+        try execution.validate(path: "\(path).execution")
     }
 }
 
 extension GizmoPortV2 {
-    public func validate() throws {
-        try gizmoIdentifierV2(name, path: "$.port.name")
-        if let schema { try schema.validate(); try GizmoDataSchemaV2.validateSchema(schema, path: "$.port.schema") }
+    public func validate(path: String = "$.port") throws {
+        try gizmoIdentifierV2(name, path: "\(path).name")
+        if let schema { try schema.validate(); try GizmoDataSchemaV2.validateSchema(schema, path: "\(path).schema") }
         if let defaultValue { try defaultValue.validate(for: self) }
-        try gizmoUniqueV2(acquisition, path: "$.port.acquisition")
+        try gizmoUniqueV2(acquisition, path: "\(path).acquisition")
     }
 }
 
 extension GizmoExecutionV2 {
-    public func validate() throws {
-        if let entry { try Self.validateEntryPath(entry) }
-        if let instruction { try gizmoNonemptyV2(instruction, path: "$.execution.instruction") }
-        if let capability { try gizmoNonemptyV2(capability, path: "$.execution.capability") }
+    public func validate(path: String = "$.execution") throws {
+        if let entry { try Self.validateEntryPath(entry, path: "\(path).entry") }
+        if let instruction { try gizmoNonemptyV2(instruction, path: "\(path).instruction") }
+        if let capability { try gizmoNonemptyV2(capability, path: "\(path).capability") }
         switch runtime {
         case .python:
-            guard entry != nil, instruction == nil, capability == nil else { throw GizmoProtocolErrorV2("$.execution", "Python requires only an entry path") }
+            guard entry != nil, instruction == nil, capability == nil else { throw GizmoProtocolErrorV2(path, "Python requires only an entry path") }
         case .prompt:
-            guard (entry != nil) != (instruction != nil), capability == nil else { throw GizmoProtocolErrorV2("$.execution", "Prompt requires exactly one entry or instruction") }
+            guard (entry != nil) != (instruction != nil), capability == nil else { throw GizmoProtocolErrorV2(path, "Prompt requires exactly one of instruction or entry") }
         case .native:
-            guard capability != nil, entry == nil, instruction == nil else { throw GizmoProtocolErrorV2("$.execution", "Native execution requires only a capability") }
+            guard capability != nil, entry == nil, instruction == nil else { throw GizmoProtocolErrorV2(path, "Native execution requires only a capability") }
         }
         try GizmoValueV2.object(config).validate()
     }
 
     /// Package paths are literal relative POSIX paths, never URL-decoded or normalized before checking.
-    public static func validateEntryPath(_ path: String) throws {
+    public static func validateEntryPath(_ path: String, path location: String = "$.execution.entry") throws {
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)
         guard !path.isEmpty, path.utf8.count <= 1024, !path.contains("\\"), !path.contains("%"), !path.contains(":"),
               !path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
               parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && $0 != "~" }) else {
-            throw GizmoProtocolErrorV2("$.execution.entry", "Expected a safe relative package path")
+            throw GizmoProtocolErrorV2(location, "Expected a safe relative package path")
         }
     }
 }

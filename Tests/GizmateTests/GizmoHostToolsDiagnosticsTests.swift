@@ -339,4 +339,76 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         let unknown = await message("artifacts.read", .object(["id": .string("00000000-0000-0000-0000-000000000000")]))
         XCTAssertEqual(unknown, "No artifact 00000000-0000-0000-0000-000000000000 exists. artifacts_list names the ones this session can use.")
     }
+
+    // tester1 F26: "$.execution: Prompt requires…" named no operation, "$.views.bindings"
+    // named no view or binding, a missing entry leaked a Foundation error.
+    func testValidationErrorsLocateTheOperationTheBindingAndTheFile() async throws {
+        func staged(_ manifest: GizmoManifestV2, files: [String: GizmoValueV2] = [:]) async throws -> String {
+            await message("gizmos.stage", .object(["manifest": try .init(encoding: manifest), "files": .object(files)]))
+        }
+        var noInstruction = manifest()
+        noInstruction.operations[0].execution = .init(runtime: .prompt)
+        let noInstructionText1 = try await staged(noInstruction)
+        XCTAssertEqual(noInstructionText1, "$.operations.run.execution: Prompt requires exactly one of instruction or entry")
+
+        var unknownOperation = manifest()
+        unknownOperation.views = [.init(id: "v", component: "markdown", bindings: ["content": .init(source: .output, operation: "nope", name: "result")])]
+        let unknownOperationText2 = try await staged(unknownOperation)
+        XCTAssertEqual(unknownOperationText2, "$.views.v.bindings.content: Unknown operation \"nope\"; operations: run")
+
+        var unknownPort = manifest()
+        unknownPort.views = [.init(id: "v", component: "markdown", bindings: ["content": .init(source: .output, operation: "run", name: "nope")])]
+        let unknownPortText3 = try await staged(unknownPort)
+        XCTAssertEqual(unknownPortText3, "$.views.v.bindings.content: Operation \"run\" has no output \"nope\"; outputs: result")
+
+        var python = manifest()
+        python.operations[0].execution = .init(runtime: .python, entry: "main.py")
+        let pythonText4 = try await staged(python, files: ["other.py": .string("print(1)")])
+        XCTAssertEqual(pythonText4, "operation \"run\": entry \"main.py\" is not in files (files: other.py). Call gizmos_stage again with it.")
+        let pythonText5 = try await staged(python, files: ["main.py": .string("print(1)"), "../x.txt": .string("")])
+        XCTAssertEqual(pythonText5, "\"../x.txt\" is not a safe relative package path: no leading slash, no \"..\", no symlinks, and not a reserved name.")
+    }
+
+    // tester1 F27: "$: Expected number data" and "$: String exceeds the maximum size" named
+    // neither the output, the limit, nor whose value it was.
+    func testToolResultErrorsNameTheOutputTheLimitAndTheValue() async throws {
+        try install(manifest())
+        let source: GizmoValueV2 = .object(["source": .object(["kind": .string("inline"), "value": .string("x")])])
+        platform.promptExecutor = { _ in .init(outputs: ["result": .number(1)]) }
+        let number = await message("gizmos.run", .object(["gizmoID": .string("user.diag"), "inputs": source]))
+        XCTAssertEqual(number, "outputs.result: Expected text data but found a number. Operation \"run\" declares result as text; the tool returned 1.")
+        platform.promptExecutor = { _ in .init(outputs: ["result": .string(String(repeating: "x", count: 1_048_577))]) }
+        let big = await message("gizmos.run", .object(["gizmoID": .string("user.diag"), "inputs": source]))
+        XCTAssertTrue(big.hasPrefix("outputs.result: String is 1048577 bytes; the maximum is 1048576. Operation \"run\" declares result as text; the tool returned \"xxxx"), big)
+        platform.promptExecutor = { _ in .init(outputs: ["result": .string("ok"), "extra": .string("?")]) }
+        let undeclared = await message("gizmos.run", .object(["gizmoID": .string("user.diag"), "inputs": source]))
+        XCTAssertEqual(undeclared, "The tool returned an output \"extra\" that operation \"run\" does not declare; its outputs are result.")
+    }
+
+    func testScriptThatWritesNoResultFileIsToldWhatToWrite() async throws {
+        let uv = ["/opt/homebrew/bin/uv", NSHomeDirectory() + "/.local/bin/uv"].first { FileManager.default.isExecutableFile(atPath: $0) }
+        guard let uv else { throw XCTSkip("uv is required for the Python result test") }
+        guard FileManager.default.isExecutableFile(atPath: "/opt/homebrew/bin/python3") else { throw XCTSkip("Local Python is required for this offline test") }
+        var python = manifest()
+        python.operations[0].inputs = []
+        python.operations[0].execution = .init(runtime: .python, entry: "main.py")
+        let draft = try platform.packages.stage(python, files: ["main.py": Data("print('hello from the script')\n".utf8)])
+        platform.authorize = { _, _ in true }
+        let root = directory!
+        platform.pythonExecutor = { context in
+            try await GizmoPythonExecutor.execute(context, uv: URL(fileURLWithPath: uv), environment: [
+                "PATH": "/opt/homebrew/bin:/usr/bin:/bin", "HOME": root.path,
+                "UV_CACHE_DIR": root.appendingPathComponent("cache").path,
+                "UV_PYTHON": "/opt/homebrew/bin/python3", "UV_PYTHON_DOWNLOADS": "never",
+            ])
+        }
+        do {
+            _ = try await platform.run(gizmoID: "user.diag", draftID: draft.id)
+            XCTFail("a script that writes no result must fail")
+        } catch {
+            let text = error.localizedDescription
+            XCTAssertTrue(text.hasPrefix("The script exited 0 without writing GIZMO_RESULT_FILE. Write {\"outputs\": {name: value}} to that path."), text)
+            XCTAssertTrue(text.contains("hello from the script"), "the logs come along: \(text)")
+        }
+    }
 }

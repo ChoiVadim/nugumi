@@ -62,6 +62,12 @@ final class GizmoPackageStore: ObservableObject {
         guard files.count <= 128, files.values.reduce(0, { $0 + $1.count }) <= 16 * 1024 * 1024 else {
             throw GizmoPlatformError.execution("The package exceeds the file limit.")
         }
+        for operation in manifest.operations {
+            if let entry = operation.execution.entry, files[entry] == nil {
+                let names = files.isEmpty ? "files is empty" : "files: " + files.keys.sorted().joined(separator: ", ")
+                throw GizmoPlatformError.execution("operation \"\(operation.id)\": entry \"\(entry)\" is not in files (\(names)). Call gizmos_stage again with it.")
+            }
+        }
         let id = UUID().uuidString
         let directory = try GizmoDisk.ensure(draftsRoot.appendingPathComponent(id, isDirectory: true))
         do {

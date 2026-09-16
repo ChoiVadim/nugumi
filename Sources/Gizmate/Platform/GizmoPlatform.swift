@@ -267,14 +267,22 @@ final class GizmoPlatform: ObservableObject {
                 guard let executor else { throw GizmoPlatformError.unsupportedCapability(operation.execution.capability ?? operation.execution.runtime.rawValue) }
                 let result = try await executor(context)
                 try Task.checkCancellation()
-                guard Set(result.outputs.keys).isSubset(of: Set(operation.outputs.map(\.name))) else { throw GizmoPlatformError.execution("The tool returned an undeclared output.") }
+                let declaredOutputs = operation.outputs.map(\.name)
+                if let undeclared = result.outputs.keys.sorted().first(where: { !declaredOutputs.contains($0) }) {
+                    throw GizmoPlatformError.execution("The tool returned an output \"\(undeclared)\" that operation \"\(operationID)\" does not declare; its outputs are \(declaredOutputs.joined(separator: ", ")).")
+                }
                 // Validate every output before publishing any complete result.
                 for port in operation.outputs {
                     guard let value = result.outputs[port.name] else {
                         if port.required { throw GizmoPlatformError.execution("The tool did not produce \(port.name).") }
                         continue
                     }
-                    try value.validate(as: port.type, multiple: port.multiple, schema: port.schema)
+                    do { try value.validate(as: port.type, multiple: port.multiple, schema: port.schema) }
+                    catch let error as GizmoProtocolErrorV2 {
+                        // The tool's result, not the caller's input: say which
+                        // output, what it should be, and what came back (tester1 F27).
+                        throw GizmoPlatformError.execution("outputs.\(port.name)\(error.path.dropFirst()): \(error.message). Operation \"\(operationID)\" declares \(port.name) as \(Self.portType(port)); the tool returned \(value.platformPreview).")
+                    }
                 }
                 for port in operation.outputs {
                     guard let value = result.outputs[port.name] else { continue }

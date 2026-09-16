@@ -84,7 +84,7 @@ enum GizmoPlatformError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .invalidPackagePath: return "The package contains an invalid file path."
+        case .invalidPackagePath(let path): return "\"\(path)\" is not a safe relative package path: no leading slash, no \"..\", no symlinks, and not a reserved name."
         case .missingPackage(let id): return "No gizmo \(id) exists. gizmos_list names the installed ones."
         case .missingDraft(let id): return "Draft \(id) is not staged. Activation consumes a draft; call gizmos_stage for a new one."
         case .draftConsumed(let id, let gizmoID, let revision): return "Draft \(id) was already activated as \(gizmoID) revision \"\(revision)\". Call gizmos_inspect to see it, or gizmos_stage to change it."

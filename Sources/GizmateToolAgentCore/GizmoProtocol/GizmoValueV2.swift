@@ -100,12 +100,12 @@ extension GizmoValueV2 {
         case .number(let number):
             guard number.isFinite else { throw GizmoProtocolErrorV2(path, "Numbers must be finite") }
         case .string(let string):
-            guard string.utf8.count <= GizmoProtocolLimitsV2.maxStringBytes else { throw GizmoProtocolErrorV2(path, "String exceeds the maximum size") }
+            guard string.utf8.count <= GizmoProtocolLimitsV2.maxStringBytes else { throw GizmoProtocolErrorV2(path, "String is \(string.utf8.count) bytes; the maximum is \(GizmoProtocolLimitsV2.maxStringBytes)") }
         case .array(let items):
-            guard items.count <= GizmoProtocolLimitsV2.maxCollectionItems else { throw GizmoProtocolErrorV2(path, "Array has too many items") }
+            guard items.count <= GizmoProtocolLimitsV2.maxCollectionItems else { throw GizmoProtocolErrorV2(path, "Array has \(items.count) items; the maximum is \(GizmoProtocolLimitsV2.maxCollectionItems)") }
             for (index, item) in items.enumerated() { try item.validateBounds(path: "\(path)[\(index)]", depth: depth + 1) }
         case .object(let fields):
-            guard fields.count <= GizmoProtocolLimitsV2.maxCollectionItems else { throw GizmoProtocolErrorV2(path, "Object has too many fields") }
+            guard fields.count <= GizmoProtocolLimitsV2.maxCollectionItems else { throw GizmoProtocolErrorV2(path, "Object has \(fields.count) fields; the maximum is \(GizmoProtocolLimitsV2.maxCollectionItems)") }
             for (key, value) in fields {
                 try GizmoValueV2.string(key).validateBounds(path: path, depth: depth + 1)
                 try value.validateBounds(path: "\(path).\(key)", depth: depth + 1)

@@ -82,8 +82,16 @@ enum GizmoPythonExecutor {
         guard process.terminationStatus == 0 else {
             throw GizmoPlatformError.execution("Script exited with status \(process.terminationStatus).\n" + String(logs.suffix(4096)))
         }
+        guard FileManager.default.fileExists(atPath: resultFile.path) else {
+            throw GizmoPlatformError.execution("The script exited 0 without writing GIZMO_RESULT_FILE. Write {\"outputs\": {name: value}} to that path.\n" + String(logs.suffix(4096)))
+        }
         let file = try GizmoDisk.regularFile(resultFile, within: [context.workspace], maximumBytes: 4 * 1024 * 1024)
-        let response = try GizmoDisk.read(Response.self, from: file)
+        let response: Response
+        do { response = try GizmoDisk.read(Response.self, from: file) } catch let error as DecodingError {
+            throw GizmoPlatformError.execution("GIZMO_RESULT_FILE is not {\"outputs\": {name: value}, \"state\"?: value}: " + GizmoDecodingDiagnostic.message(error) + ".\n" + String(logs.suffix(4096)))
+        } catch {
+            throw GizmoPlatformError.execution("GIZMO_RESULT_FILE is not JSON: \(error.localizedDescription)\n" + String(logs.suffix(4096)))
+        }
         return GizmoExecutionResult(outputs: response.outputs, state: response.state, logs: logs)
     }
 }

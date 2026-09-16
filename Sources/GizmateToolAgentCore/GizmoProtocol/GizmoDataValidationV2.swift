@@ -53,7 +53,7 @@ extension GizmoValueV2 {
                 try gizmoNonemptyV2(annotation.kind, path: "\(path).kind")
                 guard annotation.geometry.objectValue != nil else { throw GizmoProtocolErrorV2(path, "Annotation geometry must be an object") }
             }
-        default: throw GizmoProtocolErrorV2(path, "Expected \(type.rawValue) data")
+        default: throw GizmoProtocolErrorV2(path, "Expected \(type.rawValue) data but found \(kindName)")
         }
     }
 }
