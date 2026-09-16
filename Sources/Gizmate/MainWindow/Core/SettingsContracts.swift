@@ -29,6 +29,9 @@ struct SettingsSnapshot {
     /// a gizmo with no entry has no key, there is no default to fall back to.
     var toolShortcuts: [UUID: GlobalShortcut] = [:]
     var appsByCategory: [AppCategory: [AppRef]] = [:]
+    /// The About you page's background text (`UserAboutContext.text`). In the
+    /// snapshot so an agent reads it where the page does.
+    var aboutYou: String = ""
 
     func writingStyle(for category: AppCategory) -> WritingStyle {
         writingStyles[category] ?? category.defaultWritingStyle

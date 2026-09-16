@@ -152,6 +152,12 @@ enum MCPToolCatalog {
             ], required: [])
         ),
         .init(
+            method: "settings.inspect",
+            title: "Inspect Settings",
+            description: "Every value on the Settings pages (General, Models, Providers, Shortcuts, Style, Languages, About you, Dictionary, Snippets) with its type and allowed values, under one revision. Secrets report only set or not set.",
+            inputSchema: Schema.object([:], required: [])
+        ),
+        .init(
             method: "state.read",
             title: "Read app state",
             description: "Read an app instance state and revision.",

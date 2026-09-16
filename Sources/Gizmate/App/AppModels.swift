@@ -526,7 +526,7 @@ extension ModelUseScope {
     }
 }
 
-enum FloatingButtonDefaultMode: String {
+enum FloatingButtonDefaultMode: String, CaseIterable {
     case translate
     case smartReply
 

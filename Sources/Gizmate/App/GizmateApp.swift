@@ -99,7 +99,10 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
             try? self?.gizmoPlatform.package(id)
         }
     )
-    lazy var gizmoHostTools = GizmoHostTools(platform: gizmoPlatform, library: gizmoLibrary)
+    /// A bridge that outlives the Settings window, for connected agents: the
+    /// window's own bridge belongs to its controller and dies with it.
+    lazy var agentSettingsBridge = GizmateSettingsBridge(host: self)
+    lazy var gizmoHostTools = GizmoHostTools(platform: gizmoPlatform, library: gizmoLibrary, settings: agentSettingsBridge)
     /// External agents (Claude Code, Codex, any MCP client) reach the same
     /// host tools as the Home chat, under the shared "mcp" session. Lifecycle
     /// and the settings-page accessors live in GizmateApp+MCP.swift.

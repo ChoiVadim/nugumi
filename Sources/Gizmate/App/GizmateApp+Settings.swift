@@ -210,7 +210,8 @@ extension GizmateApp: SettingsHost {
             deepThinkingLevel: deepThinkingLevel,
             shortcuts: shortcuts,
             toolShortcuts: ToolShortcutStore.assignments(ids: runnableGizmoTools.map(\.id)),
-            appsByCategory: appsByCategory()
+            appsByCategory: appsByCategory(),
+            aboutYou: UserAboutContext.text
         )
     }
 

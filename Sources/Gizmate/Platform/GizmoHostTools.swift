@@ -11,10 +11,13 @@ final class GizmoHostTools {
     }
     let platform: GizmoPlatform
     let library: GizmoLibraryService
+    /// The agent's Settings access; nil in a process with no settings host.
+    let settings: GizmateSettingsBridge?
     private var grants: [String: Grants] = [:]
 
-    init(platform: GizmoPlatform, library: GizmoLibraryService? = nil) {
+    init(platform: GizmoPlatform, library: GizmoLibraryService? = nil, settings: GizmateSettingsBridge? = nil) {
         self.platform = platform
+        self.settings = settings
         self.library = library ?? GizmoLibraryService(
             packages: platform.packages,
             workspace: GizmoWorkspaceStore(root: platform.root),
@@ -218,6 +221,8 @@ final class GizmoHostTools {
             let artifact = try platform.artifacts.artifact(reference)
             guard grant.artifacts.contains(reference.id) else { throw GizmoPlatformError.permissionRequired("this saved result") }
             return .object(["artifact": try .init(encoding: artifact), "value": try platform.artifacts.value(reference)])
+        case "settings.inspect":
+            return try requiredSettings().inspectSettings()
         case "state.read", "state.update":
             let gizmoID = try string("gizmoID", in: params)
             let package = try platform.package(gizmoID)
@@ -247,6 +252,11 @@ final class GizmoHostTools {
             return try .init(encoding: platform.states.update(instanceID: instanceID, expectedRevision: expectedRevision, value: value, definition: definition))
         default: throw GizmoPlatformError.unsupportedCapability(method)
         }
+    }
+
+    private func requiredSettings() throws -> GizmateSettingsBridge {
+        guard let settings else { throw GizmoPlatformError.execution("Settings are not available in this process.") }
+        return settings
     }
 
     private func string(_ name: String, in value: GizmoValueV2) throws -> String {

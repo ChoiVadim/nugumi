@@ -79,8 +79,10 @@ final class SnippetsStore: ObservableObject {
     var onChange: (() -> Void)?
 
     private static let defaultsKey = "snippets"
+    private let defaults: UserDefaults
 
-    init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         load()
     }
 
@@ -114,7 +116,7 @@ final class SnippetsStore: ObservableObject {
     }
 
     private func load() {
-        guard let data = UserDefaults.standard.data(forKey: Self.defaultsKey),
+        guard let data = defaults.data(forKey: Self.defaultsKey),
               let decoded = try? JSONDecoder().decode([Snippet].self, from: data)
         else { return }
         snippets = decoded
@@ -122,7 +124,7 @@ final class SnippetsStore: ObservableObject {
 
     private func save() {
         guard let data = try? JSONEncoder().encode(snippets) else { return }
-        UserDefaults.standard.set(data, forKey: Self.defaultsKey)
+        defaults.set(data, forKey: Self.defaultsKey)
     }
 }
 
