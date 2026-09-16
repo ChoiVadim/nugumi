@@ -65,6 +65,17 @@ ones it settles:
   output); and a bundled gizmo an agent replaces stays replaceable, but
   `gizmos_list` marks it replaced, Insights records it, and
   `gizmos_restore` brings the bundled original back.
+- **A stranger's failed request grows the model, never a workaround.**
+  On 2026-09-16 tester1 built eleven requests a person would actually
+  make; two could not be built and one missed its ask, each for a hole in
+  the model rather than in the prose: a prompt's text could not reach the
+  clipboard in the same run (so `delivery` on an output port, the V2 form
+  of `ToolOutput`), a script got a copy of the selected file and not its
+  path (so `originalPath`, and `delivery.reveal` in the closed catalog,
+  which grows exactly when a request fails for its absence), and nothing
+  fired on a copy (so a pasteboard lifecycle trigger). When a request
+  fails, ask which enum case or port is missing before touching the guide;
+  the guide only explains what the model can already do.
 - **The agent has the person's access, Settings included.** Decided
   2026-09-16: "use that model", "switch the style", "add this about me",
   "add a snippet" are sentences the person says to their agent, so every
