@@ -114,6 +114,12 @@ enum GizmatePaths {
         ensure(root.appending(path: "note-images", directoryHint: .isDirectory))
     }
 
+    /// The MCP server's Unix socket. A file, not a directory, so no `ensure`;
+    /// the server creates it on bind and unlinks it on stop. Under `root` so
+    /// the `gizmo` shim can find it with the same two rules (`GIZMATE_DATA_ROOT`,
+    /// else Application Support) and no bundle probing.
+    static var mcpSocket: URL { root.appending(path: "mcp.sock") }
+
     /// A fresh scratch directory for one tool run. The caller owns cleanup.
     static func makeRunDirectory() throws -> URL {
         let dir = FileManager.default.temporaryDirectory
