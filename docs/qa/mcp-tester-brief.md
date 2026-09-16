@@ -17,6 +17,19 @@ or a key (the ring shortcut, an edge tab, a gizmo shortcut), post it with
 that Gizmate's event tap and hotkeys never receive, so a "ring did not
 appear" from computer use proves nothing.
 
+Reading the ring: Gizmate logs the middle-click path, so "the ring did not
+open" is answerable without instruments. In a pane, run
+`/usr/bin/log stream --predicate 'subsystem == "com.gizmate.app"'` (the full
+path: zsh has a `log` builtin that swallows the arguments), then post the
+click. Two lines tell the story: `mouse button 2 down: bound, consumed` (or
+`not bound, passed through`) from the event tap, and `ring: opening at
+x,y` / `ring: closing the open ring` / `ring: ignored, the shortcut recorder
+is open` from the toggle. `middle-click tap disabled by timeout; re-enabled`
+means the OS switched the tap off for slowness and the click that raised it
+got through to the app under the pointer. No tap line at all means the
+click never reached Gizmate's session event stream; no ring line after a
+`bound, consumed` line is a defect in the toggle.
+
 Do these in order and write down what happened at every step:
 
 1. `capabilities_list`, `components_list`, `gizmos_list`, `workspace_inspect`.

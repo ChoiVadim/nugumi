@@ -10,26 +10,34 @@ import ServiceManagement
 import Sparkle
 import SwiftUI
 import UserNotifications
+import os
 import Vision
 
 extension GizmateApp {
     @MainActor
     func toggleQuickMenuRing() {
+        // One line per branch, so "the ring did not open" is answerable from
+        // `log stream` (docs/qa/mcp-tester-brief.md, "Reading the ring").
         if let quickMenuButton {
             // Closing the ring fires onMenuClosed, which fades the button
             // away and clears the reference.
+            GizmateLog.ring.notice("ring: closing the open ring")
             quickMenuButton.closeMenu()
             return
         }
         // While the recorder is capturing, a mouse-button press is input for
         // the field, not a trigger.
-        guard shortcutRecorderWindowController == nil else { return }
+        guard shortcutRecorderWindowController == nil else {
+            GizmateLog.ring.notice("ring: ignored, the shortcut recorder is open")
+            return
+        }
 
         // Same window arrangement as the selection bar: a real floating
         // button in its own panel BELOW the ring, centered on the cursor.
         // The collapse then plays over a persistent hub instead of piling
         // up inside the ring panel's own glass group.
         let cursor = NSEvent.mouseLocation
+        GizmateLog.ring.notice("ring: opening at \(Int(cursor.x), privacy: .public),\(Int(cursor.y), privacy: .public)")
         let offsetX = 5 + AskGizmateFloatingTargetPresentationPolicy.buttonSize / 2
         let offsetY = AskGizmateFloatingTargetPresentationPolicy.buttonSize / 2 + 5
         let anchor = NSPoint(x: cursor.x - offsetX, y: cursor.y + offsetY)

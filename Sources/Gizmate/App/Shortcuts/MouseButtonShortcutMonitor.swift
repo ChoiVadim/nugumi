@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import os
 
 /// Global-shortcut trigger for a spare mouse button (middle or higher).
 /// Carbon hotkeys are keyboard-only, so this uses a CGEvent tap that
@@ -76,13 +77,21 @@ final class MouseButtonShortcutMonitor {
                 // The OS disables taps it deems slow — re-arm and let the
                 // event through rather than going permanently deaf.
                 if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                    let reason = type == .tapDisabledByTimeout ? "timeout" : "user input"
                     if let tap = monitor.eventTap {
                         CGEvent.tapEnable(tap: tap, enable: true)
+                        GizmateLog.ring.error("middle-click tap disabled by \(reason, privacy: .public); re-enabled")
+                    } else {
+                        GizmateLog.ring.error("middle-click tap disabled by \(reason, privacy: .public) with no tap to re-enable")
                     }
                     return Unmanaged.passUnretained(event)
                 }
 
-                guard event.getIntegerValueField(.mouseEventButtonNumber) == Int64(monitor.buttonNumber) else {
+                let button = event.getIntegerValueField(.mouseEventButtonNumber)
+                let bound = button == Int64(monitor.buttonNumber)
+                let phase = type == .otherMouseDown ? "down" : "up"
+                GizmateLog.ring.notice("mouse button \(button, privacy: .public) \(phase, privacy: .public): \(bound ? "bound, consumed" : "not bound, passed through", privacy: .public)")
+                guard bound else {
                     return Unmanaged.passUnretained(event)
                 }
 
