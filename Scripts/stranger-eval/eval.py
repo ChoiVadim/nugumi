@@ -34,7 +34,13 @@ MODEL = os.environ.get("MODEL") or None
 TIMEOUT_SECONDS = int(os.environ.get("TIMEOUT_SECONDS", "900"))
 GIZMO = os.environ.get("GIZMO") or os.path.join(ROOT, ".build", "debug", "gizmo")
 
+# Each run builds under its own ids. A deleted gizmo keeps its revisions and
+# stays listed, so a second run under the same id met the first run's
+# tombstone ("eval.pomodoro already exists"), and a stranger never reuses an id.
+RUN_ID = datetime.now().strftime("%m%d%H%M%S")
+
 BUILT = "built"
+SKIPPED = "skipped"
 SHAPE_DIFFERS = "built but shape differs"
 COULD_NOT_BUILD = "could not build"
 TIMED_OUT = "timed out"
@@ -166,6 +172,29 @@ def refuse(text):
     sys.exit(2)
 
 
+def case_gizmo_id(case):
+    """The id a case builds under in this run."""
+    return "%s.%s" % (case["id"], RUN_ID)
+
+
+def matches(case, word):
+    """A filter names a case by its id or by a word of its request: "calendar"
+    and "folder" selected nothing when only ids counted."""
+    word = word.lower()
+    return word in case["id"].lower() or word in case["request"].lower()
+
+
+def skip_reason(case, unavailable):
+    """Why this copy of Gizmate cannot serve the case at all, from
+    capabilities_list, or None. A case asks for one of its capabilities (or
+    acquisitions); it is skipped only when every one of them is unavailable."""
+    for key in ("capability", "acquisition"):
+        wanted = case["built"].get(key) or []
+        if wanted and all(name in unavailable for name in wanted):
+            return "capability unavailable on this copy: " + "; ".join("%s: %s" % (name, unavailable[name]) for name in wanted)
+    return None
+
+
 def preconditions(argv):
     if len(argv) > 1:
         refuse("usage: Scripts/stranger-eval.sh [filter]")
@@ -179,16 +208,17 @@ def preconditions(argv):
         refuse("Gizmate is not running: no socket at %s. Start it (swift run Gizmate) and run again." % socket_path())
     with open(os.path.join(HERE, "cases.json")) as handle:
         cases = json.load(handle)["cases"]
-    selected = [case for case in cases if not argv or argv[0] in case["id"]]
+    selected = [case for case in cases if not argv or matches(case, argv[0])]
     if not selected:
-        refuse("no case id contains %r." % argv[0])
+        refuse("no case id or request contains %r." % argv[0])
     try:
         mcp = MCP(timeout=15)
         mcp.request("ping", {}, 15)
-    except MCPError as error:
+        unavailable = mcp.call("capabilities_list").get("catalog", {}).get("unavailable", {})
+    except (MCPError, ToolError) as error:
         refuse("Gizmate is running but does not answer over MCP (%s). An alert left open on the Mac "
                "blocks every call until it is dismissed." % error)
-    return selected, mcp
+    return selected, mcp, unavailable
 
 
 # MARK: Reading the server
@@ -377,7 +407,7 @@ def restore_settings(mcp, before):
 def user_prompt(case):
     lines = ['The person asked: "%s"' % case["request"]]
     if "settings" not in case["built"]:
-        lines.append("Gizmo id: %s" % case["id"])
+        lines.append("Gizmo id: %s" % case_gizmo_id(case))
     return "\n".join(lines)
 
 
@@ -562,7 +592,7 @@ def run_case(mcp, case, index, count):
     outcome = run_harness(case, directory)
     mcp = reconnect(mcp)
     want = case["built"]
-    result = {"id": case["id"], "request": case["request"], "from": case.get("from"), "built": want,
+    result = {"id": case["id"], "gizmoID": case_gizmo_id(case), "request": case["request"], "from": case.get("from"), "built": want,
               "claim": claim(outcome.get("reply")), **outcome}
 
     if "settings" in want:
@@ -610,11 +640,11 @@ def inspect_installed(mcp, gizmo_id):
 
 
 def grade_gizmo(mcp, case, result):
-    gizmo_id = case["id"]
+    built_as = case_gizmo_id(case)
     said = result["claim"]
-    inspected, missing = inspect_installed(mcp, gizmo_id)
+    inspected, missing = inspect_installed(mcp, built_as)
     other = said.get("gizmoID") or ""
-    if inspected is None and other.startswith("eval.") and other != gizmo_id:
+    if inspected is None and other.startswith("eval.") and other != built_as:
         # The id it was given is part of the request; building under another
         # is still a build, graded where the server says it is.
         inspected, missing = inspect_installed(mcp, other)
@@ -624,10 +654,10 @@ def grade_gizmo(mcp, case, result):
         if "couldNotBuild" in said:
             return COULD_NOT_BUILD, "COULD NOT BUILD: " + said["couldNotBuild"]
         if inspected is not None:
-            missing = inspected.get("unavailable") or "%s is deleted" % gizmo_id
+            missing = inspected.get("unavailable") or "%s is deleted" % built_as
         told = said.get("gizmoID") or said.get("done") or said.get("unparsed") or ""
         return COULD_NOT_BUILD, "nothing is installed as %s (%s)%s" % (
-            gizmo_id, missing.split("\n")[0][:160], "; the harness said: " + told if told else "")
+            built_as, missing.split("\n")[0][:160], "; the harness said: " + told if told else "")
     workspace = mcp.call("workspace_inspect")
     seen = observe(inspected["manifest"], workspace, inspected.get("enabled", True))
     result["observed"] = seen
@@ -694,19 +724,38 @@ def slot(workspace, path, index):
     return slots[index] if index < len(slots) else {"kind": "empty"}
 
 
-def put_back(mcp, baseline, installed_before):
+def folder_paths(workspace):
+    """Every folder a person can reach, by id, with its path from the root."""
+    folders = {folder["id"]: folder for folder in workspace["ring"]["folders"]}
+    paths = {}
+
+    def walk(slots, path):
+        for item in slots:
+            if item.get("kind") == "folder" and item["id"] in folders and item["id"] not in paths and len(path) < 2:
+                paths[item["id"]] = path + [item["id"]]
+                walk(folders[item["id"]]["slots"], path + [item["id"]])
+
+    walk(workspace["ring"]["slots"], [])
+    return paths
+
+
+def put_back(mcp, baseline, installed_before, deleted_by_harness=()):
     """Everything of the person's the eval took off the ring or an edge goes
     back where it was, when that place is free again. What cannot go back is
     named, never guessed at."""
     restored, not_restored = [], []
     installed = installed_ids(mcp)
     gone = sorted(gizmo_id for gizmo_id in installed_before - installed if not gizmo_id.startswith("eval."))
-    for gizmo_id in gone:
-        not_restored.append("%s was deleted during the eval; gizmos_restore brings it back" % gizmo_id)
+    for gone_id in gone:
+        by = "by a harness" if gone_id in deleted_by_harness else "while the eval ran, by no harness (another pane or the person)"
+        not_restored.append("%s was deleted %s; gizmos_restore brings it back" % (gone_id, by))
 
+    # A folder's path from the root: a folder inside More is at [More, it].
+    paths = folder_paths(baseline)
     entries = [([], index, item) for index, item in enumerate(baseline["ring"]["slots"])]
     for folder in baseline["ring"]["folders"]:
-        entries += [([folder["id"]], index, item) for index, item in enumerate(folder["slots"])]
+        if folder["id"] in paths:
+            entries += [(paths[folder["id"]], index, item) for index, item in enumerate(folder["slots"])]
     for path, index, item in entries:
         if item.get("kind") not in ("gizmo", "folder") or item["id"].startswith(("eval.", "eval-")):
             continue
@@ -750,7 +799,7 @@ def put_back(mcp, baseline, installed_before):
     return restored, not_restored
 
 
-def cleanup(mcp, baseline=None, installed_before=None):
+def cleanup(mcp, baseline=None, installed_before=None, deleted_by_harness=()):
     deleted, failed = delete_eval_gizmos(mcp)
     workspace = mcp.call("workspace_inspect")
     removed, kept = [], []
@@ -765,7 +814,7 @@ def cleanup(mcp, baseline=None, installed_before=None):
             removed.append(folder["id"])
     report = {"deleted": deleted, "failed": failed, "foldersRemoved": removed, "foldersKept": kept}
     if baseline is not None:
-        report["putBack"], report["notPutBack"] = put_back(mcp, baseline, installed_before)
+        report["putBack"], report["notPutBack"] = put_back(mcp, baseline, installed_before, deleted_by_harness)
     return report
 
 
@@ -774,7 +823,8 @@ def cleanup(mcp, baseline=None, installed_before=None):
 
 def summary_line(result):
     calls = result.get("calls") or {}
-    count = "%d calls (%d failed)" % (calls.get("total", 0), calls.get("failed", 0)) if calls.get("total") is not None else "calls unknown"
+    count = "%d calls (%d failed)" % (calls.get("total", 0), calls.get("failed", 0)) if calls.get("total") is not None else (
+        "not run" if result["verdict"] == SKIPPED else "calls unknown")
     return "%-24s %-26s %-20s %5ds  %s" % (result["verdict"], result["id"], count, result.get("seconds", 0),
                                            result.get("reason") or "")
 
@@ -802,9 +852,10 @@ def main(argv):
     # A killed task or a closed terminal cleans up like Ctrl-C does.
     signal.signal(signal.SIGTERM, interrupt)
     signal.signal(signal.SIGHUP, interrupt)
-    cases, mcp = preconditions(argv)
+    cases, mcp, unavailable = preconditions(argv)
     os.makedirs(OUT, exist_ok=True)
-    report = {"startedAt": now(), "harness": HARNESS, "model": MODEL, "timeoutSeconds": TIMEOUT_SECONDS,
+    report = {"startedAt": now(), "runID": RUN_ID, "harness": HARNESS, "model": MODEL, "timeoutSeconds": TIMEOUT_SECONDS,
+              "unavailable": unavailable,
               "commit": git_head(), "filter": argv[0] if argv else None, "cases": []}
     say("stranger-eval: %d case(s) through %s%s, %d s each at most" % (
         len(cases), HARNESS, " (%s)" % MODEL if MODEL else "", TIMEOUT_SECONDS))
@@ -834,6 +885,16 @@ def main(argv):
     interrupted = False
     try:
         for index, case in enumerate(cases, 1):
+            reason = skip_reason(case, unavailable)
+            if reason:
+                # Nothing a harness does on this copy can build it; that
+                # grades the copy, not the model (a swift run build has no
+                # Calendar usage description).
+                result = {"id": case["id"], "gizmoID": case_gizmo_id(case), "request": case["request"], "verdict": SKIPPED, "reason": reason}
+                report["cases"].append(result)
+                write_report(report)
+                print(summary_line(result), flush=True)
+                continue
             try:
                 mcp, result = run_case(mcp, case, index, len(cases))
                 if result.get("disconnected") and result["verdict"] != BUILT:
@@ -861,7 +922,9 @@ def main(argv):
     finally:
         try:
             mcp = reconnect(mcp)
-            report["cleanup"] = cleanup(mcp, baseline, installed_before)
+            deleted_by_harness = {call.get("gizmoID") for result in report["cases"]
+                                  for call in (result.get("calls") or {}).get("list", []) if call["tool"] == "gizmos_delete"}
+            report["cleanup"] = cleanup(mcp, baseline, installed_before, deleted_by_harness)
             os.remove(unfinished)
         except (MCPError, ToolError) as error:
             report["cleanup"] = {"error": str(error)}
@@ -886,10 +949,14 @@ def main(argv):
         for problem in done.get("notPutBack", []):
             print("  not put back: %s" % problem)
     built = sum(1 for result in report["cases"] if result["verdict"] == BUILT)
-    print("%d of %d built; report: %s" % (built, len(report["cases"]), os.path.relpath(os.path.join(OUT, "report.json"), os.getcwd())))
+    skipped = sum(1 for result in report["cases"] if result["verdict"] == SKIPPED)
+    ran = len(report["cases"]) - skipped
+    print("%d of %d built%s; report: %s" % (built, ran, ", %d skipped" % skipped if skipped else "",
+                                            os.path.relpath(os.path.join(OUT, "report.json"), os.getcwd())))
     if interrupted:
         return 130
-    return 0 if built == len(cases) else 1
+    # Only a case that could run can fail the eval.
+    return 0 if built == len(cases) - skipped else 1
 
 
 if __name__ == "__main__":

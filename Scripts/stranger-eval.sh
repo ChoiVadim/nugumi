@@ -5,7 +5,7 @@
 # own reply, says whether the request was built.
 #
 #   Scripts/stranger-eval.sh                every case
-#   Scripts/stranger-eval.sh pomodoro       only cases whose id contains "pomodoro"
+#   Scripts/stranger-eval.sh calendar       only cases whose id or request contains "calendar"
 #   HARNESS=codex Scripts/stranger-eval.sh  through codex exec instead of claude -p
 #
 # Needs a running Gizmate and the gizmo shim (swift build). Environment:
@@ -15,8 +15,10 @@
 #   GIZMO            the shim to connect through, default .build/debug/gizmo
 #
 # Writes .build/stranger-eval/report.json, and each case's transcript and reply
-# under .build/stranger-eval/<case id>/. Deletes every eval.* gizmo before and
-# after the run. Exits 0 when every case is built, 1 when one is not, 2 when the
-# eval could not run.
+# under .build/stranger-eval/<case id>/. Each run builds under its own ids,
+# eval.<slug>.<run id>, and deletes every eval.* gizmo before and after. A case
+# this copy of Gizmate cannot serve (capabilities_list says unavailable) is
+# skipped, not run. Exits 0 when every case that ran is built, 1 when one is not,
+# 2 when the eval could not run.
 set -euo pipefail
 exec /usr/bin/env python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stranger-eval/eval.py" "$@"

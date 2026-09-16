@@ -440,7 +440,7 @@ or the guide is not done until it has run.
 
 ```sh
 Scripts/stranger-eval.sh                 # every case, through claude -p
-Scripts/stranger-eval.sh pomodoro        # only cases whose id contains "pomodoro"
+Scripts/stranger-eval.sh calendar        # only cases whose id or request contains "calendar"
 HARNESS=codex Scripts/stranger-eval.sh   # through codex exec instead
 ```
 
@@ -454,7 +454,10 @@ alert left open on the Mac holds the main queue, and every MCP call with it).
 way a person types them (seeded with tester1's rounds 5 and 6), and what "built"
 means for each: the experience, and the runtime, acquisition, delivery,
 capability or lifecycle the request implies, and the ring or the edge it names.
-Its `built` key documents that vocabulary. Each case is one harness run in an
+Its `built` key documents that vocabulary. A run builds each case under its own
+id, `eval.<slug>.<run id>`: a deleted gizmo keeps its revisions and stays
+listed, and a second run under the same id met the first one's tombstone. Each
+case is one harness run in an
 empty directory with only the gizmate server attached and a fixed system prompt
 (`SYSTEM_PROMPT` in `eval.py`: act as the person's agent, learn Gizmate only
 from the server, build end to end, end with `BUILT <id> ON <place>` or `COULD
@@ -463,9 +466,12 @@ NOT BUILD: <reason>`). Then the script reads `gizmos_inspect`,
 harness's reply is kept beside the verdict and never graded.
 
 A case ends built, built but shape differs, could not build, timed out, harness
-error (a usage limit or a crash, not a finding) or not checked (the server
-stopped answering). One line per case goes to stdout; the exit is 0 only when
-every case is built. `.build/stranger-eval/report.json` holds each verdict with
+error (a usage limit or a crash, not a finding), not checked (the server
+stopped answering) or skipped. A case is skipped, and no harness runs, when
+every capability (or every acquisition) its shape names is unavailable on this
+copy, as `capabilities_list` reports; that grades the copy, not the model. One
+line per case goes to stdout; the exit is 0 only when every case that ran is
+built. `.build/stranger-eval/report.json` holds each verdict with
 every difference, what the server held (`observed`), the harness's claim, every
 MCP call it made and which failed, and the path of its full transcript under
 `.build/stranger-eval/<id>/`. Read the transcript, not just the line: "it
@@ -486,8 +492,7 @@ restarted Gizmate) runs once more, since a restart grades nobody.
 
 `eval.next-events` needs the packaged app: macOS reads Calendar only for a
 bundle carrying the usage description, so under `swift run Gizmate` the server
-lists `calendar.events` as unavailable and refuses it by name, and the case ends
-could not build. That is the build, not the model.
+lists `calendar.events` as unavailable and the case is skipped.
 
 A case's shape says what the request implies, never how to build it: "on my
 clipboard" is a delivery, "every minute" an interval, "the file I selected in
