@@ -48,10 +48,7 @@ let package = Package(
                 .process("Resources")
             ]
         ),
-        .target(
-            name: "GizmateToolIPC",
-            dependencies: ["GizmateToolAgentCore"]
-        ),
+        .target(name: "GizmateToolIPC"),
         .target(name: "GizmateToolAgentCore"),
         .target(
             name: "CToolSandbox",
@@ -62,14 +59,12 @@ let package = Package(
             name: "GizmateToolWorkerCore",
             dependencies: [
                 "CToolSandbox",
-                "GizmateToolAgentCore",
                 "GizmateToolIPC"
             ]
         ),
         .executableTarget(
             name: "GizmateToolWorker",
             dependencies: [
-                "GizmateToolAgentCore",
                 "GizmateToolIPC",
                 "GizmateToolWorkerCore"
             ],
@@ -94,7 +89,6 @@ let package = Package(
             name: "GizmateToolWorkerCoreTests",
             dependencies: [
                 "CToolSandbox",
-                "GizmateToolAgentCore",
                 "GizmateToolWorkerCore",
                 "GizmateToolIPC"
             ]

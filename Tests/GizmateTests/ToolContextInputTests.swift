@@ -48,48 +48,10 @@ final class ToolContextInputTests: XCTestCase {
         XCTAssertEqual(ToolInput.dictation.rawValue, "dictation")
     }
 
-    /// Ring folders and manifests round-trip inputs by raw value, and the agent
-    /// protocol maps `ToolAgentCandidateInputV1` across the same strings.
+    /// Ring folders and manifests round-trip inputs by raw value.
     func testAskRawValueIsStable() {
         XCTAssertEqual(ToolInput.ask.rawValue, "ask")
         XCTAssertEqual(ToolInput(rawValue: "ask"), .ask)
-    }
-
-    /// A prompt tool takes whatever it is handed, and the host has to accept
-    /// every one of them — a candidate the model was told to write must not come
-    /// back as invalid.
-    ///
-    /// The list used to stop at `screenshotText`, on the reasoning that a prompt
-    /// tool "only ever sees text". That stopped being true when prompt runs
-    /// started carrying the image itself rather than its path, so
-    /// `ToolProtocolEnumParityTests` now sweeps the whole grid and this case
-    /// covers the inputs specifically.
-    func testPromptCandidateAcceptsEveryInputTheModelIsOffered() throws {
-        for input in [
-            ToolAgentCandidateInputV1.selection,
-            .ask,
-            .dictation,
-            .screenshotText,
-            .screenshot,
-            .drawnScreen,
-            .files,
-            .none,
-        ] {
-            XCTAssertNoThrow(
-                try ToolAgentCandidateV1(
-                    kind: .prompt,
-                    name: "Explain",
-                    brief: "Explains the text.",
-                    symbolName: "sparkles",
-                    input: input,
-                    output: .panel,
-                    trigger: .always,
-                    prompt: "Explain this.",
-                    appliesTargetLanguage: true
-                ),
-                "prompt candidate should accept \(input.rawValue) input"
-            )
-        }
     }
 
 }

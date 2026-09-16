@@ -1,5 +1,4 @@
 import Foundation
-import GizmateToolAgentCore
 import XCTest
 @testable import GizmateToolIPC
 

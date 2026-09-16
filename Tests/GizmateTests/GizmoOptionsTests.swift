@@ -51,8 +51,7 @@ final class GizmoOptionsTests: XCTestCase {
         )
     }
 
-    /// The cap is a UTF-8 byte count, matching `ToolAgentInstalledToolV1`'s own
-    /// bound, not a character count — a string well under 64 characters can
+    /// The cap is a UTF-8 byte count, not a character count — a string well under 64 characters can
     /// still overflow it multi-byte per character. Only the offending entry is
     /// dropped, and the boundary value itself must survive intact.
     func testOptionsOverSixtyFourUTF8BytesAreDroppedAtTheBoundary() {

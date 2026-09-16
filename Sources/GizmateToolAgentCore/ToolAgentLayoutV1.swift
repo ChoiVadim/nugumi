@@ -542,3 +542,48 @@ private extension String {
         return String(rest.dropFirst())
     }
 }
+
+// MARK: - Kept from the retired build protocol
+//
+// The layout's diagnostics and its lenient decoding were written against the
+// V1 tool-agent protocol; these two types are all that protocol still owes it.
+
+public enum ToolAgentFailureCodeV1: String, Codable, CaseIterable, Equatable, Error, Sendable {
+    case invalidProtocol
+    case invalidModelAction
+    case invalidCandidate
+    case syntaxError
+    case runtimeError
+    case invalidOutput
+    case wrongOutput
+    case timedOut
+    case outputLimit
+    case cancelled
+    case workerFailure
+    case budgetExhausted
+    case attestationFailed
+}
+
+struct ToolAgentDynamicCodingKeyV1: CodingKey {
+    let stringValue: String
+    let intValue: Int?
+
+    init?(stringValue: String) {
+        self.stringValue = stringValue
+        self.intValue = nil
+    }
+
+    init?(intValue: Int) {
+        self.stringValue = String(intValue)
+        self.intValue = intValue
+    }
+
+    init(_ value: String) {
+        self.stringValue = value
+        self.intValue = nil
+    }
+
+    static func required(_ value: String) -> Self {
+        Self(value)
+    }
+}

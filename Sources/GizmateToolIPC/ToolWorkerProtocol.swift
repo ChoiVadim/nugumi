@@ -1,5 +1,4 @@
 import Foundation
-import GizmateToolAgentCore
 
 @objc public protocol GizmateToolWorkerProtocol {
     func runProbe(_ requestData: Data, withReply reply: @escaping (Data) -> Void)
