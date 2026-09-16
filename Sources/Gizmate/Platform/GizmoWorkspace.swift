@@ -1,9 +1,74 @@
 import Foundation
 
+/// One Ring slot: nothing, a gizmo, or a folder of more slots.
+///
+/// On the wire and on disk it is `{"kind":"empty"}`, `{"kind":"gizmo","id":…}`
+/// or `{"kind":"folder","id":…}` — the shape `MCPToolCatalog.ringItem`
+/// documents and `setRingSlot.item` has always taken. `upsertFolder.folder.slots`
+/// used to go through the synthesized `Codable` instead, which reads
+/// `{"gizmo":{"_0":…}}` and `{"empty":{}}`, so an agent following the schema
+/// could not make a folder and the refusal said "Invalid number of keys found"
+/// (tester1 N2); `workspace_inspect` handed that same shape back (F8). One
+/// codec now serves every place a slot appears. It still reads the synthesized
+/// shape, because every workspace file and retained revision written before
+/// this holds it — nothing on disk migrates, the next save simply writes the
+/// documented one.
 enum GizmoWorkspaceRingItem: Codable, Equatable, Sendable {
     case empty
     case gizmo(String)
     case folder(String)
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, id
+        // The synthesized shape's keys, read only.
+        case empty, gizmo, folder
+    }
+
+    private enum LegacyPayloadKeys: String, CodingKey { case value = "_0" }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let kind = try container.decodeIfPresent(String.self, forKey: .kind) {
+            switch kind {
+            case "empty": self = .empty
+            case "gizmo": self = .gizmo(try container.decode(String.self, forKey: .id))
+            case "folder": self = .folder(try container.decode(String.self, forKey: .id))
+            default:
+                throw DecodingError.dataCorruptedError(
+                    forKey: .kind, in: container,
+                    debugDescription: "Expected one of empty, gizmo, folder but found \"\(kind)\""
+                )
+            }
+            return
+        }
+        if container.contains(.empty) { self = .empty; return }
+        if container.contains(.gizmo) {
+            self = .gizmo(try container.nestedContainer(keyedBy: LegacyPayloadKeys.self, forKey: .gizmo).decode(String.self, forKey: .value))
+            return
+        }
+        if container.contains(.folder) {
+            self = .folder(try container.nestedContainer(keyedBy: LegacyPayloadKeys.self, forKey: .folder).decode(String.self, forKey: .value))
+            return
+        }
+        throw DecodingError.keyNotFound(CodingKeys.kind, .init(
+            codingPath: decoder.codingPath,
+            debugDescription: "A Ring item is {\"kind\":\"empty\"}, {\"kind\":\"gizmo\",\"id\":…} or {\"kind\":\"folder\",\"id\":…}."
+        ))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .empty:
+            try container.encode("empty", forKey: .kind)
+        case .gizmo(let id):
+            try container.encode("gizmo", forKey: .kind)
+            try container.encode(id, forKey: .id)
+        case .folder(let id):
+            try container.encode("folder", forKey: .kind)
+            try container.encode(id, forKey: .id)
+        }
+    }
 }
 
 struct GizmoWorkspaceRingFolder: Codable, Equatable, Sendable, Identifiable {

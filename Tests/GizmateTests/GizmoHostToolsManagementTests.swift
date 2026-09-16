@@ -100,6 +100,102 @@ final class GizmoHostToolsManagementTests: XCTestCase {
         XCTAssertEqual(workspace.snapshot().edges.right, ["user.managed"])
     }
 
+    /// tester1 N2: `tools/list` documents a folder slot as `{kind, id?}`, the
+    /// shape `setRingSlot.item` takes, but `upsertFolder` decoded the Swift
+    /// enum's own encoding and refused it with "Invalid number of keys found".
+    /// One codec serves both now, and `workspace_inspect` hands back the
+    /// documented shape, so inspect → edit → apply needs no translation (F8).
+    /// The older shape still applies, for an agent holding an inspect result
+    /// from before.
+    @MainActor
+    func testUpsertFolderTakesTheDocumentedSlotShapeAndInspectReturnsIt() async throws {
+        let directory = try root()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        let workspace = GizmoWorkspaceStore(root: directory)
+        let host = GizmoHostTools(
+            platform: platform,
+            library: GizmoLibraryService(packages: platform.packages, workspace: workspace)
+        )
+        let installed = try platform.packages.stage(manifest(), files: [:])
+        _ = try platform.packages.save(installed.id)
+
+        let applied = try await host.handle(
+            "workspace.apply",
+            params: .object([
+                "expectedRevision": .number(0),
+                "operations": .array([
+                    .object([
+                        "op": .string("upsertFolder"),
+                        "folder": .object([
+                            "id": .string("t1"), "name": .string("T1"), "icon": .string("folder"),
+                            "slots": .array([
+                                .object(["kind": .string("gizmo"), "id": .string("user.managed")]),
+                                .object(["kind": .string("empty")]),
+                            ]),
+                        ]),
+                    ]),
+                    .object([
+                        "op": .string("setRingSlot"),
+                        "path": .array([]),
+                        "index": .number(0),
+                        "item": .object(["kind": .string("folder"), "id": .string("t1")]),
+                    ]),
+                ]),
+            ]),
+            sessionID: "mcp"
+        )
+        XCTAssertEqual(applied["revision"], .number(1))
+        XCTAssertEqual(workspace.snapshot().ring.folders.first?.slots, [.gizmo("user.managed"), .empty])
+
+        let inspected = try await host.handle("workspace.inspect", params: .object([:]), sessionID: "mcp")
+        XCTAssertEqual(inspected["ring"]?["folders"]?.arrayValue?.first?["slots"]?.arrayValue, [
+            .object(["kind": .string("gizmo"), "id": .string("user.managed")]),
+            .object(["kind": .string("empty")]),
+        ])
+        XCTAssertEqual(inspected["ring"]?["slots"]?.arrayValue?.first, .object(["kind": .string("folder"), "id": .string("t1")]))
+
+        let legacy = try await host.handle(
+            "workspace.apply",
+            params: .object([
+                "expectedRevision": .number(1),
+                "operations": .array([.object([
+                    "op": .string("upsertFolder"),
+                    "folder": .object([
+                        "id": .string("t1"), "name": .string("T1"), "icon": .string("folder"),
+                        "slots": .array([
+                            .object(["empty": .object([:])]),
+                            .object(["gizmo": .object(["_0": .string("user.managed")])]),
+                        ]),
+                    ]),
+                ])]),
+            ]),
+            sessionID: "mcp"
+        )
+        XCTAssertEqual(legacy["revision"], .number(2))
+        XCTAssertEqual(workspace.snapshot().ring.folders.first?.slots, [.empty, .gizmo("user.managed")])
+
+        do {
+            _ = try await host.handle(
+                "workspace.apply",
+                params: .object([
+                    "expectedRevision": .number(2),
+                    "operations": .array([.object([
+                        "op": .string("upsertFolder"),
+                        "folder": .object([
+                            "id": .string("t1"), "name": .string("T1"), "icon": .string("folder"),
+                            "slots": .array([.object(["kind": .string("widget"), "id": .string("x")])]),
+                        ]),
+                    ])]),
+                ]),
+                sessionID: "mcp"
+            )
+            XCTFail("an unknown kind must be refused")
+        } catch let error as GizmoPlatformError {
+            XCTAssertEqual(error, .execution("$.operations[0].folder.slots[0].kind: Expected one of empty, gizmo, folder but found \"widget\". The operation shapes are in workspace_apply's input schema."))
+        }
+    }
+
     @MainActor
     func testWorkspaceRejectsUnknownGizmoPlacements() async throws {
         let directory = try root()

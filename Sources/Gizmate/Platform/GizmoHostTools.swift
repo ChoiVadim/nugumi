@@ -277,7 +277,9 @@ final class GizmoHostTools {
             return .setRingSlot(
                 path: try (value["path"] ?? .array([])).decode([String].self),
                 index: try integer("index", in: value),
-                item: try parseRingItem(item)
+                // The same codec `upsertFolder`'s slots go through, so the two
+                // cannot drift apart again (tester1 N2).
+                item: try decoded(GizmoWorkspaceRingItem.self, field: "item", from: item)
             )
         case "upsertFolder":
             guard let folder = value["folder"] else { throw GizmoPlatformError.execution("upsertFolder requires folder.") }
@@ -311,15 +313,6 @@ final class GizmoHostTools {
             return .setBundledEnabled(gizmoID: try string("gizmoID", in: value), enabled: enabled)
         default:
             throw GizmoPlatformError.execution("Unsupported workspace operation \(op).")
-        }
-    }
-
-    private func parseRingItem(_ value: GizmoValueV2) throws -> GizmoWorkspaceRingItem {
-        switch try string("kind", in: value) {
-        case "empty": return .empty
-        case "gizmo": return .gizmo(try string("id", in: value))
-        case "folder": return .folder(try string("id", in: value))
-        default: throw GizmoPlatformError.execution("Invalid Ring item kind.")
         }
     }
 

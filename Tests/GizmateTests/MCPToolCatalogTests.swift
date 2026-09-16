@@ -124,6 +124,46 @@ final class MCPToolCatalogTests: XCTestCase {
         XCTAssertEqual(MCPToolCatalog.wrap(method: "gizmos.list", result: catalog), catalog, "only capabilities is wrapped")
     }
 
+    /// tester1 N2: the schema said `{kind, id?}` for every Ring item; the host
+    /// took that for `setRingSlot.item` and the Swift enum's own encoding for
+    /// `upsertFolder.folder.slots`. Typed on both sides: every case the enum
+    /// has encodes to a kind the schema lists with no key the schema lacks,
+    /// every kind the schema lists decodes, and a made-up kind does not.
+    func testRingItemSchemaAndCodecAgreeOnEveryKind() throws {
+        let variants = try XCTUnwrap(
+            MCPToolCatalog.tool(named: "workspace_apply")?.inputSchema["properties"]?["operations"]?["items"]?["anyOf"]?.arrayValue)
+        func variant(_ op: String) throws -> GizmoValueV2 {
+            try XCTUnwrap(variants.first { $0["properties"]?["op"]?["enum"]?.arrayValue == [.string(op)] }, "no \(op) variant")
+        }
+        let itemSchema = try XCTUnwrap(try variant("setRingSlot")["properties"]?["item"])
+        XCTAssertEqual(try variant("upsertFolder")["properties"]?["folder"]?["properties"]?["slots"]?["items"], itemSchema,
+                       "setRingSlot.item and upsertFolder.folder.slots must be one shape")
+        let properties = try XCTUnwrap(itemSchema["properties"]?.objectValue)
+        let schemaKinds = Set(try XCTUnwrap(properties["kind"]?["enum"]?.arrayValue).compactMap { $0.stringValue })
+        let cases: [GizmoWorkspaceRingItem] = [.empty, .gizmo("user.a"), .folder("f")]
+
+        var codecKinds = Set<String>()
+        for item in cases {
+            let wire = try GizmoValueV2(encoding: item)
+            let kind = try XCTUnwrap(wire["kind"]?.stringValue, "\(item) encodes no kind")
+            codecKinds.insert(kind)
+            XCTAssertTrue(Set(try XCTUnwrap(wire.objectValue).keys).isSubset(of: Set(properties.keys)),
+                          "\(kind) encodes a key the schema does not list")
+            XCTAssertEqual(try wire.decode(GizmoWorkspaceRingItem.self), item)
+        }
+        XCTAssertEqual(codecKinds, schemaKinds, "catalog ringItem and GizmoWorkspaceRingItem disagree")
+        XCTAssertEqual(codecKinds.count, cases.count, "the fixture names every case once")
+
+        for kind in schemaKinds {
+            let payload: GizmoValueV2 = kind == "empty"
+                ? .object(["kind": .string(kind)])
+                : .object(["kind": .string(kind), "id": .string("x")])
+            XCTAssertNoThrow(try payload.decode(GizmoWorkspaceRingItem.self), "\(kind) is documented but does not decode")
+        }
+        XCTAssertThrowsError(try GizmoValueV2.object(["kind": .string("widget")]).decode(GizmoWorkspaceRingItem.self),
+                             "the fixture discriminates")
+    }
+
     func testStateUpdateDoesNotAdvertiseTheIgnoredRequestID() {
         let properties = MCPToolCatalog.tool(named: "state_update")?.inputSchema["properties"]?.objectValue
         XCTAssertNil(properties?["requestID"], "the host never reads it; advertising it would be a lie")

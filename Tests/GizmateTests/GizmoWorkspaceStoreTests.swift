@@ -1,4 +1,5 @@
 import XCTest
+import GizmateToolAgentCore
 @testable import Gizmate
 
 final class GizmoWorkspaceStoreTests: XCTestCase {
@@ -33,6 +34,30 @@ final class GizmoWorkspaceStoreTests: XCTestCase {
 
         let restarted = GizmoWorkspaceStore(root: root)
         XCTAssertEqual(restarted.snapshot(), saved)
+    }
+
+    /// Every workspace file written before 2026-09-16 holds Ring items in the
+    /// synthesized enum shape — this Mac's is at revision 24 with
+    /// `{"gizmo":{"_0":"builtin.explain"}}` in every slot. That shape still
+    /// reads, and what gets written back is the documented `{kind, id}` one,
+    /// so nothing migrates and `workspace_inspect` returns what
+    /// `workspace_apply` takes (tester1 N2, F8).
+    func testRingItemsReadTheLegacyFileShapeAndWriteTheDocumentedOne() throws {
+        let legacy = """
+        {"slots":[{"gizmo":{"_0":"builtin.explain"}},{"empty":{}},{"folder":{"_0":"more"}}],
+         "folders":[{"id":"more","name":"More","icon":"circle","slots":[{"gizmo":{"_0":"tester1.word-count"}}]}]}
+        """
+        let ring = try JSONDecoder().decode(GizmoWorkspaceRing.self, from: Data(legacy.utf8))
+        XCTAssertEqual(ring.slots, [.gizmo("builtin.explain"), .empty, .folder("more")])
+        XCTAssertEqual(ring.folders.first?.slots, [.gizmo("tester1.word-count")])
+
+        let written = try GizmoValueV2(encoding: ring)
+        XCTAssertEqual(written["slots"]?.arrayValue, [
+            .object(["kind": .string("gizmo"), "id": .string("builtin.explain")]),
+            .object(["kind": .string("empty")]),
+            .object(["kind": .string("folder"), "id": .string("more")]),
+        ])
+        XCTAssertEqual(try written.decode(GizmoWorkspaceRing.self), ring, "the documented shape round-trips")
     }
 
     @MainActor
