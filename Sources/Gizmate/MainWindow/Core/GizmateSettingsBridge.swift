@@ -185,6 +185,13 @@ final class GizmateSettingsBridge: ObservableObject {
         )
     }
 
+    /// The About you page's text. It read `UserAboutContext` once into its
+    /// own state and wrote around the bridge, so a `settings_apply` while the
+    /// page was open left it showing the old text (tester2 round 6, step 4).
+    var aboutYouBinding: Binding<String> {
+        binding(\.aboutYou, SettingsIntent.setAboutYou)
+    }
+
     func writingStyleBinding(_ category: AppCategory) -> Binding<WritingStyle> {
         Binding(
             get: { self.settings.writingStyle(for: category) },

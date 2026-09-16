@@ -91,7 +91,7 @@ struct StyleTab: View {
 /// a developer). Written straight to UserDefaults — prompts read it at request
 /// time, so no bridge state is involved.
 struct AboutYouTab: View {
-    @State private var draft = UserAboutContext.text
+    @EnvironmentObject var bridge: GizmateSettingsBridge
 
     var body: some View {
         Group {
@@ -124,14 +124,14 @@ struct AboutYouTab: View {
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(FlowTheme.inkSecondary)
 
-                        PlainTextEditor(text: $draft)
+                        PlainTextEditor(text: bridge.aboutYouBinding)
                             .frame(minHeight: 150, maxHeight: 280)
                             .padding(.vertical, 9)
                             .padding(.horizontal, 12)
                             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.06)))
                             .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(FlowTheme.hairline, lineWidth: 1))
                             .overlay(alignment: .topLeading) {
-                                if draft.isEmpty {
+                                if bridge.settings.aboutYou.isEmpty {
                                     Text("I'm a software developer at a fintech startup.\nI work with PostgreSQL, Swift, and TypeScript.\nOutside work I follow F1 and read about space.")
                                         .font(.system(size: 13))
                                         .foregroundStyle(FlowTheme.inkTertiary.opacity(0.55))
@@ -141,13 +141,10 @@ struct AboutYouTab: View {
                                         .allowsHitTesting(false)
                                 }
                             }
-                            .onChange(of: draft) { _, newValue in
-                                UserAboutContext.text = newValue
-                            }
 
-                        Text("\(draft.count) / \(UserAboutContext.maxLength)")
+                        Text("\(bridge.settings.aboutYou.count) / \(UserAboutContext.maxLength)")
                             .font(.system(size: 11))
-                            .foregroundStyle(draft.count > UserAboutContext.maxLength ? Color(red: 1.0, green: 0.62, blue: 0.62) : FlowTheme.inkTertiary)
+                            .foregroundStyle(bridge.settings.aboutYou.count > UserAboutContext.maxLength ? Color(red: 1.0, green: 0.62, blue: 0.62) : FlowTheme.inkTertiary)
                             .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

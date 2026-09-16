@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import XCTest
 import GizmateToolAgentCore
 @testable import Gizmate
@@ -131,6 +132,26 @@ extension AgentSettingsAccessTests {
 
         let idempotent = try await apply(after["revision"], [set("general", "invisibilityEnabled", .bool(true))])
         XCTAssertEqual(idempotent["pages"]?["general"]?["invisibilityEnabled"]?["value"], .bool(true), "setting a toggle to its value does not flip it")
+    }
+
+    /// tester2 round 6, step 4: About you left open while an agent changed it
+    /// kept showing the old text until the person navigated away and back.
+    /// The page binds to this binding; an apply over MCP publishes through it,
+    /// and typing into it is what settings_inspect then reads.
+    func testAnOpenAboutYouPageShowsWhatAnAgentApplied() async throws {
+        let page = bridge.aboutYouBinding
+        var published = 0
+        let watching = bridge.objectWillChange.sink { published += 1 }
+        defer { watching.cancel() }
+
+        let before = try await inspect()
+        _ = try await apply(before["revision"], [set("aboutYou", "text", .string("I write in Korean and Russian."))])
+        XCTAssertEqual(page.wrappedValue, "I write in Korean and Russian.", "the open page's text is the applied one, with no reload")
+        XCTAssertGreaterThan(published, 0, "and the page was told to redraw")
+
+        page.wrappedValue = "I write Swift."
+        let after = try await inspect()
+        XCTAssertEqual(after["pages"]?["aboutYou"]?["text"]?["value"], .string("I write Swift."), "typing goes through the same path back")
     }
 
     // tester1 round 3, request 11: 92.7K characters, every model listed three
