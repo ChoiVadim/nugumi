@@ -99,6 +99,20 @@ extension GizmateApp {
     /// Speech and a replaced selection confirm themselves.
     static let gizmoDeliveryToasts: [GizmoDeliveryV2?: String] = [.clipboard: "copied", .notes: "saved to notes", .notification: "notified"]
 
+    /// What the Ring toasts for a tool whose every output went where its
+    /// delivery says: the gizmo's name and copied, saved to notes or
+    /// notified; or, when every delivery was skipped (an empty output), its
+    /// name and the reason's first sentence, so a press over the wrong app
+    /// never says saved when nothing was (tester1 round 19 N2). Nil when
+    /// the delivery confirms itself.
+    static func gizmoDeliveryToast(_ manifest: GizmoManifestV2, run: GizmoRunV2, deliveries: [GizmoDeliveryReceipt]) -> String? {
+        if !deliveries.isEmpty, deliveries.allSatisfy({ !$0.delivered }), let headline = deliveries.first?.headline {
+            return "\(manifest.name) — \(headline)"
+        }
+        guard let done = gizmoDeliveryToasts[manifest.operation(id: run.operationID)?.outputs.first?.delivery] else { return nil }
+        return "\(manifest.name) — \(done)"
+    }
+
     /// What a selection read hands a gizmo, or nil when nothing is selected:
     /// the text as selected (`TextNormalizer.selectedText`), never the prose
     /// cleaner's. A gesture's snapshot and a run's own selection acquisition
@@ -293,8 +307,8 @@ extension GizmateApp {
                 ) {
                     if Self.gizmoDeliveredEverything(manifest, run: run) {
                         progressPanel?.close()
-                        if let done = Self.gizmoDeliveryToasts[manifest.operation(id: run.operationID)?.outputs.first?.delivery] {
-                            ToastHUD.shared.show(text: "\(manifest.name) — \(done)")
+                        if let toast = Self.gizmoDeliveryToast(manifest, run: run, deliveries: self.gizmoPlatform.deliveries[run.id] ?? []) {
+                            ToastHUD.shared.show(text: toast)
                         }
                     } else if let confirmation = Self.gizmoActionConfirmation(manifest, run: run, logs: self.gizmoPlatform.logs[run.id]) {
                         progressPanel?.close()

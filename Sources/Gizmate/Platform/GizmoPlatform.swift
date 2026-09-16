@@ -73,6 +73,10 @@ struct GizmoDeliveryReceipt: Equatable, Sendable {
     var delivered: Bool
     var detail: [String: GizmoValueV2] = [:]
     var reason: String? = nil
+
+    /// The reason's first sentence: what the Ring toasts for a delivery
+    /// that delivered nothing, the rest being for the agent reading the reply.
+    var headline: String? { reason.map { $0.components(separatedBy: ". ").first ?? $0 } }
 }
 
 struct GizmoAcquiredInput: Sendable {
@@ -622,6 +626,17 @@ final class GizmoPlatform: ObservableObject {
                         value = kept
                     }
                     let capability = Self.capability(of: delivery)
+                    // An output of no text delivers nothing: the artifact is
+                    // kept, nothing lands in Notes or on the clipboard, and
+                    // the reply says why. Told to answer with nothing off a
+                    // browser, a page summary saved an empty note, delivered:
+                    // true (tester1 round 19 N2); this is how a prompt
+                    // declines a run.
+                    if Self.isEmptyText(value, type: port.type) {
+                        receipts.append(Self.receipt(capability, output: port.name, result: nil, scope: runScope,
+                                                     undelivered: Self.emptyOutputReason(port.name, delivery: delivery)))
+                        continue
+                    }
                     guard !Self.skipsDelivery(capability, scope: runScope) else {
                         receipts.append(Self.receipt(capability, output: port.name, result: nil, scope: runScope))
                         continue
@@ -778,10 +793,25 @@ final class GizmoPlatform: ObservableObject {
         scope.headless && capability == Self.capability(of: .replace)
     }
 
+    /// An output of no text, or only whitespace: nothing to deliver.
+    nonisolated static func isEmptyText(_ value: GizmoValueV2, type: GizmoDataTypeV2) -> Bool {
+        guard type == .text || type == .markdown, let text = value.stringValue else { return false }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Why an empty output's delivery was skipped: the first sentence is the
+    /// Ring's toast, the second tells the agent this is a prompt's way out.
+    nonisolated static func emptyOutputReason(_ output: String, delivery: GizmoDeliveryV2) -> String {
+        "empty output: \"\(output)\" held no text, so its \(delivery.rawValue) delivery was skipped. A prompt that answers with nothing declines its run this way."
+    }
+
     /// What a delivery did, from its action's result; a skipped replace says
-    /// why, and what the Ring would have done instead.
-    static func receipt(_ capability: String, output: String?, result: GizmoExecutionResult?, scope: GizmoRunScope) -> GizmoDeliveryReceipt {
+    /// why, and what the Ring would have done instead, and `undelivered` is
+    /// the reason a delivery the platform did not run (an empty output) gives.
+    static func receipt(_ capability: String, output: String?, result: GizmoExecutionResult?, scope: GizmoRunScope,
+                        undelivered: String? = nil) -> GizmoDeliveryReceipt {
         let name = delivery(of: capability)?.rawValue ?? String(capability.dropFirst("delivery.".count))
+        if let reason = undelivered { return .init(output: output, delivery: name, delivered: false, reason: reason) }
         guard !skipsDelivery(capability, scope: scope) else {
             let what = output == nil ? "this operation" : "this output"
             return .init(output: output, delivery: name, delivered: false,

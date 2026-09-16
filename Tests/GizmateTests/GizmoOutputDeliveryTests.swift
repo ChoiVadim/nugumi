@@ -160,6 +160,44 @@ final class GizmoOutputDeliveryTests: XCTestCase {
         XCTAssertEqual(replaced.count, 1, "the headless native replace typed nothing")
     }
 
+    /// tester1 round 19 N2: told to answer with nothing when there is no
+    /// page, a summary prompt returned "" and its notes delivery saved an
+    /// empty note, delivered: true. An output of no text delivers nothing
+    /// and says so, and that is how a prompt declines a run.
+    func testAnEmptyTextOutputSkipsItsDeliveryAndSaysSo() async throws {
+        pasteboard.clearContents()
+        pasteboard.setString("what the person had copied", forType: .string)
+        platform.promptExecutor = { _ in .init(outputs: ["korean": .string("  \n")]) }
+        let draftID = try await stage(translator(delivery: .clipboard))
+        let reply = try await host.handle("gizmos.run", params: .object([
+            "gizmoID": .string("stranger.korean"), "draftID": .string(draftID),
+            "inputs": .object(["source": .object(["kind": .string("inline"), "value": .string("Hi")])]),
+        ]), sessionID: "mcp")
+        XCTAssertEqual(reply["run"]?["status"], .string("succeeded"), "declining is not failing")
+        XCTAssertEqual(pasteboard.string(forType: .string), "what the person had copied", "nothing was copied")
+        XCTAssertEqual(reply["artifacts"]?.arrayValue?.count, 1, "the empty answer is still the run's artifact")
+        let skipped = try XCTUnwrap(reply["deliveries"]?.arrayValue?.first)
+        XCTAssertEqual(skipped["delivered"], .bool(false))
+        XCTAssertEqual(skipped["output"], .string("korean"))
+        XCTAssertEqual(skipped["reason"], .string("empty output: \"korean\" held no text, so its clipboard delivery was skipped. A prompt that answers with nothing declines its run this way."))
+
+        // From the Ring the toast says so, instead of copied.
+        let run = try XCTUnwrap(platform.runs.runs.first { $0.gizmoID == "stranger.korean" })
+        let manifest = translator(delivery: .clipboard)
+        XCTAssertEqual(GizmateApp.gizmoDeliveryToast(manifest, run: run, deliveries: platform.deliveries[run.id] ?? []),
+                       "Korean — empty output: \"korean\" held no text, so its clipboard delivery was skipped")
+        XCTAssertEqual(GizmateApp.gizmoDeliveryToast(manifest, run: run, deliveries: [.init(output: "korean", delivery: "clipboard", delivered: true)]), "Korean — copied")
+        XCTAssertNil(GizmateApp.gizmoDeliveryToast(translator(delivery: .speak), run: run, deliveries: [.init(output: "korean", delivery: "speak", delivered: true)]), "speech confirms itself")
+
+        // Only text with nothing in it: a markdown output the same, a value of another type never.
+        XCTAssertTrue(GizmoPlatform.isEmptyText(.string(""), type: .markdown))
+        XCTAssertFalse(GizmoPlatform.isEmptyText(.string(" ."), type: .text))
+        XCTAssertFalse(GizmoPlatform.isEmptyText(.object([:]), type: .record))
+        let guide = GizmoComponentCatalog.authoringGuide
+        XCTAssertTrue(guide.contains("An output of no text (empty, or only whitespace) delivers nothing: its artifact is kept, its delivery is skipped, the deliveries entry says delivered false with reason empty output"), guide)
+        XCTAssertTrue(guide.contains("That is how a prompt declines a run: told to answer with nothing when there is nothing to do"), guide)
+    }
+
     func testADeliveryIsConsentedToLikeTheActionItPerforms() {
         let requested = GizmoPlatform.requestedCapabilities(translator(delivery: .notes))
         XCTAssertEqual(requested, ["delivery.notes", "input.selection"])
