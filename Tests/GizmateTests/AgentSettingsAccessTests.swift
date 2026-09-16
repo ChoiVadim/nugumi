@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 import GizmateToolAgentCore
 @testable import Gizmate
@@ -72,6 +73,116 @@ final class AgentSettingsAccessTests: XCTestCase {
 
         let again = try await inspect()
         XCTAssertEqual(again["revision"], document["revision"], "the same values fingerprint the same")
+    }
+}
+
+@MainActor
+extension AgentSettingsAccessTests {
+    private func apply(_ revision: GizmoValueV2?, _ operations: [GizmoValueV2]) async throws -> GizmoValueV2 {
+        try await host.handle("settings.apply", params: .object(["expectedRevision": revision ?? .null, "operations": .array(operations)]), sessionID: "mcp")
+    }
+
+    private func failure(_ revision: GizmoValueV2?, _ operations: [GizmoValueV2]) async -> String {
+        do { _ = try await apply(revision, operations); return "no error" } catch { return MCPSession.errorText(error) }
+    }
+
+    private func set(_ page: String, _ key: String, _ value: GizmoValueV2) -> GizmoValueV2 {
+        .object(["op": .string("set"), "page": .string(page), "key": .string(key), "value": value])
+    }
+
+    func testApplyChangesWhatThePageShowsAndMovesTheRevision() async throws {
+        let before = try await inspect()
+        let combo: GizmoValueV2 = .object(["kind": .string("combo"), "keyCode": .number(0), "modifiers": .number(Double(NSEvent.ModifierFlags.command.rawValue)), "keyDisplay": .string("A"), "keyEquivalent": .string("a")])
+        let after = try await apply(before["revision"], [
+            set("languages", "targetLanguage", .string("ja")),
+            set("style", "emailStyle", .string("formal")),
+            set("models", "fastThinking", .string("high")),
+            set("general", "invisibilityEnabled", .bool(true)),
+            set("aboutYou", "text", .string("I write Swift.")),
+            .object(["op": .string("addSnippet"), "trigger": .string("sig"), "value": .string("Best, V")]),
+            .object(["op": .string("addTerm"), "term": .string("Nugumi")]),
+            .object(["op": .string("setShortcut"), "action": .string("askGizmate"), "shortcut": combo]),
+            .object(["op": .string("removeApp"), "bundleID": .string("com.apple.mail")]),
+            .object(["op": .string("addApp"), "category": .string("workMessages"), "bundleID": .string("com.example.chat"), "name": .string("Chat")]),
+        ])
+        XCTAssertNotEqual(after["revision"], before["revision"], "a changed document has a new revision")
+        let pages = try XCTUnwrap(after["pages"])
+        XCTAssertEqual(pages["languages"]?["targetLanguage"]?["value"], .string("ja"))
+        XCTAssertEqual(pages["style"]?["emailStyle"]?["value"], .string("formal"))
+        XCTAssertEqual(pages["models"]?["fastThinking"]?["value"], .string("high"))
+        XCTAssertEqual(pages["general"]?["invisibilityEnabled"]?["value"], .bool(true))
+        XCTAssertEqual(pages["aboutYou"]?["text"]?["value"], .string("I write Swift."))
+        XCTAssertEqual(pages["snippets"]?["snippets"]?["value"]?.arrayValue?.map { $0["trigger"] }, [.string("addr"), .string("sig")])
+        XCTAssertEqual(pages["dictionary"]?["terms"]?["value"]?.arrayValue?.map { $0["term"] }, [.string("Gizmate"), .string("Nugumi")])
+        XCTAssertEqual(pages["shortcuts"]?["askGizmate"]?["value"]?["display"], .string("⌘A"))
+        XCTAssertEqual(pages["style"]?["emailApps"]?["value"], .array([]))
+        XCTAssertEqual(pages["style"]?["workMessagesApps"]?["value"]?.arrayValue?.first?["name"], .string("Chat"))
+
+        // What the Settings page binds to is the same snapshot.
+        XCTAssertEqual(bridge.settings.targetLanguage.id, "ja")
+        XCTAssertEqual(bridge.settings.writingStyle(for: .email), .formal)
+        XCTAssertEqual(bridge.settings.textThinkingLevel, .high)
+        XCTAssertTrue(bridge.settings.invisibilityEnabled)
+        XCTAssertEqual(bridge.settings.aboutYou, "I write Swift.")
+        XCTAssertEqual(bridge.settings.shortcut(for: .askGizmate).displayString, "⌘A")
+        XCTAssertEqual(stub.snippets.usableSnippets().count, 4)
+
+        let idempotent = try await apply(after["revision"], [set("general", "invisibilityEnabled", .bool(true))])
+        XCTAssertEqual(idempotent["pages"]?["general"]?["invisibilityEnabled"]?["value"], .bool(true), "setting a toggle to its value does not flip it")
+    }
+
+    func testStaleApplyIsRejectedWithBothRevisionsAndTheNextCall() async throws {
+        let document = try await inspect()
+        let current = try XCTUnwrap(document["revision"]?.stringValue)
+        let message = await failure(.string("0000000000000000"), [set("languages", "targetLanguage", .string("ja"))])
+        XCTAssertEqual(message, "Settings are at revision \"\(current)\", not \"0000000000000000\". Call settings_inspect and retry with its revision as expectedRevision.")
+        XCTAssertEqual(bridge.settings.targetLanguage.id, "ko", "nothing changed")
+        XCTAssertTrue(stub.performed.isEmpty)
+    }
+
+    func testSecretRoundTripNeverEchoesTheKey() async throws {
+        let key = "sk-test-9f8e7d6c5b4a"
+        let revision = try await inspect()["revision"]
+        let set = try await apply(revision, [.object(["op": .string("setCredential"), "provider": .string("openAI"), "apiKey": .string(key)])])
+        XCTAssertEqual(set["pages"]?["providers"]?["openAI"]?["value"], .string("set"))
+        let json = String(decoding: try JSONEncoder().encode(set), as: UTF8.self)
+        XCTAssertFalse(json.contains(key), "the key never comes back")
+        XCTAssertFalse(json.contains("9f8e7d6c"), "not even a fragment")
+        if case .setCredential(.openAI, let stored)? = stub.performed.last { XCTAssertEqual(stored, key) } else { XCTFail("the host received the key") }
+
+        let cleared = try await apply(set["revision"], [.object(["op": .string("clearCredential"), "provider": .string("openAI")])])
+        XCTAssertEqual(cleared["pages"]?["providers"]?["openAI"]?["value"], .string("not set"))
+
+        let oauth = await failure(cleared["revision"], [.object(["op": .string("setCredential"), "provider": .string("openAICodex"), "apiKey": .string("x")])])
+        XCTAssertEqual(oauth, "operations[0]: Codex signs in with OAuth on the Mac; open Settings › Providers and press Sign in. settings_apply cannot set it.")
+    }
+
+    func testApplyErrorsNameTheFieldTheOptionsAndTheOperation() async throws {
+        let revision = try await inspect()["revision"]
+        let page = await failure(revision, [set("colours", "x", .string("y"))])
+        XCTAssertEqual(page, "operations[0]: no page \"colours\"; pages: general, models, providers, shortcuts, style, languages, aboutYou, dictionary, snippets")
+        let key = await failure(revision, [set("general", "darkMode", .bool(true))])
+        XCTAssertEqual(key, "operations[0]: page \"general\" has no key \"darkMode\"; keys: floatingDefaultMode, invisibilityEnabled, launchAtLogin, notesAccessEnabled, selectionDisplayMode")
+        let option = await failure(revision, [set("style", "emailStyle", .string("shouty"))])
+        XCTAssertEqual(option, "operations[0]: style.emailStyle expects one of formal, polite, casual; got \"shouty\"")
+        let type = await failure(revision, [set("general", "notesAccessEnabled", .string("yes"))])
+        XCTAssertEqual(type, "operations[0]: general.notesAccessEnabled expects a boolean; got a string")
+        let second = await failure(revision, [set("languages", "targetLanguage", .string("ja")), set("languages", "targetLanguage", .string("xx"))])
+        XCTAssertTrue(second.hasPrefix("operations[1]: languages.targetLanguage expects one of ru, en, ko"), second)
+        XCTAssertEqual(bridge.settings.targetLanguage.id, "ko", "a batch with a bad operation changes nothing")
+        let bundle = await failure(revision, [set("general", "launchAtLogin", .bool(true))])
+        XCTAssertEqual(bundle, "operations[0]: general.launchAtLogin is not available: Gizmate is not running from an app bundle")
+        let apps = await failure(revision, [set("style", "emailApps", .array([]))])
+        XCTAssertEqual(apps, "operations[0]: style.emailApps is edited with addApp and removeApp, not set")
+        let cloud = try XCTUnwrap(LLMModel.all.first { $0.cloudProvider != nil })
+        let model = await failure(revision, [set("models", "deepModel", .string(cloud.id))])
+        XCTAssertEqual(model, "operations[0]: model \"\(cloud.id)\" needs a credential for \(cloud.cloudProvider!.displayName); call settings_apply with setCredential {provider: \"\(cloud.cloudProvider!.rawValue)\", apiKey} first, or choose a model whose option says ready")
+        let shortcut = await failure(revision, [.object(["op": .string("setShortcut"), "action": .string("askGizmate"), "shortcut": .object(["kind": .string("combo"), "keyCode": .number(0), "modifiers": .number(0)])])])
+        XCTAssertEqual(shortcut, "operations[0]: a combo shortcut needs a key and at least one of control, option, shift, command in modifiers (⌃ 262144, ⌥ 524288, ⇧ 131072, ⌘ 1048576)")
+        let term = await failure(revision, [.object(["op": .string("removeTerm"), "id": .string("nope")])])
+        XCTAssertEqual(term, "operations[0]: no dictionary term with id \"nope\"; settings_inspect lists them under dictionary")
+        let op = await failure(revision, [.object(["op": .string("explode")])])
+        XCTAssertTrue(op.hasPrefix("operations[0]: unknown op \"explode\"; ops: set, setShortcut"), op)
     }
 }
 
@@ -156,6 +267,12 @@ final class AgentSettingsStubHost: SettingsHost {
         case .clearToolShortcut(let id): snapshot.toolShortcuts[id] = nil
         case .resetShortcuts: for action in GlobalShortcutAction.allCases { snapshot.shortcuts[action] = action.defaultShortcut }
         case .signOutCloud(let provider): credentials.remove(provider)
+        case .setShortcut(let action, let shortcut): snapshot.shortcuts[action] = shortcut ?? action.defaultShortcut
+        case .setToolShortcut(let id, let shortcut): snapshot.toolShortcuts[id] = shortcut
+        case .addApp(let bundleID, let name, let category):
+            snapshot.appsByCategory[category, default: []].append(AppRef(bundleID: bundleID, name: name, isBuiltIn: false))
+        case .setCredential(let provider, _): credentials.insert(provider)
+        case .setAboutYou(let text): snapshot.aboutYou = text
         default: break
         }
     }

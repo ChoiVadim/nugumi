@@ -358,7 +358,7 @@ struct GlobalShortcut: Codable, Equatable {
     }
 }
 
-private enum ShortcutKeyFormatter {
+enum ShortcutKeyFormatter {
     static func displayName(keyCode: UInt32, characters: String?) -> String {
         if let name = displayNames[keyCode] {
             return name

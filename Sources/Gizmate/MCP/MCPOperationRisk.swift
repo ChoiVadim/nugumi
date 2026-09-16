@@ -17,7 +17,7 @@ enum MCPOperationRisk: String, Equatable {
         case "gizmos.list", "gizmos.inspect", "components.list", "capabilities.list",
              "artifacts.list", "artifacts.read", "state.read", "workspace.inspect", "settings.inspect":
             return .read
-        case "gizmos.stage", "state.update", "workspace.apply":
+        case "gizmos.stage", "state.update", "workspace.apply", "settings.apply":
             return .reversibleWrite
         case "gizmos.delete", "gizmos.restore", "gizmos.activate":
             return .destructive

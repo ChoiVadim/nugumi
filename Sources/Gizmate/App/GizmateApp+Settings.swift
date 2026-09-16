@@ -350,6 +350,21 @@ extension GizmateApp: SettingsHost {
         case .clearToolShortcut(let id):
             ToolShortcutStore.clear(for: id)
             setupGlobalHotKeys()
+        case .setShortcut(let action, let shortcut):
+            if let shortcut { GlobalShortcutStore.set(shortcut, for: action) }
+            else { UserDefaults.standard.removeObject(forKey: action.defaultsKey) }
+            setupGlobalHotKeys()
+            updateMenuState()
+        case .setToolShortcut(let id, let shortcut):
+            ToolShortcutStore.set(shortcut, for: id)
+            setupGlobalHotKeys()
+        case .addApp(let bundleID, let name, let category):
+            addCustomApp(bundleID: bundleID, name: name, category: category)
+        case .setCredential(let provider, let key):
+            KeychainStore.setAPIKey(key, for: provider)
+            bootstrap.refresh()
+        case .setAboutYou(let text):
+            UserAboutContext.text = text
         case .resetShortcuts:
             resetKeyboardShortcuts()
         case .signInCloud(let provider):

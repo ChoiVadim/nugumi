@@ -15,7 +15,7 @@ final class MCPToolCatalogTests: XCTestCase {
         "gizmos_stage", "gizmos_run", "gizmos_activate", "gizmos_delete", "gizmos_restore",
         "gizmos_open", "workspace_inspect", "workspace_apply",
         "artifacts_list", "artifacts_read", "state_read", "state_update",
-        "settings_inspect",
+        "settings_inspect", "settings_apply",
     ]
 
     private var hostToolsSource: String {

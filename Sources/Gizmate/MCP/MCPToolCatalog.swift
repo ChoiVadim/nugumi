@@ -158,6 +158,15 @@ enum MCPToolCatalog {
             inputSchema: Schema.object([:], required: [])
         ),
         .init(
+            method: "settings.apply",
+            title: "Apply Settings operations",
+            description: "Atomically apply ordered typed operations to Settings at the exact inspected revision: set a value by page and key, set or reset a shortcut, add or remove an app in a style category, set or clear a provider credential (write-only), add, update or remove a snippet or dictionary term.",
+            inputSchema: Schema.object([
+                "expectedRevision": Schema.string,
+                "operations": Schema.array(Schema.settingsOperation),
+            ], required: ["expectedRevision", "operations"])
+        ),
+        .init(
             method: "state.read",
             title: "Read app state",
             description: "Read an app instance state and revision.",
@@ -261,6 +270,34 @@ private enum Schema {
         "keyEquivalent": string,
         "keyDisplay": string,
     ], required: ["kind", "keyCode"])
+
+    /// Mirrors `GizmateSettingsBridge.applySettings`, one variant per `op`.
+    static let settingsOperation = anyOf([
+        object(["op": literal("set"), "page": string, "key": string, "value": any("The cell's value: a boolean, an enum option id, or text.")], required: ["op", "page", "key", "value"]),
+        object(["op": literal("setShortcut"), "action": string, "shortcut": anyOf([settingsShortcut, null])], required: ["op", "action", "shortcut"]),
+        object(["op": literal("setGizmoShortcut"), "gizmoID": string, "shortcut": anyOf([settingsShortcut, null])], required: ["op", "gizmoID", "shortcut"]),
+        object(["op": literal("resetShortcuts")], required: ["op"]),
+        object(["op": literal("addApp"), "category": string, "bundleID": string, "name": string], required: ["op", "category", "bundleID"]),
+        object(["op": literal("removeApp"), "bundleID": string], required: ["op", "bundleID"]),
+        object(["op": literal("setCredential"), "provider": string, "apiKey": string], required: ["op", "provider", "apiKey"]),
+        object(["op": literal("clearCredential"), "provider": string], required: ["op", "provider"]),
+        object(["op": literal("addSnippet"), "trigger": string, "value": string], required: ["op", "trigger", "value"]),
+        object(["op": literal("updateSnippet"), "id": string, "trigger": string, "value": string], required: ["op", "id"]),
+        object(["op": literal("removeSnippet"), "id": string], required: ["op", "id"]),
+        object(["op": literal("addTerm"), "term": string], required: ["op", "term"]),
+        object(["op": literal("updateTerm"), "id": string, "term": string], required: ["op", "id", "term"]),
+        object(["op": literal("removeTerm"), "id": string], required: ["op", "id"]),
+    ])
+
+    static let settingsShortcut = object([
+        "kind": literal("combo", "doubleTap", "mouseButton", "trackpadTap"),
+        "keyCode": nonnegativeInteger,
+        "modifiers": nonnegativeInteger,
+        "keyEquivalent": string,
+        "keyDisplay": string,
+        "button": nonnegativeInteger,
+        "fingers": nonnegativeInteger,
+    ], required: ["kind"])
 
     /// Mirrors `GizmoHostTools.parseWorkspaceOperation`, one variant per `op`.
     static let workspaceOperation = anyOf([

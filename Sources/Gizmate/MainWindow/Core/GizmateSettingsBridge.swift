@@ -106,6 +106,14 @@ final class GizmateSettingsBridge: ObservableObject {
             modelListObservers.append(token)
         }
 
+        // Another bridge (an agent's) changed settings: show it without a click.
+        let agentToken = NotificationCenter.default.addObserver(
+            forName: .settingsChangedByBridge, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshFromHost() }
+        }
+        modelListObservers.append(agentToken)
+
         let updateToken = NotificationCenter.default.addObserver(
             forName: .updateAvailabilityChanged, object: nil, queue: .main
         ) { [weak self] _ in

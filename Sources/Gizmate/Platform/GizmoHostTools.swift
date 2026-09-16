@@ -223,6 +223,9 @@ final class GizmoHostTools {
             return .object(["artifact": try .init(encoding: artifact), "value": try platform.artifacts.value(reference)])
         case "settings.inspect":
             return try requiredSettings().inspectSettings()
+        case "settings.apply":
+            guard let operations = params["operations"]?.arrayValue else { throw GizmoPlatformError.execution("Supply operations.") }
+            return try requiredSettings().applySettings(expectedRevision: try string("expectedRevision", in: params), operations: operations)
         case "state.read", "state.update":
             let gizmoID = try string("gizmoID", in: params)
             let package = try platform.package(gizmoID)

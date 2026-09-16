@@ -88,6 +88,13 @@ enum SettingsIntent {
     case recordShortcut(GlobalShortcutAction)
     case recordToolShortcut(UUID)
     case clearToolShortcut(UUID)
+    // The value-taking siblings of the interactive intents above, for a
+    // connected agent: nil restores the action's default.
+    case setShortcut(GlobalShortcutAction, GlobalShortcut?)
+    case setToolShortcut(UUID, GlobalShortcut)
+    case addApp(bundleID: String, name: String, category: AppCategory)
+    case setCredential(CloudProvider, String)
+    case setAboutYou(String)
     // Built-ins only, on purpose: the Shortcuts panel never shows a gizmo's
     // binding, and a panel must not silently clear what it does not show. A
     // gizmo's key is set and removed in its own editor.
