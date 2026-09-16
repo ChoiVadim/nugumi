@@ -54,6 +54,17 @@ ones it settles:
   own invocation; an agent's run answers in the tool reply and shows
   nothing. An MCP run that needs an acquired input fails at once with the
   port name and the bindings that supply it. It never waits for the person.
+- **The agent is the person, so it reads what the person's Mac holds.**
+  Decided 2026-09-16 after tester1 read a resident's clipboard history over
+  `state_read`. A connected agent runs as this user and can already read
+  `~/Library`; a consent prompt in front of resident state would be the
+  second-consent redundancy again. What changes instead: `state_read`'s
+  description and the `initialize` text say that a resident's state holds
+  what it collected from the screen and the clipboard; run inputs are not
+  kept as artifacts unless the gizmo declares it (an artifact is an
+  output); and a bundled gizmo an agent replaces stays replaceable, but
+  `gizmos_list` marks it replaced, Insights records it, and
+  `gizmos_restore` brings the bundled original back.
 - **The agent has the person's access, Settings included.** Decided
   2026-09-16: "use that model", "switch the style", "add this about me",
   "add a snippet" are sentences the person says to their agent, so every
@@ -462,11 +473,17 @@ dispatches and watches; it does not take a task itself. A `main` that is
 building something is a `main` nobody can reach, and the point of the layout
 is that there is always someone to hand the next thing to.
 
-- **main** reads every pane, hands out work in one line ("Read
-  docs/qa/mcp-tester-brief.md and follow it. You are tester1."), routes a
-  tester's finding to a free dev, restarts the app, keeps this file and
-  `docs/` current, and deletes merged branches. When every pane is busy it
-  waits; it does not start the task in `main`.
+- **main** reads every pane, hands out work as a task file plus one line
+  ("Read <path> and do it. You are tester1."), routes a tester's finding to
+  a free dev, restarts the app whenever `main` is clean and ahead of the
+  running build (standing authorization, 2026-09-16), decides the product
+  questions testers raise and records each decision in this file the same
+  hour, keeps `docs/` current, and deletes merged branches. When every pane
+  is busy it waits; it does not start the task in `main`. The goal every
+  decision serves: a person says what they want to Claude Code or any other
+  agent and gets a working productivity tool on the ring or an edge, on the
+  interface and runtime that already exist, without spending time on any
+  of it.
 - **dev1 / dev2** implement. One of them may work on `main` in this worktree.
   The second, and anyone touching files the first is in, works in a worktree:
   `git worktree add .worktrees/<task> -b <task>`.
