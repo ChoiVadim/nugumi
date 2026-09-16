@@ -8,6 +8,15 @@ struct GizmoLibraryItemSnapshot: Codable, Equatable, Sendable {
     var enabled: Bool
 }
 
+/// What shipped under a bundled gizmo's id.
+enum GizmoShippedOriginal: Equatable, Sendable {
+    /// A package seeded from Resources/Gizmos at this revision.
+    case revision(String)
+    /// A compatibility entry (a shipped Ring action); an installed package
+    /// with its id replaces it.
+    case compatibility
+}
+
 struct GizmoLibrarySnapshot: Codable, Equatable, Sendable {
     var items: [GizmoLibraryItemSnapshot]
     var workspace: GizmoWorkspaceV1
@@ -88,19 +97,33 @@ final class GizmoLibraryService {
     private let opener: Opener
     private let workspaceObserver: WorkspaceObserver
     private let fallbackPackage: FallbackPackage
+    private let shippedOriginal: (String) -> GizmoShippedOriginal?
 
     init(
         packages: GizmoPackageStore,
         workspace: GizmoWorkspaceStore,
         opener: @escaping Opener = { _ in },
         workspaceObserver: @escaping WorkspaceObserver = { _ in },
-        fallbackPackage: @escaping FallbackPackage = { _ in nil }
+        fallbackPackage: @escaping FallbackPackage = { _ in nil },
+        shippedOriginal: @escaping (String) -> GizmoShippedOriginal? = { _ in nil }
     ) {
         self.packages = packages
         self.workspace = workspace
         self.opener = opener
         self.workspaceObserver = workspaceObserver
         self.fallbackPackage = fallbackPackage
+        self.shippedOriginal = shippedOriginal
+    }
+
+    /// Whether a bundled gizmo is no longer what shipped: its seeded revision
+    /// is not the active one, or a package overrides its compatibility entry.
+    /// Replacing one stays allowed (tester1 F32); it is said, not refused.
+    func replacesShipped(_ id: String) -> Bool {
+        switch shippedOriginal(id) {
+        case .revision(let shipped)?: return packages.activeRevision(for: id).map { $0 != shipped } ?? false
+        case .compatibility?: return packages.activeRevision(for: id) != nil
+        case nil: return false
+        }
     }
 
     func snapshot(id: String? = nil) throws -> GizmoLibrarySnapshot {
@@ -188,10 +211,32 @@ final class GizmoLibraryService {
         let placement = rememberedPlacement(of: request.gizmoID)?.restoreOperations(for: request.gizmoID, in: before) ?? []
         if let active = (try? packages.package(request.gizmoID)) ?? fallbackPackage(request.gizmoID),
            active.manifest.origin == .bundled {
+            // Without a revision, a replaced bundled gizmo gets what shipped
+            // back; with one, it rolls to that retained revision.
+            let original = request.revision == nil && replacesShipped(request.gizmoID) ? shippedOriginal(request.gizmoID) : nil
+            if original != nil || request.revision != nil, let installed = packages.activeRevision(for: request.gizmoID),
+               installed != request.expectedActiveRevision {
+                throw GizmoLibraryError.staleActiveRevision(expected: request.expectedActiveRevision, actual: installed)
+            }
+            if let revision = request.revision {
+                let retained = packages.retainedRevisions(for: request.gizmoID)
+                guard retained.contains(revision) else { throw GizmoLibraryError.unknownRevision(request.gizmoID, revision, retained: retained) }
+            }
             _ = try workspace.apply(
                 expectedRevision: request.expectedWorkspaceRevision,
                 operations: [.setBundledEnabled(gizmoID: request.gizmoID, enabled: true)] + placement
             )
+            do {
+                switch (original, request.revision) {
+                case (.revision(let shipped)?, _): _ = try packages.activateRetained(id: request.gizmoID, revision: shipped)
+                case (.compatibility?, _): try packages.delete(request.gizmoID)
+                case (nil, let revision?): _ = try packages.activateRetained(id: request.gizmoID, revision: revision)
+                case (nil, nil): break
+                }
+            } catch {
+                try? workspace.restore(before)
+                throw error
+            }
             workspaceObserver(workspace.snapshot())
             forgetPlacement(of: request.gizmoID)
             return try snapshot(id: request.gizmoID)

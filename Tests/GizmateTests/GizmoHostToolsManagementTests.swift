@@ -359,15 +359,19 @@ final class GizmoHostToolsManagementTests: XCTestCase {
         )
         XCTAssertEqual(deleted["items"]?.arrayValue?.first?["enabled"], .bool(false))
 
+        // Without a revision, a replaced bundled gizmo gets what shipped back (tester1 F32).
         let restored = try await host.handle(
             "gizmos.restore",
             params: .object([
                 "gizmoID": .string(legacy.id),
                 "expectedWorkspaceRevision": .number(1),
+                "expectedActiveRevision": .string("2"),
             ]),
             sessionID: "home"
         )
         XCTAssertEqual(restored["items"]?.arrayValue?.first?["enabled"], .bool(true))
+        XCTAssertEqual(restored["items"]?.arrayValue?.first?["activeRevision"], .string("legacy-1"))
+        XCTAssertEqual(platform.packages.retainedRevisions(for: legacy.id), ["2"], "the edit is still retained")
     }
 
     /// F1 (tester1, 2026-09-16): the list was 29 full manifests, 77 KB, and

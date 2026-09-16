@@ -31,6 +31,11 @@ enum GizmoExamples {
         }
     }
 
+    /// The revision each example shipped at: what `gizmos_restore` brings
+    /// back once an agent has replaced one.
+    static let shippedRevisions: [String: String] = Dictionary(
+        uniqueKeysWithValues: ((try? packages()) ?? []).map { ($0.manifest.id, $0.manifest.revision) })
+
     @MainActor @discardableResult
     static func seed(into store: GizmoPackageStore) throws -> [String] {
         var installed: [String] = []

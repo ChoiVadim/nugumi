@@ -13,6 +13,9 @@ final class GizmoHostTools {
     let library: GizmoLibraryService
     /// The agent's Settings access; nil in a process with no settings host.
     let settings: GizmateSettingsBridge?
+    /// Told when a session activates a package over a bundled gizmo, with the
+    /// package and the session: the app records it in Insights (tester1 F32).
+    var onBundledReplaced: @MainActor (GizmoManifestV2, String) -> Void = { _, _ in }
     private var grants: [String: Grants] = [:]
 
     init(platform: GizmoPlatform, library: GizmoLibraryService? = nil, settings: GizmateSettingsBridge? = nil) {
@@ -21,7 +24,8 @@ final class GizmoHostTools {
         self.library = library ?? GizmoLibraryService(
             packages: platform.packages,
             workspace: GizmoWorkspaceStore(root: platform.root),
-            fallbackPackage: { [weak platform] id in try? platform?.package(id) }
+            fallbackPackage: { [weak platform] id in try? platform?.package(id) },
+            shippedOriginal: { [weak platform] id in platform?.shippedOriginal(of: id) }
         )
     }
 
@@ -66,13 +70,17 @@ final class GizmoHostTools {
         case "gizmos.list":
             let workspace = library.workspace.snapshot()
             let installed = Set(platform.packages.packages.map(\.manifest.id))
-            var entries = platform.catalog.map { manifest in
-                Self.listEntry(manifest, reachable: Self.reachable(manifest, in: workspace, isPackage: installed.contains(manifest.id)),
-                               enabled: !workspace.disabledBundledGizmos.contains(manifest.id))
+            var entries = platform.catalog.map { manifest -> GizmoValueV2 in
+                var entry = Self.listEntry(manifest, reachable: Self.reachable(manifest, in: workspace, isPackage: installed.contains(manifest.id)),
+                                           enabled: !workspace.disabledBundledGizmos.contains(manifest.id)).objectValue ?? [:]
+                if library.replacesShipped(manifest.id) { entry["replacedBundled"] = .bool(true) }
+                return .object(entry)
             }
             // A deleted gizmo is still restorable; a later session has to be
-            // able to find its id here (tester1 F19).
-            for id in platform.packages.deletedIDs() {
+            // able to find its id here (tester1 F19). A bundled one restored to
+            // what shipped is listed once, as itself.
+            let listed = Set(platform.catalog.map(\.id))
+            for id in platform.packages.deletedIDs() where !listed.contains(id) {
                 let retained = platform.packages.retainedRevisions(for: id)
                 guard let latest = retained.last, let manifest = try? platform.packages.package(id, revision: latest).manifest else { continue }
                 var entry = Self.listEntry(manifest, reachable: false, enabled: false).objectValue ?? [:]
@@ -115,6 +123,7 @@ final class GizmoHostTools {
                 "enabled": .bool(item.enabled),
                 "editable": .bool(true),
                 "deletable": .bool(true),
+                "replacedBundled": .bool(library.replacesShipped(gizmoID)),
                 "workspaceRevision": .number(Double(librarySnapshot.workspace.revision)),
                 "workspace": try .init(encoding: librarySnapshot.workspace),
             ])
@@ -168,7 +177,13 @@ final class GizmoHostTools {
             if let gizmoID = result.items.first?.manifest.id {
                 try recordHarnessConsent(try platform.package(gizmoID), sessionID: sessionID)
             }
-            return try Self.libraryResponse(result, isPackage: result.items.first.map { item in platform.packages.packages.contains { $0.manifest.id == item.manifest.id } } ?? false)
+            var reply = try Self.libraryResponse(result, isPackage: result.items.first.map { item in platform.packages.packages.contains { $0.manifest.id == item.manifest.id } } ?? false).objectValue ?? [:]
+            if let manifest = result.items.first?.manifest, library.replacesShipped(manifest.id) {
+                onBundledReplaced(manifest, sessionID)
+                reply["replacedBundled"] = .bool(true)
+                reply["restore"] = .string("\(manifest.id) now replaces a gizmo Gizmate ships, and Settings › Insights says so. gizmos_restore without revision, at the workspace revision and this activeRevision, brings the shipped one back.")
+            }
+            return .object(reply)
         case "gizmos.delete":
             let result = try library.delete(.init(
                 gizmoID: try string("gizmoID", in: params),

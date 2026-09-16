@@ -278,9 +278,9 @@ extension AnalyticsClient {
             event = .rewriteCompleted
         case .smartReply:
             event = .smartReplyCompleted
-        // Neither is a completed text action: a replacement is the follow-up to
-        // one, and a gizmo run never comes through here.
-        case .replacement, .gizmoRun:
+        // None is a completed text action: a replacement is the follow-up to
+        // one, and a gizmo run or a replaced shipped gizmo never comes through here.
+        case .replacement, .gizmoRun, .bundledReplaced:
             return
         }
 

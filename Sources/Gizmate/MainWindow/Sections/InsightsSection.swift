@@ -80,6 +80,24 @@ private struct InsightsContent: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                         .frame(maxHeight: .infinity)
+
+                        // A shipped gizmo an agent replaced stays replaced until
+                        // gizmos_restore; this is where the person finds out.
+                        if !snapshot.bundledReplacements.isEmpty {
+                            SubCard(padding: 18) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("Shipped gizmos an agent replaced")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(FlowTheme.ink)
+                                    ForEach(snapshot.bundledReplacements) { event in
+                                        Text(event.replacementLine())
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(FlowTheme.inkSecondary)
+                                            .textSelection(.enabled)
+                                    }
+                                }
+                            }
+                        }
                     }
                     .padding(38)
                     .frame(maxWidth: .infinity, minHeight: geo.size.height)

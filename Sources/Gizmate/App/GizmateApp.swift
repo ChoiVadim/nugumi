@@ -97,12 +97,21 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         },
         fallbackPackage: { [weak self] id in
             try? self?.gizmoPlatform.package(id)
+        },
+        shippedOriginal: { [weak self] id in
+            self?.gizmoPlatform.shippedOriginal(of: id)
         }
     )
     /// A bridge that outlives the Settings window, for connected agents: the
     /// window's own bridge belongs to its controller and dies with it.
     lazy var agentSettingsBridge = GizmateSettingsBridge(host: self)
-    lazy var gizmoHostTools = GizmoHostTools(platform: gizmoPlatform, library: gizmoLibrary, settings: agentSettingsBridge)
+    lazy var gizmoHostTools: GizmoHostTools = {
+        let tools = GizmoHostTools(platform: gizmoPlatform, library: gizmoLibrary, settings: agentSettingsBridge)
+        tools.onBundledReplaced = { [weak self] manifest, sessionID in
+            self?.usageStatsStore.recordBundledReplacement(name: manifest.name, gizmoID: manifest.id, revision: manifest.revision, sessionID: sessionID)
+        }
+        return tools
+    }()
     /// External agents (Claude Code, Codex, any MCP client) reach the same
     /// host tools as the Home chat, under the shared "mcp" session. Lifecycle
     /// and the settings-page accessors live in GizmateApp+MCP.swift.

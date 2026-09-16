@@ -423,6 +423,13 @@ final class GizmoPlatform: ObservableObject {
         inputsRoot.appendingPathComponent(GizmoDisk.key(runID), isDirectory: true)
     }
 
+    /// What shipped under a bundled id, if anything did.
+    func shippedOriginal(of id: String) -> GizmoShippedOriginal? {
+        if let revision = GizmoExamples.shippedRevisions[id] { return .revision(revision) }
+        if legacyPackages.contains(where: { $0.manifest.id == id && $0.manifest.origin == .bundled }) { return .compatibility }
+        return nil
+    }
+
     /// Whether a run keeps what this input received as an artifact: when the
     /// port says `retain`, and always for the compatibility executor, whose
     /// annotate delivery reads its screenshot back from that artifact and

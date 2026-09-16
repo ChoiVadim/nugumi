@@ -37,7 +37,7 @@ enum MCPToolCatalog {
         .init(
             method: "gizmos.list",
             title: "List gizmos",
-            description: "List every gizmo at a glance: id, name, summary, origin, experience, revision, and each operation's runtime, capability and ports. Full manifests, files and revisions come from gizmos_inspect.",
+            description: "List every gizmo at a glance: id, name, summary, origin, experience, revision, and each operation's runtime, capability and ports; replacedBundled true marks a bundled gizmo that is no longer what shipped. Full manifests, files and revisions come from gizmos_inspect.",
             inputSchema: Schema.object([:], required: [])
         ),
         .init(
@@ -103,7 +103,7 @@ enum MCPToolCatalog {
         .init(
             method: "gizmos.restore",
             title: "Restore a gizmo",
-            description: "Re-enable a bundled gizmo, bring back a deleted user gizmo at a retained revision, or roll an active one back to a retained revision. Pass the inspected workspace revision, and the inspected activeRevision as expectedActiveRevision when the gizmo is still active.",
+            description: "Re-enable a bundled gizmo, bring back a deleted user gizmo at a retained revision, or roll an active one back to a retained revision. Without revision, a bundled gizmo that was replaced (replacedBundled) gets what shipped back. Pass the inspected workspace revision, and the inspected activeRevision as expectedActiveRevision when the gizmo is still active.",
             inputSchema: Schema.object([
                 "gizmoID": Schema.string,
                 "revision": Schema.string,

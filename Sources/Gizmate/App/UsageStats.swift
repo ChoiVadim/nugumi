@@ -13,6 +13,9 @@ enum UsageStatsEventKind: String, Codable, CaseIterable, Equatable, Identifiable
     case replacement
     /// One of the user's own gizmos, named by `UsageStatsEvent.gizmoName`.
     case gizmoRun
+    /// A connected agent activated a package over a gizmo Gizmate ships.
+    /// Not a run; Insights lists it as a line of its own.
+    case bundledReplaced
 
     var id: String { rawValue }
 
@@ -26,6 +29,7 @@ enum UsageStatsEventKind: String, Codable, CaseIterable, Equatable, Identifiable
         case .smartReply: return "Replies"
         case .replacement: return "Replacements"
         case .gizmoRun: return "Gizmo"
+        case .bundledReplaced: return "Replaced shipped gizmo"
         }
     }
 
@@ -37,6 +41,7 @@ enum UsageStatsEventKind: String, Codable, CaseIterable, Equatable, Identifiable
         case .smartReply: return "bubble.left.and.bubble.right"
         case .replacement: return "arrow.triangle.2.circlepath"
         case .gizmoRun: return "wand.and.stars"
+        case .bundledReplaced: return "arrow.uturn.backward.circle"
         }
     }
 
@@ -48,6 +53,7 @@ enum UsageStatsEventKind: String, Codable, CaseIterable, Equatable, Identifiable
         case .smartReply: return Color(red: 0.88, green: 0.88, blue: 0.88)
         case .replacement: return Color(red: 0.70, green: 0.70, blue: 0.70)
         case .gizmoRun: return Color(red: 0.82, green: 0.82, blue: 0.82)
+        case .bundledReplaced: return Color(red: 0.58, green: 0.58, blue: 0.58)
         }
     }
 
@@ -81,6 +87,16 @@ struct UsageStatsEvent: Codable, Identifiable {
     /// memberwise initializer defaults it to nil: every event written before
     /// gizmo runs were counted decodes without this key.
     var gizmoName: String?
+    /// For `.bundledReplaced`: which gizmo, at what revision, from which session.
+    var gizmoID: String?
+    var gizmoRevision: String?
+    var sessionID: String?
+
+    /// The Insights line for a `.bundledReplaced` event.
+    func replacementLine(calendar: Calendar = .current) -> String {
+        let time = date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+        return "\(gizmoName ?? kind.title) (\(gizmoID ?? "?")) replaced by revision \"\(gizmoRevision ?? "?")\" from session \(sessionID ?? "?") · \(time)"
+    }
 
     /// What this run is called in the top-gizmos list.
     var displayName: String {
@@ -116,6 +132,11 @@ struct UsageStatsSnapshot {
     let busiestDay: UsageStatsDayBucket?
     let gizmoBreakdown: [UsageStatsGizmoBreakdown]
     let heatmapWeeks: [[UsageStatsDayBucket]]
+
+    /// Every bundled gizmo an agent replaced, newest first.
+    var bundledReplacements: [UsageStatsEvent] {
+        events.filter { $0.kind == .bundledReplaced }.sorted { $0.date > $1.date }
+    }
 
     static var empty: UsageStatsSnapshot {
         make(events: [])
@@ -268,6 +289,14 @@ final class UsageStatsStore: ObservableObject {
             characterCount: 0,
             targetLanguageID: nil,
             gizmoName: trimmed.isEmpty ? UsageStatsEventKind.gizmoRun.title : trimmed
+        ))
+    }
+
+    func recordBundledReplacement(name: String, gizmoID: String, revision: String, sessionID: String) {
+        append(UsageStatsEvent(
+            id: UUID(), date: Date(), kind: .bundledReplaced,
+            sourceWordCount: 0, resultWordCount: 0, characterCount: 0, targetLanguageID: nil,
+            gizmoName: name, gizmoID: gizmoID, gizmoRevision: revision, sessionID: sessionID
         ))
     }
 
