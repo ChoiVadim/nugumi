@@ -3,16 +3,33 @@ import GizmateToolAgentCore
 @testable import Gizmate
 
 /// tester2 round 5, "Selection acquisition falls back after the 22:01
-/// restart": a run started from the ring or a shortcut sat at "Waiting for
-/// input…" with the fallback capsule although text was selected. The
-/// gesture reads the selection once, while the source app is still in
-/// front, and hands the run what it read; the run must execute with that
-/// text and never read, or ask consent to read, the selection again. This
-/// is the contract for every runtime, since the same fallback was seen on a
-/// prompt, a native and a python gizmo.
+/// restart": a run started from the ring sat at "Waiting for input…" with
+/// the fallback capsule on a prompt, a native and a python gizmo. The
+/// selection log and the evidence screenshots later showed no text was
+/// selected when those gestures fired, so the capsule was the contract
+/// working, not breaking. This file pins that contract for every runtime,
+/// since the same fallback would look the same either way.
+///
+/// A gesture reads the selection once, while the source app is still in
+/// front, and hands the run what it read. A run given the text executes
+/// with it and never reads, or asks consent to read, anything. A run given
+/// an empty read goes to the port's next provider exactly once and never
+/// reads the selection again, since a second read behind Gizmate's own
+/// window could only inspect Gizmate. A saved gizmo the person allowed
+/// shows no consent card on either path.
 @MainActor
 final class GizmoGestureSelectionHandoffTests: XCTestCase {
     private let selected = "The expert tool chosen for the job at hand."
+    private let typed = "typed instead"
+
+    private struct GestureRun {
+        let run: GizmoRunV2
+        let platform: GizmoPlatform
+        /// Every set of capabilities `authorizePackage` was asked for.
+        let asked: [Set<String>]
+        /// Every provider the run asked `acquire` for, in order.
+        let attempted: [String]
+    }
 
     private func root() throws -> URL {
         try GizmoDisk.ensure(FileManager.default.temporaryDirectory.appendingPathComponent("gizmo-gesture-handoff-\(UUID().uuidString)"))
@@ -25,77 +42,113 @@ final class GizmoGestureSelectionHandoffTests: XCTestCase {
                                  execution: execution, capabilities: capabilities)])
     }
 
-    /// Stages and saves the package, refuses every acquisition, records every
-    /// consent asked, and returns the run started the way a gesture starts it.
-    private func gestureRun(_ manifest: GizmoManifestV2, files: [String: Data] = [:],
-                            configure: (GizmoPlatform) -> Void) async throws -> (run: GizmoRunV2, platform: GizmoPlatform, asked: [Set<String>]) {
+    /// Stages and saves the package, records its approval the way Allow or a
+    /// harness call does, wires the approved set the way the app does, records
+    /// every consent asked and every provider acquired, and returns the run
+    /// started the way `snapshotSelectionThenRunGizmo` starts it after a read
+    /// of `selectedText`.
+    private func gestureRun(_ manifest: GizmoManifestV2, files: [String: Data] = [:], selectedText: String,
+                            configure: (GizmoPlatform) -> Void) async throws -> GestureRun {
         let directory = try root()
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
         let platform = GizmoPlatform(root: directory)
         let draft = try platform.packages.stage(manifest, files: files)
         _ = try platform.packages.save(draft.id)
+        let snapshot = try platform.package(manifest.id)
+        try GizmoPackagePermission.approve(GizmoPlatform.requestedCapabilities(manifest), for: snapshot, root: directory)
+        platform.approvedPackageCapabilities = { [weak platform] package in
+            guard let platform, let file = try? GizmoPackagePermission.file(package, root: platform.root) else { return [] }
+            return (try? GizmoDisk.read(Set<String>.self, from: file)) ?? []
+        }
         var asked: [Set<String>] = []
         platform.authorizePackage = { _, missing in asked.append(missing); return true }
-        platform.acquire = { port in
-            XCTFail("the run read \(port.acquisition.first ?? "?") for \(port.name) although the gesture handed it the selection")
-            throw GizmoPlatformError.missingInput(port.name)
+        var attempted: [String] = []
+        platform.acquire = { [typed] port in
+            attempted.append(port.acquisition.first ?? "?")
+            return .init(value: .string(typed))
         }
         configure(platform)
 
-        // What `snapshotSelectionThenRunGizmo` does with a non-empty read.
-        let captured = GizmateApp.gizmoGestureInputs(manifest, selectedText: selected)
-        var scope = GizmoRunScope(capabilities: platform.approvedPackageCapabilities(try platform.package(manifest.id)),
-                                  sessionID: "gesture:test")
+        let captured = GizmateApp.gizmoGestureInputs(manifest, selectedText: selectedText)
+        var scope = GizmoRunScope(capabilities: platform.approvedPackageCapabilities(snapshot), sessionID: "gesture:test")
         scope.triedAcquisitions = GizmateApp.gestureTriedAcquisitions(manifest, inputs: captured)
-        XCTAssertEqual(captured["source"], .inline(.string(selected)), "the selection port is bound to what the gesture read")
-        XCTAssertEqual(scope.triedAcquisitions, [], "a bound port was not 'tried'; only an empty read is")
+        if selectedText.isEmpty {
+            XCTAssertEqual(captured, [:], "an empty read binds nothing")
+            XCTAssertEqual(scope.triedAcquisitions, ["selection"], "an empty read is what the gesture tried")
+        } else {
+            XCTAssertEqual(captured["source"], .inline(.string(selectedText)), "the selection port is bound to what the gesture read")
+            XCTAssertEqual(scope.triedAcquisitions, [], "a bound port was not 'tried'; only an empty read is")
+        }
 
         let run = try await platform.run(gizmoID: manifest.id, operationID: "run", inputs: captured, scope: scope, revision: manifest.revision)
-        return (run, platform, asked)
+        return GestureRun(run: run, platform: platform, asked: asked, attempted: attempted)
     }
 
-    private func assertHandedOver(_ result: (run: GizmoRunV2, platform: GizmoPlatform, asked: [Set<String>]),
-                                  file: StaticString = #filePath, line: UInt = #line) throws {
+    private func assertHandedOver(_ result: GestureRun, file: StaticString = #filePath, line: UInt = #line) throws {
         XCTAssertEqual(result.run.status, .succeeded, result.run.error ?? "", file: file, line: line)
         XCTAssertEqual(try result.platform.artifacts.value(XCTUnwrap(result.run.outputs["result"])), .string(selected), file: file, line: line)
-        XCTAssertFalse(result.asked.contains { $0.contains("input.selection") },
-                       "no consent card for a selection read the gesture already did: \(result.asked)", file: file, line: line)
+        XCTAssertEqual(result.attempted, [], "the run read nothing; the gesture handed it the selection", file: file, line: line)
+        XCTAssertEqual(result.asked, [], "no consent card on a saved gizmo the person allowed", file: file, line: line)
     }
 
-    func testAPromptRunReceivesTheSelectionTheGestureRead() async throws {
-        let manifest = manifest(id: "test.prompt", execution: .init(runtime: .prompt, instruction: "Echo"))
-        let result = try await gestureRun(manifest) { platform in
-            platform.promptExecutor = { context in .init(outputs: ["result": context.inputs["source"] ?? .null]) }
+    private func assertAskedOnce(_ result: GestureRun, file: StaticString = #filePath, line: UInt = #line) throws {
+        XCTAssertEqual(result.run.status, .succeeded, result.run.error ?? "", file: file, line: line)
+        XCTAssertEqual(try result.platform.artifacts.value(XCTUnwrap(result.run.outputs["result"])), .string(typed), file: file, line: line)
+        XCTAssertEqual(result.attempted, ["ask"], "an empty read goes to the next provider once and never re-reads the selection", file: file, line: line)
+        XCTAssertEqual(result.asked, [], "no consent card on a saved gizmo the person allowed", file: file, line: line)
+    }
+
+    private var prompt: GizmoManifestV2 { manifest(id: "test.prompt", execution: .init(runtime: .prompt, instruction: "Echo")) }
+    private var native: GizmoManifestV2 {
+        manifest(id: "test.native", execution: .init(runtime: .native, capability: "capture.extract"), capabilities: ["capture.extract"])
+    }
+    private var python: GizmoManifestV2 { manifest(id: "test.python", execution: .init(runtime: .python, entry: "main.py")) }
+    private let pythonFiles = ["main.py": Data("print(1)".utf8)]
+
+    private func echo(_ platform: GizmoPlatform, _ manifest: GizmoManifestV2) {
+        switch manifest.operations[0].execution.runtime {
+        case .prompt: platform.promptExecutor = { context in .init(outputs: ["result": context.inputs["source"] ?? .null]) }
+        case .native: platform.nativeExecutors["capture.extract"] = { context in .init(outputs: ["result": context.inputs["source"] ?? .null]) }
+        case .python: platform.pythonExecutor = { context in .init(outputs: ["result": context.inputs["source"] ?? .null]) }
         }
-        try assertHandedOver(result)
+    }
+
+    // MARK: A non-empty read reaches the run
+
+    func testAPromptRunReceivesTheSelectionTheGestureRead() async throws {
+        try assertHandedOver(try await gestureRun(prompt, selectedText: selected) { echo($0, prompt) })
     }
 
     func testANativeRunReceivesTheSelectionTheGestureRead() async throws {
-        let manifest = manifest(id: "test.native", execution: .init(runtime: .native, capability: "capture.extract"),
-                                capabilities: ["capture.extract"])
-        let result = try await gestureRun(manifest) { platform in
-            platform.nativeExecutors["capture.extract"] = { context in .init(outputs: ["result": context.inputs["source"] ?? .null]) }
-        }
-        try assertHandedOver(result)
+        try assertHandedOver(try await gestureRun(native, selectedText: selected) { echo($0, native) })
     }
 
     func testAPythonRunReceivesTheSelectionTheGestureRead() async throws {
-        let manifest = manifest(id: "test.python", execution: .init(runtime: .python, entry: "main.py"))
-        let result = try await gestureRun(manifest, files: ["main.py": Data("print(1)".utf8)]) { platform in
-            platform.pythonExecutor = { context in .init(outputs: ["result": context.inputs["source"] ?? .null]) }
-        }
-        try assertHandedOver(result)
+        try assertHandedOver(try await gestureRun(python, files: pythonFiles, selectedText: selected) { echo($0, python) })
     }
 
-    /// The other half of the contract, unchanged from `7315d50`: an empty
-    /// read marks `selection` as tried, and the run goes to the next
-    /// provider at once instead of reading Gizmate's own window.
+    // MARK: An empty read goes to the next provider once
+
+    func testAPromptRunWithAnEmptyReadAsksOnceAndNeverReadsTheSelection() async throws {
+        try assertAskedOnce(try await gestureRun(prompt, selectedText: "") { echo($0, prompt) })
+    }
+
+    func testANativeRunWithAnEmptyReadAsksOnceAndNeverReadsTheSelection() async throws {
+        try assertAskedOnce(try await gestureRun(native, selectedText: "") { echo($0, native) })
+    }
+
+    func testAPythonRunWithAnEmptyReadAsksOnceAndNeverReadsTheSelection() async throws {
+        try assertAskedOnce(try await gestureRun(python, files: pythonFiles, selectedText: "") { echo($0, python) })
+    }
+
+    /// The pure half, unchanged from `7315d50`: an empty read marks
+    /// `selection` as tried and binds nothing; a non-empty read binds the port
+    /// and marks nothing.
     func testAnEmptyReadIsTriedAndABoundPortIsNot() {
-        let manifest = manifest(id: "test.prompt", execution: .init(runtime: .prompt, instruction: "Echo"))
-        let empty = GizmateApp.gizmoGestureInputs(manifest, selectedText: "")
+        let empty = GizmateApp.gizmoGestureInputs(prompt, selectedText: "")
         XCTAssertEqual(empty, [:])
-        XCTAssertEqual(GizmateApp.gestureTriedAcquisitions(manifest, inputs: empty), ["selection"])
-        let bound = GizmateApp.gizmoGestureInputs(manifest, selectedText: selected)
-        XCTAssertEqual(GizmateApp.gestureTriedAcquisitions(manifest, inputs: bound), [])
+        XCTAssertEqual(GizmateApp.gestureTriedAcquisitions(prompt, inputs: empty), ["selection"])
+        let bound = GizmateApp.gizmoGestureInputs(prompt, selectedText: selected)
+        XCTAssertEqual(GizmateApp.gestureTriedAcquisitions(prompt, inputs: bound), [])
     }
 }
