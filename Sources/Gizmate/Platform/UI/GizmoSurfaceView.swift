@@ -224,6 +224,8 @@ struct GizmoControlView: View {
     @ObservedObject var model: GizmoSurfaceModel
     let control: GizmoControlV2
     let item: GizmoValueV2?
+    /// True inside a form: a state edit waits for the form's button.
+    var holdsStateEdits = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -231,10 +233,11 @@ struct GizmoControlView: View {
             if let binding = control.binding {
                 switch control.kind {
                 case .toggle:
-                    Toggle(control.label ?? "Enabled", isOn: Binding(get: { model.value(binding, item: item)?.boolValue ?? false }, set: { model.set(binding, to: .bool($0)) })).toggleStyle(.switch).controlSize(.small)
+                    Toggle(control.label ?? "Enabled", isOn: Binding(get: { model.displayValue(binding, item: item)?.boolValue ?? false },
+                                                                     set: { model.set(binding, to: .bool($0), item: item, holdsUntilSubmit: holdsStateEdits) })).toggleStyle(.switch).controlSize(.small)
                 case .select:
-                    Picker(control.label ?? "Choose", selection: Binding(get: { model.value(binding, item: item)?.platformText ?? "" }, set: { text in
-                        if let value = control.options.first(where: { $0.platformText == text }) { model.set(binding, to: value) }
+                    Picker(control.label ?? "Choose", selection: Binding(get: { model.displayValue(binding, item: item)?.platformText ?? "" }, set: { text in
+                        if let value = control.options.first(where: { $0.platformText == text }) { model.set(binding, to: value, item: item, holdsUntilSubmit: holdsStateEdits) }
                     })) {
                         ForEach(Array(control.options.enumerated()), id: \.offset) { _, value in Text(value.platformText).tag(value.platformText) }
                     }.labelsHidden()
@@ -249,7 +252,7 @@ struct GizmoControlView: View {
                 case .number, .text, .textarea:
                     KitTextField(placeholder: control.config["placeholder"]?.stringValue ?? "", text: Binding(
                         get: { model.editorText(control, item: item) },
-                        set: { model.edit(control, text: $0, item: item) }
+                        set: { model.edit(control, text: $0, item: item, holdsUntilSubmit: holdsStateEdits) }
                     ), axis: control.kind == .textarea ? .vertical : .horizontal, lineLimit: 1...5)
                     if let error = model.editorError(control, item: item) {
                         ChatProblemText(message: error)
@@ -317,10 +320,14 @@ struct GizmoComponentView: View {
 
     @ViewBuilder private var group: some View {
         if let subtitle = bound("subtitle")?.stringValue { Text(subtitle).font(.system(size: 12)).foregroundStyle(FlowTheme.inkSecondary) }
-        ForEach(view.controls, id: \.id) { control in GizmoControlView(model: model, control: control, item: item) }
+        ForEach(view.controls, id: \.id) { control in
+            GizmoControlView(model: model, control: control, item: item, holdsStateEdits: isForm)
+        }
         if let content = bound("content") { Text(content.platformText).font(.system(size: 13)).textSelection(.enabled) }
         children(item)
     }
+
+    private var isForm: Bool { KitComponent(rawValue: view.component) == .form }
 
     /// The note card's chrome around a record: its title inside the frame,
     /// where a card's name lives, at the note card's 13.5pt.
@@ -477,15 +484,23 @@ struct GizmoComponentView: View {
             GizmoReuseMenu(reference: reference, type: artifact.type, multiple: artifact.multiple, platform: model.platform, ui: ui)
         }
     }
+    /// A form's button writes what its controls held before it runs the
+    /// action; a form of state-bound controls with no action gets a Save
+    /// button for the same reason. Forms submit explicitly.
     @ViewBuilder private var actionButtons: some View {
         let actions = GizmoSurfaceActions.global(view)
         if !actions.isEmpty {
             HStack(spacing: 10) {
                 ForEach(actions, id: \.id) { action in
-                    SecondaryButton(title: Self.label(for: action)) { model.run(action: action, item: item) }
-                        .disabled(!model.canRun(action.operation))
+                    SecondaryButton(title: Self.label(for: action)) {
+                        if isForm { model.submit(view, action: action, item: item) } else { model.run(action: action, item: item) }
+                    }
+                    .disabled(!model.canRun(action.operation))
                 }
             }
+        } else if isForm, GizmoSurfaceModel.formNeedsSaveButton(view) {
+            SecondaryButton(title: view.config["label"]?.stringValue ?? "Save") { model.submit(view, action: nil, item: item) }
+                .disabled(!model.holdsStateEdits(in: view, item: item) || !model.canRun())
         }
     }
 }

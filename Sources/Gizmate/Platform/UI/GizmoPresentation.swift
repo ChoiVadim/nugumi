@@ -274,8 +274,60 @@ final class GizmoSurfaceModel: ObservableObject {
     }
 
     private func editorKey(_ control: GizmoControlV2, item: GizmoValueV2?) -> String {
-        let binding = control.binding.flatMap { try? GizmoDisk.encode($0).base64EncodedString() } ?? control.id
-        return binding + ":" + (item?["id"]?.stringValue ?? "")
+        guard let binding = control.binding else { return control.id + ":" + (item?["id"]?.stringValue ?? "") }
+        return editorKey(binding: binding, item: item)
+    }
+
+    private func editorKey(binding: GizmoViewBindingV2, item: GizmoValueV2?) -> String {
+        let encoded = (try? GizmoDisk.encode(binding).base64EncodedString()) ?? ""
+        return encoded + ":" + (item?["id"]?.stringValue ?? "")
+    }
+
+    /// A state edit a form holds until its button: what the person typed
+    /// or switched, and the binding it goes to.
+    struct HeldEdit: Equatable {
+        var binding: GizmoViewBindingV2
+        var value: GizmoValueV2
+    }
+
+    /// Forms submit explicitly: a control in a form writes nothing while the
+    /// person edits it; the form's button writes what it held, then runs
+    /// its action. A state-bound control used to write on every keystroke
+    /// while the guide promised the opposite (tester1 round 8, N4). Keyed
+    /// like `editors`, so the two agree on which control an edit is.
+    @Published private(set) var heldStateEdits: [String: HeldEdit] = [:]
+
+    /// What a control shows: the edit its form holds, else the bound value.
+    func displayValue(_ binding: GizmoViewBindingV2, item: GizmoValueV2? = nil) -> GizmoValueV2? {
+        heldStateEdits[editorKey(binding: binding, item: item)]?.value ?? value(binding, item: item)
+    }
+
+    func holdsStateEdits(in view: GizmoViewV2, item: GizmoValueV2? = nil) -> Bool {
+        view.controls.contains { heldStateEdits[editorKey($0, item: item)] != nil }
+    }
+
+    /// A form of state-bound controls with no action still has something to
+    /// write, so it gets a Save button.
+    static func formNeedsSaveButton(_ view: GizmoViewV2) -> Bool {
+        GizmoSurfaceActions.global(view).isEmpty && view.controls.contains { $0.binding?.source == .state }
+    }
+
+    /// The form's button: writes what its controls held, in the order the
+    /// form lists them, then runs its action's operation if it has one.
+    func submit(_ view: GizmoViewV2, action: GizmoActionV2?, item: GizmoValueV2? = nil) {
+        do {
+            for control in view.controls {
+                let key = editorKey(control, item: item)
+                guard let held = heldStateEdits[key] else { continue }
+                try apply(held.binding, to: held.value)
+                heldStateEdits[key] = nil
+                editors[key] = nil
+            }
+        } catch {
+            self.error = error.localizedDescription
+            return
+        }
+        if let action { run(action: action, item: item) }
     }
 
     func editorText(_ control: GizmoControlV2, item: GizmoValueV2? = nil) -> String {
@@ -290,7 +342,10 @@ final class GizmoSurfaceModel: ObservableObject {
         editors[editorKey(control, item: item)]?.error
     }
 
-    func edit(_ control: GizmoControlV2, text: String, item: GizmoValueV2? = nil) {
+    /// `holdsUntilSubmit` is a form's control: a state edit is held for the
+    /// form's button instead of written now. Input edits are always held
+    /// until a run, form or not.
+    func edit(_ control: GizmoControlV2, text: String, item: GizmoValueV2? = nil, holdsUntilSubmit: Bool = false) {
         guard let binding = control.binding else { return }
         let key = editorKey(control, item: item)
         var editor = Editor(text: text, error: nil, acceptedValue: nil, binding: binding)
@@ -310,7 +365,13 @@ final class GizmoSurfaceModel: ObservableObject {
                 let full = try GizmoValuePath.setting(inputValue(operation: operation, name: name) ?? .object([:]), path: binding.path, to: value)
                 try full.validate(as: port.type, multiple: port.multiple, schema: port.schema)
             }
-            try apply(binding, to: value)
+            if holdsUntilSubmit, binding.source == .state {
+                // Held, not written. The accepted value is the unchanged state,
+                // so `editorText` keeps showing what was typed until the button.
+                heldStateEdits[key] = HeldEdit(binding: binding, value: value)
+            } else {
+                try apply(binding, to: value)
+            }
             editor.acceptedValue = self.value(binding, item: item)
         } catch { editor.error = error.localizedDescription }
         editors[key] = editor
@@ -325,7 +386,11 @@ final class GizmoSurfaceModel: ObservableObject {
         editors = editors.filter { $0.value.binding.source != .input || $0.value.binding.operation != operation || $0.value.binding.name != port }
     }
 
-    func set(_ binding: GizmoViewBindingV2, to value: GizmoValueV2) {
+    func set(_ binding: GizmoViewBindingV2, to value: GizmoValueV2, item: GizmoValueV2? = nil, holdsUntilSubmit: Bool = false) {
+        if holdsUntilSubmit, binding.source == .state {
+            heldStateEdits[editorKey(binding: binding, item: item)] = HeldEdit(binding: binding, value: value)
+            return
+        }
         do {
             try apply(binding, to: value)
             editors = editors.filter { $0.value.binding != binding }
