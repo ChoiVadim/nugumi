@@ -21,6 +21,8 @@ final class GizmoGuideRoundEightTests: XCTestCase {
         XCTAssertTrue(guide.contains("frontWindow"), "the front app's page is an acquisition")
         XCTAssertTrue(guide.contains("Never drive another application from the script with AppleScript"))
         XCTAssertTrue(guide.contains("A prompt's outputs are text, markdown, number, boolean or record"))
+        XCTAssertTrue(guide.contains("a prompt's output reaches a python operation only in a later run, through an app's action binding it"))
+        XCTAssertFalse(guide.contains("a python operation turns the prompt's text into one"), "tester1 round 9 N2: no single run can")
         XCTAssertTrue(guide.contains("a control in a stack or card writes state as the person edits it"))
         XCTAssertTrue(guide.contains("An app needs at least one view"))
     }

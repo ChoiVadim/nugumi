@@ -24,7 +24,12 @@ final class GizmoPromptOutputTests: XCTestCase {
     func testStagingRefusesAPromptOutputAModelCannotShapeAndSaysWhatToDo() {
         for type in [GizmoDataTypeV2.collection, .table, .annotations, .file, .image] {
             XCTAssertThrowsError(try GizmoComponentCatalog.validate(dates(type))) { error in
-                XCTAssertEqual(error.localizedDescription, "output \"dates\" of prompt operation \"extract\" is a \(type.rawValue), and a prompt answers in text: a model writes text, markdown, a number, a boolean or a record (a JSON object whose fields the instruction names), not the wire shape a \(type.rawValue) needs. Declare \"dates\" as text or markdown, or as a record with its fields spelled in the instruction; or keep the prompt's text and add a python operation that turns it into the \(type.rawValue). Call gizmos_stage again.")
+                let message = error.localizedDescription
+                XCTAssertTrue(message.hasPrefix("output \"dates\" of prompt operation \"extract\" is a \(type.rawValue), and a prompt answers in text"), message)
+                XCTAssertTrue(message.contains("Either declare it {\"name\": \"dates\", \"type\": \"text\"}"), message)
+                XCTAssertTrue(message.contains("make \"extract\" a python operation, execution {\"runtime\": \"python\", \"entry\": \"main.py\"}, whose script writes the \(type.rawValue) itself: {\"outputs\": {\"dates\": \(GizmoComponentCatalog.promptRefusedShapes[type]!)}}"), message)
+                XCTAssertTrue(message.contains("Operations never chain, so a prompt's output cannot feed a python operation in the same run"), message)
+                XCTAssertFalse(message.contains("turns it into"), "no single run can turn a prompt's text into it (tester1 round 9 N2)")
             }
         }
         for type in GizmoComponentCatalog.promptOutputTypes {
@@ -34,6 +39,13 @@ final class GizmoPromptOutputTests: XCTestCase {
         var python = dates(.collection)
         python.operations[0].execution = .init(runtime: .python, entry: "main.py")
         XCTAssertNoThrow(try GizmoComponentCatalog.validate(python))
+    }
+
+    func testEveryShapeTheRefusalShowsIsAValidValueOfItsType() throws {
+        for (type, shape) in GizmoComponentCatalog.promptRefusedShapes {
+            let value = try JSONDecoder().decode(GizmoValueV2.self, from: Data(shape.utf8))
+            XCTAssertNoThrow(try value.validate(as: type, multiple: false, schema: nil), "\(type.rawValue): \(shape)")
+        }
     }
 
     func testAShippedPromptWithARecordOutputStillStages() throws {
