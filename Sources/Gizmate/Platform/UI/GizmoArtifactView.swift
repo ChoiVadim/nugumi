@@ -34,7 +34,6 @@ struct GizmoReuseMenu: View {
     var body: some View {
         let selected = GizmoSelectionMetadata.resolve(reference, store: platform.artifacts)
         Menu {
-            Button("Attach to chat") { ui.attach(reference) }
             if let value = try? platform.artifacts.value(reference) {
                 Button("Copy") {
                     NSPasteboard.general.clearContents()

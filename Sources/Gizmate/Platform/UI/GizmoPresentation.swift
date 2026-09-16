@@ -79,17 +79,8 @@ enum GizmoPresentation {
 
 @MainActor
 final class GizmoUIContext: ObservableObject {
-    @Published var attachments: [GizmoArtifactReferenceV2] = []
-    @Published var mentions: [String] = []
     var open: (String, [String: GizmoInputBindingV2]) -> Void = { _, _ in }
-    var showHome: () -> Void = {}
     var preview: (String) -> Void = { _ in }
-    var grantAttachments: ([GizmoArtifactReferenceV2]) throws -> Void = { _ in }
-
-    func attach(_ reference: GizmoArtifactReferenceV2) {
-        if !attachments.contains(reference) { attachments.append(reference) }
-        showHome()
-    }
 }
 
 enum GizmoValuePath {

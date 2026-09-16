@@ -160,15 +160,6 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
             }
         }
     }
-    lazy var homeChat = agentCore.conversation(
-        id: "home",
-        defaultConfiguration: .init(
-            modelID: askGizmateModelID,
-            reasoningEffort: AgentReasoningEffort(rawValue: askGizmateThinkingLevel.rawValue) ?? .medium,
-            permissionMode: .workWithCare,
-            confirmBigActions: true
-        )
-    )
     lazy var creationUI = makeGizmoUIContext()
     let gizmoCaptureProvenance = GizmoCaptureProvenance()
     let gizmoAgentPermissionOwners = GizmoAgentPermissionOwners()

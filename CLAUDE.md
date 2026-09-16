@@ -4,45 +4,41 @@ This file is loaded as project context by Claude Code. It contains operational i
 
 ## What Gizmate is
 
-**Gizmate makes the thing you asked for, out of a conversation.** You describe
-what you want and you get it: a one-shot action, a script, something that lives
-on a screen edge, or an agent that works out its own steps. No editor to learn,
-no runtime to pick, no project to set up. Talking is the whole interface.
+**Gizmate is where the things your agent makes for you live.** You already
+talk to an agent — Claude Code, Codex, whatever comes next — and you ask it
+for a tool: a one-shot action, a script, something that lives on a screen
+edge, an agent that works out its own steps. Gizmate is the runtime that makes
+those real on this Mac — a ring under the cursor, the screen edges, native
+actions from a closed catalog, a sandboxed Python worker, permissions bound to
+one bundle — and the MCP server through which the agent builds, previews,
+installs and places them. No editor to learn, no runtime to pick, no project
+to set up: the conversation you already have is the whole interface.
 
 Two products locate it. **Lovable** builds you software from a chat, but only
-ever a web app. **Pi** is someone to talk to, and the conversation is all you
-leave with. Gizmate is the chat that hands you things you keep, and they are not
-limited to one shape.
+ever a web app, and only inside its own chat. **Raycast** gives tools a place
+on the Mac, but you install what somebody else wrote. Gizmate is the place on
+the Mac for what your own agent writes, and it is not limited to one shape.
 
 That statement is not marketing here. It settles arguments, and these are the
 ones it settles:
 
-- **The chat is the product, not a feature inside it.** Home's chat is the front
-  door: it answers, it builds, and it edits, and `ToolChatRouter` decides which
-  from the message rather than from a mode the user had to pick first. Anything
-  a person can only reach by finding the right form is something most people
-  will never reach. When you add a capability, the first question is what
-  sentence turns it on.
-- **One builder, one transcript, one way in.** The gizmo editor used to carry a
-  builder chat of its own on a "Chat" tab, reached by a `+` in Home's rail, and
-  it opened saying "tell me what you want to happen" beside a chat already
-  asking exactly that. Two builders meant two transcripts, two clarification
-  paths (one of which nobody could answer once the tab was hidden) and two
-  places a half-built gizmo could be lost. `RingSheet.toolEditor(id:)` takes a
-  non-optional id now: the panel is what a gizmo _is_, the chat is what it
-  _does_, and "Fix it" hands its repair to `GizmoBuilder.startRepair` so the
-  question lands where there is a composer to answer it.
-- **One agent, and it decides by answering.** Home's chat ran two models on
-  every message for a while: one wrote the reply, one classified the message as
-  talk / build / edit, in parallel. Two models reading the same sentence do not
-  have to agree, and when they disagreed both outcomes happened. Gizmate asked
-  which shortcut the gizmo should use while the builder, told the same message
-  was a build, finished one underneath the question; a build already running was
-  cancelled and restarted by the late verdict, which is where a bare "cancelled"
-  in the transcript came from. There is one agent now, and its verdict is not a
-  reading of its answer, it _is_ its answer: a reply of `BUILD: <brief>` starts
-  the build (`ToolChatRouter.directiveContract`). Never add a second model whose
-  job is to decide what the first one meant.
+- **The agent you already run is the chat. Gizmate does not own one.** It did,
+  for a while: two builder chats, then one, then a Home chat on a Node sidecar
+  with its own model picker, reasoning effort, permission modes, usage meter,
+  OAuth brokers for two subscription engines and model discovery for five
+  API-key providers. Every one of those is a feature the harnesses already
+  have and improve weekly, and the day the chat's model list and Settings'
+  model list disagreed was the day it became clear what owning that layer
+  costs. The chat was removed on 2026-09-16 and the MCP server took its place
+  (`MCP/`, `docs/superpowers/specs/2026-09-16-gizmate-mcp-server-design.md`).
+  Do not add a chat back, and never add a model whose job is to talk to the
+  user or to decide what another model meant. Home is one line to give your
+  agent; everything else it does is a tool call.
+- **One tool surface, every caller.** `GizmoHostTools.handle` is what an
+  external agent calls over MCP and what a saved agent gizmo calls at run
+  time. A capability that exists for one and not the other is a bug, and
+  `MCPToolCatalogTests` fails the build for the external half of it. When you
+  add a capability, the first question is which host method carries it.
 - **Four kinds of made thing, one model.** `ToolKind` is `prompt` (a system
   prompt over text), `native` (a parameterized macOS action from a closed
   catalog), `python` (a PEP 723 script through `uv`), and `agent` (an
@@ -108,7 +104,7 @@ The sidebar has one place per question a person actually has, and one door:
 
 | Section      | The question it answers                      |
 | ------------ | -------------------------------------------- |
-| **Chat**     | Talk to Gizmate, and build or change a gizmo |
+| **Home**     | The one line to give your agent              |
 | **Ring**     | What is under my cursor                      |
 | **Edges**    | What is on my screen borders                 |
 | **Settings** | How is Gizmate set up, and what has it done  |
@@ -118,9 +114,9 @@ Settings is not a place: pressing it swaps the sidebar for every settings page
 Dictionary, Snippets; Insights, Help), each its own row and its own page, with
 a Back button where the brand mark was. There are no tabs inside a page. The
 Notes page that used to sit beside Ring and Edges is gone: the notes list is a
-resident tool on an edge, and it manages its own tags there. The Chat row is
-still `MainWindowSection.home` and `HomeSection` in code — the raw value is
-kept stable on purpose (see below), and the type names follow it.
+resident tool on an edge, and it manages its own tags there. The Home row is
+`MainWindowSection.home` and `HomeSection` in code — the raw value is kept
+stable on purpose (see below).
 
 Rules that fall out of this, all of them paid for:
 
@@ -134,13 +130,13 @@ Rules that fall out of this, all of them paid for:
   file hub shows belongs in the hub's own panel, beside the folders. A settings
   card whose whole content is "go to Edges" is a signpost, not a setting —
   both such cards existed and both were deleted.
-- **The rail's `+` is a disc again, and that reverses an earlier call here.**
-  This file argued for a labelled "New gizmo" button because a bare `+` states
-  none of what Home is for until the pointer lands on it. That was right while
-  the button was the page's one action. The chat is that action now — its empty
-  state offers "Build me a gizmo" in words — so the rail's is the second way in,
-  and a second way in should not shout as loudly as the first. It matches the
-  disc Notes and the folder hub already use.
+- **Home is one line, not a form.** It shows the sentence to paste into your
+  agent — `Set up Gizmate: run "…/gizmo setup" and follow what it prints` —
+  the server's status, and one-click Connect for the harnesses Gizmate can
+  find on this Mac. `gizmo setup` prints the registration for every client it
+  knows and where the workflow is; a new harness is a line in that text, not
+  a screen. The rail used to carry a `+` for a builder chat; there is no
+  builder to open, so there is no `+`.
 - **Nothing may live nowhere without saying so.** A tool is usable only if it
   has a ring slot or an edge. Creating one no longer requires picking a slot
   first, so "created" and "reachable" became independent; `HomeSection` states

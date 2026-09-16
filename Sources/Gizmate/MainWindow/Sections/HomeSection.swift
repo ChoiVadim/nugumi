@@ -1,9 +1,10 @@
 import SwiftUI
 import GizmateToolAgentCore
 
-/// The front door is one persistent conversation. Gizmo discovery, editing,
-/// deletion and placement are model-visible library operations; Ring and Edges
-/// remain visual surfaces for inspecting or manually adjusting the result.
+/// The front door is one line to give the agent you already run. Gizmo
+/// discovery, building, editing, deletion and placement are that agent's tool
+/// calls over MCP; Ring and Edges remain visual surfaces for inspecting or
+/// manually adjusting the result.
 struct HomeSection: View {
     @EnvironmentObject var bridge: GizmateSettingsBridge
 
@@ -32,32 +33,8 @@ struct HomeSectionContent: View {
     var shortcutDefaults: UserDefaults = .standard
 
     var body: some View {
-        DetailCard {
-            Group {
-                if let host = bridge.host,
-                   let platform = host.gizmoPlatformService,
-                   let ui = host.gizmoUIContext {
-                    HomeChatPane(
-                        tools: tools,
-                        conversation: host.homeChat,
-                        platform: platform,
-                        ui: ui
-                    )
-                }
-            }
-            .overlay(alignment: .topTrailing) {
-                if let host = bridge.host {
-                    ChromeIconButton(
-                        symbol: "square.and.pencil",
-                        help: "Start a new chat"
-                    ) {
-                        Task { await host.homeChat.clear() }
-                        host.gizmoUIContext?.attachments = []
-                        host.gizmoUIContext?.mentions = []
-                    }
-                    .padding(10)
-                }
-            }
+        DetailContainer("Give this to your agent", subtitle: "Paste one line into Claude Code, Codex or any MCP client. It connects itself and builds gizmos here.") {
+            AgentConnectView()
         }
     }
 

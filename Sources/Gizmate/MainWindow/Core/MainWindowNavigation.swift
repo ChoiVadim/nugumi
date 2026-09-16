@@ -45,7 +45,7 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
     // The three places.
     case home, ring, edges
     // Settings pages — Gizmate itself.
-    case general, models, providers, agents, shortcuts
+    case general, models, providers, shortcuts
     // Settings pages — how it sounds.
     case style, languages, aboutYou, dictionary, snippets
     // Settings pages — what happened, and where to get help.
@@ -60,7 +60,7 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
     /// layout in the view so a test can check that every case is listed
     /// exactly once.
     static let settingsGroups: [SettingsGroup] = [
-        SettingsGroup(title: "Gizmate", pages: [.general, .models, .providers, .agents, .shortcuts]),
+        SettingsGroup(title: "Gizmate", pages: [.general, .models, .providers, .shortcuts]),
         SettingsGroup(title: "Voice", pages: [.style, .languages, .aboutYou, .dictionary, .snippets]),
         SettingsGroup(title: nil, pages: [.insights, .help]),
     ]
@@ -71,14 +71,12 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .home: return "Chat"
+        case .home: return "Home"
         case .ring: return "Ring"
         case .edges: return "Edges"
         case .general: return "General"
         case .models: return "Models"
         case .providers: return "Providers"
-        // Not "Agents": the editor already calls one gizmo kind an Agent.
-        case .agents: return "Coding agents"
         case .shortcuts: return "Shortcuts"
         case .style: return "Style"
         case .languages: return "Languages"
@@ -92,13 +90,12 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
 
     var symbol: String {
         switch self {
-        case .home: return "bubble.left.and.bubble.right"
+        case .home: return "house"
         case .ring: return "circle.grid.cross"
         case .edges: return "rectangle.lefthalf.inset.filled"
         case .general: return "slider.horizontal.3"
         case .models: return "cpu"
         case .providers: return "key"
-        case .agents: return "terminal"
         case .shortcuts: return "keyboard"
         case .style: return "textformat"
         case .languages: return "globe"

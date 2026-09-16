@@ -34,15 +34,6 @@ struct ProvidersPage: View {
     }
 }
 
-/// Which coding agents can build gizmos here, over MCP.
-struct AgentsPage: View {
-    var body: some View {
-        DetailContainer("Coding agents", subtitle: "Let Claude Code, Codex or any MCP client build gizmos here.") {
-            AgentsTab()
-        }
-    }
-}
-
 /// App-level hotkeys. The reset disc belongs to this page alone, which is why
 /// it is not part of the shared page chrome.
 struct ShortcutsPage: View {

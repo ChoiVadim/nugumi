@@ -11,11 +11,6 @@ extension GizmateApp {
             guard let self, let draft = self.gizmoPlatform.packages.drafts.first(where: { $0.id == draftID }) else { return }
             self.presentGizmo(manifest: draft.manifest, draftID: draftID)
         }
-        ui.showHome = { [weak self] in self?.presentMainWindow(section: .home) }
-        ui.grantAttachments = { [weak self] references in
-            guard let self else { throw CancellationError() }
-            try self.gizmoHostTools.attach(references, to: "home")
-        }
         return ui
     }
 

@@ -71,18 +71,13 @@ struct GizmoPlacementPanel: View {
             }
             .padding(20)
             Divider().background(FlowTheme.hairline)
-            HStack {
-                Spacer()
-                SecondaryButton(title: "Edit in Home") {
-                    if let ui = bridge.host?.gizmoUIContext {
-                        if !ui.mentions.contains(manifest.id) { ui.mentions.append(manifest.id) }
-                        bridge.closeRingSheet()
-                        ui.showHome()
-                    }
-                }
-                .disabled(bridge.host?.gizmoUIContext == nil)
-            }
-            .padding(16)
+            // What a gizmo does is changed by the agent that built it; this
+            // panel is placement only.
+            Text("To change what it does, ask your agent for it by name.")
+                .font(.system(size: 12))
+                .foregroundStyle(FlowTheme.inkTertiary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
         }
         .frame(width: 640)
         .background(Color(white: 0.11))

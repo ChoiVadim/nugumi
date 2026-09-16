@@ -1,7 +1,7 @@
 # Gizmate as an MCP Server
 
 **Date:** 2026-09-16  
-**Status:** Approved, step 1 in progress
+**Status:** Implemented 2026-09-16; the Home chat was removed in the same step at the user's request
 **Scope:** Expose the V2 gizmo host tools to external agents over the Model Context Protocol, ship a stdio shim, and a settings page that connects Claude Code, Codex, or any MCP client. The in-app Home chat stays untouched in this step.
 
 ## 1. Problem
@@ -21,8 +21,8 @@ The decision: Gizmate becomes an MCP server plus runtime. The conversation happe
 5. Consent that a harness triggers must be seen. A consent alert raised by a background call brings Gizmate to the front.
 6. The rules travel with the server. The `initialize` response carries the workflow and the authoring constraints; the harness installs nothing.
 7. The shim is a separate tiny executable, `gizmo`, not the app binary. A harness that spawns the app binary as its stdio child would put N AppKit processes on the machine and `pkill -x Gizmate` would kill every harness's shim.
-8. Settings gets a "Coding agents" page. Connecting a harness runs that harness's own registration command; Gizmate never edits `~/.claude.json` or `~/.codex/config.toml` by hand.
-9. The Home chat is not removed in this step. Steps 2 to 4 (native preview and placement for headless builds, the eval through a harness, deleting the sidecar chat) are separate plans.
+8. Connecting a harness runs that harness's own registration command, from Home or from the pasted line; Gizmate never edits `~/.claude.json` or `~/.codex/config.toml` by hand.
+9. The Home chat is removed in this step after all: Home is the one line you give your agent (`Set up Gizmate: run "…/gizmo setup" and follow what it prints`), the server's status, and one-click Connect for the harnesses on this Mac. The sidecar stays for saved agent gizmos, which run through it. Native preview and placement for headless builds, and the eval through a harness, remain separate plans.
 10. Tool descriptions exist twice until step 4 deletes the sidecar: in `ToolAgent/src/core-agent.ts` and in `MCPToolCatalog`. Accepted; a parity test keeps the Swift catalog aligned with `GizmoHostTools` dispatch, which is the source of truth.
 
 ## 3. Transport
@@ -93,14 +93,13 @@ Product `gizmo`, target `GizmoCLI`, Foundation only. It does not link the app an
 
 Packaging: `Contents/MacOS/gizmo`, signed individually with the hardened runtime before the app seal, in both `Scripts/build-app-bundle.sh` and `Scripts/build-core-preview.sh`. In `swift run` mode the shim is the sibling of the app executable; `swift run Gizmate` builds only the app, so the page reports a missing shim and the dev loop is `swift build && swift run Gizmate`.
 
-## 7. Settings
+## 7. Home
 
-`MainWindowSection.agents`, titled "Coding agents" (the word "Agents" alone collides with the Agent gizmo kind shown in the editor), in the Gizmate group after Providers.
+Home (`MainWindowSection.home`) is the front door and it is one line:
 
-- Server status: listening path, or the failure reason, or "shim not built".
-- One row per harness (Claude Code, Codex): detected executable or "Not installed"; Connect runs `claude mcp add --scope user gizmate -- <shim> mcp` or `codex mcp add gizmate -- <shim> mcp` with an augmented `PATH` (both CLIs are often `#!/usr/bin/env node` shims, and a Finder-launched app has a minimal `PATH`), shows the CLI's output inline, and always shows the exact command line with a Copy button as the fallback. When the data root is isolated, `--socket <path>` is appended because the harness will not inherit that setting.
-- "Other MCP clients": the JSON `{"mcpServers": {"gizmate": {"command": "<shim>", "args": ["mcp"]}}}` with Copy.
-- Helper text names the harness timeout knobs, since a first `gizmos_run` may bootstrap `uv`.
+> Set up Gizmate: run "/Applications/Gizmate.app/Contents/MacOS/gizmo setup" and follow what it prints.
+
+The path is the running app's own shim, so a `swift run` build shows `.build/debug/gizmo`, and an isolated data root appends `--socket <path>`. `gizmo setup` prints, for the agent: what Gizmate is, the registration for Claude Code (`claude mcp add --scope user gizmate -- "<shim>" mcp`), for Codex (`codex mcp add gizmate -- "<shim>" mcp`), the `mcpServers` JSON for every other client, then "reload, call `capabilities_list`, tell the user you are connected". Below the line: the server's status (listening path, or the failure reason, or "shim not built"), one row per harness Gizmate can find on this Mac with a Connect that runs the same registration and shows the CLI's verdict inline, and a Copy for the command. Helper text names the harness timeout knobs, since a first `gizmos_run` may bootstrap `uv`.
 
 ## 8. Error and Recovery Behavior
 

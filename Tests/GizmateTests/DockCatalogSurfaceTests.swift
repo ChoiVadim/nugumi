@@ -116,7 +116,6 @@ private final class StubSettingsHost: SettingsHost {
     var dock: DockStore { fatalError("unused by DockCatalogSurfaceTests") }
     var folderHub: FolderHubStore { fatalError("unused by DockCatalogSurfaceTests") }
     var askConversation: AskConversationStore { fatalError("unused by DockCatalogSurfaceTests") }
-    var homeChat: AgentCoreConversation { fatalError("unused by DockCatalogSurfaceTests") }
     var gizmoBuilder: GizmoBuilder { fatalError("unused by DockCatalogSurfaceTests") }
     var surfaceRows: SurfaceRowsCache { fatalError("unused by DockCatalogSurfaceTests") }
     func refreshSurface(_ tool: GizmateTool) async -> SurfaceRefreshOutcome {

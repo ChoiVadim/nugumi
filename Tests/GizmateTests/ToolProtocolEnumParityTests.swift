@@ -776,7 +776,6 @@ private final class StubBuiltInResidentsHost: SettingsHost {
     var dock: DockStore { fatalError("unused by DockPlacementParityTests") }
     var folderHub: FolderHubStore { fatalError("unused by DockPlacementParityTests") }
     var askConversation: AskConversationStore { fatalError("unused by DockPlacementParityTests") }
-    var homeChat: AgentCoreConversation { fatalError("unused by DockPlacementParityTests") }
     var gizmoBuilder: GizmoBuilder { fatalError("unused by DockPlacementParityTests") }
     var surfaceRows: SurfaceRowsCache { fatalError("unused by DockPlacementParityTests") }
     func refreshSurface(_ tool: GizmateTool) async -> SurfaceRefreshOutcome {
@@ -875,7 +874,6 @@ private final class StubEdgesUnplacedHost: SettingsHost {
     var dock: DockStore { fatalError("unused by DockPlacementParityTests") }
     var folderHub: FolderHubStore { fatalError("unused by DockPlacementParityTests") }
     var askConversation: AskConversationStore { fatalError("unused by DockPlacementParityTests") }
-    var homeChat: AgentCoreConversation { fatalError("unused by DockPlacementParityTests") }
     var gizmoBuilder: GizmoBuilder { fatalError("unused by DockPlacementParityTests") }
     var surfaceRows: SurfaceRowsCache { fatalError("unused by DockPlacementParityTests") }
     func refreshSurface(_ tool: GizmateTool) async -> SurfaceRefreshOutcome {

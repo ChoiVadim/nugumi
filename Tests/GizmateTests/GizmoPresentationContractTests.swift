@@ -24,30 +24,6 @@ final class GizmoPresentationContractTests: XCTestCase {
         XCTAssertNoThrow(try GizmoComponentCatalog.validate(manifest))
     }
 
-    func testSameRevisionDraftNeverClaimsDifferentBytesAreSaved() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let packages = GizmoPackageStore(root: root)
-        var manifest = GizmoManifestV2(id: "user.exact-draft", revision: "1", name: "Draft", origin: .user, operations: [
-            .init(id: "run", outputs: [.init(name: "result", type: .text)], execution: .init(runtime: .prompt, instruction: "First instruction"))
-        ])
-        func card(_ stage: GizmoStagedPackage) throws -> AgentCoreDraft {
-            .init(id: stage.id, value: .object(["manifest": try .init(encoding: stage.manifest), "fingerprint": .string(stage.fingerprint)]))
-        }
-        let original = try packages.stage(manifest, files: [:])
-        let savedCard = try card(original)
-        _ = try packages.save(original.id)
-        XCTAssertTrue(GizmoDraftPresentation.isInstalled(savedCard, in: packages))
-        manifest.operations[0].execution.instruction = "Changed but same revision"
-        let changed = try packages.stage(manifest, files: [:])
-        let changedCard = try card(changed)
-        XCTAssertFalse(GizmoDraftPresentation.isInstalled(changedCard, in: packages))
-        XCTAssertThrowsError(try packages.save(changed.id))
-        packages.discardDraft(changed.id)
-        XCTAssertFalse(GizmoDraftPresentation.isInstalled(changedCard, in: packages))
-        XCTAssertTrue(GizmoDraftPresentation.isInstalled(savedCard, in: packages))
-    }
-
     func testSelectedTableCellsAndCollectionItemsKeepTheirOwnTypes() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

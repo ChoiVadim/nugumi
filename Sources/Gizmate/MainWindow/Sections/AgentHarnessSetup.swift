@@ -1,19 +1,20 @@
 import AppKit
 import SwiftUI
 
-/// Body of the Coding agents page: is the server up, which agents are
-/// installed, one click to connect each, and the config for everything else.
-struct AgentsTab: View {
+/// Body of Home: the one line to give an agent, whether the server is up,
+/// which agents are installed here and one click to connect each.
+struct AgentConnectView: View {
     @EnvironmentObject var bridge: GizmateSettingsBridge
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            AgentLineCard(shim: bridge.mcpShimURL, socket: bridge.mcpSocketOverride)
             if let server = bridge.agentServer {
                 MCPServerStatusCard(server: server, shim: bridge.mcpShimURL)
             }
             SubCard {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("Agents on this Mac")
+                    Text("Or connect directly")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(FlowTheme.ink)
                     Text("Connect runs the agent's own registration command. After that, ask it for a gizmo in its chat; Gizmate builds, previews, installs and places it.")
@@ -28,8 +29,41 @@ struct AgentsTab: View {
                     }
                 }
             }
-            OtherMCPClientsCard(shim: bridge.mcpShimURL, socket: bridge.mcpSocketOverride)
             InlineInfoRow(text: "A first run can take a minute while Gizmate installs the Python runtime. If your agent times out on a tool, raise its MCP tool timeout (Claude Code: MCP_TOOL_TIMEOUT; Codex: mcp_servers.gizmate.tool_timeout_sec).")
+        }
+    }
+}
+
+/// The hero: one line in a dark box with a Copy button, the way a person
+/// expects to hand something to an agent.
+private struct AgentLineCard: View {
+    let shim: URL?
+    let socket: URL?
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let shim {
+                let line = AgentConnectCommand.line(shim: shim, socket: socket)
+                HStack(alignment: .center, spacing: 12) {
+                    Text(line)
+                        .font(.system(size: 13, design: .monospaced))
+                        .foregroundStyle(Color.white)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    SecondaryButton(title: copied ? "Copied" : "Copy", minWidth: 76) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(line, forType: .string)
+                        copied = true
+                    }
+                }
+                .padding(16)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.55)))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(FlowTheme.hairline, lineWidth: 1))
+            } else {
+                InlineInfoRow(text: "The gizmo command is not built beside the app yet. Run swift build, then relaunch.")
+            }
         }
     }
 }
@@ -74,7 +108,7 @@ private struct MCPServerStatusCard: View {
 
     private var title: String {
         switch server.state {
-        case .listening where shim == nil: return "Server running, shim not built"
+        case .listening where shim == nil: return "Server running, command not built"
         case .listening: return server.connectionCount == 0 ? "Ready for agents" : "Connected to \(server.connectionCount) agent\(server.connectionCount == 1 ? "" : "s")"
         case .failed: return "Server not running"
         case .stopped: return "Server stopped"
@@ -84,7 +118,7 @@ private struct MCPServerStatusCard: View {
     private var detail: String {
         switch server.state {
         case .listening(let url) where shim == nil:
-            return "Listening at \(url.path), but the gizmo shim is missing beside the app binary. Run swift build first."
+            return "Listening at \(url.path), but the gizmo command is missing beside the app binary. Run swift build first."
         case .listening(let url):
             return "Listening at \(url.path)"
         case .failed(let reason):
@@ -159,43 +193,5 @@ private struct AgentHarnessRow: View {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         result = "Copied. Paste it into a terminal."
-    }
-}
-
-private struct OtherMCPClientsCard: View {
-    let shim: URL?
-    let socket: URL?
-    @State private var copied = false
-
-    var body: some View {
-        SubCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Other MCP clients")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(FlowTheme.ink)
-                    Spacer()
-                    if let shim {
-                        SecondaryButton(title: copied ? "Copied" : "Copy config", minWidth: 110) {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(MCPClientConfig.json(shim: shim, socket: socket), forType: .string)
-                            copied = true
-                        }
-                    }
-                }
-                Text("Claude Desktop, Cursor and any other MCP client take this server entry.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(FlowTheme.inkSecondary)
-                if let shim {
-                    Text(MCPClientConfig.json(shim: shim, socket: socket))
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(FlowTheme.inkSecondary)
-                        .textSelection(.enabled)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(FlowTheme.subtleFill))
-                }
-            }
-        }
     }
 }
