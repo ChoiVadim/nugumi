@@ -139,6 +139,14 @@ struct GeneralTab: View {
                             .toggleStyle(.switch)
                             .tint(FlowTheme.accent)
                     }
+                    Divider().background(FlowTheme.hairline)
+                    SettingRow("Speak with OpenAI's voice",
+                               subtitle: "Off reads results aloud with a macOS voice in the text's own language. On uses OpenAI's voice and needs an OpenAI key.") {
+                        Toggle("", isOn: bridge.binding(\.speechUsesOpenAI) { .setSpeechUsesOpenAI($0) })
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .tint(FlowTheme.accent)
+                    }
                 }
             }
         }

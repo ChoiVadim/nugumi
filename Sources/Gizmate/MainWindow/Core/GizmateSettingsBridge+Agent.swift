@@ -94,6 +94,7 @@ extension GizmateSettingsBridge {
             "floatingDefaultMode": enumCell(settings.floatingDefaultMode.rawValue, options: FloatingButtonDefaultMode.allCases.map(\.rawValue)),
             "invisibilityEnabled": cell(.bool(settings.invisibilityEnabled), type: "boolean"),
             "notesAccessEnabled": cell(.bool(settings.notesAccessEnabled), type: "boolean"),
+            "speechUsesOpenAI": cell(.bool(settings.speechUsesOpenAI), type: "boolean"),
             "launchAtLogin": cell(.bool(settings.launchAtLogin), type: "boolean", ["available": .bool(isAppBundle)]),
         ])
     }

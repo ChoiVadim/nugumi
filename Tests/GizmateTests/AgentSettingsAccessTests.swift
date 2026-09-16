@@ -205,7 +205,7 @@ extension AgentSettingsAccessTests {
         let page = await failure(revision, [set("colours", "x", .string("y"))])
         XCTAssertEqual(page, "operations[0]: no page \"colours\"; pages: general, models, providers, shortcuts, style, languages, aboutYou, dictionary, snippets")
         let key = await failure(revision, [set("general", "darkMode", .bool(true))])
-        XCTAssertEqual(key, "operations[0]: page \"general\" has no key \"darkMode\"; keys: floatingDefaultMode, invisibilityEnabled, launchAtLogin, notesAccessEnabled, selectionDisplayMode")
+        XCTAssertEqual(key, "operations[0]: page \"general\" has no key \"darkMode\"; keys: floatingDefaultMode, invisibilityEnabled, launchAtLogin, notesAccessEnabled, selectionDisplayMode, speechUsesOpenAI")
         let option = await failure(revision, [set("style", "emailStyle", .string("shouty"))])
         XCTAssertEqual(option, "operations[0]: style.emailStyle expects one of formal, polite, casual; got \"shouty\"")
         let type = await failure(revision, [set("general", "notesAccessEnabled", .string("yes"))])
@@ -306,6 +306,7 @@ final class AgentSettingsStubHost: SettingsHost {
             }
         case .toggleInvisibility: snapshot.invisibilityEnabled.toggle()
         case .setNotesAccess(let enabled): snapshot.notesAccessEnabled = enabled
+        case .setSpeechUsesOpenAI(let enabled): snapshot.speechUsesOpenAI = enabled
         case .setLaunchAtLogin(let enabled): snapshot.launchAtLogin = enabled
         case .clearToolShortcut(let id): snapshot.toolShortcuts[id] = nil
         case .resetShortcuts: for action in GlobalShortcutAction.allCases { snapshot.shortcuts[action] = action.defaultShortcut }

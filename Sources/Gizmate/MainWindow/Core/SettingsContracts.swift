@@ -13,6 +13,9 @@ struct SettingsSnapshot {
     var selectionDisplayMode: SelectionDisplayMode
     var invisibilityEnabled: Bool
     var notesAccessEnabled: Bool = true
+    /// Settings › General, "Speak with OpenAI's voice". Off reads results
+    /// aloud with a macOS voice in the text's own language.
+    var speechUsesOpenAI: Bool = false
     var launchAtLogin: Bool = false
     var writingStyles: [AppCategory: WritingStyle]
     // Named for the defaults keys they carry rather than for their tiers:
@@ -84,6 +87,7 @@ enum SettingsIntent {
     case chooseModel(String, ModelUseScope)
     case toggleInvisibility
     case setNotesAccess(Bool)
+    case setSpeechUsesOpenAI(Bool)
     case setLaunchAtLogin(Bool)
     case recordShortcut(GlobalShortcutAction)
     case recordToolShortcut(UUID)

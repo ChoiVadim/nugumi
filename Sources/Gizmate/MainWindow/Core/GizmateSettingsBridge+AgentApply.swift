@@ -150,6 +150,7 @@ extension GizmateSettingsBridge {
             // The host only has a toggle; a no-op keeps the batch idempotent.
             return wanted == settings.invisibilityEnabled ? .refreshBootstrap : .toggleInvisibility
         case ("general", "notesAccessEnabled"): return .setNotesAccess(try boolValue())
+        case ("general", "speechUsesOpenAI"): return .setSpeechUsesOpenAI(try boolValue())
         case ("general", "launchAtLogin"):
             guard isAppBundle else { throw reject("\(field) is not available: Gizmate is not running from an app bundle") }
             return .setLaunchAtLogin(try boolValue())
