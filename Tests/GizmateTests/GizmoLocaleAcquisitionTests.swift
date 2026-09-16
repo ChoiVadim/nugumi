@@ -82,5 +82,8 @@ final class GizmoLocaleAcquisitionTests: XCTestCase {
         XCTAssertTrue(guide.contains("a record for frontWindow (and one for locale only to run as another Mac would)"))
         XCTAssertFalse(guide.contains("a record for frontWindow and for locale"))
         XCTAssertTrue(permission.contains("a run over MCP acquires it too, alone among the acquisitions"), permission)
+        // tester1 round 16 N7: "once" said nothing about a lifecycle run,
+        // which binds no inputs and would ask at every refresh.
+        XCTAssertTrue(guide.contains("A lifecycle trigger binds no inputs, and an ask port asks at every run of its operation, so the operation onMount, onRefresh or onInterval runs declares no ask port and reads the place from its state (state.city), and the ask port ({name: city, type: text, acquisition: [ask]}) goes on an operation a button runs, which returns the state with city set: the first press asks, every later run of either reads state.city, and until then the lifecycle run says to press the button."))
     }
 }
