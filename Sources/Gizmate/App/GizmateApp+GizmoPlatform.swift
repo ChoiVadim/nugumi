@@ -298,7 +298,7 @@ extension GizmateApp {
             case "input.finderSelection": return "Read which files are selected in Finder."
             case "input.screenshot", "input.screenshotText", "input.drawnScreen": return "Let you capture part of your screen."
             case "input.dictation": return "Use the microphone while you dictate the input."
-            case "input.frontWindow": return "Read the front application's name, its window title and, in a browser, the page address."
+            case "input.frontWindow": return "Read the front application's name, its window title and, in a browser, the page address and text."
             case "input.locale": return "Read your Mac's language, region, time zone and units settings."
             case GizmoComponentCatalog.legacyCapability: return "Run one of Gizmate's shipped actions."
             default: return GizmoComponentCatalog.nativeCapabilities[capability]?.summary ?? capability

@@ -83,7 +83,7 @@ enum GizmoScriptScan {
         .init(markers: ["display dialog", "display alert", "choose from list"],
               says: "asking the person for text is the acquisition ask on a text input; a run never waits on a dialog", entries: ["ask"]),
         .init(markers: ["front window", "frontmost", "AXFocusedWindow", "AXFocusedApplication", "AXTitle", "active tab", "current tab", "front document"],
-              says: "what the front application shows (its name, window title, a browser's page address, Finder's folder and selection) is the acquisition frontWindow on a record input", entries: ["frontWindow"]),
+              says: "what the front application shows (its name, window title, a browser's page address and text, Finder's folder and selection) is the acquisition frontWindow on a record input", entries: ["frontWindow"]),
         .init(markers: ["keystroke", "key code", "click menu item", "click button",
                         "CGEventPost", "CGEventCreateKeyboardEvent", "CGEventCreateMouseEvent", "pyautogui", "pynput"],
               says: "typing keys or clicking in another application (delivery replace only puts a text output in place of the selected text)", entries: []),

@@ -13,11 +13,15 @@ final class GizmoFrontWindowTests: XCTestCase {
         var app: FrontWindowApplication?
         var title: String?
         var url: String?
+        var text: String?
+        var textNote: String?
         var folder: String?
         var selected: [String] = []
         func frontmostApplication() -> FrontWindowApplication? { app }
         func windowTitle(pid: pid_t) -> String? { title }
-        func pageURL(pid: pid_t, bundleID: String?) -> String? { BrowserPageReader.isBrowser(bundleID) ? url : nil }
+        func page(pid: pid_t, bundleID: String?) -> BrowserPage? {
+            BrowserPageReader.isBrowser(bundleID) ? BrowserPage(url: url, text: text, textNote: textNote) : nil
+        }
         func finderFolder(pid: pid_t) -> String? { folder }
         func finderSelection(pid: pid_t) -> [String] { selected }
     }
@@ -30,6 +34,7 @@ final class GizmoFrontWindowTests: XCTestCase {
                           folder: "/Users/me/r12-repo", selected: ["/Users/me/r12-repo/notes.txt", "/Users/me/r12-repo/docs"])
         XCTAssertEqual(try FrontWindowReader.value(from: finder), .object([
             "app": .string("Finder"), "bundleID": .string("com.apple.finder"), "title": .string("r12-repo"),
+            "textNote": .string("Finder is not a browser, so there is no page text; text is read from the page a browser shows."),
             "path": .string("/Users/me/r12-repo"),
             "selection": .array([.string("/Users/me/r12-repo/notes.txt"), .string("/Users/me/r12-repo/docs")]),
         ]))
@@ -42,21 +47,40 @@ final class GizmoFrontWindowTests: XCTestCase {
         let record = try FrontWindowReader.value(from: editor)
         XCTAssertNil(record["path"])
         XCTAssertNil(record["selection"], "only Finder has a folder and a selection")
-        XCTAssertEqual(FrontWindowReader.shape, "{app, bundleID, title, url, path, selection}")
+        XCTAssertEqual(FrontWindowReader.shape, "{app, bundleID, title, url, text, textNote, path, selection}")
     }
 
-    func testABrowserGivesItsPageAddressBesideTheTitle() throws {
-        let stub = Stub(app: .init(name: "Safari", bundleID: "com.apple.Safari", pid: 42), title: "Small tools beat big platforms", url: "https://example.com/post")
+    /// tester1 round 18, request 1: "summarise the page I am reading" had
+    /// the address and the title and nothing to read.
+    func testABrowserGivesItsPageAddressAndTextBesideTheTitle() throws {
+        let stub = Stub(app: .init(name: "Safari", bundleID: "com.apple.Safari", pid: 42), title: "Small tools beat big platforms",
+                        url: "https://example.com/post", text: "Small tools beat big platforms\nA tool you can hold in one hand…")
         XCTAssertEqual(try FrontWindowReader.value(from: stub), .object([
             "app": .string("Safari"), "bundleID": .string("com.apple.Safari"),
             "title": .string("Small tools beat big platforms"), "url": .string("https://example.com/post"),
+            "text": .string("Small tools beat big platforms\nA tool you can hold in one hand…"),
         ]))
     }
 
-    func testAnotherAppGivesNoAddressAndAnEmptyTitleWhenItHasNone() throws {
-        let stub = Stub(app: .init(name: "TextEdit", bundleID: "com.apple.TextEdit", pid: 7), title: nil, url: "https://not-a-browser.example")
+    func testAPageCutOrWithoutTextSaysSoInTheNote() throws {
+        var stub = Stub(app: .init(name: "Safari", bundleID: "com.apple.Safari", pid: 42), title: "Long read",
+                        url: "https://example.com/long", text: "The first 200,000 characters", textNote: BrowserPageReader.cutNote(200_000))
+        var record = try FrontWindowReader.value(from: stub).objectValue ?? [:]
+        XCTAssertEqual(record["text"], .string("The first 200,000 characters"))
+        XCTAssertEqual(record["textNote"], .string("text is the first 200,000 characters of the page; the rest was cut."))
+        stub.text = nil
+        stub.textNote = BrowserPageReader.PageError.noWebArea.description
+        record = try FrontWindowReader.value(from: stub).objectValue ?? [:]
+        XCTAssertNil(record["text"])
+        XCTAssertEqual(record["url"], .string("https://example.com/long"))
+        XCTAssertEqual(record["textNote"], .string("Couldn't find a readable web page in the browser window."))
+    }
+
+    func testAnotherAppGivesNoAddressNoTextAndAnEmptyTitleWhenItHasNone() throws {
+        let stub = Stub(app: .init(name: "TextEdit", bundleID: "com.apple.TextEdit", pid: 7), title: nil, url: "https://not-a-browser.example", text: "not read")
         XCTAssertEqual(try FrontWindowReader.value(from: stub), .object([
             "app": .string("TextEdit"), "bundleID": .string("com.apple.TextEdit"), "title": .string(""),
+            "textNote": .string("TextEdit is not a browser, so there is no page text; text is read from the page a browser shows."),
         ]))
     }
 
@@ -98,8 +122,11 @@ final class GizmoFrontWindowTests: XCTestCase {
 
     func testTheGuideSaysWhatItIsAndWhyNotToDriveOtherApps() {
         let guide = GizmoComponentCatalog.authoringGuide
-        XCTAssertTrue(guide.contains("frontWindow = the front application, read through Accessibility, as one record {app, bundleID, title, url, path, selection}"))
+        XCTAssertTrue(guide.contains("frontWindow = the front application, read through Accessibility, as one record {app, bundleID, title, url, text, textNote, path, selection}"))
+        XCTAssertTrue(guide.contains("url and text only when it is a browser (Safari, Chrome and the Chromium family, Arc, Aside, Zen, Firefox) showing a page, text being the page's readable text as the browser exposes it to Accessibility (what a person reading the page sees, a page behind a login included, up to 200,000 characters), textNote saying when the rest was cut or why there is no text (the app is no browser, or the page has none)"))
         XCTAssertTrue(guide.contains("in Finder path, the folder its front window shows, and selection, the selected items' paths (an array, empty when none)"))
+        XCTAssertTrue(guide.contains("give a prompt that summarises or translates the page that record, since the text reaches it as part of the JSON"))
+        XCTAssertTrue(GizmoComponentCatalog.permissions["input.frontWindow"]?.contains("the page address and the page's readable text") ?? false)
         XCTAssertTrue(GizmoComponentCatalog.permissions["input.frontWindow"]?.contains("in Finder, also the front window's folder and the selected items") ?? false)
         XCTAssertTrue(guide.contains("Never drive another application from the script with AppleScript or osascript"))
         // tester1 round 13 N3: the rule is enforced, and the guide says so.

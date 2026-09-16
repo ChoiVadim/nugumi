@@ -90,7 +90,7 @@ final class GizmoScriptScanTests: XCTestCase {
         out = subprocess.run(["osascript", "-e", 'tell application "Finder" to get POSIX path of (target of front window as alias)'], capture_output=True, text=True)
         """)
         XCTAssertTrue(refused.hasPrefix("main.py line 2 runs AppleScript: out = subprocess.run("), refused)
-        XCTAssertTrue(refused.hasSuffix("What it does here is in capabilities_list: what the front application shows (its name, window title, a browser's page address, Finder's folder and selection) is the acquisition frontWindow on a record input. Build it with that instead and call gizmos_stage again."), refused)
+        XCTAssertTrue(refused.hasSuffix("What it does here is in capabilities_list: what the front application shows (its name, window title, a browser's page address and text, Finder's folder and selection) is the acquisition frontWindow on a record input. Build it with that instead and call gizmos_stage again."), refused)
     }
 
     /// A need the catalog does not hold is said to be one, so the agent tells

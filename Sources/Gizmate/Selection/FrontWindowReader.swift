@@ -4,7 +4,8 @@ import GizmateToolAgentCore
 
 /// The `frontWindow` acquisition: what the front application is showing,
 /// read through Accessibility. The app's name and bundle id, its focused
-/// window's title, and the page address when it is a browser.
+/// window's title, and the page address and readable text when it is a
+/// browser.
 ///
 /// tester1 round 8, request 4: "copy the selection as a Markdown quote with
 /// a link to this page" could not be built, because the only route a script
@@ -12,12 +13,20 @@ import GizmateToolAgentCore
 /// Automation prompt in the terminal's name that no agent can answer, no
 /// headless preview can pass, and that outlives the run (N2). This rides on
 /// the Accessibility grant Gizmate already holds, the way the selection and
-/// the page summary do, and asks nobody anything.
+/// the page summary do, and asks nobody anything. Round 18, request 1:
+/// "summarise the page I am reading" got the address and the title and
+/// nothing to read, so the person had to select the page first; the record
+/// now carries the page's text, the way the ring's page summary reads it.
 enum FrontWindowReader {
     static let acquisition = "frontWindow"
 
     /// What the record carries, for the guide and the diagnostics.
-    static let shape = "{app, bundleID, title, url, path, selection}"
+    static let shape = "{app, bundleID, title, url, text, textNote, path, selection}"
+
+    /// Why a record from an app that is no browser has no text.
+    static func noBrowserNote(_ app: String) -> String {
+        "\(app) is not a browser, so there is no page text; text is read from the page a browser shows."
+    }
 
     static let finderBundleID = "com.apple.finder"
 
@@ -29,15 +38,23 @@ enum FrontWindowReader {
 
     /// One record: `app` and `title` are always present (the title empty
     /// when the window has none), `bundleID` when the app has one, `url`
-    /// only when the app is a browser and its page has an address, and in
-    /// Finder `path`, the front window's folder, and `selection`, the
-    /// selected items' paths (tester1 round 12, request 8: "the front
-    /// Finder folder" had only the window's title, the folder's name).
+    /// and `text` only when the app is a browser and its page has them,
+    /// `textNote` when the text was cut, when the page has none, or when
+    /// the app is no browser, and in Finder `path`, the front window's
+    /// folder, and `selection`, the selected items' paths (tester1 round
+    /// 12, request 8: "the front Finder folder" had only the window's
+    /// title, the folder's name).
     static func value(from source: FrontWindowSource) throws -> GizmoValueV2 {
         guard let app = source.frontmostApplication() else { throw GizmoPlatformError.missingInput(acquisition) }
         var record: [String: GizmoValueV2] = ["app": .string(app.name), "title": .string(source.windowTitle(pid: app.pid) ?? "")]
         if let bundleID = app.bundleID { record["bundleID"] = .string(bundleID) }
-        if let url = source.pageURL(pid: app.pid, bundleID: app.bundleID) { record["url"] = .string(url) }
+        if let page = source.page(pid: app.pid, bundleID: app.bundleID) {
+            if let url = page.url { record["url"] = .string(url) }
+            if let text = page.text { record["text"] = .string(text) }
+            if let note = page.textNote { record["textNote"] = .string(note) }
+        } else {
+            record["textNote"] = .string(noBrowserNote(app.name))
+        }
         if app.bundleID == finderBundleID {
             if let path = source.finderFolder(pid: app.pid) { record["path"] = .string(path) }
             record["selection"] = .array(source.finderSelection(pid: app.pid).map(GizmoValueV2.string))
@@ -57,7 +74,9 @@ struct FrontWindowApplication: Equatable, Sendable {
 protocol FrontWindowSource: Sendable {
     func frontmostApplication() -> FrontWindowApplication?
     func windowTitle(pid: pid_t) -> String?
-    func pageURL(pid: pid_t, bundleID: String?) -> String?
+    /// The page a browser's front window shows, its address and text; nil
+    /// when the app is no browser.
+    func page(pid: pid_t, bundleID: String?) -> BrowserPage?
     /// The folder Finder's front window shows, as a path; nil for a view
     /// that is no folder (Recents, a search).
     func finderFolder(pid: pid_t) -> String?
@@ -141,8 +160,8 @@ struct AccessibilityFrontWindowSource: FrontWindowSource {
 
     func finderSelection(pid: pid_t) -> [String] { finderSelectionPaths }
 
-    func pageURL(pid: pid_t, bundleID: String?) -> String? {
+    func page(pid: pid_t, bundleID: String?) -> BrowserPage? {
         guard BrowserPageReader.isBrowser(bundleID) else { return nil }
-        return BrowserPageReader.pageURL(pid: pid)
+        return BrowserPageReader.page(pid: pid)
     }
 }
