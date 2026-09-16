@@ -24,9 +24,6 @@ final class OnboardingModel: ObservableObject {
 
     @Published var axTrusted = AXIsProcessTrusted()
     @Published var scrTrusted = CGPreflightScreenCaptureAccess()
-    /// Full Disk Access is optional — unlike `axTrusted`/`scrTrusted`, nothing
-    /// in this model ever gates first-run completion or auto-close on it.
-    @Published var fdaGranted = false
 
     /// Set by the window controller.
     var requestClose: (() -> Void)?
@@ -36,24 +33,13 @@ final class OnboardingModel: ObservableObject {
     /// missing, false when both required permissions were granted.
     var onFinished: ((_ skipped: Bool) -> Void)?
 
-    private let fullDiskAccessProbe: @Sendable () async -> Bool
-    private var fullDiskAccessProbeTask: Task<Void, Never>?
-
-    init(
-        mode: Mode,
-        fullDiskAccessProbe: @escaping @Sendable () async -> Bool = {
-            await FullDiskAccessProbe.isGranted()
-        }
-    ) {
+    init(mode: Mode) {
         self.mode = mode
-        self.fullDiskAccessProbe = fullDiskAccessProbe
-        refreshFullDiskAccessStatus()
     }
 
     var nextPermission: PermissionKind? {
         if !axTrusted { return .accessibility }
         if !scrTrusted { return .screenRecording }
-        if !fdaGranted { return .fullDiskAccess }
         return nil
     }
 
@@ -62,13 +48,9 @@ final class OnboardingModel: ObservableObject {
         let scr = CGPreflightScreenCaptureAccess()
         if ax != axTrusted { axTrusted = ax }
         if scr != scrTrusted { scrTrusted = scr }
-        refreshFullDiskAccessStatus()
 
-        // First-run auto-close once both REQUIRED permissions land; review
-        // mode stays put so the user can see (and revisit) the granted state.
-        // Full Disk Access is optional and deliberately excluded here — this
-        // must never wait on it (it has no OS-prompted flow and many users
-        // will simply never grant it).
+        // First-run auto-close once both permissions land; review mode stays
+        // put so the user can see (and revisit) the granted state.
         if mode == .firstRun, ax, scr {
             finish(skipped: false)
         }
@@ -81,8 +63,6 @@ final class OnboardingModel: ObservableObject {
             openAccessibilitySettings()
         case .screenRecording:
             openScreenRecordingSettings()
-        case .fullDiskAccess:
-            openFullDiskAccessSettings()
         case nil:
             finish(skipped: false)
         }
@@ -103,23 +83,6 @@ final class OnboardingModel: ObservableObject {
     private func refreshTrustFlags() {
         axTrusted = AXIsProcessTrusted()
         scrTrusted = CGPreflightScreenCaptureAccess()
-        refreshFullDiskAccessStatus()
-    }
-
-    /// TCC-protected directory enumeration can block inside `open(2)` for a
-    /// packaged app. Keep it off the main actor and coalesce the 1-second UI
-    /// poll so one slow check cannot create an unbounded queue of checks.
-    private func refreshFullDiskAccessStatus() {
-        guard fullDiskAccessProbeTask == nil else { return }
-        let probe = fullDiskAccessProbe
-        fullDiskAccessProbeTask = Task { [weak self] in
-            let granted = await probe()
-            guard let self, !Task.isCancelled else { return }
-            self.fullDiskAccessProbeTask = nil
-            if granted != self.fdaGranted {
-                self.fdaGranted = granted
-            }
-        }
     }
 
     private func openAccessibilitySettings() {
@@ -129,19 +92,6 @@ final class OnboardingModel: ObservableObject {
         _ = AXIsProcessTrustedWithOptions(probe)
         let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
         closeBeforeSystemDialog?()
-        NSWorkspace.shared.open(url)
-    }
-
-    private func openFullDiskAccessSettings() {
-        // Deliberately does NOT call closeBeforeSystemDialog(): that hides the
-        // window in anticipation of a "trust watcher" (GizmateApp+Permissions.swift) re-presenting
-        // it once the permission lands — a mechanism that only exists for
-        // Accessibility/Screen Recording. Full Disk Access has no equivalent
-        // watcher and never restarts the app, so closing here would leave
-        // onboarding gone with nothing to bring it back. Instead, leave the
-        // window open — its own 1s poll (refreshPermissions) picks up the
-        // change live once the user flips the toggle in System Settings.
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") else { return }
         NSWorkspace.shared.open(url)
     }
 
@@ -177,7 +127,6 @@ final class OnboardingModel: ObservableObject {
         switch nextPermission {
         case .accessibility: return "Step 1 of 2"
         case .screenRecording: return "Step 2 of 2"
-        case .fullDiskAccess: return "Optional"
         case nil: return "Ready"
         }
     }
@@ -189,7 +138,6 @@ final class OnboardingModel: ObservableObject {
         switch nextPermission {
         case .accessibility: return "Open Accessibility Settings"
         case .screenRecording: return "Allow Screen Capture"
-        case .fullDiskAccess: return "Open Full Disk Access Settings"
         case nil: return "Continue"
         }
     }

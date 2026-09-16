@@ -72,15 +72,6 @@ struct OnboardingRootView: View {
                         ? .granted
                         : (model.nextPermission == .screenRecording ? .active : .waiting)
                 )
-                PermissionCard(
-                    symbol: "externaldrive.fill.badge.checkmark",
-                    fallbackSymbol: "externaldrive.fill",
-                    title: "Full Disk Access",
-                    detail: "Read your KakaoTalk chat history to summarize it.",
-                    state: model.fdaGranted
-                        ? .granted
-                        : (model.nextPermission == .fullDiskAccess ? .active : .waiting)
-                )
             }
             .frame(maxHeight: .infinity, alignment: .center)
             .padding(.top, 24)
@@ -100,8 +91,7 @@ struct OnboardingRootView: View {
         PermissionPreviewPanel(
             active: model.nextPermission ?? .screenRecording,
             axTrusted: model.axTrusted,
-            scrTrusted: model.scrTrusted,
-            fdaGranted: model.fdaGranted
+            scrTrusted: model.scrTrusted
         )
         .padding(EdgeInsets(top: 44, leading: 24, bottom: 32, trailing: 26))
         .animation(.easeInOut(duration: 0.18), value: model.nextPermission)
@@ -254,15 +244,14 @@ private struct PermissionPreviewPanel: View {
     let active: PermissionKind
     let axTrusted: Bool
     let scrTrusted: Bool
-    let fdaGranted: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             Spacer(minLength: 0)
-            if active == .accessibility || active == .fullDiskAccess {
-                // No stock macOS dialog for Accessibility or Full Disk Access —
-                // both are silent registrations/manual toggles, so the button
-                // opens System Settings directly. One step only.
+            if active == .accessibility {
+                // No stock macOS dialog for Accessibility — it is a silent
+                // registration plus a manual toggle, so the button opens
+                // System Settings directly. One step only.
                 VStack(alignment: .leading, spacing: 9) {
                     plainCaption("The button opens System Settings - turn Gizmate on in the list.")
                     settingsListPreview
@@ -282,7 +271,7 @@ private struct PermissionPreviewPanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// The System Settings list is identical for all three permissions.
+    /// The System Settings list is identical for both permissions.
     private var settingsListPreview: some View {
         FauxSettingsList(
             active: active,
@@ -294,7 +283,6 @@ private struct PermissionPreviewPanel: View {
         switch active {
         case .accessibility: return axTrusted
         case .screenRecording: return scrTrusted
-        case .fullDiskAccess: return fdaGranted
         }
     }
 
