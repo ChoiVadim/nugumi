@@ -17,9 +17,10 @@ enum MCPInstructions {
     invent a manifest field, component, binding, or capability that is not listed there.
     2. gizmos_stage validates a package and stages an immutable draft. It never installs. \
     Its result carries draftID and fingerprint.
-    3. gizmos_run with gizmoID and draftID previews the draft for real. A successful \
-    preview is required before activation; read the run and artifacts it returns and fix \
-    the package if the outcome is wrong.
+    3. gizmos_run with gizmoID and draftID previews the draft for real. The draft's latest \
+    preview must have succeeded before activation, so preview a deliberate failure before \
+    the last passing one; read the run and artifacts it returns and fix the package if the \
+    outcome is wrong.
     4. gizmos_activate installs the exact draft: pass its fingerprint, and the \
     activeRevision from gizmos_inspect when replacing an existing gizmo.
     5. Placement is a workspace edit: workspace_inspect, then workspace_apply at that \

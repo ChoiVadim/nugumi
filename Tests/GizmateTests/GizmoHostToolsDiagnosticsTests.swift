@@ -207,6 +207,23 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         let unpreviewed = try await stage({ var m = manifest(); m.revision = "3"; return m }(), preview: false)
         let preview = await message("gizmos.activate", .object(["draftID": .string(unpreviewed.draftID), "fingerprint": unpreviewed.fingerprint, "expectedActiveRevision": .string("1")]))
         XCTAssertEqual(preview, "Run a successful preview before activating: call gizmos_run with draftID \(unpreviewed.draftID) first.")
+        // tester1 round 6 N5: a passing preview, then a deliberate failing one, then activate.
+        platform.promptExecutor = { context in
+            guard context.inputs["source"]?.stringValue != "about a hundred bucks" else {
+                throw GizmoPlatformError.execution("Script exited with status 1.\nNo amount found in “about a hundred bucks”.")
+            }
+            return .init(outputs: ["result": .string("₩35,356")])
+        }
+        func previewDraft(_ source: String) async -> String {
+            await message("gizmos.run", .object(["gizmoID": .string("user.diag"), "draftID": .string(unpreviewed.draftID),
+                                                 "inputs": .object(["source": .object(["kind": .string("inline"), "value": .string(source)])])]))
+        }
+        let passed = await previewDraft("$25.99")
+        XCTAssertEqual(passed, "no error")
+        _ = await previewDraft("about a hundred bucks")
+        let runID = try XCTUnwrap(platform.packages.drafts.first { $0.id == unpreviewed.draftID }?.previewRunID)
+        let failed = await message("gizmos.activate", .object(["draftID": .string(unpreviewed.draftID), "fingerprint": unpreviewed.fingerprint, "expectedActiveRevision": .string("1")]))
+        XCTAssertEqual(failed, "The latest preview of draft \(unpreviewed.draftID) failed (run \(runID): Script exited with status 1.), and activation needs the latest preview of this exact draft to pass; earlier passing previews do not count. Call gizmos_run with draftID \(unpreviewed.draftID) and inputs it succeeds on, then gizmos_activate again.")
         let fresh = try await stage(manifest(id: "user.new"))
         let surplus = await message("gizmos.activate", .object(["draftID": .string(fresh.draftID), "fingerprint": fresh.fingerprint, "expectedActiveRevision": .string("1")]))
         XCTAssertEqual(surplus, "The gizmo is not installed; omit expectedActiveRevision.")

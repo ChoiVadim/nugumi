@@ -178,11 +178,18 @@ final class GizmoHostTools {
                             "next": .string("Preview with gizmos_run (gizmoID and draftID). Then gizmos_activate with this fingerprint, plus expectedActiveRevision from gizmos_inspect if the gizmo already exists; then workspace_apply to place it.")])
         case "gizmos.activate":
             let expected = params["expectedActiveRevision"]?.stringValue
-            let result = try library.activate(.init(
-                draftID: try string("draftID", in: params),
-                fingerprint: try string("fingerprint", in: params),
-                expectedActiveRevision: expected
-            ))
+            let result: GizmoLibrarySnapshot
+            do {
+                result = try library.activate(.init(
+                    draftID: try string("draftID", in: params),
+                    fingerprint: try string("fingerprint", in: params),
+                    expectedActiveRevision: expected
+                ))
+            } catch GizmoLibraryError.lastPreviewFailed(let draftID, let runID, _) {
+                // A failed gizmos_run answered with its error and no run id, so the error is how the agent knows which preview this was.
+                let error = platform.runs.runs.last { $0.id == runID }?.error?.split(separator: "\n").first.map { String($0.prefix(200)) }
+                throw GizmoLibraryError.lastPreviewFailed(draftID, runID: runID, error: error)
+            }
             if let gizmoID = result.items.first?.manifest.id {
                 try recordHarnessConsent(try platform.package(gizmoID), sessionID: sessionID)
             }

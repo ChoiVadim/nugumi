@@ -62,6 +62,10 @@ struct GizmoOpenRequest: Equatable, Sendable {
 
 enum GizmoLibraryError: Error, Equatable, LocalizedError {
     case previewRequired(String)
+    /// The draft was previewed, and its latest preview failed: a deliberate
+    /// check of a refusal, run last, locked the draft behind "preview first"
+    /// (tester1 round 6 N5).
+    case lastPreviewFailed(String, runID: String, error: String? = nil)
     case draftFingerprintMismatch(String)
     case provenanceMismatch
     case staleActiveRevision(expected: String?, actual: String?)
@@ -74,6 +78,8 @@ enum GizmoLibraryError: Error, Equatable, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .previewRequired(let id): "Run a successful preview before activating: call gizmos_run with draftID \(id) first."
+        case .lastPreviewFailed(let id, let runID, let error):
+            "The latest preview of draft \(id) failed (run \(runID)\(error.map { ": " + $0 } ?? "")), and activation needs the latest preview of this exact draft to pass; earlier passing previews do not count. Call gizmos_run with draftID \(id) and inputs it succeeds on, then gizmos_activate again."
         case .draftFingerprintMismatch(let id): "The fingerprint does not match draft \(id). Pass the fingerprint gizmos_stage returned for it."
         case .provenanceMismatch: "An installed gizmo cannot change its provenance."
         case .staleActiveRevision(let expected, let actual):
@@ -188,7 +194,10 @@ final class GizmoLibraryService {
             throw GizmoLibraryError.staleActiveRevision(expected: request.expectedActiveRevision, actual: actual)
         }
         guard draft.fingerprint == request.fingerprint else { throw GizmoLibraryError.draftFingerprintMismatch(request.draftID) }
-        guard draft.previewSucceeded else { throw GizmoLibraryError.previewRequired(request.draftID) }
+        guard draft.previewSucceeded else {
+            if let runID = draft.previewRunID { throw GizmoLibraryError.lastPreviewFailed(request.draftID, runID: runID) }
+            throw GizmoLibraryError.previewRequired(request.draftID)
+        }
         if let active = (try? packages.package(draft.manifest.id)) ?? fallback,
            active.manifest.origin != draft.manifest.origin {
             throw GizmoLibraryError.provenanceMismatch

@@ -83,7 +83,7 @@ enum MCPToolCatalog {
         .init(
             method: "gizmos.activate",
             title: "Activate a staged draft",
-            description: "Activate an exact staged draft after a successful preview. Supply its fingerprint and the active revision you inspected; omit expectedActiveRevision only for a new gizmo.",
+            description: "Activate an exact staged draft whose latest preview succeeded. Supply its fingerprint and the active revision you inspected; omit expectedActiveRevision only for a new gizmo.",
             inputSchema: Schema.object([
                 "draftID": Schema.string,
                 "fingerprint": Schema.string,
