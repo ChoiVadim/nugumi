@@ -20,6 +20,12 @@ struct GizmoRunScope: Sendable {
     /// False for a run nobody is watching (a surface's lifecycle refresh): a
     /// capability it lacks is a failure, never an alert.
     var mayRequestPermission = true
+    /// A run an agent started over MCP. It answers in the tool reply and asks
+    /// the person for nothing: an input the call did not bind fails before
+    /// the run starts, where a ring run would read the selection or open a
+    /// prompt that no agent can answer (tester1 F24). Consent to a capability
+    /// is still the person's to give.
+    var headless = false
 }
 
 struct GizmoExecutionContext: Sendable {
@@ -154,6 +160,10 @@ final class GizmoPlatform: ObservableObject {
             let names = declared.isEmpty ? "it has no inputs" : "its inputs are " + declared.joined(separator: ", ")
             throw GizmoPlatformError.execution("operation \"\(operationID)\" of \(gizmoID) has no input \"\(unknown)\"; \(names). Call gizmos_run again with those names.")
         }
+        if scope.headless, case let unbound = operation.inputs.filter({ inputs[$0.name] == nil && $0.defaultValue == nil && $0.required }),
+           !unbound.isEmpty {
+            throw GizmoPlatformError.execution(Self.unboundInputsMessage(unbound, operationID: operationID, gizmoID: gizmoID))
+        }
         let runID = UUID().uuidString
         var run = GizmoRunV2(id: runID, gizmoID: gizmoID, gizmoRevision: snapshot.manifest.revision,
                              operationID: operationID, inputs: inputs, sessionID: scope.sessionID, requestID: requestID,
@@ -212,7 +222,8 @@ final class GizmoPlatform: ObservableObject {
                         }
                     } else if let value = port.defaultValue { values[port.name] = value }
                     else {
-                        for provider in port.acquisition {
+                        // A headless run acquires nothing; its required inputs were checked above.
+                        for provider in port.acquisition where !runScope.headless {
                             try await permit(["input." + provider], package: snapshot, scope: &runScope)
                             try Task.checkCancellation()
                             run.status = .awaitingInput
@@ -372,6 +383,18 @@ final class GizmoPlatform: ObservableObject {
             for port in operation.inputs { requested.formUnion(port.acquisition.map { "input." + $0 }) }
         }
         return requested
+    }
+
+    /// Every input a headless run is missing, where a person's run would have
+    /// found each one, and the bindings that supply them.
+    static func unboundInputsMessage(_ ports: [GizmoPortV2], operationID: String, gizmoID: String) -> String {
+        let names = ports.map { port in
+            let source = port.acquisition.isEmpty ? "" : "; on the Mac it comes from " + port.acquisition.joined(separator: ", then ")
+            return "\"\(port.name)\" (\(portType(port))\(source))"
+        }.joined(separator: ", ")
+        let bindings = ports.map { "\"\($0.name)\": {\"kind\":\"inline\",\"value\":<\(portType($0))>}" }.joined(separator: ", ")
+        return "operation \"\(operationID)\" of \(gizmoID) needs input\(ports.count == 1 ? "" : "s") \(names), and a run over MCP acquires nothing. "
+            + "Call gizmos_run again with inputs {\(bindings)}; an artifact binds as {\"kind\":\"artifact\",\"artifact\":{\"id\":<artifact id>}}."
     }
 
     static func portType(_ port: GizmoPortV2) -> String {

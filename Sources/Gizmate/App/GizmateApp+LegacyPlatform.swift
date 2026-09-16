@@ -261,6 +261,10 @@ extension GizmateApp {
 
     @MainActor
     private func executeLegacyBuiltIn(_ action: RingActionID, context: GizmoExecutionContext) async throws -> GizmoExecutionResult {
+        // These three are a control on the screen, and a headless run shows nothing.
+        if context.scope.headless, [.ask, .dictate, .live].contains(action) {
+            throw GizmoPlatformError.execution("\(action.displayName) opens a control on the Mac, and a run over MCP shows nothing. The person starts it from the Ring or its shortcut.")
+        }
         switch action {
         case .ask:
             startAskGizmatePrompt()

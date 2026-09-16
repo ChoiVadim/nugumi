@@ -319,6 +319,33 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         XCTAssertEqual(mismatch, "input \"source\" of operation \"run\" expects text; artifact \(published.id) is table. Call gizmos_run again with a matching value.")
     }
 
+    // tester1 F24: a run with no binding for an acquired input never returned, and
+    // the person was left a window "Waiting for input…" that no agent can answer.
+    // A run over MCP is headless: it fails before it starts and asks the Mac for nothing.
+    func testHeadlessRunNamesItsUnboundInputsAndAsksTheMacForNothing() async throws {
+        var acquired = manifest()
+        acquired.operations[0].inputs[0].acquisition = ["selection", "ask"]
+        acquired.operations[0].inputs.append(.init(name: "picture", type: .image, multiple: true))
+        try install(acquired)
+        var asked: [String] = []
+        platform.acquire = { port in asked.append("acquire " + port.name); return .init(value: .string("from the Mac")) }
+        platform.authorize = { _, capabilities in asked.append("authorize " + capabilities.sorted().joined(separator: ", ")); return true }
+        platform.promptExecutor = { context in .init(outputs: ["result": context.inputs["source"] ?? .null]) }
+
+        let text = await message("gizmos.run", .object(["gizmoID": .string("user.diag")]))
+        XCTAssertEqual(text, "operation \"run\" of user.diag needs inputs \"source\" (text; on the Mac it comes from selection, then ask), \"picture\" (an array of image values), and a run over MCP acquires nothing. Call gizmos_run again with inputs {\"source\": {\"kind\":\"inline\",\"value\":<text>}, \"picture\": {\"kind\":\"inline\",\"value\":<an array of image values>}}; an artifact binds as {\"kind\":\"artifact\",\"artifact\":{\"id\":<artifact id>}}.")
+        XCTAssertEqual(asked, [], "no consent alert, no selection read, no prompt")
+        XCTAssertTrue(platform.runs.runs.isEmpty, "no run was started, so none is left waiting")
+
+        // The fixture discriminates: a person's run of the same gizmo does go to the Mac.
+        acquired.operations[0].inputs.removeLast()
+        acquired.revision = "2"
+        try install(acquired)
+        let ring = try await platform.run(gizmoID: "user.diag", scope: .init(sessionID: "ring"))
+        XCTAssertEqual(ring.status, .succeeded)
+        XCTAssertEqual(asked, ["authorize input.selection", "acquire source"])
+    }
+
     // tester1 F37: a wrong revision or path said the artifact was gone.
     func testArtifactReadErrorsNameTheRevisionAndThePath() async throws {
         let producer = GizmoArtifactProducerV2(runID: "run", gizmoID: "user.diag", gizmoRevision: "1", outputName: "table")

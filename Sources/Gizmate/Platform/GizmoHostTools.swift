@@ -213,6 +213,7 @@ final class GizmoHostTools {
             scope.sessionID = sessionID
             scope.artifactIDs = grant.artifacts
             scope.allowsInlineFiles = true
+            scope.headless = true
             let snapshot: GizmoPackageSnapshot
             if let draftID, let draft = platform.packages.drafts.first(where: { $0.id == draftID && $0.manifest.id == gizmoID }) {
                 snapshot = .init(manifest: draft.manifest, directory: draft.directory)
