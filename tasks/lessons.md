@@ -66,3 +66,5 @@
   `git commit -- <paths>` so the shared index is left alone, and tells devs to
   stage by path. If it still happens, split the commit with a temp index and a
   compare-and-swap `git update-ref`; never `reset` under a working dev.
+- Every restart of Gizmate from a dev pane is announced in that pane's reply, each time, with what build it carries: main tracks which build is live and the testers lose their MCP socket. A background `swift run Gizmate` that ends with exit 143 was killed by another pane's restart, not by a failure.
+- zsh has a `log` builtin that swallows the arguments and prints nothing to the pipe, so the unified log is `/usr/bin/log show` and `/usr/bin/log stream`, never bare `log`. An empty result from bare `log` proves nothing about the app.
