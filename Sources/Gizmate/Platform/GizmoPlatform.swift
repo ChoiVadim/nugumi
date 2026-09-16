@@ -489,6 +489,15 @@ final class GizmoPlatform: ObservableObject {
                 }
                 if let next {
                     guard let state, let instanceID else { throw GizmoPlatformError.execution("This operation returned app state without an app instance.") }
+                    // The operation wrote this state, not a state_update, so a
+                    // wrong shape names the operation and where its state comes
+                    // from (tester1 round 10 N2).
+                    let wrote = stateTarget == nil ? "Operation \"\(operationID)\" returned state"
+                        : "Operation \"\(operationID)\"'s output, set into state by the action that ran it, left state"
+                    func remedy(_ shape: String) -> String {
+                        guard stateTarget == nil else { return "Return an output \(shape)" }
+                        return "Return state \(shape) from " + (operation.execution.runtime == .python ? "the script" : "the operation")
+                    }
                     do {
                         _ = try states.update(instanceID: instanceID, expectedRevision: state.revision, value: next,
                                                itemID: itemID ?? "$app", requestID: requestID, definition: snapshot.manifest.state)
@@ -499,6 +508,10 @@ final class GizmoPlatform: ObservableObject {
                         // (tester1 round 9, N1: a failed record with no state).
                         let current = (try? states.state(instanceID: instanceID, definition: snapshot.manifest.state).revision) ?? state.revision
                         throw GizmoPlatformError.stateNotWritten(read: state.revision, current: current)
+                    } catch GizmoPlatformError.stateShape(let path, let expected, let found) {
+                        throw GizmoPlatformError.execution("\(wrote)\(path.dropFirst()) as \(found) where the app's state expects \(expected). \(remedy("in that shape")), or declare state.schema for the shape it returns.")
+                    } catch let error as GizmoProtocolErrorV2 where snapshot.manifest.state?.schema != nil {
+                        throw GizmoPlatformError.execution("\(wrote) that does not match the app's state.schema: state\(error.path.dropFirst()): \(error.message). \(remedy("that matches state.schema")).")
                     }
                 }
                 // An output's delivery is the same native action a delivery

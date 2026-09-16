@@ -252,6 +252,28 @@ final class GizmoGuideContractTests: XCTestCase {
         XCTAssertEqual(ok["revision"], .number(1), "extra keys and matching kinds are fine")
     }
 
+    // tester1 round 10 N2: a python operation's wrongly shaped state was
+    // blamed on state_update, which had been right; the agent rewrote the
+    // state and met the same failure.
+    func testStateAnOperationReturnsIsRefusedInTheOperationsName() async throws {
+        var manifest = GizmoManifestV2(id: "user.mover", revision: "1", name: "Mover", origin: .user, experience: .app,
+            operations: [.init(id: "sweep", execution: .init(runtime: .prompt, instruction: "x"))],
+            views: [.init(id: "v", component: "text")], state: .init(defaultValue: .object(["since": .string("")])))
+        var draft = try platform.packages.stage(manifest, files: [:])
+        _ = try platform.packages.save(draft.id)
+        platform.promptExecutor = { _ in .init(outputs: [:], state: .object(["since": .number(1_758_000_000)])) }
+        let shape = await message("gizmos.run", .object(["gizmoID": .string("user.mover"), "operationID": .string("sweep")]))
+        XCTAssertEqual(shape, "Operation \"sweep\" returned state.since as a number where the app's state expects a string (the app's default state has since: \"\"). Return state in that shape from the operation, or declare state.schema for the shape it returns.")
+        XCTAssertFalse(shape.contains("state_update"), shape)
+
+        manifest.revision = "2"
+        manifest.state = .init(schema: .object(["type": .string("object"), "properties": .object(["since": .object(["type": .string("string")])])]), defaultValue: .object(["since": .string("")]))
+        draft = try platform.packages.stage(manifest, files: [:])
+        _ = try platform.packages.save(draft.id)
+        let schema = await message("gizmos.run", .object(["gizmoID": .string("user.mover"), "operationID": .string("sweep")]))
+        XCTAssertEqual(schema, "Operation \"sweep\" returned state that does not match the app's state.schema: state.since: Value does not match schema type string. Return state that matches state.schema from the operation.")
+    }
+
     // F35: artifacts_list inlined every value (920 KB, 900 KB of it one artifact), with no filter or paging.
     func testArtifactListIsAPageOfSummariesWithFilters() async throws {
         func publish(_ gizmoID: String, run: String, _ value: GizmoValueV2, type: GizmoDataTypeV2 = .text) throws -> GizmoArtifactV2 {
