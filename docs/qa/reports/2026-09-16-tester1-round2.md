@@ -30,12 +30,15 @@ Severity scale: **blocks a build** / **wrong result** / **confusing** / **cosmet
   N8 unlisted native `config` keys are accepted · N9 intermittent 1–3 minute
   stalls · N10 the summary list hides default values · N11 an image cannot
   feed a `file` port.
-- **Re-check:** fixed F1, F11 · mostly fixed F2 (with N1, N8) · F39 still
-  there and wider (removal fallout, not in dev2's batch).
-  F16, F18–F22, F25–F27, F33, F37 were checked against the pre-fix build
-  only: dev2's fixes (`ada857d`…`79bee30`, 19:02–19:19) landed after the
-  running app was built (19:01:38). Their re-check on the fixed build is
-  pending main's restart and will be appended below.
+- **Re-check on the fixed build (section 4, pid 81187 from 19:25):** fixed
+  F16, F18, F19, F20, F21, F22, F25, F27, F33, F37 · fixed with a leftover
+  F11 and F26 (only the first error in a draft is reported) · earlier: fixed
+  F1, mostly fixed F2 (N1, N8), F39 still there and wider.
+- **New on the fixed build:** N12 removing a gizmo that has a dismissal mode
+  from an edge fails with a message about dismissal · N13 shared app state now
+  hands every connected agent whatever an edge app stored, which on this Mac
+  included clipboard text shaped like an access token · F34 now writes a
+  wrong-shaped value into the instance the user sees.
 
 ---
 
@@ -328,19 +331,79 @@ Not re-checked on request, still true in passing: F5/F10 ("ready card",
 
 ---
 
+## 4. Re-check on the fixed build
+
+Gizmate pid 81187, started 19:25:14 KST; the binary was built 19:21:20, after
+dev2's last fix commit (`79bee30`, 19:19:12). Same shim client as above.
+Section 2's table is the pre-fix baseline for every row here.
+
+| # | Status | Evidence on the fixed build |
+| --- | --- | --- |
+| F11 native port errors only at run | **fixed** (leftover) | Stage names operation, capability and port, as in section 1. A draft with a bad input (`banana: number`) *and* a bad output (`whatever: image`) still reports only `operation "run": delivery.speak reads inputs text; "banana" is not one of them`. |
+| F16 `state_read` can't reach the user's instance | **fixed** | `state_read {gizmoID:"tester1r2.tally"}` → `instanceID "home:tester1r2.tally:default"`, revision 7. `gizmos_run {operationID:"increment"}` then `state_read` → revision 8, `{count:3}`. `instanceID:"default"` resolves to the same instance. `instanceID:"no-such-instance"` → `No state instance "no-such-instance" exists for tester1r2.tally. Instances: "default". Omit instanceID for "default", or call state_update with instanceID "no-such-instance" at expectedRevision 0 to create it.` The old `mcp:…` id is refused the same way. `tester1.clipboard-history` read back the edge's own instance at revision 253, so the edge and MCP share state. See N13. |
+| F18 wrong-token errors | **fixed** (wording nit) | Activate without `expectedActiveRevision` → `The gizmo is installed at active revision "5"; pass expectedActiveRevision "5" to replace it.` `"bogus"` → `The active revision is "5", not "bogus". Call gizmos_inspect and retry with its activeRevision as expectedActiveRevision.` Wrong fingerprint → `The fingerprint does not match draft 181630CE-…. Pass the fingerprint gizmos_stage returned for it.` Stale library token on delete → `The active revision is "6", not "5". …` Stale workspace on delete/restore → `The workspace is at revision 20, not 3. Call workspace_inspect and retry with its revision as expectedRevision.` Nit: on `gizmos_delete` / `gizmos_restore` that parameter is `expectedWorkspaceRevision`, not `expectedRevision`. |
+| F19 no way to find restorable revisions | **fixed** (one gap) | After delete, `gizmos_inspect` → `{"activeRevision":null, "availableRevisions":["1","2","3","5","6"], "deleted":true, "next":"tester1.action-items is deleted. Call gizmos_restore with one of availableRevisions at workspaceRevision to bring it back.", "workspaceRevision":21, manifest}`. Restore without revision → `Choose a revision to restore tester1.action-items; retained: "1", "2", "3", "5", "6". …`; `revision:"7"` → `tester1.action-items has no retained revision "7"; retained: …`. Gap: `gizmos_list` leaves deleted gizmos out, so a new session must already know the id. |
+| F20 restore doesn't re-place | **fixed** | Delete emptied More slot 0 (workspace 20 → 21); `gizmos_restore {revision:"6"}` → `reachable: true`, workspace 22, slot 0 holds `tester1.action-items` again. With slot 0 taken by `tester1.word-count` first, restore → `reachable:false`, `next: "tester1.action-items is installed but on no ring slot and no edge, so nobody can reach it. Call workspace_inspect, then workspace_apply at its revision with setRingSlot or setEdge."` Activating a brand-new unplaced gizmo returns the same `reachable:false` / `next`. |
+| F21 restore has no active-revision guard | **fixed** | Schema and description now carry `expectedActiveRevision`. `revision:"1"` without it while `"6"` is active → `The gizmo is installed at active revision "6"; pass expectedActiveRevision "6" to replace it.`; with `"5"` → `The active revision is "6", not "5". …`; with `"6"` → rolled back to `"1"`, then forward to `"6"` with `expectedActiveRevision:"1"`. |
+| F22 consumed draft | **fixed** | `Draft 181630CE-… was already activated as tester1.action-items revision "6". Call gizmos_inspect to see it, or gizmos_stage to change it.` |
+| F25 misleading run-argument errors | **fixed** | Other gizmo's draft → `Draft 52DA3BB1-… belongs to tester1.crashy. Call gizmos_run again with gizmoID tester1.crashy.` Unknown artifact → `No artifact 00000000-… exists. artifacts_list names the ones this session can use.` Extra input → `operation "run" of tester1.word-count has no input "extra"; its inputs are source. …` Wrong type → `input "source" of operation "run" expects text; got a number 12345. …` Bare value → `inputs.source must be a binding, not a bare value: {"kind":"inline","value":<the JSON value>} or {"kind":"artifact","artifact":{"id":<artifact id>}}. …` Unknown operation → `tester1.word-count has no operation "nope"; its operations are run. …` |
+| F26 validation errors don't locate the problem | **fixed** (leftover) | `$.name: Required field is missing; expected a string. Fix the manifest and call gizmos_stage again; the schema is in capabilities_list.` (same for `$.operations`). `$.operations.run.execution: Prompt requires exactly one of instruction or entry`. `$.views.v.bindings.content: Unknown operation "nope"; operations: run`. `operation "run": entry "main.py" is not in files (files: other.py). …` `"../../escaped-by-tester1.txt" is not a safe relative package path: no leading slash, no "..", no symlinks, and not a reserved name.` Bad enum → `$.operations[0].inputs[0].type: Expected one of text, markdown, … but found "txt". …` Leftovers: the three-error manifest still reports only the first, and the prompt message still offers `entry` for a prompt. |
+| F27 python result errors | **fixed** | No result → `The script exited 0 without writing GIZMO_RESULT_FILE. Write {"outputs": {name: value}} to that path.` Wrong type → `outputs.out: Expected number data but found a string. Operation "wrongtype" declares out as number; the tool returned "not a number".` Size → `outputs.text: String is 1500000 bytes; the maximum is 1048576. …`; `outputs.list: Array has 20000 items; the maximum is 10000. …` |
+| F33 stale `state_update` | **fixed** | `The state is at revision 8, not 0. Call state_read and retry with its revision as expectedRevision.` |
+| F37 artifact path / revision errors | **fixed** | `path:["words"]` → `Path "words" does not resolve in artifact 6F1CA04A-… (table) at the top level; keys there: columns, rows. Call artifacts_read again with a path from those.` Following that, `path:["rows","words"]` succeeds. `revision:"9"` → `Artifact 6F1CA04A-… has no revision "9"; its latest is "1". …` Unknown id → `No artifact 00000000-… exists. …` |
+
+## N12. Taking a gizmo with a dismissal mode off an edge fails with a message about dismissal — confusing
+
+Repro on `tester1r2.tally`:
+1. `workspace_apply {expectedRevision:29, operations:[{op:"setDismissal", gizmoID:"tester1r2.tally", dismissal:"pinned"}]}` → revision 30.
+2. `workspace_apply {expectedRevision:30, operations:[{op:"setEdge", edge:"right", gizmoIDs:["tester2.copy-selection"]}]}` (Tally dropped) → `Only an Edge gizmo can have a dismissal mode.`
+3. The same with `{op:"setDismissal", gizmoID:"tester1r2.tally", dismissal:null}` first in the batch → revision 31, off the edge.
+
+"Take it off the edge" is the obvious request, and the error does not say that
+the gizmo being removed is the problem or that clearing its dismissal in the
+same apply is the fix. Removing a gizmo from its edge should drop its
+dismissal mode with it, the way `gizmos_delete` already does (the delete
+cleared `tester1.clipboard-history`'s `pinned` entry).
+
+## N13. Shared app state gives every connected agent what an edge app captured — policy question, high impact
+
+F16's fix works as intended: MCP now reads the same instance the edge
+renders. So `state_read {gizmoID:"tester1.clipboard-history"}` returned the
+right edge's live instance at revision 253. It held the user's real clipboard
+history from while the edge was up, including a string shaped like a signed
+access token (not reproduced here). Any agent on the `mcp` session could read
+it with one call, with no consent and no note in `state_read`'s description.
+Round 1's F36 already flagged shared inputs; with shared state the exposure
+covers everything any resident app accumulates.
+
+What I did: removed the gizmo from the right edge, set its state to
+`{items:[], message:""}` (revision 258), deleted `tester1.clipboard-history`,
+and deleted every local copy of that output from my scratchpad. The retained
+revision still exists; restoring it would start capturing again.
+A developer should decide whether `state_read` on an installed app needs the
+user's consent, or at least a warning in the tool description and the
+`initialize` text.
+
+**F34 on this build:** `state_update {gizmoID:"tester1r2.tally", expectedRevision:8, value:"not an object at all"}`
+is still accepted (revision 9). Because state is now shared, that wrong-shaped
+value went into the Tally the user sees on the right edge. I set it back to
+`{count:0}` (revision 10).
+
 ## What I left on this Mac
 
-- More folder: slot 0 `tester1.action-items` (revision 5), 1
+After the fixed-build re-check (workspace revision 32):
+
+- More folder: slot 0 `tester1.action-items` (revision 6), 1
   `tester1r2.slugify`, 2 `tester1r2.copy-plain`, 3 `tester1r2.ocr`, 7
-  `tester1r2.polite`. Slots 5–6 are the dangling agent ids (evidence).
-- Right edge: `tester1.clipboard-history`, `tester1r2.tally` (state reset to
-  `{count:0}`), plus tester2's `tester2.copy-selection`.
-- `tester1.word-count` and `tester1.read-aloud` are still installed but now
-  live nowhere: their slots went to the round-2 gizmos.
+  `tester1r2.polite`. Slots 5–6 still hold the dangling agent ids (F39/N6
+  evidence).
+- Right edge: `tester1r2.tally` (state `{count:0}`, no dismissal mode), then
+  tester2's `tester2.copy-selection`.
+- Deleted: `tester1.clipboard-history` (state cleared first, see N13) and
+  `tester1r3.unplaced`.
+- Installed but placed nowhere: `tester1.word-count`, `tester1.read-aloud`.
 - Drafts staged, never activated: `tester1r2.sample-image`, the
-  `tester1r2.ocr-*` and `tester1r2.probe-*` probes, `tester1r2.polite-md`,
-  `tester1r2.polite-2in`, and round 1's `tester1.crashy` / `tester1.bulk`
-  (both still previewable after two restarts, as the `initialize` text says).
-- `artifacts_list` now holds 97 artifacts, 946,548 characters.
-- Clipboard: after the delivery preview the user's own clipboard text was back
-  in place (verified by hash), so nothing needed restoring.
+  `tester1r2.ocr-*`, `tester1r2.probe-*` and `tester1r3.probe-*` probes,
+  `tester1r2.polite-md`, `tester1r2.polite-2in`, `tester1r3.probe-edge`, and
+  round 1's `tester1.crashy` / `tester1.bulk`.
+- `artifacts_list` stays large (F35).
