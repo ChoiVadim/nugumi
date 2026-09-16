@@ -131,8 +131,12 @@ final class OnboardingModel: ObservableObject {
         }
     }
 
-    let titleText = "Give Gizmate the access it needs"
-    let subtitleText = "Gizmate only reads what you explicitly select or capture."
+    /// What Gizmate is, in the README's one line, before anything is asked
+    /// for. The permissions are the second thing on the window, and the
+    /// subtitle is what joins the two: the things the agent makes act on what
+    /// is in front of the person, and that is what the two grants are for.
+    let titleText = "Gizmate is where the things your agent makes for you live."
+    let subtitleText = "They act on what is in front of you, so Gizmate needs two permissions. It reads only what you select or capture."
 
     var primaryTitle: String {
         switch nextPermission {

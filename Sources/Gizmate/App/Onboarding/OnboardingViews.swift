@@ -53,12 +53,16 @@ struct OnboardingRootView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 10)
 
+            // Each card is named for the row the person has to find in
+            // System Settings, and its detail is the README's reason for
+            // asking, so the card, the button and the preview on the right
+            // all use the one name macOS uses.
             VStack(spacing: 26) {
                 PermissionCard(
                     symbol: "keyboard.badge.eye",
                     fallbackSymbol: "keyboard",
-                    title: "Work with selected text anywhere",
-                    detail: "Reads the text you select in other apps.",
+                    title: "Accessibility",
+                    detail: "To read the text you select in any app, and to put a result back in its place.",
                     state: model.axTrusted
                         ? .granted
                         : (model.nextPermission == .accessibility ? .active : .waiting)
@@ -66,8 +70,8 @@ struct OnboardingRootView: View {
                 PermissionCard(
                     symbol: "rectangle.dashed.badge.record",
                     fallbackSymbol: "rectangle.dashed",
-                    title: "Understand what's on screen",
-                    detail: "Only used when you capture a screen area.",
+                    title: "Screen Recording",
+                    detail: "For gizmos that take a screenshot, and only the area you capture.",
                     state: model.scrTrusted
                         ? .granted
                         : (model.nextPermission == .screenRecording ? .active : .waiting)
