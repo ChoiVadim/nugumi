@@ -4,6 +4,27 @@ Date: 2026-09-16
 Tester: tester2
 Surface: the already-running Gizmate instance, its MCP server, and TextEdit through native computer use
 
+## Post-fix rerun status (restart at 19:42)
+
+The original round-3 UI verdicts below were collected while a modal `Allow <gizmo>?` consent card on the third display was consuming every mouse event. They are retained as historical observations, but they are **invalidated** as product verdicts by that newly identified precondition.
+
+I reconnected through the shipped `gizmo mcp` shim and re-inspected the live state after the restart. `settings_inspect` confirmed that Quick menu was still configured as Mouse 3 / middle click. `workspace_inspect` confirmed that the prompt, Python, and native gizmos remained placed in the ring hierarchy and that left, right, and top edge placements remained present. No `Allow` card appeared during the post-fix checks from approximately 19:49 through 20:00, so there was no consent decision to timestamp or accept.
+
+At approximately 20:00, main reported that the user had locked the screen for the night and ordered all computer use, screenshots, and pointer events to stop. The partially repeated UI checks therefore have no final post-fix pass/fail verdict:
+
+- Step 1, selected text → ring → prompt gizmo: **paused: screen locked**. A browser selection was prepared and the configured middle-button trigger was attempted, but the prompt gizmo was not clicked and no result timing was completed before the stop.
+- Step 2, Python and native gizmos from the ring: **paused: screen locked**. Neither `r3.word-char-count` nor `r3.read-aloud` completed a post-fix person-level run.
+- Step 4, edges on both displays: **paused: screen locked**. Left/right/top probes had begun on displays 1 and 2, but the full reveal-and-click matrix was not completed before the stop.
+
+Existing post-fix evidence captured before the screen was locked:
+
+- Browser selection: `docs/qa/screenshots/2026-09-16-tester2-round3-postfix-browser-selection.png`
+- Three-display state after the ring-trigger attempt: `docs/qa/screenshots/2026-09-16-tester2-round3-postfix-ring-attempt-display1.png`, `docs/qa/screenshots/2026-09-16-tester2-round3-postfix-ring-attempt-display2.png`, `docs/qa/screenshots/2026-09-16-tester2-round3-postfix-ring-attempt-display3.png`
+- Display 1 edge probes: `docs/qa/screenshots/2026-09-16-tester2-round3-postfix-display1-left-edge.png`, `docs/qa/screenshots/2026-09-16-tester2-round3-postfix-display1-right-edge.png`, `docs/qa/screenshots/2026-09-16-tester2-round3-postfix-display1-top-edge.png`
+- Display 2 partial edge probes: `docs/qa/screenshots/2026-09-16-tester2-round3-postfix-display2-left-edge.png`, `docs/qa/screenshots/2026-09-16-tester2-round3-postfix-display2-right-edge.png`
+
+Post-fix overall verdict: **paused: screen locked**. Do not use the original unreachable verdicts below as evidence that the 19:42 fix failed.
+
 I did not launch Gizmate or edit `Sources/`, `Tests/`, `Scripts/`, or `ToolAgent/`. I first confirmed the existing MCP server with `capabilities_list`, `components_list`, `gizmos_list`, and `workspace_inspect`. The app restarted once during the round; as instructed, I treated the closed transport as operational, reconnected through the shipped `gizmo mcp` shim, re-inspected the workspace, and continued.
 
 I built one prompt gizmo for this round entirely through MCP:
