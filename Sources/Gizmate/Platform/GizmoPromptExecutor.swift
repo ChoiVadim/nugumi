@@ -35,6 +35,36 @@ enum GizmoPromptModelTier: String, CaseIterable, Sendable {
     }
 }
 
+/// The model a slot holds: its id, its name for a diagnostic, whether it
+/// can see an image, and the slot's thinking level, as the Models page
+/// pairs them.
+struct GizmoPromptModel: Equatable, Sendable {
+    let id: String
+    let name: String
+    let seesImages: Bool
+    let thinking: ThinkingLevel
+}
+
+/// What a prompt run ran on, for its reply: the slot the operation named
+/// and the model that slot held when the run started. tester1 round 16
+/// N11: standard and deep answered one instruction differently, and
+/// neither the run nor the reply said which model each was, so the agent
+/// read Ollama's loaded model to find out.
+struct GizmoPromptRunModel: Equatable, Sendable {
+    let slot: GizmoPromptModelTier
+    let model: GizmoPromptModel?
+
+    /// {slot, id, thinking}; the slot alone where no model is configured.
+    var value: GizmoValueV2 {
+        var record: [String: GizmoValueV2] = ["slot": .string(slot.rawValue)]
+        if let model {
+            record["id"] = .string(model.id)
+            record["thinking"] = .string(model.thinking.rawValue)
+        }
+        return .object(record)
+    }
+}
+
 @MainActor
 enum GizmoPromptExecutor {
     static func execute(_ context: GizmoExecutionContext, backend: any LLMBackend, thinking: ThinkingLevel,

@@ -50,7 +50,8 @@ extension GizmateApp {
         platform.promptModel = { [weak self] tier in
             guard let self else { return nil }
             let model = LLMModel.option(id: self.modelID(for: tier.scope))
-            return (model.displayName == model.id ? model.id : "\(model.displayName) (\(model.id))", model.supportsImages)
+            return GizmoPromptModel(id: model.id, name: model.displayName == model.id ? model.id : "\(model.displayName) (\(model.id))",
+                                    seesImages: model.supportsImages, thinking: self.thinkingLevel(for: tier.scope))
         }
         platform.pythonRuntimeReady = { [weak self] in
             guard let self else { return false }

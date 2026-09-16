@@ -353,6 +353,9 @@ final class GizmoHostTools {
             try save(grant, sessionID: sessionID)
             var reply: [String: GizmoValueV2] = ["run": try .init(encoding: run), "artifacts": try .init(encoding: produced)]
             if let receipts = platform.deliveries[run.id] { reply["deliveries"] = .array(receipts.map(Self.deliveryEntry)) }
+            // Which slot and model a prompt ran on, so an agent comparing
+            // slots reads it here and not off Ollama (tester1 round 16 N11).
+            if let model = platform.promptModels[run.id] { reply["model"] = model.value }
             // A script's print was readable only when it failed (tester1 round 6 N9).
             if manifest.operation(id: operationID)?.execution.runtime == .python {
                 let tail = Self.logTail(platform.logs[run.id] ?? "")

@@ -52,7 +52,7 @@ final class GizmoPromptModelTierTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let platform = GizmoPlatform(root: directory)
         var asked: [GizmoPromptModelTier] = []
-        platform.promptModel = { tier in asked.append(tier); return tier == .standard ? ("Gemma 4 (vision) (gemma4)", true) : ("gpt-oss:20b", false) }
+        platform.promptModel = { tier in asked.append(tier); return tier == .standard ? .init(id: "gemma4", name: "Gemma 4 (vision) (gemma4)", seesImages: true, thinking: .medium) : .init(id: "gpt-oss:20b", name: "gpt-oss:20b", seesImages: false, thinking: .low) }
         let image = GizmoPortV2(name: "shot", type: .image, acquisition: ["screenshot"])
         XCTAssertNoThrow(try platform.checkPromptModelSees(operation(config: ["model": .string("standard")], inputs: [image]), staging: true))
         XCTAssertThrowsError(try platform.checkPromptModelSees(operation(config: ["model": .string("deep")], inputs: [image]), staging: true)) { error in

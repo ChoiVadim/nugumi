@@ -62,6 +62,36 @@ final class GizmoRunObservabilityTests: XCTestCase {
         XCTAssertNil(prompted["logs"])
     }
 
+    /// tester1 round 16 N11: standard and deep answered one instruction
+    /// differently, and neither the run nor the reply said which model each
+    /// slot was, so the agent read Ollama's loaded model to find out.
+    func testAPromptRunsReplyNamesTheSlotAndModelItRanOn() async throws {
+        platform.promptModel = { tier in
+            switch tier {
+            case .fast: .init(id: "gemma4", name: "Gemma 4 (gemma4)", seesImages: true, thinking: .low)
+            case .standard: nil
+            case .deep: .init(id: "gpt-oss:20b", name: "gpt-oss:20b", seesImages: false, thinking: .high)
+            }
+        }
+        platform.promptExecutor = { _ in .init(outputs: ["result": .string("ok")]) }
+        func prompt(_ id: String, model: String?) -> GizmoManifestV2 {
+            .init(id: id, revision: "1", name: "Prompt", origin: .user, operations: [
+                .init(id: "run", outputs: [.init(name: "result", type: .text)],
+                      execution: .init(runtime: .prompt, instruction: "Say ok", config: model.map { ["model": .string($0)] } ?? [:])),
+            ])
+        }
+        let deep = try await preview(prompt("stranger.deep", model: "deep"), inputs: [:])
+        XCTAssertEqual(deep["model"], .object(["slot": .string("deep"), "id": .string("gpt-oss:20b"), "thinking": .string("high")]))
+        let fast = try await preview(prompt("stranger.fast", model: nil), inputs: [:])
+        XCTAssertEqual(fast["model"], .object(["slot": .string("fast"), "id": .string("gemma4"), "thinking": .string("low")]), "fast when none is named")
+        let unset = try await preview(prompt("stranger.unset", model: "standard"), inputs: [:])
+        XCTAssertEqual(unset["model"], .object(["slot": .string("standard")]), "the slot alone where no model is configured")
+        platform.pythonExecutor = { _ in .init(outputs: ["result": .string("hi")]) }
+        let python = try await preview(script("stranger.py"), inputs: [:])
+        XCTAssertNil(python["model"], "a script runs on no model")
+        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("gizmos_run's reply names what a prompt ran on, model {slot, id, thinking}"))
+    }
+
     func testEveryDeliveryReportsWhatItDidInTheSameShape() async throws {
         var saved: [String] = []
         platform.nativeExecutors["delivery.notes"] = { context in

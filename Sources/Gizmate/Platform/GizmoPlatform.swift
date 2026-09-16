@@ -94,6 +94,9 @@ final class GizmoPlatform: ObservableObject {
     @Published private(set) var logs: [String: String] = [:]
     /// Every delivery a run made, by run id, in the order it made them.
     private(set) var deliveries: [String: [GizmoDeliveryReceipt]] = [:]
+    /// The slot and model each prompt run ran on, by run id, read when the
+    /// run started so a slot changed since still answers truthfully.
+    private(set) var promptModels: [String: GizmoPromptRunModel] = [:]
     var authorize: Permission = { _, _ in false }
     /// The concrete bytes distinguish two previews with the same draft revision.
     var authorizePackage: (@MainActor (GizmoPackageSnapshot, Set<String>) async throws -> Bool)?
@@ -126,9 +129,9 @@ final class GizmoPlatform: ObservableObject {
     var pythonRuntimeReady: @MainActor () -> Bool = { true }
     var requestPythonRuntime: @MainActor () -> Void = {}
     /// The model a prompt operation runs on, by the Settings › Models slot it
-    /// names: its name and whether it can see an image. nil where no model
-    /// is configured.
-    var promptModel: @MainActor (GizmoPromptModelTier) -> (name: String, seesImages: Bool)? = { _ in nil }
+    /// names: its id and name, whether it can see an image, and the slot's
+    /// thinking level. nil where no model is configured.
+    var promptModel: @MainActor (GizmoPromptModelTier) -> GizmoPromptModel? = { _ in nil }
     private var tasks: [String: Task<GizmoRunV2, Error>] = [:]
     private var subscriptions: Set<AnyCancellable> = []
 
@@ -471,7 +474,10 @@ final class GizmoPlatform: ObservableObject {
                     executor = { context in GizmoNativeExecutors.delivered(try GizmoNativeExecutors.deliveryText(context), context: context) }
                 } else {
                     switch operation.execution.runtime {
-                    case .prompt: executor = promptExecutor
+                    case .prompt:
+                        executor = promptExecutor
+                        let tier = GizmoPromptModelTier.tier(of: operation)
+                        promptModels[runID] = .init(slot: tier, model: promptModel(tier))
                     case .python: executor = pythonExecutor
                     case .native: executor = nativeExecutors[operation.execution.capability ?? ""]
                     }
