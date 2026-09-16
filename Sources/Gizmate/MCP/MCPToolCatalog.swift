@@ -175,19 +175,21 @@ enum MCPToolCatalog {
         .init(
             method: "state.read",
             title: "Read app state",
-            description: "Read an app instance's state and revision: the instance its ring slot or edge tab shows. A resident's state holds what it collected from this person's screen and clipboard (a clipboard list keeps everything they copied, passwords included). You read it as the person, and nothing on the Mac asks them first, so read what the request needs.",
+            description: "Read an app instance's state and revision: the instance its ring slot or edge tab shows. A resident's state holds what it collected from this person's screen and clipboard (a clipboard list keeps everything they copied, passwords included). You read it as the person, and nothing on the Mac asks them first, so read what the request needs. With draftID, it reads a staged draft's preview instance instead: the state gizmos_run with that draftID keeps, revision 0 with the default before the first preview.",
             inputSchema: Schema.object([
                 "gizmoID": Schema.string,
                 "instanceID": Schema.string,
+                "draftID": Schema.string,
             ], required: ["gizmoID"])
         ),
         .init(
             method: "state.update",
             title: "Update app state",
-            description: "Update state at expectedRevision; stale writes are rejected.",
+            description: "Update state at expectedRevision; stale writes are rejected. With draftID, it writes a staged draft's preview instance, the one gizmos_run with that draftID reads.",
             inputSchema: Schema.object([
                 "gizmoID": Schema.string,
                 "instanceID": Schema.string,
+                "draftID": Schema.string,
                 "expectedRevision": Schema.integer,
                 "value": Schema.any(nil),
             ], required: ["gizmoID", "expectedRevision", "value"])

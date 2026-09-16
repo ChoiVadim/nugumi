@@ -292,10 +292,28 @@ final class GizmoHostTools {
             return try requiredSettings().applySettings(expectedRevision: try string("expectedRevision", in: params), operations: operations)
         case "state.read", "state.update":
             let gizmoID = try string("gizmoID", in: params)
-            let package = try platform.package(gizmoID)
-            guard let definition = package.manifest.state else { throw GizmoPlatformError.execution("This gizmo has no state.") }
             let name = params["instanceID"]?.stringValue ?? "default"
-            let instanceID = GizmoPlatform.installedInstanceID(gizmoID: gizmoID, instanceID: name)
+            let draftID = params["draftID"]?.stringValue
+            let manifest: GizmoManifestV2
+            let instanceID: String
+            if let draftID {
+                // A draft's state is its previews' state, the instance gizmos_run
+                // with this draftID keeps for this session (tester1 round 3 F9).
+                guard let draft = platform.packages.drafts.first(where: { $0.id == draftID }) else { throw platform.packages.draftError(draftID) }
+                guard draft.manifest.id == gizmoID else {
+                    throw GizmoPlatformError.execution("Draft \(draftID) belongs to \(draft.manifest.id). Call \(method == "state.read" ? "state_read" : "state_update") again with gizmoID \(draft.manifest.id).")
+                }
+                guard grant.drafts.contains(draftID) else { throw GizmoPlatformError.permissionRequired("this draft") }
+                manifest = draft.manifest
+                instanceID = GizmoPlatform.appInstanceID(sessionID: sessionID, gizmoID: gizmoID, instanceID: name, draftID: draftID)
+            } else {
+                do { manifest = try platform.package(gizmoID).manifest } catch {
+                    guard let draft = platform.packages.drafts.last(where: { $0.manifest.id == gizmoID }) else { throw error }
+                    throw GizmoPlatformError.execution("\(gizmoID) is not installed; it is staged as draft \(draft.id). A draft's state is what its previews keep: call \(method == "state.read" ? "state_read" : "state_update") again with draftID \"\(draft.id)\". Before the first preview it is revision 0 with the default value.")
+                }
+                instanceID = GizmoPlatform.installedInstanceID(gizmoID: gizmoID, instanceID: name)
+            }
+            guard let definition = manifest.state else { throw GizmoPlatformError.execution("This gizmo has no state.") }
             var expectedRevision: Int?
             if method == "state.update" {
                 guard let revision = params["expectedRevision"]?.numberValue,
@@ -307,7 +325,7 @@ final class GizmoHostTools {
             // The default instance exists from the first read; a named one
             // exists once something wrote it. A typo used to read back as a
             // fresh empty instance (tester1 F16).
-            if name != "default", !platform.states.exists(instanceID: instanceID), expectedRevision != 0 {
+            if draftID == nil, name != "default", !platform.states.exists(instanceID: instanceID), expectedRevision != 0 {
                 let existing = platform.states.instanceIDs(prefix: GizmoPlatform.installedInstanceID(gizmoID: gizmoID, instanceID: ""))
                     .compactMap { GizmoPlatform.instanceName($0, gizmoID: gizmoID) }
                 let names = (["default"] + existing.filter { $0 != "default" }).map { "\"\($0)\"" }.joined(separator: ", ")
