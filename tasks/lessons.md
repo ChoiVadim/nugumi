@@ -68,3 +68,32 @@
   compare-and-swap `git update-ref`; never `reset` under a working dev.
 - Every restart of Gizmate from a dev pane is announced in that pane's reply, each time, with what build it carries: main tracks which build is live and the testers lose their MCP socket. A background `swift run Gizmate` that ends with exit 143 was killed by another pane's restart, not by a failure.
 - zsh has a `log` builtin that swallows the arguments and prints nothing to the pipe, so the unified log is `/usr/bin/log show` and `/usr/bin/log stream`, never bare `log`. An empty result from bare `log` proves nothing about the app.
+
+## 2026-09-16, from dev1 (the first-run rewrite)
+
+- **A fresh first run of Gizmate is a launchd-spawned copy of the debug
+  binary, never `swift run`.** `swift run Gizmate` inherits cmux's
+  Accessibility and Screen Recording (the TCC launch trap above), so the
+  permissions window never fires and the first run cannot be seen. Recipe:
+  copy `.build/debug/Gizmate`, `Gizmate_Gizmate.bundle` and
+  `Sparkle.framework` to `/tmp/<name>/bin/Gizmate-fresh`, outside
+  `~/Documents` (a launchd job reading a TCC-protected folder blocks inside
+  dyld's `open()` behind a Documents prompt nobody can answer); `codesign
+  -s - -f -i com.gizmate.fresh-test` so TCC sees a new client; then
+  `launchctl submit -l gizmate-fresh -- /bin/sh -c
+  'GIZMATE_DATA_ROOT=/tmp/<name>/data exec /tmp/<name>/bin/Gizmate-fresh'`.
+  The data root has to be that short: the socket path must fit 104 bytes,
+  and the scratchpad path does not. The defaults domain is the executable's
+  name, so `Gizmate-fresh` is the throwaway: `defaults delete Gizmate-fresh`
+  and remove its plist stub after. Leave no `gizmo` beside the copy, or
+  `MCPShimLink` re-points `~/.local/bin/gizmo` at it. `tccutil reset` cannot
+  remove the copy's rows (no bundle id); the "Gizmate-fresh" row stays in
+  System Settings until removed by hand. Quit the copy the moment the
+  screenshots are taken: two instances share the edges and the shortcuts.
+- **Never `tell application "Gizmate"` from AppleScript.** It launched
+  `dist/Gizmate.app`, an old packaged build, beside the running `swift run`
+  instance, and that copy re-pointed `~/.local/bin/gizmo` at itself. Reach
+  the running instance through its windows: `cliclick` for sidebar rows,
+  and for a `SecondaryButton` (no AX name, and it ignores a synthetic click
+  when its window is not key) `System Events` → `click button N of scroll
+  area 1 of group 1 of window 1` of process "Gizmate".
