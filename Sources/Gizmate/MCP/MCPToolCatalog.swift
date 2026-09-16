@@ -175,7 +175,7 @@ enum MCPToolCatalog {
         .init(
             method: "state.read",
             title: "Read app state",
-            description: "Read an app instance state and revision.",
+            description: "Read an app instance's state and revision: the instance its ring slot or edge tab shows. A resident's state holds what it collected from this person's screen and clipboard (a clipboard list keeps everything they copied, passwords included). You read it as the person, and nothing on the Mac asks them first, so read what the request needs.",
             inputSchema: Schema.object([
                 "gizmoID": Schema.string,
                 "instanceID": Schema.string,

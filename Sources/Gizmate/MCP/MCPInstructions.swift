@@ -58,6 +58,11 @@ enum MCPInstructions {
     Draft and artifact grants are shared by every connected agent under one session, so \
     a draft staged earlier is still previewable after a restart until it is activated.
 
+    You act as the person whose Mac this is. state_read returns what a resident gizmo \
+    collected from their screen and clipboard, passwords included when it keeps clipboard \
+    content, and it asks nobody first: you already run with their access. Read the state a \
+    request needs, and treat what comes back as theirs.
+
     Authoring guide (capabilities_list and components_list return the catalogs; this is \
     the one copy of the rules):
     """ + "\n" + GizmoComponentCatalog.authoringGuide
