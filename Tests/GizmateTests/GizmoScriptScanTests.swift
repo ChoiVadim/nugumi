@@ -21,7 +21,7 @@ final class GizmoScriptScanTests: XCTestCase {
 
     override func tearDown() { try? FileManager.default.removeItem(at: directory) }
 
-    private let why = "A gizmo's script never works the Mac around the catalog, with AppleScript, Scripting Bridge, a private framework, Accessibility calls, posted key and mouse events or the open command: macOS answers AppleScript and Accessibility with a permission prompt no agent can answer and that outlives the run, a posted event lands in whatever is in front, a private framework changes with any macOS update, and what open does is a native action that needs no python runtime and no consent for local code, so staging refuses it."
+    private let why = "A gizmo's script never works the Mac around the catalog, with AppleScript, Scripting Bridge, a private framework, Accessibility calls, posted key and mouse events, or the open command and NSWorkspace's open calls: macOS answers AppleScript and Accessibility with a permission prompt no agent can answer and that outlives the run, a posted event lands in whatever is in front, a private framework changes with any macOS update, and what open does is a native action that needs no python runtime and no consent for local code, so staging refuses it."
 
     private func stage(_ script: String, id: String = "user.script", files extra: [String: String] = [:]) async -> String {
         let manifest = GizmoManifestV2(id: id, revision: "1", name: "Script", origin: .user,
@@ -151,6 +151,37 @@ final class GizmoScriptScanTests: XCTestCase {
         let browser = await stage("import webbrowser\nwebbrowser.open(url)\n")
         XCTAssertTrue(browser.hasPrefix("main.py line 1 opens a URL or file through the open command (and 1 more line): import webbrowser. "), browser)
         XCTAssertTrue(platform.packages.drafts.isEmpty, "nothing staged")
+    }
+
+    /// tester1 round 16 N6: open at its full path, os.system with an
+    /// f-string and pyobjc's NSWorkspace staged, and the first one's
+    /// preview opened a page. Each is the same refusal naming system.open.
+    func testUsrBinOpenOsSystemAndNSWorkspaceNameSystemOpen() async {
+        let named = "What it does here is in capabilities_list: opening a URL or a file in its application, or in a named one, is the native capability system.open. Build it with that instead and call gizmos_stage again."
+        let path = await stage("import subprocess\nsubprocess.run([\"/usr/bin/open\", url], check=True)\n")
+        XCTAssertEqual(path, "main.py line 2 opens a URL or file through the open command: subprocess.run([\"/usr/bin/open\", url], check=True). \(why) \(named)")
+        let system = await stage("import os\nos.system(f\"open {url!r}\")\n")
+        XCTAssertEqual(system, "main.py line 2 opens a URL or file through the open command: os.system(f\"open {url!r}\"). \(why) \(named)")
+        let single = await stage("import subprocess\nsubprocess.run(f'open -a Safari {url}', shell=True)\n")
+        XCTAssertTrue(single.hasPrefix("main.py line 2 opens a URL or file through the open command: "), single)
+        let workspace = await stage("""
+        # /// script
+        # dependencies = ["pyobjc-framework-Cocoa>=10"]
+        # ///
+        from AppKit import NSWorkspace
+        from Foundation import NSURL
+        NSWorkspace.sharedWorkspace().openURL_(NSURL.URLWithString_(url))
+        """)
+        XCTAssertEqual(workspace, "main.py line 6 opens a URL or file through NSWorkspace: NSWorkspace.sharedWorkspace().openURL_(NSURL.URLWithString_(url)). \(why) \(named)")
+        let file = await stage("from AppKit import NSWorkspace\nNSWorkspace.sharedWorkspace().openFile_withApplication_(path, \"Preview\")\n")
+        XCTAssertTrue(file.hasPrefix("main.py line 2 opens a URL or file through NSWorkspace: "), file)
+        XCTAssertTrue(platform.packages.drafts.isEmpty, "nothing staged")
+    }
+
+    /// NSWorkspace also names the front application, which opens nothing.
+    func testNSWorkspaceThatOpensNothingStillStages() async {
+        let staged = await stage("from AppKit import NSWorkspace\nprint(NSWorkspace.sharedWorkspace().frontmostApplication().localizedName())\n")
+        XCTAssertEqual(staged, "staged")
     }
 
     /// python's own open reads a file; it is not the open command.
