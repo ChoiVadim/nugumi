@@ -47,6 +47,13 @@ ones it settles:
   time. A capability that exists for one and not the other is a bug, and
   `MCPToolCatalogTests` fails the build for the external half of it. When you
   add a capability, the first question is which host method carries it.
+- **A run over MCP is headless.** Decided 2026-09-16, when every
+  `gizmos_run` a tester made opened the gizmo's result window on the
+  user's screen and left it "Waiting for input" for a selection no agent
+  can make. The result window, the ring and the edges are for a person's
+  own invocation; an agent's run answers in the tool reply and shows
+  nothing. An MCP run that needs an acquired input fails at once with the
+  port name and the bindings that supply it. It never waits for the person.
 - **The agent has the person's access, Settings included.** Decided
   2026-09-16: "use that model", "switch the style", "add this about me",
   "add a snippet" are sentences the person says to their agent, so every
