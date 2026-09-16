@@ -65,8 +65,10 @@ final class GizmoHostTools {
         switch method {
         case "gizmos.list":
             let workspace = library.workspace.snapshot()
+            let installed = Set(platform.packages.packages.map(\.manifest.id))
             var entries = platform.catalog.map { manifest in
-                Self.listEntry(manifest, reachable: workspace.places(manifest.id), enabled: !workspace.disabledBundledGizmos.contains(manifest.id))
+                Self.listEntry(manifest, reachable: Self.reachable(manifest, in: workspace, isPackage: installed.contains(manifest.id)),
+                               enabled: !workspace.disabledBundledGizmos.contains(manifest.id))
             }
             // A deleted gizmo is still restorable; a later session has to be
             // able to find its id here (tester1 F19).
@@ -165,7 +167,7 @@ final class GizmoHostTools {
             if let gizmoID = result.items.first?.manifest.id {
                 try recordHarnessConsent(try platform.package(gizmoID), sessionID: sessionID)
             }
-            return try Self.libraryResponse(result)
+            return try Self.libraryResponse(result, isPackage: result.items.first.map { item in platform.packages.packages.contains { $0.manifest.id == item.manifest.id } } ?? false)
         case "gizmos.delete":
             let result = try library.delete(.init(
                 gizmoID: try string("gizmoID", in: params),
@@ -180,7 +182,7 @@ final class GizmoHostTools {
                 expectedWorkspaceRevision: try integer("expectedWorkspaceRevision", in: params),
                 expectedActiveRevision: params["expectedActiveRevision"]?.stringValue
             ))
-            return try Self.libraryResponse(result)
+            return try Self.libraryResponse(result, isPackage: result.items.first.map { item in platform.packages.packages.contains { $0.manifest.id == item.manifest.id } } ?? false)
         case "gizmos.open":
             try library.open(.init(gizmoID: try string("gizmoID", in: params)))
             return .object(["opened": .bool(true)])
@@ -531,15 +533,27 @@ extension GizmoHostTools {
     /// An activate or restore result says whether the gizmo can be reached.
     /// Deleting a gizmo empties its slots, so a restored one is installed and
     /// nowhere, and tester2 (finding 2) had no way to know from the reply.
-    static func libraryResponse(_ snapshot: GizmoLibrarySnapshot) throws -> GizmoValueV2 {
+    static func libraryResponse(_ snapshot: GizmoLibrarySnapshot, isPackage: Bool) throws -> GizmoValueV2 {
         var value = try GizmoValueV2(encoding: snapshot).objectValue ?? [:]
-        guard let gizmoID = snapshot.items.first?.manifest.id else { return .object(value) }
-        let reachable = snapshot.workspace.places(gizmoID)
+        guard let manifest = snapshot.items.first?.manifest else { return .object(value) }
+        let gizmoID = manifest.id
+        let reachable = reachable(manifest, in: snapshot.workspace, isPackage: isPackage)
         value["reachable"] = .bool(reachable)
-        if !reachable {
+        if !reachable, let edge = GizmoWorkspaceEdge.allCases.first(where: { snapshot.workspace.edges[$0].contains(gizmoID) }) {
+            value["next"] = .string("\(gizmoID) is a tool on the \(edge.rawValue) edge and on no ring slot. An edge shows a tool's result when it runs but no tab to start it, so nobody can reach it. Call workspace_inspect, then workspace_apply at its revision with setRingSlot.")
+        } else if !reachable {
             value["next"] = .string("\(gizmoID) is installed but on no ring slot and no edge, so nobody can reach it. Call workspace_inspect, then workspace_apply at its revision with setRingSlot or setEdge.")
         }
         return .object(value)
+    }
+
+    /// Whether a person can start the gizmo. An installed package on an edge
+    /// is a tab only when it is an app; a tool there has its result open on
+    /// that edge and nothing to click, so the edge alone does not reach it
+    /// (tester1 round 3 F7). Legacy entries keep the edge's own catalog.
+    static func reachable(_ manifest: GizmoManifestV2, in workspace: GizmoWorkspaceV1, isPackage: Bool) -> Bool {
+        guard isPackage, manifest.experience == .tool else { return workspace.places(manifest.id) }
+        return workspace.onRing(manifest.id)
     }
 
     /// The library at a glance, sized for a harness's context: identity, home

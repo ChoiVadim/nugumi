@@ -145,7 +145,8 @@ final class GizmoWorkspaceStoreTests: XCTestCase {
             .setRingSlot(path: [], index: 0, item: .folder("parent")),
             .setRingSlot(path: ["other", "child"], index: 0, item: .gizmo("user.wrong-path")),
         ])) { error in
-            XCTAssertEqual(error as? GizmoWorkspaceError, .invalidRingPath(["other", "child"]))
+            guard case .invalidRingPath(let path, _)? = error as? GizmoWorkspaceError else { return XCTFail("\(error)") }
+            XCTAssertEqual(path, ["other", "child"])
         }
         XCTAssertEqual(store.snapshot(), .empty)
     }

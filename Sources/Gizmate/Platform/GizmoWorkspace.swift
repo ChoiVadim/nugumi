@@ -238,9 +238,12 @@ struct GizmoWorkspaceV1: Codable, Equatable, Sendable {
     /// an edge. Installed and placed are independent, so this is the
     /// question every install-shaped result has to answer.
     func places(_ gizmoID: String) -> Bool {
-        ring.slots.contains(.gizmo(gizmoID))
-            || ring.folders.contains { $0.slots.contains(.gizmo(gizmoID)) }
-            || edges.allGizmoIDs.contains(gizmoID)
+        onRing(gizmoID) || edges.allGizmoIDs.contains(gizmoID)
+    }
+
+    /// A root slot or a slot of any folder.
+    func onRing(_ gizmoID: String) -> Bool {
+        ring.slots.contains(.gizmo(gizmoID)) || ring.folders.contains { $0.slots.contains(.gizmo(gizmoID)) }
     }
 }
 
@@ -258,8 +261,8 @@ enum GizmoWorkspaceOperation: Equatable, Sendable {
 enum GizmoWorkspaceError: Error, Equatable, LocalizedError {
     case staleRevision(expected: Int, actual: Int)
     case unsupportedSchemaVersion(Int)
-    case invalidRingPath([String])
-    case invalidRingIndex(Int)
+    case invalidRingPath([String], message: String)
+    case invalidRingIndex(Int, message: String)
     case missingFolder(String)
     case duplicateFolder(String)
     case duplicateRingPlacement(String)
@@ -273,8 +276,7 @@ enum GizmoWorkspaceError: Error, Equatable, LocalizedError {
         switch self {
         case .staleRevision(let expected, let actual): "The workspace is at revision \(actual), not \(expected)."
         case .unsupportedSchemaVersion: "The workspace uses an unsupported schema version."
-        case .invalidRingPath: "The Ring path is invalid."
-        case .invalidRingIndex: "The Ring slot index is invalid."
+        case .invalidRingPath(_, let message), .invalidRingIndex(_, let message): message
         case .missingFolder: "The Ring folder is unavailable."
         case .duplicateFolder: "The Ring contains duplicate folder identifiers."
         case .duplicateRingPlacement: "The Ring contains the same item more than once."

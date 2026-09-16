@@ -126,7 +126,7 @@ enum MCPToolCatalog {
         .init(
             method: "workspace.apply",
             title: "Apply workspace operations",
-            description: "Atomically apply ordered typed placement and customization operations to the exact inspected workspace revision.",
+            description: "Atomically apply ordered typed placement and customization operations to the exact inspected workspace revision. The root ring holds \(RingLayout.capacity(atDepth: 0)) slots, a folder in a root slot \(RingLayout.capacity(atDepth: 1)), a folder inside that one \(RingLayout.capacity(atDepth: 2)), and folders nest no deeper. path is folder ids from the root ([] root, [folderID], [folderID, childID]), never names. setRingSlot replaces the item at index and never inserts; a full ring or folder grows by upsertFolder plus a {kind: folder, id} slot. Edges: top holds one gizmo, left and right any number; setEdge replaces the edge's whole ordered list, and a gizmo is on one edge at most. An app on an edge is a tab; a tool there has no tab and only shows its result there, so it also needs a ring slot.",
             inputSchema: Schema.object([
                 "expectedRevision": Schema.nonnegativeInteger,
                 "operations": Schema.array(Schema.workspaceOperation),

@@ -47,10 +47,13 @@ final class GizmoWorkspaceStore: ObservableObject {
     private static func apply(_ operation: GizmoWorkspaceOperation, to workspace: inout GizmoWorkspaceV1) throws {
         switch operation {
         case let .setRingSlot(path, index, item):
-            guard path.count <= 2 else { throw GizmoWorkspaceError.invalidRingPath(path) }
-            guard ringPathExists(path, in: workspace.ring) else { throw GizmoWorkspaceError.invalidRingPath(path) }
-            let capacity = 8 * (path.count + 1)
-            guard index >= 0, index < capacity else { throw GizmoWorkspaceError.invalidRingIndex(index) }
+            guard path.count <= 2, ringPathExists(path, in: workspace.ring) else {
+                throw GizmoWorkspaceError.invalidRingPath(path, message: pathMessage(path, ring: workspace.ring))
+            }
+            let capacity = RingLayout.capacity(atDepth: path.count)
+            guard index >= 0, index < capacity else {
+                throw GizmoWorkspaceError.invalidRingIndex(index, message: indexMessage(index, path: path, ring: workspace.ring))
+            }
             if let folderID = path.last {
                 guard let folderIndex = workspace.ring.folders.firstIndex(where: { $0.id == folderID }) else {
                     throw GizmoWorkspaceError.missingFolder(folderID)
@@ -96,6 +99,59 @@ final class GizmoWorkspaceStore: ObservableObject {
             slots.append(contentsOf: Array(repeating: .empty, count: index + 1 - slots.count))
         }
         slots[index] = item
+    }
+
+    /// Where `path` stopped leading anywhere, and the ids it could have used:
+    /// tester1 passed a folder's name and read only "The Ring path is invalid."
+    private static func pathMessage(_ path: [String], ring: GizmoWorkspaceRing) -> String {
+        let quoted = "[" + path.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
+        guard path.count <= 2 else {
+            return "path \(quoted) is \(path.count) folders deep, and folders nest two deep: path is [] for the root ring, [folderID] for a folder in a root slot, or [folderID, childID] for a folder inside it."
+        }
+        var slots = ring.slots
+        var walked: [String] = []
+        for id in path {
+            let here = folderList(in: slots, ring: ring)
+            guard slots.contains(.folder(id)), let folder = ring.folders.first(where: { $0.id == id }) else {
+                let place = walked.isEmpty ? "the root ring" : "folder \(describe(walked.last!, ring: ring))"
+                let options = here.isEmpty ? "it holds no folder" : "its folders are " + here
+                return "path \(quoted) does not lead to a folder: \(place) has no folder slot with id \"\(id)\", and \(options). path is folder ids from the root, never names."
+            }
+            walked.append(id)
+            slots = folder.slots
+        }
+        return "path \(quoted) does not lead to a folder."
+    }
+
+    private static func folderList(in slots: [GizmoWorkspaceRingItem], ring: GizmoWorkspaceRing) -> String {
+        slots.compactMap { item -> String? in
+            guard case .folder(let id) = item else { return nil }
+            return describe(id, ring: ring)
+        }.joined(separator: ", ")
+    }
+
+    private static func describe(_ folderID: String, ring: GizmoWorkspaceRing) -> String {
+        guard let name = ring.folders.first(where: { $0.id == folderID })?.name else { return "\"\(folderID)\"" }
+        return "\"\(name)\" (id \"\(folderID)\")"
+    }
+
+    /// The capacity, what is free, and how a full ring grows: through a folder,
+    /// which tester1 found only by guessing (round 3 F6).
+    private static func indexMessage(_ index: Int, path: [String], ring: GizmoWorkspaceRing) -> String {
+        let capacity = RingLayout.capacity(atDepth: path.count)
+        let slots = path.last.flatMap { id in ring.folders.first { $0.id == id }?.slots } ?? ring.slots
+        let place = path.last.map { "folder \(describe($0, ring: ring))" } ?? "The root ring"
+        let quoted = "[" + path.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
+        let free = (0..<capacity).filter { $0 >= slots.count || slots[$0] == .empty }
+        var message = "\(place) holds \(capacity) slots, index 0 to \(capacity - 1), so index \(index) is past its end. "
+        message += free.isEmpty ? "All \(capacity) are taken. " : "Empty now: \(free.map(String.init).joined(separator: ", ")). "
+        message += "setRingSlot replaces the item at an index below \(capacity). "
+        if path.count < 2 {
+            message += "For more room, upsertFolder a new folder {id, name, icon, slots} and setRingSlot {\"kind\": \"folder\", \"id\": <its id>} into a slot at path \(quoted); a folder there holds \(RingLayout.capacity(atDepth: path.count + 1))."
+        } else {
+            message += "Folders nest two deep, so this one cannot hold another folder; free a slot, or use a folder elsewhere."
+        }
+        return message.prefix(1).uppercased() + message.dropFirst()
     }
 
     private static func ringPathExists(_ path: [String], in ring: GizmoWorkspaceRing) -> Bool {
@@ -170,14 +226,23 @@ final class GizmoWorkspaceStore: ObservableObject {
             return nil
         }
         func visit(_ id: String, depth: Int, stack: Set<String>) throws {
-            guard depth <= 2 else { throw GizmoWorkspaceError.invalidLayout("Ring folders exceed the supported depth.") }
+            guard depth <= 2 else { throw GizmoWorkspaceError.invalidLayout("Ring folders nest two deep: a folder inside a folder cannot hold another folder.") }
             guard !stack.contains(id) else { throw GizmoWorkspaceError.invalidLayout("Ring folders contain a cycle.") }
             guard let folder = byID[id] else { throw GizmoWorkspaceError.missingFolder(id) }
+            // upsertFolder took any number of slots, and the ring draws only
+            // as many as the folder's orbit has.
+            let capacity = RingLayout.capacity(atDepth: depth)
+            if let last = folder.slots.lastIndex(where: { $0 != .empty }), last >= capacity {
+                throw GizmoWorkspaceError.invalidLayout("Folder \(describe(id, ring: ring)) holds \(capacity) slots here, and its slots put an item at index \(last). Move the rest into a folder inside it: upsertFolder a new folder, and make one of these slots {\"kind\": \"folder\", \"id\": <its id>}.")
+            }
             var nextStack = stack
             nextStack.insert(id)
             for item in folder.slots {
                 if case .folder(let child) = item { try visit(child, depth: depth + 1, stack: nextStack) }
             }
+        }
+        if let last = ring.slots.lastIndex(where: { $0 != .empty }), last >= RingLayout.capacity(atDepth: 0) {
+            throw GizmoWorkspaceError.invalidLayout("The root ring holds \(RingLayout.capacity(atDepth: 0)) slots, and an item is at index \(last). Put the rest in a folder.")
         }
         for root in roots { try visit(root, depth: 1, stack: []) }
     }

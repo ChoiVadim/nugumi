@@ -287,7 +287,9 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         let after = try XCTUnwrap(partial["workspace"]).decode(GizmoWorkspaceV1.self)
         XCTAssertEqual(after.ring.slots[2], .gizmo("user.other"))
         XCTAssertEqual(after.edges.right, ["user.other", "user.diag"])
-        XCTAssertEqual(partial["reachable"], .bool(true))
+        // A tool with only an edge has no tab to start it (tester1 round 3 F7).
+        XCTAssertEqual(partial["reachable"], .bool(false))
+        XCTAssertEqual(partial["next"]?.stringValue?.hasPrefix("user.diag is a tool on the right edge and on no ring slot."), true)
     }
 
     // tester1 F25: a draft of another gizmo read as a revision collision, a missing
