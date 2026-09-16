@@ -35,7 +35,10 @@ enum GizmoDecodingDiagnostic {
         case .valueNotFound:
             reason = "Expected \(expected ?? "a value") but found null"
         case .dataCorrupted:
-            reason = context.debugDescription
+            // An enum's raw-value failure: "Cannot initialize GizmoBindingKindV2 from invalid String value magic".
+            if let expected, let range = context.debugDescription.range(of: " from invalid String value ") {
+                reason = "Expected \(expected) but found \"\(context.debugDescription[range.upperBound...])\""
+            } else { reason = context.debugDescription }
         @unknown default:
             reason = context.debugDescription
         }

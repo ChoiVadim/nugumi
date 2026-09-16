@@ -163,7 +163,7 @@ final class GizmoHostTools {
             let operationID = params["operationID"]?.stringValue ?? "run"
             let draftID = params["draftID"]?.stringValue
             if let draftID, !grant.drafts.contains(draftID) { throw GizmoPlatformError.permissionRequired("this draft") }
-            let inputs = try (params["inputs"] ?? .object([:])).decode([String: GizmoInputBindingV2].self)
+            let inputs = try Self.inputBindings(params["inputs"])
             var scope = GizmoRunScope()
             scope.sessionID = sessionID
             scope.artifactIDs = grant.artifacts
@@ -323,6 +323,28 @@ final class GizmoHostTools {
 }
 
 extension GizmoHostTools {
+    /// tester2 sent `inputs: {source: "some text"}` and got "source: Expected
+    /// to decode Dictionary<String, Any> but found a string instead". The
+    /// binding shape is the one thing the caller cannot guess, so a bare
+    /// value is answered with it.
+    static func inputBindings(_ payload: GizmoValueV2?) throws -> [String: GizmoInputBindingV2] {
+        guard let payload else { return [:] }
+        guard let object = payload.objectValue else {
+            throw GizmoPlatformError.execution("inputs must be an object keyed by input name. Call gizmos_run again with inputs: {<name>: {\"kind\":\"inline\",\"value\":<JSON>}}.")
+        }
+        var bindings: [String: GizmoInputBindingV2] = [:]
+        for (name, value) in object {
+            guard value.objectValue != nil, value["kind"] != nil else {
+                throw GizmoPlatformError.execution("inputs.\(name) must be a binding, not a bare value: {\"kind\":\"inline\",\"value\":<the JSON value>} or {\"kind\":\"artifact\",\"artifact\":{\"id\":<artifact id>}}. Call gizmos_run again with the value wrapped.")
+            }
+            do { bindings[name] = try value.decode(GizmoInputBindingV2.self) } catch let error as DecodingError {
+                throw GizmoPlatformError.execution(GizmoDecodingDiagnostic.message(error, root: "$.inputs.\(name)", definition: "GizmoInputBindingV2")
+                    + ". Call gizmos_run again with the binding fixed.")
+            }
+        }
+        return bindings
+    }
+
     /// The library at a glance, sized for a harness's context: identity, home
     /// kind, and each operation's runtime and ports. Views, state, lifecycle,
     /// `execution.config` and instructions are `gizmos.inspect`; a legacy

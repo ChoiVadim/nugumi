@@ -120,8 +120,10 @@ final class GizmoPlatform: ObservableObject {
             snapshot = GizmoPackageSnapshot(manifest: draft.manifest, directory: draft.directory)
         } else { snapshot = try package(gizmoID, revision: revision) }
         guard let operation = snapshot.manifest.operations.first(where: { $0.id == operationID }) else { throw GizmoPlatformError.missingOperation(operationID) }
-        guard Set(inputs.keys).isSubset(of: Set(operation.inputs.map(\.name))) else {
-            throw GizmoPlatformError.incompatibleInput("unknown input")
+        let declared = operation.inputs.map(\.name)
+        if let unknown = inputs.keys.sorted().first(where: { !declared.contains($0) }) {
+            let names = declared.isEmpty ? "it has no inputs" : "its inputs are " + declared.joined(separator: ", ")
+            throw GizmoPlatformError.execution("operation \"\(operationID)\" of \(gizmoID) has no input \"\(unknown)\"; \(names). Call gizmos_run again with those names.")
         }
         let runID = UUID().uuidString
         var run = GizmoRunV2(id: runID, gizmoID: gizmoID, gizmoRevision: snapshot.manifest.revision,

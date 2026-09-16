@@ -94,4 +94,17 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         ]))
         XCTAssertEqual(stale, "The active revision is \"1\", not \"7\". Call gizmos_inspect and retry with its activeRevision as expectedActiveRevision.")
     }
+
+    // tester2: inputs {source: "text"} → "source: Expected to decode Dictionary<String, Any> but found a string instead."
+    func testBareRunInputIsAnsweredWithTheBindingShape() async throws {
+        try install(manifest())
+        let bare = await message("gizmos.run", .object(["gizmoID": .string("user.diag"), "inputs": .object(["source": .string("Some text")])]))
+        XCTAssertEqual(bare, "inputs.source must be a binding, not a bare value: {\"kind\":\"inline\",\"value\":<the JSON value>} or {\"kind\":\"artifact\",\"artifact\":{\"id\":<artifact id>}}. Call gizmos_run again with the value wrapped.")
+
+        let badKind = await message("gizmos.run", .object(["gizmoID": .string("user.diag"), "inputs": .object(["source": .object(["kind": .string("magic"), "value": .string("x")])])]))
+        XCTAssertEqual(badKind, "$.inputs.source.kind: Expected one of inline, artifact but found \"magic\". Call gizmos_run again with the binding fixed.")
+
+        let unknown = await message("gizmos.run", .object(["gizmoID": .string("user.diag"), "inputs": .object(["banana": .object(["kind": .string("inline"), "value": .number(1)])])]))
+        XCTAssertEqual(unknown, "operation \"run\" of user.diag has no input \"banana\"; its inputs are source, extra. Call gizmos_run again with those names.")
+    }
 }
