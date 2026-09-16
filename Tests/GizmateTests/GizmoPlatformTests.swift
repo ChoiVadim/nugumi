@@ -52,7 +52,7 @@ final class GizmoPlatformTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let files = try GizmoDisk.ensure(directory.appendingPathComponent("UserFiles"))
         let source = files.appendingPathComponent("image.png")
-        try Data([1, 2, 3]).write(to: source)
+        try Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]).write(to: source)
         let platform = GizmoPlatform(root: directory.appendingPathComponent("Platform"))
         var definition = manifest(input: .image, output: .file)
         definition.operations[0].inputs[0].acquisition = ["screenshot"]

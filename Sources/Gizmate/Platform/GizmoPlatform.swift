@@ -420,6 +420,13 @@ final class GizmoPlatform: ObservableObject {
                         catch GizmoPlatformError.fileOutsideRun {
                             throw GizmoPlatformError.execution("input \"\(port.name)\" names a file this run may not read. A path must come from the user's own pick (files, screenshot) or an artifact from artifacts_list.")
                         }
+                        // By what the file holds, not what it is called: a
+                        // notes.txt passed as an image reached the script as
+                        // one (tester1 round 15 N4).
+                        if let notImage = Self.fileEntries(in: value, type: port.type, multiple: port.multiple)
+                            .first(where: { $0.type == .image && GizmoImageInputs.holdsImage($0.url) == false }) {
+                            throw GizmoPlatformError.execution("input \"\(port.name)\": \"\(notImage.url.path)\" is not an image: what it holds is none of \(GizmoImageInputs.formatNames), whatever its name says. Pass an image in one of those formats, or declare the input as type file.")
+                        }
                         if boundArtifact == nil, !Self.keepsInput(port, of: operation) {
                             // Not an artifact: an artifact is an output, and an
                             // input artifact was listed to and readable by every

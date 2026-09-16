@@ -105,6 +105,74 @@ final class GizmoImageInputsTests: XCTestCase {
         XCTAssertEqual(result.outputs["answer"], .string("Described."))
     }
 
+    /// tester1 round 15 N4: an image port took notes.txt, and the script
+    /// saw it as one of its images. An image is known by its first bytes.
+    func testAnImageIsKnownByWhatItHoldsNotByItsName() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let png = try image(directory, width: 4, height: 4)
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: png)))
+        func write(_ name: String, _ data: Data?) throws -> URL {
+            let url = directory.appendingPathComponent(name)
+            try XCTUnwrap(data, name).write(to: url)
+            return url
+        }
+        var images = [png,
+            try write("photo.jpg", bitmap.representation(using: .jpeg, properties: [:])),
+            try write("scan.tiff", bitmap.representation(using: .tiff, properties: [:])),
+            try write("loop.gif", bitmap.representation(using: .gif, properties: [:])),
+            try write("old.bmp", bitmap.representation(using: .bmp, properties: [:])),
+            // The first bytes of a WebP and of an AVIF, which AppKit does not write.
+            try write("web.webp", Data("RIFF\u{24}\0\0\0WEBPVP8 ".utf8)),
+            try write("new.avif", Data([0, 0, 0, 0x1C] + Array("ftypavif\0\0\0\0avifmif1miaf".utf8))),
+            try write("named-wrong.txt", Data(contentsOf: png))]
+        let heic = directory.appendingPathComponent("iphone.heic")
+        if let destination = CGImageDestinationCreateWithURL(heic as CFURL, "public.heic" as CFString, 1, nil),
+           let cgImage = bitmap.cgImage {
+            CGImageDestinationAddImage(destination, cgImage, nil)
+            if CGImageDestinationFinalize(destination) { images.append(heic) }
+        }
+        for url in images { XCTAssertEqual(GizmoImageInputs.holdsImage(url), true, url.lastPathComponent) }
+
+        let notImages = [
+            try write("notes.png", Data("r15 notes: buy milk".utf8)),
+            try write("bmw.txt", Data("BMW service is due on Tuesday, bring the papers".utf8)),
+            try write("clip.mp4", Data([0, 0, 0, 0x18] + Array("ftypisom\0\0\u{2}\0isomiso2".utf8))),
+            try write("empty.jpg", Data()),
+        ]
+        for url in notImages { XCTAssertEqual(GizmoImageInputs.holdsImage(url), false, url.lastPathComponent) }
+        XCTAssertNil(GizmoImageInputs.holdsImage(directory.appendingPathComponent("missing.png")), "unreadable: the file checks say so")
+    }
+
+    @MainActor func testAnImageInputRefusesAFileThatHoldsNoImageAndNamesTheFormats() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory.appendingPathComponent("Platform"))
+        let host = GizmoHostTools(platform: platform)
+        let manifest = GizmoManifestV2(id: "user.save-images", revision: "1", name: "Save images", origin: .user,
+            operations: [.init(id: "run", inputs: [.init(name: "images", type: .image, multiple: true, acquisition: ["finderSelection"])],
+                               outputs: [.init(name: "answer", type: .text)], execution: .init(runtime: .prompt, instruction: "Count"))])
+        _ = try platform.packages.save(try platform.packages.stage(manifest, files: [:]).id)
+        platform.promptExecutor = { context in .init(outputs: ["answer": .string("\(context.inputs["images"]?.arrayValue?.count ?? 0)")]) }
+        let beach = try image(directory, width: 4, height: 4)
+        let notes = directory.appendingPathComponent("notes.txt")
+        try Data("r15 fixture notes".utf8).write(to: notes)
+        func run(_ paths: [URL]) async throws -> GizmoValueV2 {
+            try await host.handle("gizmos.run", params: .object(["gizmoID": .string(manifest.id), "inputs": .object([
+                "images": .object(["kind": .string("inline"), "value": .array(paths.map { .object(["path": .string($0.path)]) })]),
+            ])]), sessionID: "mcp")
+        }
+        do {
+            _ = try await run([beach, notes])
+            XCTFail("an image input took a text file")
+        } catch {
+            XCTAssertEqual(MCPSession.errorText(error), "input \"images\": \"\(notes.path)\" is not an image: what it holds is none of PNG, JPEG, GIF, HEIC, HEIF, AVIF, WebP, TIFF or BMP, whatever its name says. Pass an image in one of those formats, or declare the input as type file.")
+        }
+        let reply = try await run([beach])
+        XCTAssertEqual(reply["artifacts"]?.arrayValue?.first?["value"], .string("1"), "an image still binds")
+        XCTAssertTrue(MCPInstructions.text.contains("An image input takes a file by what it holds, not by its name: a file whose contents are none of PNG, JPEG, GIF, HEIC, HEIF, AVIF, WebP, TIFF or BMP is refused"))
+    }
+
     private struct Backend: LLMBackend {
         let verify: ([ImageInput]) -> Void
         func complete(systemPrompt: String, userPrompt: String, images: [ImageInput], thinkingLevel: ThinkingLevel,

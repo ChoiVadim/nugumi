@@ -134,7 +134,7 @@ final class GizmoGuideContractTests: XCTestCase {
 
     private func sampleImage() throws -> URL {
         let url = directory.appendingPathComponent("sample.png")
-        try Data([0x89, 0x50, 0x4E, 0x47]).write(to: url)
+        try Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]).write(to: url)
         return url
     }
 
