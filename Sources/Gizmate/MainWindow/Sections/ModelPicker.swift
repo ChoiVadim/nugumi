@@ -71,6 +71,36 @@ enum ModelGrouping {
     struct Group: Equatable { let title: String; let models: [LLMModel] }
     struct Result: Equatable { let ready: [LLMModel]; let rest: [Group] }
 
+    /// Every source a model can come from, in the order the pickers list
+    /// them: the curated + discovered Ollama sets, each API-key provider's
+    /// /models result, then the two subscription engines. Both Settings ›
+    /// Models and the chat's model popover read this one list, so a model
+    /// cannot be visible on one screen and missing from the other — which is
+    /// exactly what happened while the popover drew from the curated
+    /// `LLMModel.all` floor and never saw a discovered model.
+    static var catalog: [Group] {
+        [
+            Group(title: "Ollama (local)", models: LLMModel.localOllamaModels),
+            Group(title: "Ollama (cloud)", models: LLMModel.ollamaCloudModels),
+            Group(title: CloudProvider.openAI.displayName, models: LLMModel.cloudModels(for: .openAI)),
+            Group(title: CloudProvider.anthropic.displayName, models: LLMModel.cloudModels(for: .anthropic)),
+            Group(title: CloudProvider.gemini.displayName, models: LLMModel.cloudModels(for: .gemini)),
+            Group(title: CloudProvider.openRouter.displayName, models: LLMModel.cloudModels(for: .openRouter)),
+            Group(title: CloudProvider.anthropicClaudeCode.displayName, models: LLMModel.cloudModels(for: .anthropicClaudeCode)),
+            Group(title: CloudProvider.openAICodex.displayName, models: LLMModel.codexModels)
+        ]
+    }
+
+    /// The catalog narrowed to one scope, with providers that have nothing
+    /// left dropped — the shape a flat popover wants (Settings keeps the
+    /// empties so its left column can say "0 models").
+    static func offered(for scope: ModelUseScope) -> [Group] {
+        catalog.compactMap { group in
+            let models = scope.availableModels(from: group.models)
+            return models.isEmpty ? nil : Group(title: group.title, models: models)
+        }
+    }
+
     static func partition(groups: [Group], readyIDs: Set<String>) -> Result {
         var ready: [LLMModel] = []
         var seen = Set<String>()
@@ -124,32 +154,17 @@ private struct ModelPickerPanel: View {
     private var currentID: String { bridge.settings.modelID(for: scope) }
     private var currentModel: LLMModel { LLMModel.option(id: currentID) }
 
-    /// Catalog order, paired with each provider's raw models. Single source for
-    /// both the filtered `entries` and the un-filtered `currentTitle` lookup.
-    private var rawEntries: [(String, [LLMModel])] {
-        [
-            ("Ollama (local)", LLMModel.localOllamaModels),
-            ("Ollama (cloud)", LLMModel.ollamaCloudModels),
-            (CloudProvider.openAI.displayName, LLMModel.cloudModels(for: .openAI)),
-            (CloudProvider.anthropic.displayName, LLMModel.cloudModels(for: .anthropic)),
-            (CloudProvider.gemini.displayName, LLMModel.cloudModels(for: .gemini)),
-            (CloudProvider.openRouter.displayName, LLMModel.cloudModels(for: .openRouter)),
-            (CloudProvider.anthropicClaudeCode.displayName, LLMModel.cloudModels(for: .anthropicClaudeCode)),
-            (CloudProvider.openAICodex.displayName, LLMModel.codexModels)
-        ]
-    }
-
     /// Every provider, including empties — the left column shows "0 models" for
     /// providers with nothing in this scope rather than hiding them.
     private var entries: [ModelGrouping.Group] {
-        rawEntries.map { title, models in
-            ModelGrouping.Group(title: title, models: scope.availableModels(from: models).filter(matches))
+        ModelGrouping.catalog.map { group in
+            ModelGrouping.Group(title: group.title, models: scope.availableModels(from: group.models).filter(matches))
         }
     }
 
     /// Provider that holds the current model — tagged CURRENT in the left column.
     private var currentTitle: String? {
-        rawEntries.first { $0.1.contains { $0.id == currentID } }?.0
+        ModelGrouping.catalog.first { $0.models.contains { $0.id == currentID } }?.title
     }
 
     /// Models shown on the right. Falls back to the first matching provider while

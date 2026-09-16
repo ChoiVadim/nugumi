@@ -25,6 +25,7 @@ enum HomeChatModelPolicy {
 }
 
 struct HomeChatTuneBar: View {
+    @EnvironmentObject private var bridge: GizmateSettingsBridge
     @ObservedObject var conversation: AgentCoreConversation
     @Binding var openControl: HomeChatControl?
 
@@ -126,17 +127,28 @@ struct HomeChatTuneBar: View {
         .task { await conversation.refreshUsage() }
     }
 
+    /// The same catalog Settings › Models shows, grouped the same way, so the
+    /// two never disagree about which models exist. Rows carry Settings'
+    /// availability tag too: a subscription engine that is not signed in used
+    /// to look identical to one that is, and choosing it only failed at send.
     private var models: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 4) {
                 Text("Model").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading)
-                ForEach(ModelUseScope.deep.availableModels(), id: \.id) { model in
-                    popoverRow(
-                        model.shortName + (model.supportsImages ? " · sees images" : ""),
-                        selected: model.id == conversation.configuration.modelID
-                    ) {
-                        update { $0.modelID = model.id }
-                        openControl = nil
+                ForEach(ModelGrouping.offered(for: .deep), id: \.title) { group in
+                    Text(group.title)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(FlowTheme.inkTertiary)
+                        .padding(.top, 6)
+                    ForEach(group.models, id: \.id) { model in
+                        popoverRow(
+                            model.shortName + (model.supportsImages ? " · sees images" : ""),
+                            selected: model.id == conversation.configuration.modelID,
+                            tag: ModelAvailability.of(model, bridge: bridge).tag
+                        ) {
+                            update { $0.modelID = model.id }
+                            openControl = nil
+                        }
                     }
                 }
             }.padding(12)
@@ -159,11 +171,15 @@ struct HomeChatTuneBar: View {
         conversation.capabilities?.reasoning.available ?? [.off, .low, .medium, .high]
     }
 
-    private func popoverRow(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func popoverRow(_ title: String, selected: Bool, tag: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
                 Text(title)
                 Spacer()
+                if let tag {
+                    Text(tag).font(.system(size: 9.5, weight: .medium)).foregroundStyle(FlowTheme.inkTertiary)
+                        .padding(.horizontal, 6).padding(.vertical, 1.5).background(FlowTheme.subtleFill, in: Capsule())
+                }
                 if selected { Image(systemName: "checkmark") }
             }.contentShape(Rectangle())
         }.buttonStyle(.plain).padding(.vertical, 3)
