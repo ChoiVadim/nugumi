@@ -65,7 +65,7 @@ enum ToolRunError: LocalizedError {
 /// the run is time-limited. Real containment (`sandbox-exec`) is a follow-up.
 enum ToolRunner {
     /// Grace period between SIGTERM and SIGKILL on a timeout.
-    private static let killGrace: TimeInterval = 2
+    static let killGrace: TimeInterval = 2
 
     /// - Parameter deliverOutputs: whether a `files` tool's output is moved into
     ///   the folder it declared. False during candidate validation, which runs
@@ -284,8 +284,8 @@ enum ToolRunner {
         var seen: Set<pid_t> = [pid]
         while !frontier.isEmpty {
             let children = table
-                .filter { frontier.contains($0.parent) && seen.insert($0.pid).inserted }
-                .map(\.pid)
+                .filter { frontier.contains($0.kp_eproc.e_ppid) && seen.insert($0.kp_proc.p_pid).inserted }
+                .map(\.kp_proc.p_pid)
             guard !children.isEmpty else { break }
             result.append(contentsOf: children)
             frontier = children
@@ -293,7 +293,7 @@ enum ToolRunner {
         return result.reversed()
     }
 
-    private static func processTable() -> [(pid: pid_t, parent: pid_t)] {
+    static func processTable() -> [kinfo_proc] {
         var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0]
         var size = 0
         guard sysctl(&name, 4, nil, &size, nil, 0) == 0, size > 0 else { return [] }
@@ -303,8 +303,7 @@ enum ToolRunner {
         size = capacity * MemoryLayout<kinfo_proc>.stride
         guard sysctl(&name, 4, &entries, &size, nil, 0) == 0 else { return [] }
 
-        let count = size / MemoryLayout<kinfo_proc>.stride
-        return entries.prefix(count).map { ($0.kp_proc.p_pid, $0.kp_eproc.e_ppid) }
+        return Array(entries.prefix(size / MemoryLayout<kinfo_proc>.stride))
     }
 
     /// Accumulates one stream and forwards each chunk. The readability handler

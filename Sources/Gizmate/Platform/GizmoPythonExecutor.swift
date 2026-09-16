@@ -72,18 +72,24 @@ enum GizmoPythonExecutor {
         process.standardError = log
         let seconds = timeoutSeconds(context.operation.execution.config["timeoutSeconds"]?.numberValue)
         try Task.checkCancellation()
+        let launched = Date()
         do { try process.run() } catch { throw ToolRunError.launchFailed(error.localizedDescription) }
         let deadline = Date().addingTimeInterval(TimeInterval(seconds))
+        var stopped: Error?
         while process.isRunning {
             let bytes = ((try? FileManager.default.attributesOfItem(atPath: logFile.path)[.size]) as? NSNumber)?.intValue ?? 0
             if Task.isCancelled || Date() > deadline || bytes > 1024 * 1024 {
                 await ToolRunner.killTree(process)
-                if Task.isCancelled { throw CancellationError() }
-                if bytes > 1024 * 1024 { throw GizmoPlatformError.execution("The script exceeded the log limit.") }
-                throw ToolRunError.timedOut(seconds: seconds)
+                if Task.isCancelled { stopped = CancellationError() }
+                else if bytes > 1024 * 1024 { stopped = GizmoPlatformError.execution("The script exceeded the log limit.") }
+                else { stopped = ToolRunError.timedOut(seconds: seconds) }
+                break
             }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
+        // Nothing the script started outlives its run, however it ended.
+        await ToolRunner.stopLeftovers(group: process.processIdentifier, workspace: context.workspace, since: launched)
+        if let stopped { throw stopped }
         try Task.checkCancellation()
         let logs = try readLogs(logFile)
         guard process.terminationStatus == 0 else {
