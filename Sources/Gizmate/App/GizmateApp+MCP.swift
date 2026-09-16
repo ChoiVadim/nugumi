@@ -7,9 +7,16 @@ extension GizmateApp {
     func startMCPServer() {
         mcpServer.start()
         if case .failed(let reason) = mcpServer.state {
-            // Also a published state on the settings page; the log is for the
-            // case where nobody opens it and a harness just cannot connect.
+            // Also a published state on Home; the log is for the case where
+            // nobody opens it and a harness just cannot connect.
             NSLog("Gizmate MCP server did not start: %@", reason)
+        }
+        // Keep ~/.local/bin/gizmo pointing at this build's shim, so the line
+        // Home shows is the same on every Mac. Failure only lengthens that
+        // line to the absolute path; it is not worth an alert.
+        if let shim = mcpShimURL {
+            do { try MCPShimLink.install(shim: shim) }
+            catch { NSLog("Gizmate could not link %@: %@", MCPShimLink.displayPath, error.localizedDescription) }
         }
     }
 
@@ -29,23 +36,13 @@ extension GizmateApp {
 
     var agentServer: MCPServer? { mcpServer }
 
-    /// An isolated root comes from the environment or a development Info.plist
-    /// key; a harness spawning the shim inherits neither.
-    var mcpSocketOverride: URL? { GizmatePaths.isIsolated ? GizmatePaths.mcpSocket : nil }
-
-    func agentHarnessExecutable(_ harness: AgentHarness) -> URL? { harness.executable() }
-
-    func connectAgentHarness(_ harness: AgentHarness) async -> AgentHarnessConnectResult {
-        guard let shim = mcpShimURL else {
-            return .failure("The gizmo shim is not built beside the app. Run swift build first.")
-        }
-        guard let executable = agentHarnessExecutable(harness) else {
-            return .failure("\(harness.displayName) was not found in \(AgentHarness.searchDirectories(home: NSHomeDirectory()).joined(separator: ", ")).")
-        }
-        return await AgentHarnessRegistrar.run(
-            executable: executable,
-            arguments: harness.registrationArguments(shim: shim, socket: mcpSocketOverride),
-            home: NSHomeDirectory()
-        )
+    /// `Run ~/.local/bin/gizmo setup`, or the absolute shim path when the link
+    /// could not be made. An isolated data root (environment or a development
+    /// Info.plist key) is something a harness spawning the shim would not
+    /// inherit, so it rides along as `--socket`.
+    var agentConnectLine: String? {
+        guard let shim = mcpShimURL else { return nil }
+        let command = MCPShimLink.isInstalled(for: shim) ? MCPShimLink.displayPath : shim.path
+        return AgentConnectCommand.line(command: command, socket: GizmatePaths.isIsolated ? GizmatePaths.mcpSocket : nil)
     }
 }

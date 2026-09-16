@@ -33,7 +33,7 @@ struct HomeSectionContent: View {
     var shortcutDefaults: UserDefaults = .standard
 
     var body: some View {
-        DetailContainer("Give this to your agent", subtitle: "Paste one line into Claude Code, Codex or any MCP client. It connects itself and builds gizmos here.") {
+        DetailContainer("Give this to your agent") {
             AgentConnectView()
         }
     }

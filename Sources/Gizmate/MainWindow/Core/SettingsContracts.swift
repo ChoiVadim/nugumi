@@ -166,14 +166,8 @@ protocol SettingsHost: AnyObject {
     func installAvailableUpdate()
     /// The MCP server external agents connect to; nil where there is none.
     var agentServer: MCPServer? { get }
-    /// The `gizmo` stdio shim beside the app binary, nil until built.
-    var mcpShimURL: URL? { get }
-    /// Set when the app runs on an isolated data root a harness would not
-    /// otherwise know; registrations then carry `--socket`.
-    var mcpSocketOverride: URL? { get }
-    func agentHarnessExecutable(_ harness: AgentHarness) -> URL?
-    /// Runs the harness's own registration command and returns its verdict.
-    func connectAgentHarness(_ harness: AgentHarness) async -> AgentHarnessConnectResult
+    /// The line Home shows to paste into an agent; nil until the shim is built.
+    var agentConnectLine: String? { get }
 }
 
 // Hosts that only exercise legacy settings need not initialize the platform.
@@ -182,8 +176,5 @@ extension SettingsHost {
     var gizmoUIContext: GizmoUIContext? { nil }
     var placementTools: [GizmateTool] { tools.usableTools() }
     var agentServer: MCPServer? { nil }
-    var mcpShimURL: URL? { nil }
-    var mcpSocketOverride: URL? { nil }
-    func agentHarnessExecutable(_ harness: AgentHarness) -> URL? { nil }
-    func connectAgentHarness(_ harness: AgentHarness) async -> AgentHarnessConnectResult { .failure("Not available.") }
+    var agentConnectLine: String? { nil }
 }

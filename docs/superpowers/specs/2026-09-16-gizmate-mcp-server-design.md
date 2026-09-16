@@ -97,9 +97,9 @@ Packaging: `Contents/MacOS/gizmo`, signed individually with the hardened runtime
 
 Home (`MainWindowSection.home`) is the front door and it is one line:
 
-> Set up Gizmate: run "/Applications/Gizmate.app/Contents/MacOS/gizmo setup" and follow what it prints.
+> Run ~/.local/bin/gizmo setup
 
-The path is the running app's own shim, so a `swift run` build shows `.build/debug/gizmo`, and an isolated data root appends `--socket <path>`. `gizmo setup` prints, for the agent: what Gizmate is, the registration for Claude Code (`claude mcp add --scope user gizmate -- "<shim>" mcp`), for Codex (`codex mcp add gizmate -- "<shim>" mcp`), the `mcpServers` JSON for every other client, then "reload, call `capabilities_list`, tell the user you are connected". Below the line: the server's status (listening path, or the failure reason, or "shim not built"), one row per harness Gizmate can find on this Mac with a Connect that runs the same registration and shows the CLI's verdict inline, and a Copy for the command. Helper text names the harness timeout knobs, since a first `gizmos_run` may bootstrap `uv`.
+The app keeps `~/.local/bin/gizmo` linked to its own shim on every launch (`MCPShimLink`), so the line is identical on every Mac and survives a moved or rebuilt app; when the link cannot be made the line falls back to the absolute shim path, and an isolated data root appends `--socket <path>`. `gizmo setup` resolves the link and prints, for the agent: what Gizmate is, the registration for Claude Code (`claude mcp add --scope user gizmate -- "<binary>" mcp`), for Codex (`codex mcp add gizmate -- "<binary>" mcp`), the `mcpServers` JSON for every other client, then "reload, call `capabilities_list`, tell the user you are connected". Under the line: a Copy button and one status line (waiting / N agents connected / the failure reason). Nothing else is on the page: the per-harness Connect rows and the helper text of the first version were words a person had to read before pasting, and the pasted line already does what they did.
 
 ## 8. Error and Recovery Behavior
 

@@ -198,15 +198,7 @@ final class GizmateSettingsBridge: ObservableObject {
     // Coding agents ------------------------------------------------------------
 
     var agentServer: MCPServer? { host?.agentServer }
-    var mcpShimURL: URL? { host?.mcpShimURL }
-    var mcpSocketOverride: URL? { host?.mcpSocketOverride }
-    func agentHarnessExecutable(_ harness: AgentHarness) -> URL? { host?.agentHarnessExecutable(harness) }
-    /// Async like `testCloud`: the CLI runs for a moment and the row shows
-    /// its verdict inline.
-    func connectAgentHarness(_ harness: AgentHarness) async -> AgentHarnessConnectResult {
-        guard let host else { return .failure("Not available.") }
-        return await host.connectAgentHarness(harness)
-    }
+    var agentConnectLine: String? { host?.agentConnectLine }
     var appVersion: String { host?.appVersionString ?? "" }
     var isAppBundle: Bool { host?.isAppBundle ?? false }
     func installUpdate() { host?.installAvailableUpdate() }

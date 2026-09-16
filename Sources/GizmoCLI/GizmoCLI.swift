@@ -49,10 +49,13 @@ struct GizmoCLI {
         }
     }
 
-    /// Absolute, so the registrations `setup` prints work from any directory.
+    /// Absolute and with the `~/.local/bin/gizmo` link resolved, so the
+    /// registrations `setup` prints name the binary itself: a harness spawns
+    /// it directly, from any directory, and a relinked app changes nothing
+    /// already registered.
     static var executablePath: String {
-        Bundle.main.executableURL?.standardizedFileURL.path
-            ?? URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.path
+        (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0]))
+            .resolvingSymlinksInPath().standardizedFileURL.path
     }
 
     /// stdout is the protocol channel and carries nothing else, ever.
