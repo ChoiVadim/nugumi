@@ -10,7 +10,7 @@ import GizmateToolAgentCore
 /// in the same map but still stages: the person can turn the setting on.
 @MainActor
 final class GizmoCapabilityAvailabilityTests: XCTestCase {
-    private let calendarReason = "Calendar can only be read from the packaged Gizmate.app, which carries the Calendar usage description macOS requires; this build cannot ask for access."
+    private let calendarReason = "Calendar can only be read or written from the packaged Gizmate.app, which carries the Calendar usage description macOS requires; this build cannot ask for access."
     private let screenReason = "Screen Recording is off for Gizmate, so a screen area cannot be captured."
 
     private func makeHost() throws -> (GizmoHostTools, GizmoPlatform, URL) {
@@ -76,6 +76,28 @@ final class GizmoCapabilityAvailabilityTests: XCTestCase {
         // Available again (the packaged app, or the person turned it on): it stages.
         platform.unavailability["calendar.events"] = { nil }
         let staged = try await host.handle("gizmos.stage", params: .object(["manifest": try .init(encoding: calendarManifest()), "files": .object([:])]), sessionID: "mcp")
+        XCTAssertNotNil(staged["draftID"])
+    }
+
+    /// A record output's delivery calendar runs calendar.createEvent, so a
+    /// copy that cannot write Calendar refuses the prompt that carries it too.
+    func testStagingRefusesADeliveryWhoseActionIsUnavailableWithTheSameReason() async throws {
+        let (host, platform, _) = try makeHost()
+        platform.unavailability["calendar.createEvent"] = { [calendarReason] in calendarReason }
+        let manifest = GizmoManifestV2(id: "user.selection-to-event", revision: "1", name: "Selection to event", origin: .user,
+            operations: [.init(id: "extract", inputs: [.init(name: "text", type: .text, acquisition: ["selection"])],
+                               outputs: [.init(name: "event", type: .record, delivery: .calendar)],
+                               execution: .init(runtime: .prompt, instruction: "Fill the event."))])
+        do {
+            _ = try await host.handle("gizmos.stage", params: .object(["manifest": try .init(encoding: manifest), "files": .object([:])]), sessionID: "mcp")
+            XCTFail("a delivery this copy cannot run must not stage")
+        } catch {
+            let message = error.localizedDescription
+            XCTAssertTrue(message.contains("calendar.createEvent"), message)
+            XCTAssertTrue(message.contains(calendarReason), message)
+        }
+        platform.unavailability["calendar.createEvent"] = { nil }
+        let staged = try await host.handle("gizmos.stage", params: .object(["manifest": try .init(encoding: manifest), "files": .object([:])]), sessionID: "mcp")
         XCTAssertNotNil(staged["draftID"])
     }
 

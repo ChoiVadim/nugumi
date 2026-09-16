@@ -65,7 +65,12 @@ extension GizmateApp {
         }
         // What this copy cannot serve, and why, read at call time so a grant
         // the person flips is seen on the next capabilities_list.
-        platform.unavailability["calendar.events"] = { EventKitCalendarSource.unavailableReason }
+        platform.nativeExecutors["calendar.createEvent"] = { context in
+            try await GizmoNativeExecutors.createCalendarEvent(context, source: EventKitCalendarSource())
+        }
+        for capability in ["calendar.events", "calendar.createEvent"] {
+            platform.unavailability[capability] = { EventKitCalendarSource.unavailableReason }
+        }
         for acquisition in ["screenshot", "screenshotText", "drawnScreen"] {
             platform.unavailability[acquisition] = { ScreenshotCapture.unavailableReason }
         }

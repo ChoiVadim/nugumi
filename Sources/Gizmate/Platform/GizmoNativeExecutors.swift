@@ -50,6 +50,30 @@ enum GizmoNativeExecutors {
         return .init(outputs: ["events": try .init(encoding: table), "text": .string(text)])
     }
 
+    /// `calendar.createEvent`: one event from the `event` record, into the
+    /// calendar it or `config.calendar` names, else the person's default.
+    /// The record is read before access is asked, so a bad record never
+    /// prompts. tester1 round 10, request 6: "turn the selection into a
+    /// calendar event" had no way to write a calendar.
+    static func createCalendarEvent(_ context: GizmoExecutionContext, source: any CalendarEventSource,
+                                    canAsk: Bool = EventKitCalendarSource.canAsk) async throws -> GizmoExecutionResult {
+        guard canAsk else { throw GizmoPlatformError.execution(EventKitCalendarSource.cannotAskReason) }
+        let draft = try CalendarEventDraft(record: context.inputs["event"], config: context.operation.execution.config)
+        guard await source.requestAccess() else { throw GizmoPlatformError.permissionRequired("Calendar") }
+        let created = try await source.createEvent(draft)
+        let day = DateFormatter()
+        day.dateStyle = .medium
+        day.timeStyle = .none
+        let clock = DateFormatter()
+        clock.dateStyle = .none
+        clock.timeStyle = .short
+        let when = draft.allDay ? "\(day.string(from: created.start)), all day"
+            : "\(day.string(from: created.start)) \(clock.string(from: created.start))–\(clock.string(from: created.end))"
+        let text = "Added \"\(created.title)\" to \(created.calendar), \(when)."
+        return .init(outputs: ["eventID": .string(created.id), "text": .string(text)],
+                     receipt: ["eventID": .string(created.id), "calendar": .string(created.calendar)])
+    }
+
     /// A delivery writes the text it delivered to every output it declares.
     static func delivered(_ text: String, context: GizmoExecutionContext, receipt: [String: GizmoValueV2] = [:]) -> GizmoExecutionResult {
         .init(outputs: Dictionary(uniqueKeysWithValues: context.operation.outputs.map { ($0.name, .string(text)) }), receipt: receipt)

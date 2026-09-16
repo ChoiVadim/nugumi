@@ -61,7 +61,7 @@ struct GizmoExecutionResult: Sendable {
 struct GizmoDeliveryReceipt: Equatable, Sendable {
     /// The output port the delivery rode on; nil for a native delivery operation.
     var output: String?
-    /// clipboard, notes, speak, replace or reveal.
+    /// clipboard, notes, speak, replace, reveal or calendar.
     var delivery: String
     var delivered: Bool
     var detail: [String: GizmoValueV2] = [:]
@@ -526,9 +526,11 @@ final class GizmoPlatform: ObservableObject {
                     }
                     guard let deliver = nativeExecutors[capability] else { throw GizmoPlatformError.unsupportedCapability(capability) }
                     try Task.checkCancellation()
-                    let action = GizmoOperationV2(id: operation.id, inputs: [.init(name: "text", type: port.type)],
+                    // Under the action's own input name: text for the text deliveries, event for calendar.
+                    let input = GizmoComponentCatalog.nativeCapabilities[capability]?.inputs.first?.name ?? "text"
+                    let action = GizmoOperationV2(id: operation.id, inputs: [.init(name: input, type: port.type)],
                                                   execution: .init(runtime: .native, capability: capability))
-                    let delivered = try await deliver(.init(package: snapshot, operation: action, runID: runID, inputs: ["text": value],
+                    let delivered = try await deliver(.init(package: snapshot, operation: action, runID: runID, inputs: [input: value],
                                                             workspace: workspace, scope: runScope, state: nil))
                     receipts.append(Self.receipt(capability, output: port.name, result: delivered, scope: runScope))
                 }
@@ -646,7 +648,16 @@ final class GizmoPlatform: ObservableObject {
     }
 
     /// The native action that performs an output's delivery.
-    static func capability(of delivery: GizmoDeliveryV2) -> String { "delivery." + delivery.rawValue }
+    /// The native action an output's delivery runs; calendar is the one
+    /// whose action lives outside the delivery.* names.
+    nonisolated static func capability(of delivery: GizmoDeliveryV2) -> String {
+        delivery == .calendar ? "calendar.createEvent" : "delivery." + delivery.rawValue
+    }
+
+    /// The delivery a native capability serves, if one does.
+    nonisolated static func delivery(of capability: String) -> GizmoDeliveryV2? {
+        GizmoDeliveryV2.allCases.first { Self.capability(of: $0) == capability }
+    }
 
     /// A run over MCP has no selection of its own to type over, so a replace
     /// is skipped there and the rest of the run stands: otherwise no preview
@@ -658,7 +669,7 @@ final class GizmoPlatform: ObservableObject {
     /// What a delivery did, from its action's result; a skipped replace says
     /// why, and what the Ring would have done instead.
     static func receipt(_ capability: String, output: String?, result: GizmoExecutionResult?, scope: GizmoRunScope) -> GizmoDeliveryReceipt {
-        let name = String(capability.dropFirst("delivery.".count))
+        let name = delivery(of: capability)?.rawValue ?? String(capability.dropFirst("delivery.".count))
         guard !skipsDelivery(capability, scope: scope) else {
             let what = output == nil ? "this operation" : "this output"
             return .init(output: output, delivery: name, delivered: false,

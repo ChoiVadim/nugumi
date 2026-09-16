@@ -145,8 +145,13 @@ extension GizmoOperationV2 {
             if port.retain {
                 throw GizmoProtocolErrorV2("\(path).outputs.\(port.name).retain", "retain belongs on an input port: every output is kept as an artifact already")
             }
-            if let delivery = port.delivery, port.multiple || ![.text, .markdown].contains(port.type) {
-                throw GizmoProtocolErrorV2("\(path).outputs.\(port.name).delivery", "delivery \(delivery.rawValue) takes one text or markdown value; output \"\(port.name)\" is \(port.multiple ? "multiple " : "")\(port.type.rawValue)")
+            if let delivery = port.delivery {
+                // calendar adds the event a record describes; every other delivery carries text.
+                let record = delivery == .calendar
+                if port.multiple || (record ? port.type != .record : ![.text, .markdown].contains(port.type)) {
+                    let takes = record ? "one record {title, start, end or durationMinutes, notes, location, calendar}" : "one text or markdown value"
+                    throw GizmoProtocolErrorV2("\(path).outputs.\(port.name).delivery", "delivery \(delivery.rawValue) takes \(takes); output \"\(port.name)\" is \(port.multiple ? "multiple " : "")\(port.type.rawValue)")
+                }
             }
         }
         try execution.validate(path: "\(path).execution")

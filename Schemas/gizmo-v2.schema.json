@@ -118,9 +118,10 @@
         "clipboard",
         "replace",
         "speak",
-        "notes"
+        "notes",
+        "calendar"
       ],
-      "description": "Where an output's text also goes once its operation succeeds, in the same run: clipboard copies it, replace types it over the selection the run started from (a run from the Ring or a shortcut has one; a run over MCP skips it), speak reads it aloud, notes saves it as a note titled with the gizmo's name."
+      "description": "Where an output also goes once its operation succeeds, in the same run: clipboard copies its text, replace types it over the selection the run started from (a run from the Ring or a shortcut has one; a run over MCP skips it), speak reads it aloud, notes saves it as a note titled with the gizmo's name, calendar adds the event a record output describes (calendar.createEvent's shape)."
     },
     "GizmoManifestV2": {
       "type": "object",
@@ -275,7 +276,7 @@
         },
         "delivery": {
           "$ref": "#/$defs/GizmoDeliveryV2",
-          "description": "Outputs only: a single text or markdown output of any runtime. The value is delivered after the run's outputs are published."
+          "description": "Outputs only: a single text or markdown output of any runtime, or a single record output for calendar. The value is delivered after the run's outputs are published."
         }
       },
       "required": [

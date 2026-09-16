@@ -188,9 +188,15 @@ final class GizmoHostTools {
             try GizmoComponentCatalog.validate(manifest)
             // A capability this copy cannot run is refused here, with the reason
             // capabilities_list gives, not at the first preview after the build.
-            for operation in manifest.operations where operation.execution.runtime == .native {
-                if let capability = operation.execution.capability, let reason = platform.unavailableReason(for: capability) {
-                    throw GizmoPlatformError.execution("Operation \"\(operation.id)\" uses \(capability), which is not available on this copy of Gizmate: \(reason) capabilities_list says available: false for it; build without it.")
+            // The operation's own native capability, and the ones its outputs'
+            // deliveries run: a record with delivery calendar writes Calendar.
+            for operation in manifest.operations {
+                var used = operation.execution.runtime == .native ? [operation.execution.capability].compactMap { $0 } : []
+                used += operation.outputs.compactMap { $0.delivery.map(GizmoPlatform.capability(of:)) }
+                for capability in used {
+                    if let reason = platform.unavailableReason(for: capability) {
+                        throw GizmoPlatformError.execution("Operation \"\(operation.id)\" uses \(capability), which is not available on this copy of Gizmate: \(reason) capabilities_list says available: false for it; build without it.")
+                    }
                 }
             }
             for operation in manifest.operations { try platform.checkPromptModelSees(operation, staging: true) }
