@@ -135,8 +135,11 @@ CMUX_QUIET=1 cmux send --surface "$S" "/exit"; sleep 1; CMUX_QUIET=1 cmux send-k
 ```
 
 1. `swift build`, then restart the app per CLAUDE.md ("Restart the app after
-   changes"). Restart the app **before** opening the agent pane: killing Gizmate
-   kills the socket and an already-open agent loses the server.
+   changes"). `swift run Gizmate` alone does not rebuild the `gizmo` shim
+   that `~/.local/bin/gizmo` links to, and testers ran a stale one for six
+   hours; `swift build --product gizmo` is fast and fixes that without a
+   restart. Restart the app **before** opening the agent pane: killing
+   Gizmate kills the socket and an already-open agent loses the server.
 2. Take the first free pane of the role, or open a pane if none is free, and
    launch the agent. Long briefs go in a file (`docs/qa/mcp-tester-brief.md`);
    the `send` line is one sentence pointing at it plus the pane name.
