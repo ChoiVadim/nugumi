@@ -347,6 +347,24 @@ test("native provider preserves selected model and privately resolves fresh host
   }
 });
 
+test("local Ollama uses a non-secret compatibility token without requesting host auth", async () => {
+  let hostCalls = 0;
+  const { runtime, model } = await nativeRuntime(
+    { provider: "ollama", id: "gpt-oss:20b" },
+    async () => {
+      hostCalls++;
+      throw Error("local Ollama must not request credentials");
+    },
+    "ollama-auth",
+  );
+
+  assert.equal(model.provider, "ollama");
+  const resolved = await runtime.getAuth(model);
+  assert.equal(resolved.auth.apiKey, "ollama");
+  assert.equal(resolved.source, "Gizmate");
+  assert.equal(hostCalls, 0);
+});
+
 test("catalog exposes authoritative manifest schema and staging errors are repairable without install", async () =>
   temporary(async (root) => {
     let turn = 0,

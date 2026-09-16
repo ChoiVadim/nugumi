@@ -152,7 +152,11 @@ export async function nativeRuntime(
         check: async () => ({ type: "api_key", source: "Gizmate" }),
         resolve: async () => {
           if (selection.provider === "ollama")
-            return { auth: {}, source: "Gizmate" };
+            // Pi's OpenAI-compatible transport requires an API-key-shaped
+            // value even when the local Ollama server does not authenticate.
+            // This is a fixed non-secret compatibility token and never reaches
+            // Gizmate's credential broker.
+            return { auth: { apiKey: "ollama" }, source: "Gizmate" };
           const result = await host(
             "model_auth",
             { provider: selection.provider },

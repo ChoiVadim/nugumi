@@ -13,7 +13,7 @@ enum GizmoExamples {
 
     static func packages() throws -> [Package] {
         try resourceNames.map { name in
-            guard let manifestURL = Bundle.module.url(forResource: name + ".gizmo", withExtension: "json") else {
+            guard let manifestURL = GizmateResources.bundle.url(forResource: name + ".gizmo", withExtension: "json") else {
                 throw GizmoPlatformError.execution("Missing bundled gizmo: " + name)
             }
             let manifest = try JSONDecoder().decode(GizmoManifestV2.self, from: Data(contentsOf: manifestURL))
@@ -22,7 +22,7 @@ enum GizmoExamples {
             var files: [String: Data] = [:]
             for entry in Set(manifest.operations.compactMap(\.execution.entry)) {
                 let path = entry as NSString
-                guard let url = Bundle.module.url(forResource: path.deletingPathExtension, withExtension: path.pathExtension) else {
+                guard let url = GizmateResources.bundle.url(forResource: path.deletingPathExtension, withExtension: path.pathExtension) else {
                     throw GizmoPlatformError.execution("Missing bundled gizmo file: " + entry)
                 }
                 files[entry] = try Data(contentsOf: url)

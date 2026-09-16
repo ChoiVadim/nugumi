@@ -155,9 +155,19 @@ Gizmate is a native Swift Package, not a web app. The main app lives under `Sour
 ### Local Development
 
 ```sh
+Scripts/prepare-tool-agent-runtime.sh
 swift build
 swift test
 swift run Gizmate
+```
+
+`swift run` is useful for source iteration, but macOS treats it as an unbundled
+executable and its permission/system logs can be noisy. To run the same packaged
+surface users receive, build and open the app bundle:
+
+```sh
+UNIVERSAL=0 SKIP_DMG=1 Scripts/build-app-bundle.sh
+open "dist/Gizmate.app"
 ```
 
 For fast iteration, focused tests are usually better than the whole suite:
