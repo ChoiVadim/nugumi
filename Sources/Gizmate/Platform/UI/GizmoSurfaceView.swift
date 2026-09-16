@@ -142,7 +142,7 @@ struct GizmoInputForm: View {
                     }
                     let binding = GizmoViewBindingV2(source: .input, operation: operation.id, name: port.name)
                     if [.file, .image, .video, .audio].contains(port.type) {
-                        GizmoFilePickerButton(allowsMultipleSelection: port.multiple, onSelection: {
+                        GizmoFilePickerButton(allowsMultipleSelection: port.multiple, allowsFolders: port.type == .file, onSelection: {
                             model.chooseFiles($0, operation: operation.id, port: port)
                         }) {
                             Text(fileLabel(port)).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
@@ -194,12 +194,14 @@ private struct GizmoOwningWindowReader: NSViewRepresentable {
 
 private struct GizmoFilePickerButton<Label: View>: View {
     let allowsMultipleSelection: Bool
+    let allowsFolders: Bool
     let onSelection: ([URL]) -> Void
     let label: Label
     @StateObject private var owner = GizmoOwningWindow()
 
-    init(allowsMultipleSelection: Bool, onSelection: @escaping ([URL]) -> Void, @ViewBuilder label: () -> Label) {
+    init(allowsMultipleSelection: Bool, allowsFolders: Bool, onSelection: @escaping ([URL]) -> Void, @ViewBuilder label: () -> Label) {
         self.allowsMultipleSelection = allowsMultipleSelection
+        self.allowsFolders = allowsFolders
         self.onSelection = onSelection
         self.label = label()
     }
@@ -209,7 +211,7 @@ private struct GizmoFilePickerButton<Label: View>: View {
             guard let window = owner.window, window.attachedSheet == nil else { return }
             let panel = NSOpenPanel()
             panel.allowsMultipleSelection = allowsMultipleSelection
-            panel.canChooseDirectories = false
+            panel.canChooseDirectories = allowsFolders
             panel.canChooseFiles = true
             panel.beginSheetModal(for: window) { response in
                 guard response == .OK else { return }
@@ -243,7 +245,7 @@ struct GizmoControlView: View {
                     }.labelsHidden()
                 case .file, .drop:
                     if let operation = binding.operation, let name = binding.name, let port = model.manifest.operation(id: operation)?.input(named: name) {
-                        GizmoFilePickerButton(allowsMultipleSelection: port.multiple, onSelection: {
+                        GizmoFilePickerButton(allowsMultipleSelection: port.multiple, allowsFolders: port.type == .file, onSelection: {
                             model.chooseFiles($0, operation: operation, port: port)
                         }) { SecondaryButtonLabel(title: "Choose files") }
                         .buttonStyle(.plain)

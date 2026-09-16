@@ -51,6 +51,21 @@ enum GizmoDisk {
         return file
     }
 
+    static func isFolder(_ url: URL) -> Bool {
+        (try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+    }
+
+    /// A file value's file, or, for a port that takes one, its folder. A
+    /// folder enters a run as itself, so it has no size limit to meet: a
+    /// folder the person selected could not be a value at all, and the
+    /// refusal called it unreadable (tester1 round 12, N5).
+    static func fileOrFolder(_ url: URL, within roots: [URL], allowsFolder: Bool) throws -> URL {
+        guard allowsFolder, isFolder(url) else { return try regularFile(url, within: roots) }
+        let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+        guard roots.contains(where: { contained(resolved, in: $0) }) else { throw GizmoPlatformError.fileOutsideRun }
+        return resolved
+    }
+
     static func regularFile(_ url: URL, within roots: [URL], maximumBytes: Int = 256 * 1024 * 1024) throws -> URL {
         let resolved = url.resolvingSymlinksInPath().standardizedFileURL
         guard roots.contains(where: { contained(resolved, in: $0) }) else {

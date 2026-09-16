@@ -312,13 +312,14 @@ extension GizmateApp {
             guard let text = await dictateToolInput() else { throw CancellationError() }
             return .init(value: try parseAcquiredText(text, port: port))
         case "finderSelection":
-            let urls = ToolContext.readFiles().filter { !$0.hasDirectoryPath }
+            // A selected folder is a value of a file input (tester1 round 12, N5).
+            let urls = ToolContext.readFiles().filter { port.type == .file || !GizmoDisk.isFolder($0) }
             let values = (port.multiple ? urls : Array(urls.prefix(1))).map { GizmoPresentation.fileValue($0).1 }
             guard let first = values.first else { throw GizmoPlatformError.missingInput(port.name) }
             return .init(value: port.multiple ? .array(values) : first, fileRoots: urls)
         case "files":
             let panel = NSOpenPanel()
-            panel.canChooseDirectories = false
+            panel.canChooseDirectories = port.type == .file
             panel.allowsMultipleSelection = port.multiple
             panel.message = port.label ?? port.name
             guard await panel.run() == .OK else { throw CancellationError() }

@@ -62,6 +62,9 @@ enum GizmoPresentation {
     }
 
     static func fileValue(_ url: URL) -> (GizmoDataTypeV2, GizmoValueV2) {
+        if GizmoDisk.isFolder(url) {
+            return (.file, .object(["path": .string(url.path), "name": .string(url.lastPathComponent), "isDirectory": .bool(true)]))
+        }
         let type = UTType(filenameExtension: url.pathExtension)
         let kind: GizmoDataTypeV2 = type?.conforms(to: .image) == true ? .image :
             type?.conforms(to: .audio) == true ? .audio : type?.conforms(to: .movie) == true ? .video : .file
@@ -471,6 +474,13 @@ final class GizmoSurfaceModel: ObservableObject {
                 var fileRoots = allowedFiles + [platform.inputsRoot]
                 for run in operationRuns.values {
                     fileRoots += run.outputs.values.compactMap { try? platform.artifacts.managedDirectory($0) }
+                    // A folder a finished run took is kept as itself, not
+                    // copied under Inputs; its record says so only once the
+                    // run has read it from the disk.
+                    guard run.status == .succeeded, let ports = manifest.operation(id: run.operationID)?.inputs else { continue }
+                    for port in ports {
+                        if let value = run.inputs[port.name]?.value { fileRoots += GizmoPlatform.keptFolders(in: value, type: port.type, multiple: port.multiple) }
+                    }
                 }
                 let run = try await GizmoPermissionPresentation.$owner.withValue(permissionOwner) {
                     try await platform.run(gizmoID: manifest.id, operationID: operation.id, inputs: inputs,

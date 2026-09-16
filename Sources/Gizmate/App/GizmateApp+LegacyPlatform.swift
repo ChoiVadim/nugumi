@@ -411,7 +411,7 @@ extension GizmateApp {
         case .files:
             input.files = try (source?.arrayValue ?? []).map { value in
                 guard let path = value["path"]?.stringValue else { throw GizmoPlatformError.incompatibleInput("source") }
-                return try GizmoDisk.regularFile(URL(fileURLWithPath: path), within: context.scope.fileRoots)
+                return try GizmoDisk.fileOrFolder(URL(fileURLWithPath: path), within: context.scope.fileRoots, allowsFolder: true)
             }
         case .screenshot, .drawnScreen:
             guard let path = source?["path"]?.stringValue else { throw GizmoPlatformError.incompatibleInput("source") }

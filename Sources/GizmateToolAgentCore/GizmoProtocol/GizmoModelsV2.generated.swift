@@ -709,23 +709,26 @@ public struct GizmoFileValueV2: Codable, Equatable, Sendable {
     public var mediaType: String?
     public var name: String?
     public var byteCount: Int?
+    public var isDirectory: Bool?
 
     public init(
         path: String,
         originalPath: String? = nil,
         mediaType: String? = nil,
         name: String? = nil,
-        byteCount: Int? = nil
+        byteCount: Int? = nil,
+        isDirectory: Bool? = nil
     ) {
         self.path = path
         self.originalPath = originalPath
         self.mediaType = mediaType
         self.name = name
         self.byteCount = byteCount
+        self.isDirectory = isDirectory
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case path, originalPath, mediaType, name, byteCount
+        case path, originalPath, mediaType, name, byteCount, isDirectory
     }
 
     public init(from decoder: Decoder) throws {
@@ -736,6 +739,7 @@ public struct GizmoFileValueV2: Codable, Equatable, Sendable {
         self.mediaType = container.contains(.mediaType) ? try container.decode(String.self, forKey: .mediaType) : nil
         self.name = container.contains(.name) ? try container.decode(String.self, forKey: .name) : nil
         self.byteCount = container.contains(.byteCount) ? try container.decode(Int.self, forKey: .byteCount) : nil
+        self.isDirectory = container.contains(.isDirectory) ? try container.decode(Bool.self, forKey: .isDirectory) : nil
     }
 }
 

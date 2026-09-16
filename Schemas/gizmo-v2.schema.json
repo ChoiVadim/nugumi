@@ -714,6 +714,10 @@
         },
         "byteCount": {
           "type": "integer"
+        },
+        "isDirectory": {
+          "type": "boolean",
+          "description": "True when the value is a folder. Only a file port takes one, and it enters a run as itself, never copied: path and originalPath are both the folder, and Gizmate sets this from the disk."
         }
       },
       "required": [

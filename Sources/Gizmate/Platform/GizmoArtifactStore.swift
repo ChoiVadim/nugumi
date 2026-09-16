@@ -114,6 +114,17 @@ final class GizmoArtifactStore: ObservableObject {
             guard var object = value.platformObject, let path = object["path"]?.platformString else {
                 throw GizmoPlatformError.incompatibleInput("file")
             }
+            // An input's folder is not copied: a repository or a photo library
+            // is the place a script lists, reads and writes beside, so path and
+            // originalPath are both the folder (tester1 round 12, N5).
+            if recordingOriginalPaths, type == .file, GizmoDisk.isFolder(URL(fileURLWithPath: path)) {
+                _ = try GizmoDisk.fileOrFolder(URL(fileURLWithPath: path), within: fileRoots, allowsFolder: true)
+                object["isDirectory"] = .bool(true)
+                object["originalPath"] = .string(path)
+                if object["name"] == nil { object["name"] = .string(URL(fileURLWithPath: path).lastPathComponent) }
+                return .object(object)
+            }
+            object["isDirectory"] = nil
             let source = try GizmoDisk.regularFile(URL(fileURLWithPath: path), within: fileRoots)
             let name = UUID().uuidString + "-" + source.lastPathComponent
             let relative = "files/" + name

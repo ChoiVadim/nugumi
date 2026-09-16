@@ -356,6 +356,9 @@ final class GizmoPlatform: ObservableObject {
                                 guard Self.compatible(artifact.type, with: port.type), !(artifact.multiple && !port.multiple) else {
                                     throw GizmoPlatformError.execution("input \"\(port.name)\" of operation \"\(operationID)\" expects \(Self.portType(port)); artifact \(reference.id) is \(artifact.multiple ? "an array of " : "")\(artifact.type.rawValue)\(artifact.multiple ? " values" : ""). Call gizmos_run again with a matching value.")
                                 }
+                                // Whole and of its own type, the artifact's file values
+                                // went through the import that sets isDirectory.
+                                runScope.fileRoots += Self.keptFolders(in: value, type: artifact.type, multiple: artifact.multiple)
                                 if port.multiple, !artifact.multiple { value = .array([value]) }
                             }
                             values[port.name] = value
@@ -393,13 +396,16 @@ final class GizmoPlatform: ObservableObject {
                             let path = sent != nil && error.path.hasPrefix("$[0]") ? "$" + error.path.dropFirst(4) : error.path
                             throw GizmoPlatformError.execution("input \"\(port.name)\" of operation \"\(operationID)\" expects \(Self.portType(port)); got \((sent ?? value).kindName) \((sent ?? value).platformPreview)\(path == "$" ? "" : " (\(path): \(error.message))"). Call gizmos_run again with \(port.multiple ? "an array of \(port.type.rawValue) values" : "a \(port.type.rawValue) value").")
                         }
+                        if let folder = Self.fileEntries(in: value, type: port.type, multiple: port.multiple)
+                            .first(where: { $0.type != .file && GizmoDisk.isFolder($0.url) }) {
+                            throw GizmoPlatformError.execution("input \"\(port.name)\": \"\(folder.url.path)\" is a folder, and only a file input takes a folder; this one takes \(folder.type.rawValue) files. Pass a file inside it, or declare the input as type file.")
+                        }
                         // Inline file paths are permitted when the user selected
                         // them, a scoped parent provided them, or an agent with the
                         // user's file access named them (`allowsInlineFiles`).
                         if runScope.allowsInlineFiles, boundArtifact == nil {
                             for url in Self.filePaths(in: value, type: port.type, multiple: port.multiple) {
-                                var isDirectory: ObjCBool = false
-                                guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue,
+                                guard FileManager.default.fileExists(atPath: url.path),
                                       FileManager.default.isReadableFile(atPath: url.path) else {
                                     throw GizmoPlatformError.execution("input \"\(port.name)\": \"\(url.path)\" is not a readable file. Pass an existing file's absolute path, or an artifact from artifacts_list.")
                                 }
@@ -759,25 +765,40 @@ final class GizmoPlatform: ObservableObject {
 
     /// Every file path a typed value names, for the agent's inline check.
     static func filePaths(in value: GizmoValueV2, type: GizmoDataTypeV2, multiple: Bool) -> [URL] {
-        if multiple, let values = value.arrayValue { return values.flatMap { filePaths(in: $0, type: type, multiple: false) } }
-        if [.file, .image, .audio, .video].contains(type), let path = value.objectValue?["path"]?.stringValue { return [URL(fileURLWithPath: path)] }
+        fileEntries(in: value, type: type, multiple: multiple).map(\.url)
+    }
+
+    /// Every file value inside a value, with the type it was declared as and
+    /// the isDirectory Gizmate recorded when a run took it.
+    static func fileEntries(in value: GizmoValueV2, type: GizmoDataTypeV2, multiple: Bool) -> [(url: URL, type: GizmoDataTypeV2, isDirectory: Bool)] {
+        if multiple, let values = value.arrayValue { return values.flatMap { fileEntries(in: $0, type: type, multiple: false) } }
+        if [.file, .image, .audio, .video].contains(type), let object = value.objectValue, let path = object["path"]?.stringValue {
+            return [(URL(fileURLWithPath: path), type, object["isDirectory"]?.boolValue == true)]
+        }
         if type == .collection, let items = value.arrayValue {
-            return items.flatMap { item -> [URL] in
+            return items.flatMap { item -> [(url: URL, type: GizmoDataTypeV2, isDirectory: Bool)] in
                 guard let name = item["type"]?.stringValue, let itemType = GizmoDataTypeV2(rawValue: name), let payload = item["value"] else { return [] }
-                return filePaths(in: payload, type: itemType, multiple: false)
+                return fileEntries(in: payload, type: itemType, multiple: false)
             }
         }
         if type == .table, let table = try? value.decode(GizmoTableValueV2.self) {
-            return table.rows.flatMap { row in table.columns.flatMap { column in row.values[column.name].map { filePaths(in: $0, type: column.type, multiple: false) } ?? [] } }
+            return table.rows.flatMap { row in table.columns.flatMap { column in row.values[column.name].map { fileEntries(in: $0, type: column.type, multiple: false) } ?? [] } }
         }
         return []
+    }
+
+    /// The folders a value Gizmate already kept names: a run's record or an
+    /// artifact holds a folder as itself, outside the copies under Inputs, so
+    /// running with it again needs the folder as a root (tester1 round 12, N5).
+    static func keptFolders(in value: GizmoValueV2, type: GizmoDataTypeV2, multiple: Bool) -> [URL] {
+        fileEntries(in: value, type: type, multiple: multiple).filter { $0.type == .file && $0.isDirectory }.map(\.url)
     }
 
     static func validateFileAccess(_ value: GizmoValueV2, type: GizmoDataTypeV2, multiple: Bool, roots: [URL]) throws {
         if multiple, let values = value.arrayValue {
             for item in values { try validateFileAccess(item, type: type, multiple: false, roots: roots) }
         } else if [.file, .image, .audio, .video].contains(type), let path = value.objectValue?["path"]?.stringValue {
-            _ = try GizmoDisk.regularFile(URL(fileURLWithPath: path), within: roots)
+            _ = try GizmoDisk.fileOrFolder(URL(fileURLWithPath: path), within: roots, allowsFolder: type == .file)
         } else if type == .collection, let items = value.arrayValue {
             for item in items {
                 if let typeName = item["type"]?.stringValue, let itemType = GizmoDataTypeV2(rawValue: typeName), let payload = item["value"] {
