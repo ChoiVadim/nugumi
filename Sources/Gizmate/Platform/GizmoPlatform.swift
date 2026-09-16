@@ -49,6 +49,22 @@ struct GizmoExecutionResult: Sendable {
     var outputs: [String: GizmoValueV2]
     var state: GizmoValueV2? = nil
     var logs: String = ""
+    /// What a delivery action did beyond its outputs, for the run's reply:
+    /// the id of the note it saved, the bytes it copied, the path it revealed.
+    var receipt: [String: GizmoValueV2] = [:]
+}
+
+/// One delivery a run made, or skipped and why. Without it a preview said
+/// "succeeded" and nothing over MCP could tell whether the note was saved
+/// (tester1 round 6 N8).
+struct GizmoDeliveryReceipt: Equatable, Sendable {
+    /// The output port the delivery rode on; nil for a native delivery operation.
+    var output: String?
+    /// clipboard, notes, speak, replace or reveal.
+    var delivery: String
+    var delivered: Bool
+    var detail: [String: GizmoValueV2] = [:]
+    var reason: String? = nil
 }
 
 struct GizmoAcquiredInput: Sendable {
@@ -71,6 +87,8 @@ final class GizmoPlatform: ObservableObject {
     let root: URL
     @Published private(set) var activeRunIDs: Set<String> = []
     @Published private(set) var logs: [String: String] = [:]
+    /// Every delivery a run made, by run id, in the order it made them.
+    private(set) var deliveries: [String: [GizmoDeliveryReceipt]] = [:]
     var authorize: Permission = { _, _ in false }
     /// The concrete bytes distinguish two previews with the same draft revision.
     var authorizePackage: (@MainActor (GizmoPackageSnapshot, Set<String>) async throws -> Bool)?
@@ -339,6 +357,10 @@ final class GizmoPlatform: ObservableObject {
                 guard let executor else { throw GizmoPlatformError.unsupportedCapability(operation.execution.capability ?? operation.execution.runtime.rawValue) }
                 let result = try await executor(context)
                 try Task.checkCancellation()
+                var receipts: [GizmoDeliveryReceipt] = []
+                if operation.execution.runtime == .native, let capability = operation.execution.capability, capability.hasPrefix("delivery.") {
+                    receipts.append(Self.receipt(capability, output: nil, result: result, scope: runScope))
+                }
                 let declaredOutputs = operation.outputs.map(\.name)
                 // A native capability's executor is host code and emits the
                 // capability's whole port set; the manifest chose a subset of
@@ -388,14 +410,19 @@ final class GizmoPlatform: ObservableObject {
                 for port in operation.outputs {
                     guard let delivery = port.delivery, let value = produced[port.name] else { continue }
                     let capability = Self.capability(of: delivery)
-                    guard !Self.skipsDelivery(capability, scope: runScope) else { continue }
+                    guard !Self.skipsDelivery(capability, scope: runScope) else {
+                        receipts.append(Self.receipt(capability, output: port.name, result: nil, scope: runScope))
+                        continue
+                    }
                     guard let deliver = nativeExecutors[capability] else { throw GizmoPlatformError.unsupportedCapability(capability) }
                     try Task.checkCancellation()
                     let action = GizmoOperationV2(id: operation.id, inputs: [.init(name: "text", type: port.type)],
                                                   execution: .init(runtime: .native, capability: capability))
-                    _ = try await deliver(.init(package: snapshot, operation: action, runID: runID, inputs: ["text": value],
-                                                workspace: workspace, scope: runScope, state: nil))
+                    let delivered = try await deliver(.init(package: snapshot, operation: action, runID: runID, inputs: ["text": value],
+                                                            workspace: workspace, scope: runScope, state: nil))
+                    receipts.append(Self.receipt(capability, output: port.name, result: delivered, scope: runScope))
                 }
+                if !receipts.isEmpty { deliveries[runID] = receipts }
                 run.status = .succeeded
                 try runs.put(run)
                 if let draftID { try packages.recordPreview(draftID, runID: runID, succeeded: true) }
@@ -476,6 +503,18 @@ final class GizmoPlatform: ObservableObject {
     /// of a replace gizmo could succeed, and none could be activated.
     static func skipsDelivery(_ capability: String, scope: GizmoRunScope) -> Bool {
         scope.headless && capability == Self.capability(of: .replace)
+    }
+
+    /// What a delivery did, from its action's result; a skipped replace says
+    /// why, and what the Ring would have done instead.
+    static func receipt(_ capability: String, output: String?, result: GizmoExecutionResult?, scope: GizmoRunScope) -> GizmoDeliveryReceipt {
+        let name = String(capability.dropFirst("delivery.".count))
+        guard !skipsDelivery(capability, scope: scope) else {
+            let what = output == nil ? "this operation" : "this output"
+            return .init(output: output, delivery: name, delivered: false,
+                         reason: "A run over MCP has no selection to type over. From the Ring or a shortcut \(what) replaces the selection the run started from.")
+        }
+        return .init(output: output, delivery: name, delivered: true, detail: result?.receipt ?? [:])
     }
 
     /// A prompt handed a picture on a model that cannot see one answers

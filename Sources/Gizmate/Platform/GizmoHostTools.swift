@@ -275,8 +275,12 @@ final class GizmoHostTools {
             grant.artifacts.formUnion(created)
             try save(grant, sessionID: sessionID)
             var reply: [String: GizmoValueV2] = ["run": try .init(encoding: run), "artifacts": try .init(encoding: produced)]
-            if let operation = manifest.operation(id: operationID), case let deliveries = Self.deliveries(operation, run: run, scope: scope), !deliveries.isEmpty {
-                reply["deliveries"] = .array(deliveries)
+            if let receipts = platform.deliveries[run.id] { reply["deliveries"] = .array(receipts.map(Self.deliveryEntry)) }
+            // A script's print was readable only when it failed (tester1 round 6 N9).
+            if manifest.operation(id: operationID)?.execution.runtime == .python {
+                let tail = Self.logTail(platform.logs[run.id] ?? "")
+                reply["logs"] = .string(tail.text)
+                if tail.cut { reply["logsCut"] = .string("logs is only the last \(Self.logTailBytes / 1024) KB of what the script wrote to stdout and stderr; the part before it was cut.") }
             }
             return .object(reply)
         case "artifacts.list":
@@ -583,20 +587,27 @@ extension GizmoHostTools {
     }
 
     /// What left the run besides its artifacts. A preview's clipboard,
-    /// speech and notes are real, so the agent is told they happened, and
-    /// told why a replace did not.
-    static func deliveries(_ operation: GizmoOperationV2, run: GizmoRunV2, scope: GizmoRunScope) -> [GizmoValueV2] {
-        operation.outputs.compactMap { port in
-            guard let delivery = port.delivery, run.outputs[port.name] != nil else { return nil }
-            var entry: [String: GizmoValueV2] = ["output": .string(port.name), "delivery": .string(delivery.rawValue)]
-            if GizmoPlatform.skipsDelivery(GizmoPlatform.capability(of: delivery), scope: scope) {
-                entry["delivered"] = .bool(false)
-                entry["reason"] = .string("A run over MCP has no selection to type over. From the Ring or a shortcut this output replaces the selection the run started from.")
-            } else {
-                entry["delivered"] = .bool(true)
-            }
-            return .object(entry)
-        }
+    /// speech and notes are real, so the agent is told what each one did,
+    /// and told why a replace did not.
+    static func deliveryEntry(_ receipt: GizmoDeliveryReceipt) -> GizmoValueV2 {
+        var entry = receipt.detail
+        entry["delivery"] = .string(receipt.delivery)
+        entry["delivered"] = .bool(receipt.delivered)
+        if let output = receipt.output { entry["output"] = .string(output) }
+        if let reason = receipt.reason { entry["reason"] = .string(reason) }
+        return .object(entry)
+    }
+
+    nonisolated static let logTailBytes = 4096
+
+    /// The end of a run's logs, at most `logTailBytes` of UTF-8 and never
+    /// starting inside a character.
+    static func logTail(_ logs: String) -> (text: String, cut: Bool) {
+        let bytes = Array(logs.utf8)
+        guard bytes.count > logTailBytes else { return (logs, false) }
+        var start = bytes.count - logTailBytes
+        while start < bytes.count, bytes[start] & 0xC0 == 0x80 { start += 1 }
+        return (String(decoding: bytes[start...], as: UTF8.self), true)
     }
 
     /// An activate or restore result says whether the gizmo can be reached.

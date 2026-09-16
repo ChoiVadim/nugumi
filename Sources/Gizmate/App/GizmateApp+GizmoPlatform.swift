@@ -309,8 +309,9 @@ extension GizmateApp {
 
     private func executeGizmoDelivery(_ capability: String, context: GizmoExecutionContext) throws -> GizmoExecutionResult {
         let text = try GizmoNativeExecutors.deliveryText(context)
+        var receipt: [String: GizmoValueV2] = [:]
         switch capability {
-        case "delivery.notes": notesStore.add(title: context.package.manifest.name, text: text)
+        case "delivery.notes": receipt["noteID"] = .string(notesStore.add(title: context.package.manifest.name, text: text).id.uuidString)
         case "delivery.speak": SpeechOut.speak(text)
         case "delivery.replace":
             guard let session = context.scope.sessionID, let pid = gizmoReplacementTargets[session] else {
@@ -320,6 +321,6 @@ extension GizmateApp {
             replaceCurrentSelection(with: text)
         default: throw GizmoPlatformError.unsupportedCapability(capability)
         }
-        return GizmoNativeExecutors.delivered(text, context: context)
+        return GizmoNativeExecutors.delivered(text, context: context, receipt: receipt)
     }
 }

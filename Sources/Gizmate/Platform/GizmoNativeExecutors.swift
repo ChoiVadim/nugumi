@@ -51,8 +51,8 @@ enum GizmoNativeExecutors {
     }
 
     /// A delivery writes the text it delivered to every output it declares.
-    static func delivered(_ text: String, context: GizmoExecutionContext) -> GizmoExecutionResult {
-        .init(outputs: Dictionary(uniqueKeysWithValues: context.operation.outputs.map { ($0.name, .string(text)) }))
+    static func delivered(_ text: String, context: GizmoExecutionContext, receipt: [String: GizmoValueV2] = [:]) -> GizmoExecutionResult {
+        .init(outputs: Dictionary(uniqueKeysWithValues: context.operation.outputs.map { ($0.name, .string(text)) }), receipt: receipt)
     }
 
     /// Shows the person's file, not Gizmate's copy of it: `originalPath` when
@@ -66,14 +66,14 @@ enum GizmoNativeExecutors {
             throw GizmoPlatformError.execution("\(path) no longer exists, so there is nothing to show in Finder.")
         }
         select([URL(fileURLWithPath: path)])
-        return .init(outputs: ["file": file])
+        return .init(outputs: ["file": file], receipt: ["path": .string(path)])
     }
 
     static func copy(_ context: GizmoExecutionContext, to pasteboard: NSPasteboard = .general) throws -> GizmoExecutionResult {
         let text = try deliveryText(context)
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
-        return delivered(text, context: context)
+        return delivered(text, context: context, receipt: ["bytes": .number(Double(text.utf8.count))])
     }
 
     static func captureExtract(_ context: GizmoExecutionContext) async throws -> GizmoExecutionResult {

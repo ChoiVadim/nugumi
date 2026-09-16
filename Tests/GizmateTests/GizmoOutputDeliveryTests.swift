@@ -64,7 +64,8 @@ final class GizmoOutputDeliveryTests: XCTestCase {
         XCTAssertEqual(reply["run"]?["status"], .string("succeeded"))
         XCTAssertEqual(reply["run"]?["operationID"], .string("translate"))
         XCTAssertEqual(pasteboard.string(forType: .string), "좋은 아침입니다: Good morning")
-        XCTAssertEqual(reply["deliveries"], .array([.object(["output": .string("korean"), "delivery": .string("clipboard"), "delivered": .bool(true)])]))
+        XCTAssertEqual(reply["deliveries"], .array([.object(["output": .string("korean"), "delivery": .string("clipboard"), "delivered": .bool(true),
+                                                             "bytes": .number(Double("좋은 아침입니다: Good morning".utf8.count))])]))
         // The artifact is the text itself; delivering it changed nothing about the result.
         let output = try XCTUnwrap(reply["run"]?["outputs"]?["korean"]).decode(GizmoArtifactReferenceV2.self)
         XCTAssertEqual(try platform.artifacts.value(output), .string("좋은 아침입니다: Good morning"))
