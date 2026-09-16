@@ -12,8 +12,7 @@ enum GizmoPromptExecutor {
         else { throw GizmoPlatformError.execution("This prompt has no instruction.") }
         let outputs = context.operation.outputs
         let plainText = outputs.count == 1 && !outputs[0].multiple && [.text, .markdown].contains(outputs[0].type)
-        let contract = plainText ? "Return only the requested text." :
-            "Return one JSON object keyed by output name, with no surrounding prose. Output contract:\n" + (try GizmoValueV2(encoding: outputs)).platformText
+        let contract = plainText ? "Return only the requested text." : Self.contract(outputs)
         let images = try GizmoImageInputs.collect(inputs: context.inputs, ports: context.operation.inputs,
             roots: context.scope.fileRoots).map(\.input)
         // A text answer is asked for with text: inputs sent as a JSON object
@@ -22,16 +21,14 @@ enum GizmoPromptExecutor {
         // answers in JSON there anyway.
         let userPrompt = plainText ? Self.plainPrompt(context.inputs, ports: context.operation.inputs)
             : try GizmoValueV2(encoding: context.inputs).platformText
-        let response = try await backend.complete(systemPrompt: instruction + "\n\n" + contract,
+        let systemPrompt = instruction + "\n\n" + contract
+        let response = try await backend.complete(systemPrompt: systemPrompt,
             userPrompt: userPrompt, images: images, thinkingLevel: thinking, onPartial: onPartial)
         try Task.checkCancellation()
-        var json = response.trimmingCharacters(in: .whitespacesAndNewlines)
-        if json.hasPrefix("```"), json.hasSuffix("```"), let newline = json.firstIndex(of: "\n") {
-            json = String(json[json.index(after: newline)...].dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
         if plainText {
             // A model that still wrapped the text in a one-key object is
             // unwrapped; the port carries the text, never a JSON string of it.
+            let json = Self.unfenced(response)
             if json.hasPrefix("{"), let data = json.data(using: .utf8),
                let object = try? JSONDecoder().decode([String: GizmoValueV2].self, from: data),
                object.count == 1, let text = object.values.first?.stringValue {
@@ -39,16 +36,91 @@ enum GizmoPromptExecutor {
             }
             return .init(outputs: [outputs[0].name: .string(response)])
         }
-        do {
-            let values = try JSONDecoder().decode([String: GizmoValueV2].self, from: Data(json.utf8))
-            return .init(outputs: values)
-        } catch {
+        // An answer that is not the declared object is asked for once more,
+        // with what was wrong with it: a single record output came back as
+        // the contract's own port declarations most runs (tester1 round 10 N1).
+        let first: String
+        do { return .init(outputs: try Self.outputs(in: response, declared: outputs)) }
+        catch let error as Rejection { first = error.reason }
+        let retry = userPrompt + "\n\nYour previous answer was rejected: \(first). Answer again with only the JSON object."
+        let second = try await backend.complete(systemPrompt: systemPrompt,
+            userPrompt: retry, images: images, thinkingLevel: thinking, onPartial: onPartial)
+        try Task.checkCancellation()
+        do { return .init(outputs: try Self.outputs(in: second, declared: outputs)) }
+        catch let error as Rejection {
             // Which outputs were asked for and what came back, not "the data
             // couldn't be read" (tester1 round 8 N5).
-            let names = outputs.map { "\($0.name) (\($0.type.rawValue)\($0.multiple ? ", multiple" : ""))" }.joined(separator: ", ")
+            let json = Self.unfenced(second)
             let preview = json.count > 300 ? String(json.prefix(300)) + "…" : json
-            throw GizmoPlatformError.execution("The prompt was asked for one JSON object with \(names) and did not return one; it returned \"\(preview)\". Spell that object in the instruction, for example {\(outputs.map { "\"\($0.name)\": …" }.joined(separator: ", "))}, and run it again.")
+            throw GizmoPlatformError.execution("The prompt was asked twice for one JSON object \(Self.shape(outputs)) and did not return one; the second answer \(error.reason): \"\(preview)\". Say in the instruction what each output holds, or choose a model that follows it better in Settings › Models › Fast, and run it again.")
         }
+    }
+
+    private struct Rejection: Error { let reason: String }
+
+    /// The object the model returns, as a shape rather than as the ports:
+    /// the encoded port array (acquisition, retain, required) was itself a
+    /// valid-looking JSON answer, and a model copied it (tester1 round 10 N1).
+    static func contract(_ outputs: [GizmoPortV2]) -> String {
+        "Answer with one JSON object and no surrounding prose. This is its shape, not its content: replace each <…> with the value the instruction asks for.\n```\n\(shape(outputs))\n```"
+    }
+
+    static func shape(_ outputs: [GizmoPortV2]) -> String {
+        "{" + outputs.map { port in
+            var value = placeholder(port)
+            if port.multiple { value = "[\(value), …]" }
+            return "\"\(port.name)\": \(value)" + (port.required ? "" : " (optional)")
+        }.joined(separator: ", ") + "}"
+    }
+
+    private static func placeholder(_ port: GizmoPortV2) -> String {
+        switch port.type {
+        case .text: return "<string>"
+        case .markdown: return "<markdown string>"
+        case .number: return "<number>"
+        case .boolean: return "<true or false>"
+        case .record:
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            guard let schema = port.schema, let data = try? encoder.encode(schema) else { return "<object>" }
+            return "<object matching the JSON schema \(String(decoding: data, as: UTF8.self))>"
+        default: return "<\(port.type.rawValue)>"
+        }
+    }
+
+    /// The reply's outputs, checked against the declared ports the way the
+    /// platform checks them after the run, so a bad answer is retried here
+    /// rather than failing there.
+    private static func outputs(in response: String, declared: [GizmoPortV2]) throws -> [String: GizmoValueV2] {
+        guard let value = try? JSONDecoder().decode(GizmoValueV2.self, from: Data(unfenced(response).utf8)) else {
+            throw Rejection(reason: "was not JSON")
+        }
+        guard let object = value.objectValue else {
+            throw Rejection(reason: "was \(value.kindName), not one object keyed by output name")
+        }
+        let names = declared.map(\.name)
+        if let undeclared = object.keys.sorted().first(where: { !names.contains($0) }) {
+            throw Rejection(reason: "has \"\(undeclared)\", which is not an output; the object's keys are \(names.map { "\"\($0)\"" }.joined(separator: ", "))")
+        }
+        for port in declared {
+            guard let value = object[port.name] else {
+                if port.required { throw Rejection(reason: "has no \"\(port.name)\"") }
+                continue
+            }
+            do { try value.validate(as: port.type, multiple: port.multiple, schema: port.schema) }
+            catch let error as GizmoProtocolErrorV2 {
+                throw Rejection(reason: "has \"\(port.name)\(error.path.dropFirst())\" that is wrong: \(error.message)")
+            }
+        }
+        return object
+    }
+
+    private static func unfenced(_ response: String) -> String {
+        var json = response.trimmingCharacters(in: .whitespacesAndNewlines)
+        if json.hasPrefix("```"), json.hasSuffix("```"), let newline = json.firstIndex(of: "\n") {
+            json = String(json[json.index(after: newline)...].dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return json
     }
 
     /// One text input is the message itself; several are labelled sections.
