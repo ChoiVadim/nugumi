@@ -230,7 +230,7 @@ final class GizmoHostTools {
             return try withUnrenderable(result)
         case "gizmos.run":
             let gizmoID = try string("gizmoID", in: params)
-            let draftID = params["draftID"]?.stringValue
+            let draftID = try optionalDraftID(params)
             if let draftID, !grant.drafts.contains(draftID) {
                 guard platform.packages.drafts.contains(where: { $0.id == draftID }) else { throw platform.packages.draftError(draftID) }
                 throw GizmoPlatformError.permissionRequired("this draft")
@@ -293,7 +293,7 @@ final class GizmoHostTools {
         case "state.read", "state.update":
             let gizmoID = try string("gizmoID", in: params)
             let name = params["instanceID"]?.stringValue ?? "default"
-            let draftID = params["draftID"]?.stringValue
+            let draftID = try optionalDraftID(params)
             let manifest: GizmoManifestV2
             let instanceID: String
             if let draftID {
@@ -346,6 +346,16 @@ final class GizmoHostTools {
         let leftovers = library.unrenderable(in: workspace)
         if !leftovers.isEmpty { value["unrenderable"] = try .init(encoding: leftovers) }
         return .object(value)
+    }
+
+    /// An empty draftID read as "Draft  is not staged. Activation consumes a
+    /// draft…", which sent the reader toward activation (tester1 round 5 N11).
+    private func optionalDraftID(_ params: GizmoValueV2) throws -> String? {
+        guard let draftID = params["draftID"]?.stringValue else { return nil }
+        guard !draftID.isEmpty else {
+            throw GizmoPlatformError.execution("draftID is empty. Pass the draftID gizmos_stage returned, or omit draftID for the installed gizmo.")
+        }
+        return draftID
     }
 
     private func requiredSettings() throws -> GizmateSettingsBridge {

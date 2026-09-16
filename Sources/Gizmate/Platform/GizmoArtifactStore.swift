@@ -116,7 +116,9 @@ final class GizmoArtifactStore: ObservableObject {
             try FileManager.default.copyItem(at: source, to: destination)
             object["path"] = .string(final.appendingPathComponent(relative).path)
             if object["name"] == nil { object["name"] = .string(source.lastPathComponent) }
-            if recordingOriginalPaths, object["originalPath"] == nil { object["originalPath"] = .string(source.path) }
+            // As the caller wrote it: resolving /private/tmp to /tmp made an agent
+            // see a different file than it sent (tester1 round 5 N8).
+            if recordingOriginalPaths, object["originalPath"] == nil { object["originalPath"] = .string(path) }
             return .object(object)
         }
         if type == .collection, case .array(let values) = value {
