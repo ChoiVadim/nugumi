@@ -355,8 +355,16 @@ final class GizmoHostTools {
                 instanceID = GizmoPlatform.appInstanceID(sessionID: sessionID, gizmoID: gizmoID, instanceID: name, draftID: draftID)
             } else {
                 do { manifest = try platform.package(gizmoID).manifest } catch {
+                    let verb = method == "state.read" ? "state_read" : "state_update"
+                    // Deleted before drafted: a superseded draft is the least
+                    // likely thing an agent asking about this id means (tester1
+                    // round 7 N6).
+                    let retained = platform.packages.retainedRevisions(for: gizmoID)
+                    if let latest = retained.last {
+                        throw GizmoPlatformError.execution("\(gizmoID) was deleted. gizmos_restore with revision \"\(latest)\" (retained: \(retained.map { "\"\($0)\"" }.joined(separator: ", "))), at the revision workspace_inspect returns, brings it back with its state; then call \(verb) again.")
+                    }
                     guard let draft = platform.packages.drafts.last(where: { $0.manifest.id == gizmoID }) else { throw error }
-                    throw GizmoPlatformError.execution("\(gizmoID) is not installed; it is staged as draft \(draft.id). A draft's state is what its previews keep: call \(method == "state.read" ? "state_read" : "state_update") again with draftID \"\(draft.id)\". Before the first preview it is revision 0 with the default value.")
+                    throw GizmoPlatformError.execution("\(gizmoID) is not installed; it is staged as draft \(draft.id). A draft's state is what its previews keep: call \(verb) again with draftID \"\(draft.id)\". Before the first preview it is revision 0 with the default value.")
                 }
                 instanceID = GizmoPlatform.installedInstanceID(gizmoID: gizmoID, instanceID: name)
             }

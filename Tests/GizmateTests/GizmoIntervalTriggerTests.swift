@@ -79,6 +79,15 @@ final class GizmoIntervalTriggerTests: XCTestCase {
     }
 
     /// The contract: an interval needs its operation and stays within a day.
+    /// tester1 round 7 N3: an agent verified an unplaced timer, saw no tick,
+    /// and had nothing to tell it why. The guide names the condition the
+    /// trigger above holds.
+    func testTheGuideSaysAnIntervalRunsOnlyOncePlaced() {
+        let guide = GizmoComponentCatalog.authoringGuide
+        XCTAssertTrue(guide.contains("onInterval runs its operation every intervalSeconds (1…86400) while the app is installed and placed on the ring or an edge, shown or not"), guide)
+        XCTAssertTrue(guide.contains("a draft never runs it, so preview the operation itself with gizmos_run"), guide)
+    }
+
     func testTheManifestRefusesAnIntervalWithoutItsOperationOrOutOfRange() {
         var manifest = timekeeper()
         XCTAssertNoThrow(try manifest.validate())

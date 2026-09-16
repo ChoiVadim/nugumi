@@ -67,6 +67,27 @@ final class GizmoDraftStateTests: XCTestCase {
         XCTAssertEqual(never, "No gizmo stranger.never exists. gizmos_list names the installed ones.")
     }
 
+    /// tester1 round 7 N6: after a delete, state_read pointed at a draft
+    /// superseded before activation, while gizmos_inspect said deleted.
+    func testADeletedGizmoSaysSoAndNamesTheRevisionToRestore() async throws {
+        let staged = try await call("gizmos.stage", ["manifest": try .init(encoding: tally), "files": .object(["main.py": .string("")])])
+        _ = try await call("gizmos.run", ["gizmoID": .string(tally.id), "draftID": try XCTUnwrap(staged["draftID"])])
+        let activated = try await call("gizmos.activate", ["draftID": try XCTUnwrap(staged["draftID"]), "fingerprint": try XCTUnwrap(staged["fingerprint"])])
+        _ = try await call("gizmos.run", ["gizmoID": .string(tally.id)])
+        // A later draft of the same id, never activated: the one the old message named.
+        _ = try await call("gizmos.stage", ["manifest": try .init(encoding: tally), "files": .object(["main.py": .string("# v2")])])
+        let workspace = try XCTUnwrap(activated["workspace"]?["revision"])
+        _ = try await call("gizmos.delete", ["gizmoID": .string(tally.id), "expectedActiveRevision": .string("1"), "expectedWorkspaceRevision": workspace])
+
+        let refused = await message("state.read", ["gizmoID": .string(tally.id)])
+        XCTAssertEqual(refused, "stranger.tally was deleted. gizmos_restore with revision \"1\" (retained: \"1\"), at the revision workspace_inspect returns, brings it back with its state; then call state_read again.")
+
+        let current = try await call("workspace.inspect", [:])
+        _ = try await call("gizmos.restore", ["gizmoID": .string(tally.id), "revision": .string("1"), "expectedWorkspaceRevision": try XCTUnwrap(current["revision"])])
+        let restored = try await call("state.read", ["gizmoID": .string(tally.id)])
+        XCTAssertEqual(restored["value"], .object(["count": .number(1)]), "the restore brings the state back, as the message says")
+    }
+
     func testTheInstalledInstanceIsNotTheDraftsPreview() async throws {
         let staged = try await call("gizmos.stage", ["manifest": try .init(encoding: tally), "files": .object(["main.py": .string("")])])
         let draftID = try XCTUnwrap(staged["draftID"])
