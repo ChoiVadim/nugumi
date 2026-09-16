@@ -171,6 +171,17 @@ final class MCPToolCatalogTests: XCTestCase {
                              "the fixture discriminates")
     }
 
+    /// A tombstone was forever (160 after one day of testing); an agent that
+    /// will never restore says so with purge, and the host must read it.
+    func testGizmosDeleteAdvertisesPurgeAndTheHostReadsIt() throws {
+        let delete = try XCTUnwrap(MCPToolCatalog.tool(named: "gizmos_delete"))
+        let properties = delete.inputSchema["properties"]?.objectValue
+        XCTAssertEqual(properties?["purge"]?["type"], .string("boolean"))
+        XCTAssertFalse(delete.inputSchema["required"]?.arrayValue?.contains(.string("purge")) ?? false, "optional: the default keeps the week")
+        XCTAssertTrue(delete.description.contains("purge true removes them at once"), delete.description)
+        XCTAssertTrue(try hostToolsSource.contains("params[\"purge\"]"), "the host reads what the catalog advertises")
+    }
+
     func testStateUpdateDoesNotAdvertiseTheIgnoredRequestID() {
         let properties = MCPToolCatalog.tool(named: "state_update")?.inputSchema["properties"]?.objectValue
         XCTAssertNil(properties?["requestID"], "the host never reads it; advertising it would be a lie")

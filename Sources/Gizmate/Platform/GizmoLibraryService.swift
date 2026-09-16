@@ -39,6 +39,9 @@ struct GizmoDeleteRequest: Equatable, Sendable {
     var gizmoID: String
     var expectedActiveRevision: String
     var expectedWorkspaceRevision: Int
+    /// For a gizmo nobody will restore (the eval's cleanup): its revisions
+    /// go now rather than in a week. A bundled gizmo is disabled either way.
+    var purge = false
 }
 
 struct GizmoRestoreRequest: Equatable, Sendable {
@@ -244,8 +247,14 @@ final class GizmoLibraryService {
             _ = try? packages.activateRetained(id: request.gizmoID, revision: package.manifest.revision)
             throw error
         }
-        try rememberPlacement(placement, of: request.gizmoID)
+        if request.purge { try purge(request.gizmoID) } else { try rememberPlacement(placement, of: request.gizmoID) }
         return .init(items: [], workspace: workspace.snapshot())
+    }
+
+    /// Everything a tombstone keeps for gizmos_restore, gone now.
+    private func purge(_ id: String) throws {
+        try packages.purge(id)
+        forgetPlacement(of: id)
     }
 
     /// The one call that acts on an unavailable gizmo: the same revision
@@ -263,7 +272,7 @@ final class GizmoLibraryService {
         _ = try workspace.apply(expectedRevision: request.expectedWorkspaceRevision, operations: cleanupOperations(for: request.gizmoID, workspace: before))
         workspaceObserver(workspace.snapshot())
         try packages.delete(request.gizmoID)
-        try rememberPlacement(placement, of: request.gizmoID)
+        if request.purge { try purge(request.gizmoID) } else { try rememberPlacement(placement, of: request.gizmoID) }
         return .init(items: [], workspace: workspace.snapshot())
     }
 

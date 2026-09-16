@@ -16,7 +16,8 @@
 #
 # Writes .build/stranger-eval/report.json, and each case's transcript and reply
 # under .build/stranger-eval/<case id>/. Each run builds under its own ids,
-# eval.<slug>.<run id>, and deletes every eval.* gizmo before and after. A case
+# eval.<slug>.<run id>, and deletes (purging their revisions) every eval.* gizmo
+# before and after. A case
 # this copy of Gizmate cannot serve (capabilities_list says unavailable) is
 # skipped, not run. Exits 0 when every case that ran is built, 1 when one is not,
 # 2 when the eval could not run.

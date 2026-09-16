@@ -159,6 +159,53 @@ final class GizmoTombstoneExpiryTests: XCTestCase {
         XCTAssertEqual(try platform.packages.package("user.live").manifest.revision, "1")
     }
 
+    /// The eval's cleanup, and any agent that knows it will never restore.
+    func testADeleteWithPurgeLeavesNothingToRestore() async throws {
+        let gone = try install("user.gone")
+        let approval = try GizmoPackagePermission.file(gone, root: directory)
+        try GizmoPackagePermission.approve(["network.http"], for: gone, root: directory)
+        _ = try platform.states.state(instanceID: GizmoPlatform.installedInstanceID(gizmoID: "user.gone"))
+        _ = try await host.handle("workspace.apply", params: .object(["expectedRevision": .number(0), "operations": .array([
+            .object(["op": .string("setEdge"), "edge": .string("left"), "gizmoIDs": .array([.string("user.gone")])]),
+        ])]), sessionID: "mcp")
+
+        try await deleteThroughHost("user.gone", purge: true)
+
+        XCTAssertFalse(exists(packageDirectory("user.gone")))
+        XCTAssertFalse(exists(approval))
+        XCTAssertFalse(exists(directory.appendingPathComponent("Workspace/RemovedPlacements").appendingPathComponent(GizmoDisk.key("user.gone") + ".json")))
+        XCTAssertEqual(platform.states.instanceIDs(prefix: ""), [])
+        XCTAssertEqual(platform.packages.deletedIDs(), [])
+        let listed = try await host.handle("gizmos.list", params: .object(["includeDeleted": .bool(true)]), sessionID: "mcp")
+        XCTAssertEqual(listed["gizmos"]?.arrayValue?.count, 0, "no tombstone to list")
+        XCTAssertNil(listed["deletedOmitted"])
+        do {
+            _ = try await host.handle("gizmos.restore", params: .object(["gizmoID": .string("user.gone"), "revision": .string("1"), "expectedWorkspaceRevision": .number(2)]), sessionID: "mcp")
+            XCTFail("nothing to restore")
+        } catch let error as GizmoPlatformError {
+            XCTAssertEqual(error, .missingPackage("user.gone"))
+        }
+        XCTAssertEqual(library.workspace.snapshot().edges.left, [], "the delete itself stands")
+
+        // Without purge, the same delete keeps the week.
+        try install("user.kept")
+        try await deleteThroughHost("user.kept")
+        XCTAssertEqual(platform.packages.deletedIDs(), ["user.kept"])
+    }
+
+    /// A bundled gizmo is disabled, never purged: what shipped is the app's.
+    func testPurgeOnABundledGizmoOnlyDisablesIt() async throws {
+        var shipped = manifest("bundled.explain")
+        shipped.origin = .bundled
+        _ = try platform.packages.save(try platform.packages.stage(shipped, files: [:]).id)
+
+        try await deleteThroughHost("bundled.explain", purge: true)
+
+        XCTAssertEqual(try platform.packages.package("bundled.explain").manifest.revision, "1", "still installed")
+        XCTAssertTrue(library.workspace.snapshot().disabledBundledGizmos.contains("bundled.explain"))
+        XCTAssertEqual(platform.packages.retainedRevisions(for: "bundled.explain"), ["1"])
+    }
+
     func testTheListAndInspectSayWhenATombstoneExpires() async throws {
         try install("user.gone")
         try await deleteThroughHost("user.gone")

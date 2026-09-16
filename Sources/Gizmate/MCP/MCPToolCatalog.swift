@@ -92,11 +92,12 @@ enum MCPToolCatalog {
         .init(
             method: "gizmos.delete",
             title: "Delete a gizmo",
-            description: "Delete a user gizmo or disable a bundled gizmo at exact library and workspace revisions.",
+            description: "Delete a user gizmo or disable a bundled gizmo at exact library and workspace revisions. A deleted user gizmo keeps its revisions for seven days, for gizmos_restore; purge true removes them at once, for a gizmo nobody will restore. A bundled gizmo is disabled either way.",
             inputSchema: Schema.object([
                 "gizmoID": Schema.string,
                 "expectedActiveRevision": Schema.string,
                 "expectedWorkspaceRevision": Schema.nonnegativeInteger,
+                "purge": Schema.boolean,
             ], required: ["gizmoID", "expectedActiveRevision", "expectedWorkspaceRevision"])
         ),
         .init(

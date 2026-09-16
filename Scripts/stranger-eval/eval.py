@@ -730,9 +730,12 @@ def delete_eval_gizmos(mcp):
         for attempt in range(3):
             try:
                 inspected = mcp.call("gizmos_inspect", {"gizmoID": gizmo_id})
+                # Nobody restores an eval gizmo: purge, or every run leaves
+                # tombstones in the person's library for a week.
                 mcp.call("gizmos_delete", {"gizmoID": gizmo_id,
                                            "expectedActiveRevision": inspected["activeRevision"],
-                                           "expectedWorkspaceRevision": int(inspected["workspaceRevision"])})
+                                           "expectedWorkspaceRevision": int(inspected["workspaceRevision"]),
+                                           "purge": True})
                 deleted.append(gizmo_id)
                 break
             except ToolError as error:

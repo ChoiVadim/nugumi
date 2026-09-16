@@ -259,7 +259,8 @@ final class GizmoHostTools {
             let result = try library.delete(.init(
                 gizmoID: try string("gizmoID", in: params),
                 expectedActiveRevision: try string("expectedActiveRevision", in: params),
-                expectedWorkspaceRevision: try integer("expectedWorkspaceRevision", in: params)
+                expectedWorkspaceRevision: try integer("expectedWorkspaceRevision", in: params),
+                purge: params["purge"]?.boolValue ?? false
             ))
             return try .init(encoding: result)
         case "gizmos.restore":
