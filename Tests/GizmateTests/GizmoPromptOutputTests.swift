@@ -106,7 +106,7 @@ final class GizmoPromptOutputTests: XCTestCase {
         }
         _ = try await platform.run(gizmoID: manifest.id, inputs: ["text": .inline(.string("tomorrow at 3"))])
         XCTAssertEqual(backend.calls.first?.system, """
-            The current date and time is Thursday, 2026-09-17 02:07 (Asia/Seoul, UTC+09:00). Resolve a relative day such as "tomorrow", "next Friday" or "on Monday" by looking it up in this table of today and the next seven days, never by counting:
+            The current date and time is Thursday, 2026-09-17 02:07 (Asia/Seoul, UTC+09:00). "Next" before a weekday means the first such day after today, never the one a week after it. Resolve a relative day such as "tomorrow", "next Friday" or "on Monday" by looking it up in this table of today and the next seven days, never by counting:
             2026-09-17 Thursday (today)
             2026-09-18 Friday (tomorrow)
             2026-09-19 Saturday

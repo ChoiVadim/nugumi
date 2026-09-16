@@ -67,7 +67,10 @@ enum GizmoPromptExecutor {
     /// person's locale. No instruction an agent writes can supply the
     /// weekday, and a model told only today's still had to count to "next
     /// Friday": here a relative day is a lookup, and every weekday is in
-    /// the table exactly once (today's twice, today and a week on).
+    /// the table exactly once (today's twice, today and a week on). "Next
+    /// Friday" was still read two ways, the first Friday or the one a week
+    /// later, and the second is not in the table (tester1 round 14 R1), so
+    /// the header says which it means.
     static func dateTable(_ now: Date, in zone: TimeZone) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -75,7 +78,7 @@ enum GizmoPromptExecutor {
         formatter.dateFormat = "EEEE, yyyy-MM-dd HH:mm"
         let offset = zone.secondsFromGMT(for: now)
         let utc = String(format: "UTC%@%02d:%02d", offset < 0 ? "-" : "+", abs(offset) / 3600, abs(offset) % 3600 / 60)
-        let header = "The current date and time is \(formatter.string(from: now)) (\(zone.identifier), \(utc)). Resolve a relative day such as \"tomorrow\", \"next Friday\" or \"on Monday\" by looking it up in this table of today and the next seven days, never by counting:"
+        let header = "The current date and time is \(formatter.string(from: now)) (\(zone.identifier), \(utc)). \"Next\" before a weekday means the first such day after today, never the one a week after it. Resolve a relative day such as \"tomorrow\", \"next Friday\" or \"on Monday\" by looking it up in this table of today and the next seven days, never by counting:"
         // Days are added on the calendar, not as 86400 s, so a table across
         // a daylight-saving change still lists eight consecutive dates.
         var calendar = Calendar(identifier: .gregorian)

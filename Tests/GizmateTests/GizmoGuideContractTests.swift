@@ -414,6 +414,8 @@ final class GizmoGuideContractTests: XCTestCase {
             // tester1 round 11 N1: no instruction can supply today's weekday.
             // Round 13 N1: told it, a model still counted to "on Monday" wrong.
             "Every prompt is told the current local date, weekday, time and time zone before its instruction, then today and the next seven days each with its weekday",
+            // tester1 round 14 R1: "next Friday" was read as the first Friday and as the one after it.
+            "resolve the same on any model (\"next Friday\" is the first Friday after today)",
             "config.titleKey", "config.emptyText", "config.placeholder", "gizmos_activate installs the exact draft",
             // tester1 round 10 N6: tombstones are left out of the list unless asked for.
             "counted in deletedOmitted; gizmos_list with includeDeleted true lists it",
