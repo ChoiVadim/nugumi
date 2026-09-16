@@ -33,7 +33,9 @@ struct HomeSectionContent: View {
     var shortcutDefaults: UserDefaults = .standard
 
     var body: some View {
-        DetailContainer("Give this to your agent") {
+        // A hero, not a page: three things centred in the card, not a header
+        // over an empty scroll.
+        DetailCard {
             AgentConnectView()
         }
     }

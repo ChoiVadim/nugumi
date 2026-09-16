@@ -2,12 +2,17 @@ import AppKit
 import SwiftUI
 
 /// Body of Home: the line to paste into an agent, and whether one is here.
-/// Nothing else — every other word a person would have to read first.
+/// Nothing else — every other word a person would have to read first. One
+/// centred column of bounded width: the card is the whole window's height,
+/// and three short things pinned to its top-left corner read as unfinished.
 struct AgentConnectView: View {
     @EnvironmentObject var bridge: GizmateSettingsBridge
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(spacing: 20) {
+            Text("Give this to your agent")
+                .font(FlowTheme.serif(30))
+                .foregroundStyle(FlowTheme.ink)
             if let line = bridge.agentConnectLine {
                 AgentLineBox(line: line)
             } else {
@@ -19,6 +24,9 @@ struct AgentConnectView: View {
                 AgentStatusLine(server: server)
             }
         }
+        .frame(maxWidth: 560)
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
     }
 }
 
@@ -59,7 +67,6 @@ private struct AgentStatusLine: View {
                 .foregroundStyle(FlowTheme.inkSecondary)
                 .textSelection(.enabled)
         }
-        .padding(.leading, 4)
     }
 
     private var connected: Bool {
