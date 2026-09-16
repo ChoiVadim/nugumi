@@ -156,6 +156,14 @@ final class OllamaBootstrap {
         }
     }
 
+    /// Returns once no refresh is running, however many start meanwhile.
+    func settled() async {
+        while let task = refreshTask {
+            await task.value
+            if refreshTask == task { return }
+        }
+    }
+
     func openInstallPage() {
         NSWorkspace.shared.open(downloadPageURL)
     }
@@ -216,6 +224,14 @@ final class OllamaBootstrap {
 
     // MARK: - Detection
 
+    /// A refresh a newer one cancelled writes nothing after the cancel. Its
+    /// requests fail as "cancelled", and it used to record that as every model
+    /// failed (or the server down) in the middle of the newer refresh; the
+    /// preset then took a working choice's slot as broken the moment another
+    /// model reported ready. Opening Settings starts two refreshes back to
+    /// back, and an agent's settings_apply of fastModel was reverted within
+    /// eight seconds (tester1 round 5 N1). Every await below is followed by
+    /// that check.
     private func runRefresh() async {
         refreshCloudKeys()
         update(\.ollamaInstalled, .checking)
@@ -230,6 +246,7 @@ final class OllamaBootstrap {
 
         let appPresent = ollamaAppURL() != nil
         let serverAlive = await pingServer()
+        guard !Task.isCancelled else { return }
 
         // A live server on localhost:11434 is sufficient evidence that Ollama
         // is installed — covers Homebrew and other non-.app installs.
@@ -264,13 +281,17 @@ final class OllamaBootstrap {
         do {
             presentIDs = try await modelsPresent()
         } catch {
+            guard !Task.isCancelled else { return }
             for model in models where pullTasks[model.id] == nil {
                 setModelReady(model.id, .failed(error.localizedDescription))
             }
             return
         }
+        guard !Task.isCancelled else { return }
 
-        switch await probeSignIn() {
+        let signIn = await probeSignIn()
+        guard !Task.isCancelled else { return }
+        switch signIn {
         case .signedIn:
             update(\.ollamaSignedIn, .ok)
         case .signedOut:
@@ -372,6 +393,8 @@ final class OllamaBootstrap {
         // Surface every installed model in the picker, not just the curated
         // set, and record which are vision-capable so Ask Gizmate can offer them.
         let vision = await visionCapableModels(among: allNames)
+        // A cancelled probe answered "not vision" for every model it skipped.
+        try Task.checkCancellation()
         OllamaModelCache.update(names: allNames, vision: vision)
         return found
     }

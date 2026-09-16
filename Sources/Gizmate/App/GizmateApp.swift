@@ -540,7 +540,10 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         bootstrap.refresh()
         guard scope == .fast else { return }
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 800_000_000)
+            // After the check, not 0.8 s into it: a refresh still probing every
+            // installed model reads a ready model as not ready, and the Settings
+            // window this opened started the refreshes that cancelled it (N1).
+            await self?.bootstrap.settled()
             guard let self else { return }
             if !self.bootstrap.isReady(for: self.textModelID) {
                 self.presentEngineSetup()

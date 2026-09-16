@@ -425,6 +425,18 @@ enum EngineModelPreset {
     case ollama
     case cloud(CloudProvider)
 
+    /// The model this preset puts in a slot, or nil to leave the slot alone.
+    /// A choice that still works is never taken: only an untouched default,
+    /// or a model a refresh has checked and found wanting, and only by a
+    /// preset model that can serve right now. `force` is an engine the person
+    /// just connected.
+    func takes(_ scope: ModelUseScope, current: String, untouched: Bool, force: Bool,
+               usable: (String) -> Bool, broken: (String) -> Bool) -> String? {
+        guard let preset = modelID(for: scope), preset != current, usable(preset) else { return nil }
+        guard force || untouched || broken(current) else { return nil }
+        return preset
+    }
+
     /// Preset model id per scope; nil when the engine has no candidate for
     /// that scope.
     func modelID(for scope: ModelUseScope) -> String? {

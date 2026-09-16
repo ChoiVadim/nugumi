@@ -201,14 +201,10 @@ extension GizmateApp {
     func applyEnginePreset(_ engine: EngineModelPreset, force: Bool = false) {
         var applied = false
         for scope in ModelUseScope.allCases {
-            guard let presetID = engine.modelID(for: scope),
-                  presetID != modelID(for: scope),
-                  isModelUsableNow(presetID)
+            guard let presetID = engine.takes(scope, current: modelID(for: scope),
+                                              untouched: UserDefaults.standard.string(forKey: scope.defaultsKey) == nil,
+                                              force: force, usable: isModelUsableNow, broken: isModelKnownBroken)
             else { continue }
-            if !force {
-                let untouchedDefault = UserDefaults.standard.string(forKey: scope.defaultsKey) == nil
-                guard untouchedDefault || isModelKnownBroken(modelID(for: scope)) else { continue }
-            }
             setModelID(presetID, for: scope)
             analyticsClient.track(.modelChanged, properties: [
                 "model_id": presetID,
