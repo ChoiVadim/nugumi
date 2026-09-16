@@ -298,6 +298,7 @@ extension GizmateApp {
             case "input.screenshot", "input.screenshotText", "input.drawnScreen": return "Let you capture part of your screen."
             case "input.dictation": return "Use the microphone while you dictate the input."
             case "input.frontWindow": return "Read the front application's name, its window title and, in a browser, the page address."
+            case "input.locale": return "Read your Mac's language, region, time zone and units settings."
             case GizmoComponentCatalog.legacyCapability: return "Run one of Gizmate's shipped actions."
             default: return GizmoComponentCatalog.nativeCapabilities[capability]?.summary ?? capability
             }
@@ -369,6 +370,8 @@ extension GizmateApp {
             let shot = try Self.writeDrawnScreenFile(capture)
             gizmoCaptureProvenance.remember(image: capture.image.data, screenFrame: capture.screenFrame)
             return .init(value: GizmoPresentation.fileValue(shot.imageURL).1, fileRoots: [shot.imageURL])
+        case LocaleAcquisition.acquisition:
+            return .init(value: LocaleAcquisition.value())
         case FrontWindowReader.acquisition:
             guard accessibilityIsTrusted() else {
                 requestAccessibilityPermissionInteractively()
