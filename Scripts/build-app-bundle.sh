@@ -84,6 +84,8 @@ else
 fi
 WORKER_BINARY_PATH="$(dirname "$BINARY_PATH")/GizmateToolWorker"
 WORKER_RESOURCE_BUNDLE="$(dirname "$BINARY_PATH")/Gizmate_GizmateToolWorker.bundle"
+# The MCP stdio shim; ships beside the app binary so a harness can spawn it.
+SHIM_BINARY_PATH="$(dirname "$BINARY_PATH")/gizmo"
 
 if [ ! -f "$BINARY_PATH" ]; then
     echo "Build output not found at $BINARY_PATH" >&2
@@ -95,6 +97,10 @@ if [ ! -f "$WORKER_BINARY_PATH" ]; then
 fi
 if [ ! -d "$WORKER_RESOURCE_BUNDLE" ]; then
     echo "Tool worker resource bundle not found at $WORKER_RESOURCE_BUNDLE" >&2
+    exit 1
+fi
+if [ ! -f "$SHIM_BINARY_PATH" ]; then
+    echo "MCP shim build output not found at $SHIM_BINARY_PATH" >&2
     exit 1
 fi
 
@@ -110,6 +116,7 @@ export HOME="$REAL_HOME"
 rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp "$BINARY_PATH" "$MACOS_DIR/Gizmate"
+cp "$SHIM_BINARY_PATH" "$MACOS_DIR/gizmo"
 cp "$ROOT/Resources/Info.plist" "$CONTENTS_DIR/Info.plist"
 cp "$ICNS_PATH" "$RESOURCES_DIR/AppIcon.icns"
 
@@ -304,6 +311,13 @@ codesign \
     --sign "$SIGN_IDENTITY" \
     --options runtime \
     "$XPC_MACOS/GizmateToolWorker"
+# A second Mach-O in Contents/MacOS is not sealed by the app-level codesign
+# below (it only verifies --deep); it needs its own signature first.
+codesign \
+    --force \
+    --sign "$SIGN_IDENTITY" \
+    --options runtime \
+    "$MACOS_DIR/gizmo"
 codesign \
     --force \
     --sign "$SIGN_IDENTITY" \
@@ -365,6 +379,10 @@ grep -rq --exclude=GizmateResources.swift "Bundle\.module" "$ROOT/Sources/Gizmat
     { echo "Sources/Gizmate uses Bundle.module, which cannot resolve in a shipped .app" >&2; exit 1; }
 test -f "$XPC_RESOURCES/Gizmate_GizmateToolWorker.bundle/tool_worker_probe.py" ||
     { echo "worker resource bundle is not where ToolWorkerRuntime.bundled looks" >&2; exit 1; }
+# GizmateApp+MCP.swift finds the shim beside the app executable; a harness
+# config written by the Coding agents page points at exactly this path.
+test -x "$MACOS_DIR/gizmo" ||
+    { echo "MCP shim is not beside the app binary where mcpShimURL looks" >&2; exit 1; }
 
 # Notarize and staple the .app *before* it is dropped into the DMG. That way
 # the DMG's contents already carry the notarization ticket so Gatekeeper can

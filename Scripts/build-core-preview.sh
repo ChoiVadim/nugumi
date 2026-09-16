@@ -20,7 +20,7 @@ cd "$ROOT"
 if [ "${SKIP_BUILD:-0}" != 1 ]; then
     swift build -c debug
 fi
-for item in Gizmate GizmateToolWorker Gizmate_Gizmate.bundle Gizmate_GizmateToolWorker.bundle; do
+for item in Gizmate GizmateToolWorker gizmo Gizmate_Gizmate.bundle Gizmate_GizmateToolWorker.bundle; do
     [ -e "$BUILD_DIR/$item" ] || fail "missing Debug product: $item"
 done
 for item in node package.json runtime.json dist/core-agent-service.mjs node_modules; do
@@ -57,6 +57,7 @@ NODE="$CONTENTS/Helpers/ToolAgentNode"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Helpers" "$CONTENTS/Frameworks" \
     "$AGENT_RESOURCES" "$WORKER_CONTENTS/MacOS" "$WORKER_RESOURCES"
 cp "$BUILD_DIR/Gizmate" "$CONTENTS/MacOS/Gizmate"
+cp "$BUILD_DIR/gizmo" "$CONTENTS/MacOS/gizmo"
 cp "$ROOT/Resources/Info.plist" "$CONTENTS/Info.plist"
 cp "$ROOT/Resources/AppIcon.icns" "$RESOURCES/AppIcon.icns"
 /usr/bin/ditto "$BUILD_DIR/Gizmate_Gizmate.bundle" "$RESOURCES/Gizmate_Gizmate.bundle"
@@ -119,6 +120,7 @@ sign_runtime_files "$AGENT_RESOURCES/node_modules"
 /usr/bin/codesign --force --sign - --options runtime --entitlements "$STAGING/node-entitlements.plist" "$NODE"
 refresh_digest "$AGENT_RESOURCES/runtime.json" nodeSHA256 "$NODE"
 /usr/bin/codesign --force --sign - --options runtime "$WORKER_CONTENTS/MacOS/GizmateToolWorker"
+/usr/bin/codesign --force --sign - --options runtime "$CONTENTS/MacOS/gizmo"
 /usr/bin/codesign --force --sign - --options runtime \
     --entitlements "$ROOT/Resources/GizmateToolWorker.entitlements" "$WORKER"
 
