@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Local preview only. Prepare ToolAgent with prepare-tool-agent-runtime.sh;
+# Local preview only. Prepare the Python worker with prepare-tool-worker-runtime.sh;
 # SKIP_BUILD=1 repackages a coordinated Debug build without invoking SwiftPM.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_DIR="$ROOT/dist/Gizmate Core Preview.app"
 BUILD_DIR="$ROOT/.build/debug"
 DATA_ROOT="$ROOT/.build/core-preview-data"
 CREDENTIAL_ROOT="${GIZMATE_CREDENTIAL_ROOT:-$HOME/Library/Application Support/Gizmate}"
-AGENT_RUNTIME="$ROOT/.build/tool-agent-runtime/arm64"
 WORKER_RUNTIME="$ROOT/.build/tool-worker-runtime/arm64"
 
 fail() { echo "core preview: $*" >&2; exit 1; }
@@ -22,9 +21,6 @@ if [ "${SKIP_BUILD:-0}" != 1 ]; then
 fi
 for item in Gizmate GizmateToolWorker gizmo Gizmate_Gizmate.bundle Gizmate_GizmateToolWorker.bundle; do
     [ -e "$BUILD_DIR/$item" ] || fail "missing Debug product: $item"
-done
-for item in node package.json runtime.json dist/core-agent-service.mjs node_modules; do
-    [ -e "$AGENT_RUNTIME/$item" ] || fail "run Scripts/prepare-tool-agent-runtime.sh first ($item missing)"
 done
 
 SPARKLE=""
@@ -52,10 +48,7 @@ RESOURCES="$CONTENTS/Resources"
 WORKER="$CONTENTS/XPCServices/GizmateToolWorker.xpc"
 WORKER_CONTENTS="$WORKER/Contents"
 WORKER_RESOURCES="$WORKER_CONTENTS/Resources"
-AGENT_RESOURCES="$RESOURCES/ToolAgent"
-NODE="$CONTENTS/Helpers/ToolAgentNode"
-mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Helpers" "$CONTENTS/Frameworks" \
-    "$AGENT_RESOURCES" "$WORKER_CONTENTS/MacOS" "$WORKER_RESOURCES"
+mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Frameworks" "$WORKER_CONTENTS/MacOS" "$WORKER_RESOURCES"
 cp "$BUILD_DIR/Gizmate" "$CONTENTS/MacOS/Gizmate"
 cp "$BUILD_DIR/gizmo" "$CONTENTS/MacOS/gizmo"
 cp "$ROOT/Resources/Info.plist" "$CONTENTS/Info.plist"
@@ -73,10 +66,6 @@ PLIST="$CONTENTS/Info.plist"
 /usr/bin/plutil -replace SUEnableAutomaticChecks -bool false "$PLIST"
 /usr/bin/plutil -remove SUFeedURL "$PLIST"
 
-cp "$AGENT_RUNTIME/node" "$NODE"
-cp "$AGENT_RUNTIME/package.json" "$AGENT_RUNTIME/runtime.json" "$AGENT_RESOURCES/"
-/usr/bin/ditto "$AGENT_RUNTIME/dist" "$AGENT_RESOURCES/dist"
-/usr/bin/ditto "$AGENT_RUNTIME/node_modules" "$AGENT_RESOURCES/node_modules"
 cp "$ROOT/Resources/GizmateToolWorker-Info.plist" "$WORKER_CONTENTS/Info.plist"
 cp "$BUILD_DIR/GizmateToolWorker" "$WORKER_CONTENTS/MacOS/GizmateToolWorker"
 /usr/bin/ditto "$BUILD_DIR/Gizmate_GizmateToolWorker.bundle" "$WORKER_RESOURCES/Gizmate_GizmateToolWorker.bundle"
@@ -114,11 +103,6 @@ else
     echo "core preview: no cached Python runtime; legacy Python worker execution is unavailable" >&2
 fi
 
-sign_runtime_files "$AGENT_RESOURCES/node_modules"
-/usr/bin/jq -n '{"com.apple.security.cs.allow-jit":true,"com.apple.security.cs.disable-library-validation":true}' |
-    /usr/bin/plutil -convert xml1 -o "$STAGING/node-entitlements.plist" -
-/usr/bin/codesign --force --sign - --options runtime --entitlements "$STAGING/node-entitlements.plist" "$NODE"
-refresh_digest "$AGENT_RESOURCES/runtime.json" nodeSHA256 "$NODE"
 /usr/bin/codesign --force --sign - --options runtime "$WORKER_CONTENTS/MacOS/GizmateToolWorker"
 /usr/bin/codesign --force --sign - --options runtime "$CONTENTS/MacOS/gizmo"
 /usr/bin/codesign --force --sign - --options runtime \
