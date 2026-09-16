@@ -147,9 +147,9 @@ final class NotesStore: ObservableObject {
     /// actor, while assembling a prompt.
     nonisolated static let defaultsKey = "notes"
     nonisolated static let tagsKey = "noteTags"
-    /// The tag tab the notes list is on, as a UUID string ("" for All). One key
-    /// for the page and the dock, read through `@AppStorage` by both, so the
-    /// folder you were in is the folder you come back to.
+    /// The tag tab the notes list is on, as a UUID string ("" for All). Read
+    /// through `@AppStorage` by the dock, so the folder you were in is the
+    /// folder you come back to after a relaunch.
     nonisolated static let selectedTagKey = "notesSelectedTag"
 
     private let defaults: UserDefaults
