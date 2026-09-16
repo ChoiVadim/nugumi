@@ -160,7 +160,7 @@ final class GizmoSurfaceModel: ObservableObject {
         self.platform = platform
         self.manifest = manifest
         self.draftID = draftID
-        self.instanceID = GizmoPlatform.appInstanceID(sessionID: "home", gizmoID: manifest.id, instanceID: instanceID, draftID: draftID)
+        self.instanceID = GizmoPlatform.appInstanceID(sessionID: GizmoPlatform.surfaceSession, gizmoID: manifest.id, instanceID: instanceID, draftID: draftID)
         let snapshot: GizmoPackageSnapshot?
         if let draftID {
             if let draft = platform.packages.drafts.first(where: { $0.id == draftID && $0.manifest == manifest }),

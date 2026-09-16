@@ -44,6 +44,8 @@ final class GizmoHostTools {
             return GizmoPlatformError.execution(error.localizedDescription + " Call workspace_inspect and retry with its revision as expectedRevision.")
         case GizmoLibraryError.staleActiveRevision:
             return GizmoPlatformError.execution(error.localizedDescription + " Call gizmos_inspect and retry with its activeRevision as expectedActiveRevision.")
+        case GizmoPlatformError.staleStateRevision:
+            return GizmoPlatformError.execution(error.localizedDescription + " Call state_read and retry with its revision as expectedRevision.")
         default:
             return error
         }
@@ -171,8 +173,12 @@ final class GizmoHostTools {
             if let draftID, let draft = platform.packages.drafts.first(where: { $0.id == draftID && $0.manifest.id == gizmoID }) {
                 manifest = draft.manifest
             } else { manifest = try platform.package(gizmoID).manifest }
+            // A preview keeps its own state per session; an installed gizmo has
+            // one state per instance, the one its ring or edge surface shows.
             let instanceID = manifest.state.map { _ in
-                GizmoPlatform.appInstanceID(sessionID: sessionID, gizmoID: gizmoID, instanceID: params["instanceID"]?.stringValue ?? "default", draftID: draftID)
+                let name = params["instanceID"]?.stringValue ?? "default"
+                return draftID == nil ? GizmoPlatform.installedInstanceID(gizmoID: gizmoID, instanceID: name)
+                    : GizmoPlatform.appInstanceID(sessionID: sessionID, gizmoID: gizmoID, instanceID: name, draftID: draftID)
             }
             let run = try await platform.run(gizmoID: gizmoID, operationID: operationID, inputs: inputs, scope: scope,
                 instanceID: instanceID,
@@ -197,11 +203,27 @@ final class GizmoHostTools {
             let gizmoID = try string("gizmoID", in: params)
             let package = try platform.package(gizmoID)
             guard let definition = package.manifest.state else { throw GizmoPlatformError.execution("This gizmo has no state.") }
-            let instanceID = GizmoPlatform.appInstanceID(sessionID: sessionID, gizmoID: gizmoID, instanceID: params["instanceID"]?.stringValue ?? "default")
-            if method == "state.read" { return try .init(encoding: platform.states.state(instanceID: instanceID, definition: definition)) }
-            guard let revision = params["expectedRevision"]?.numberValue,
-                  revision >= 0, let expectedRevision = Int(exactly: revision), let value = params["value"] else {
-                throw GizmoPlatformError.execution("State updates require expectedRevision and value.")
+            let name = params["instanceID"]?.stringValue ?? "default"
+            let instanceID = GizmoPlatform.installedInstanceID(gizmoID: gizmoID, instanceID: name)
+            var expectedRevision: Int?
+            if method == "state.update" {
+                guard let revision = params["expectedRevision"]?.numberValue,
+                      revision >= 0, let integer = Int(exactly: revision), params["value"] != nil else {
+                    throw GizmoPlatformError.execution("State updates require expectedRevision and value.")
+                }
+                expectedRevision = integer
+            }
+            // The default instance exists from the first read; a named one
+            // exists once something wrote it. A typo used to read back as a
+            // fresh empty instance (tester1 F16).
+            if name != "default", !platform.states.exists(instanceID: instanceID), expectedRevision != 0 {
+                let existing = platform.states.instanceIDs(prefix: GizmoPlatform.installedInstanceID(gizmoID: gizmoID, instanceID: ""))
+                    .compactMap { GizmoPlatform.instanceName($0, gizmoID: gizmoID) }
+                let names = (["default"] + existing.filter { $0 != "default" }).map { "\"\($0)\"" }.joined(separator: ", ")
+                throw GizmoPlatformError.execution("No state instance \"\(name)\" exists for \(gizmoID). Instances: \(names). Omit instanceID for \"default\", or call state_update with instanceID \"\(name)\" at expectedRevision 0 to create it.")
+            }
+            guard let expectedRevision, let value = params["value"] else {
+                return try .init(encoding: platform.states.state(instanceID: instanceID, definition: definition))
             }
             return try .init(encoding: platform.states.update(instanceID: instanceID, expectedRevision: expectedRevision, value: value, definition: definition))
         default: throw GizmoPlatformError.unsupportedCapability(method)

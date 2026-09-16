@@ -51,7 +51,11 @@ final class GizmoStateStore: ObservableObject {
                 itemID: String? = nil, requestID: String? = nil,
                 definition: GizmoStateDefinitionV2? = nil) throws -> GizmoStateSnapshot {
         let current = try state(instanceID: instanceID, definition: definition)
-        guard current.revision == expectedRevision else { throw GizmoPlatformError.staleState }
+        guard current.revision == expectedRevision else {
+            // A run's item conflict keeps its result in run history; a direct
+            // update has nothing to keep and needs the revision to retry with.
+            throw itemID == nil ? GizmoPlatformError.staleStateRevision(expected: expectedRevision, actual: current.revision) : .staleState
+        }
         if let itemID {
             guard let requestID, current.requests[itemID] == requestID else { throw GizmoPlatformError.staleState }
         }
@@ -77,6 +81,24 @@ final class GizmoStateStore: ObservableObject {
         if definition.persistence != .session { try GizmoDisk.write(next, to: path(instanceID)) }
         states[instanceID] = next
         return next
+    }
+
+    func exists(instanceID: String) -> Bool {
+        states[instanceID] != nil || FileManager.default.fileExists(atPath: path(instanceID).path)
+    }
+
+    /// Every instance whose ID starts with `prefix`, in memory or on disk.
+    /// Files are named by a hash of the ID, so the ID is read back from
+    /// each snapshot; there are few of them.
+    func instanceIDs(prefix: String) -> [String] {
+        var found = Set(states.keys.filter { $0.hasPrefix(prefix) })
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.pathExtension == "json" {
+            if let snapshot = try? GizmoDisk.read(GizmoStateSnapshot.self, from: file), snapshot.instanceID.hasPrefix(prefix) {
+                found.insert(snapshot.instanceID)
+            }
+        }
+        return found.sorted()
     }
 
     private func compatible(_ state: GizmoStateSnapshot, with definition: GizmoStateDefinitionV2?) throws -> GizmoStateSnapshot {

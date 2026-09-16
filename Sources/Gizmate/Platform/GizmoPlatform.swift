@@ -94,6 +94,27 @@ final class GizmoPlatform: ObservableObject {
         return try packages.package(id, revision: revision)
     }
 
+    /// The session component of every installed gizmo's state key. The ring,
+    /// the edges and MCP all read and write the same instance, so "what's in
+    /// my clipboard history?" over MCP answers with what the edge shows
+    /// (tester1 F16). The name is the storage key the surfaces have used
+    /// since app state existed; changing it orphans every saved state.
+    static let surfaceSession = "home"
+
+    /// The state key of an installed gizmo's instance, shared by every caller.
+    static func installedInstanceID(gizmoID: String, instanceID: String = "default") -> String {
+        appInstanceID(sessionID: surfaceSession, gizmoID: gizmoID, instanceID: instanceID)
+    }
+
+    /// The `instanceID` a caller named, given a key from `installedInstanceID`.
+    static func instanceName(_ key: String, gizmoID: String) -> String? {
+        let prefix = installedInstanceID(gizmoID: gizmoID, instanceID: "")
+        guard key.hasPrefix(prefix) else { return nil }
+        let name = key.dropFirst(prefix.count)
+        guard !name.contains(":") else { return nil }  // a draft preview's key
+        return name.replacingOccurrences(of: "%3A", with: ":").replacingOccurrences(of: "%25", with: "%")
+    }
+
     static func appInstanceID(sessionID: String, gizmoID: String, instanceID: String = "default", draftID: String? = nil) -> String {
         // Extra escaped components keep previews disjoint from every installed
         // instance, including explicit names, and from other staged revisions.

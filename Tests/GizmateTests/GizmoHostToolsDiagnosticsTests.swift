@@ -143,4 +143,43 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         XCTAssertEqual(replaced["reachable"], .bool(true), "a placed gizmo keeps its place across revisions")
         XCTAssertNil(replaced["next"])
     }
+
+    private var counter: GizmoStateDefinitionV2 { .init(defaultValue: .object(["count": .number(0)])) }
+
+    // tester2 finding 6: the losing racer got "This item changed while the operation was
+    // running. The result was kept in its run history."
+    func testStateConflictNamesBothRevisionsAndTheReadCall() async throws {
+        try install(manifest(state: counter))
+        let first = try await host.handle("state.update", params: .object(["gizmoID": .string("user.diag"), "expectedRevision": .number(0), "value": .object(["count": .number(10)])]), sessionID: "mcp")
+        XCTAssertEqual(first["revision"], .number(1))
+        let second = await message("state.update", .object(["gizmoID": .string("user.diag"), "expectedRevision": .number(0), "value": .object(["count": .number(20)])]))
+        XCTAssertEqual(second, "The state is at revision 1, not 0. Call state_read and retry with its revision as expectedRevision.")
+    }
+
+    // tester1 F16: a mistyped instanceID read back as a brand new empty instance.
+    func testStateReadRefusesAnUnknownInstanceAndNamesTheOnesThatExist() async throws {
+        try install(manifest(state: counter))
+        let fresh = try await host.handle("state.read", params: .object(["gizmoID": .string("user.diag")]), sessionID: "mcp")
+        XCTAssertEqual(fresh["revision"], .number(0), "default exists from the first read")
+        let typo = await message("state.read", .object(["gizmoID": .string("user.diag"), "instanceID": .string("defualt")]))
+        XCTAssertEqual(typo, "No state instance \"defualt\" exists for user.diag. Instances: \"default\". Omit instanceID for \"default\", or call state_update with instanceID \"defualt\" at expectedRevision 0 to create it.")
+        let typoUpdate = await message("state.update", .object(["gizmoID": .string("user.diag"), "instanceID": .string("defualt"), "expectedRevision": .number(3), "value": .object(["count": .number(1)])]))
+        XCTAssertTrue(typoUpdate.hasPrefix("No state instance \"defualt\" exists for user.diag."), typoUpdate)
+
+        let created = try await host.handle("state.update", params: .object(["gizmoID": .string("user.diag"), "instanceID": .string("shared"), "expectedRevision": .number(0), "value": .object(["count": .number(5)])]), sessionID: "mcp")
+        XCTAssertEqual(created["revision"], .number(1))
+        let again = await message("state.read", .object(["gizmoID": .string("user.diag"), "instanceID": .string("defualt")]))
+        XCTAssertTrue(again.contains("Instances: \"default\", \"shared\"."), again)
+    }
+
+    // tester1 F16: every MCP instance was forced under an mcp: prefix, so the edge's state was out of reach.
+    func testMCPReadsTheStateTheSurfaceShows() async throws {
+        let installed = manifest(state: counter)
+        try install(installed)
+        let surface = GizmoSurfaceModel(platform: platform, manifest: installed)
+        _ = try platform.states.update(instanceID: surface.instanceID, expectedRevision: 0, value: .object(["count": .number(7)]), definition: counter)
+        let read = try await host.handle("state.read", params: .object(["gizmoID": .string("user.diag")]), sessionID: "mcp")
+        XCTAssertEqual(read["instanceID"], .string(surface.instanceID))
+        XCTAssertEqual(read["value"]?["count"], .number(7))
+    }
 }
