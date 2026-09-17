@@ -65,6 +65,8 @@ enum GizmoScriptScan {
         // The broker exists so these have an answer: an Apple event sent from
         // Gizmate's own bundle raises Gizmate's prompt, once, while the same
         // event from a script raises the terminal's, which nobody can answer.
+        .init(markers: ["CNContactStore", "AddressBook", "tell application \"Contacts\""],
+              says: "looking somebody up in Contacts is the native capability contacts.search", entries: ["contacts.search"]),
         .init(markers: ["EKReminder", "Reminders.app", "tell application \"Reminders\"", "requestFullAccessToReminders"],
               says: "reading and adding reminders is the pair reminders.list and reminders.create", entries: ["reminders.list", "reminders.create"]),
         .init(markers: ["to activate", "activateWithOptions", "activateIgnoringOtherApps", "NSRunningApplication"],

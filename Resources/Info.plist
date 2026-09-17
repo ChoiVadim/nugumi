@@ -26,6 +26,8 @@
 	<true/>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Gizmate reads your calendar so a gizmo can show your next events.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Gizmate looks people up in your contacts so a gizmo can show a number or an address you asked for.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Gizmate reads and adds reminders so a gizmo can show what you have to do, or put something on the list.</string>
 	<key>NSAppleEventsUsageDescription</key>

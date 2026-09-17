@@ -101,6 +101,11 @@ extension GizmateApp {
         // asked once. What music.control can lack is a player to talk to.
         platform.unavailability[MusicControl.capability] = { MusicControl.unavailableReason() }
         let reminders = EventKitReminderSource()
+        let contacts = SystemContactSource()
+        platform.unavailability["contacts.search"] = { SystemContactSource.unavailableReason }
+        platform.nativeExecutors["contacts.search"] = { context in
+            try await GizmoNativeExecutors.searchContacts(context, source: contacts)
+        }
         platform.unavailability["reminders.list"] = { EventKitReminderSource.unavailableReason }
         platform.unavailability["reminders.create"] = { EventKitReminderSource.unavailableReason }
         platform.nativeExecutors["reminders.list"] = { context in

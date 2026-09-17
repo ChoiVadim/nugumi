@@ -1088,6 +1088,24 @@
         ],
         "placement": "ring"
       }
+    },
+    {
+      "id": "eval.whose-number",
+      "from": "contacts in the catalog, 2026-09-17",
+      "request": "Select a name and show me that person's phone number.",
+      "built": {
+        "experience": "tool",
+        "runtime": [
+          "native"
+        ],
+        "acquisition": [
+          "selection"
+        ],
+        "capability": [
+          "contacts.search"
+        ],
+        "placement": "ring"
+      }
     }
   ]
 }
