@@ -93,7 +93,13 @@ ones it settles:
   Finder's folder), `calendar.events` and `calendar.createEvent`,
   `delivery.speak` with a language and a rate, `delivery.notification`,
   `window.place`, `system.appearance`, an image port on a prompt, a
-  `sensitive` output, a folder as a file value. When a request fails, ask
+  `sensitive` output, a folder as a file value. The afternoon of 2026-09-17
+  added, for a clipboard history the user asked for and then compared to
+  Notes: `icon` on an action (the kit's row icon button instead of a
+  labelled capsule), an `image` input a clipboard change fills, an image
+  value through `delivery.clipboard`, and a row's image drawn as a
+  thumbnail; the wide scroller it also showed was a rule DESIGN.md §8
+  already had and the surface broke. When a request fails, ask
   which enum case or port is missing before touching the guide; the guide
   only explains what the model can already do.
 - **The agent has the person's access, Settings included.** Decided
