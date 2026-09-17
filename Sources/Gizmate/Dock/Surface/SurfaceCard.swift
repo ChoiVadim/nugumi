@@ -191,11 +191,11 @@ struct SurfaceCard: View {
                         .lineLimit(1)
                 }
                 if let fraction = meterFraction {
-                    SurfaceMeterBar(fraction: fraction)
+                    KitMeter(fraction: fraction)
                         .padding(.top, 2)
                 }
                 if let series = chartSeries {
-                    SurfaceSparkline(values: series)
+                    KitChart(values: series)
                         .padding(.top, 2)
                 }
             }

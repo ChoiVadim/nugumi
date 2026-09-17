@@ -282,7 +282,7 @@ struct GizmoControlView: View {
 /// and the exhaustive switch in `GizmoComponentView` is what keeps a case
 /// from joining here without a drawing.
 enum KitComponent: String, CaseIterable {
-    case stack, text, markdown, table, list, grid, gallery, card, file, image, annotations, form, button, timer
+    case stack, text, markdown, table, list, grid, gallery, card, file, image, annotations, chart, meter, form, button, timer
 }
 
 /// One view of a manifest, drawn as the kit view its component names
@@ -324,6 +324,12 @@ struct GizmoComponentView: View {
         case .image?: if bound("content") != nil { labelled { data(.image) } }
         case .file?: if bound("content") != nil { labelled { data(.file) } }
         case .annotations?: labelled { annotations }
+        // A gauge whose value is not the shape it draws is drawn as
+        // nothing, the way a value view bound to nothing is: staging
+        // refuses the shapes it can see, and a run that later prints a
+        // worse one leaves no line rather than a line nobody can defend.
+        case .chart?: if bound("content") != nil { labelled { chart } }
+        case .meter?: if bound("content") != nil { labelled { meter } }
         case .timer?: labelled { timer }
         case nil: Text("This view needs a newer version of Gizmate.").font(.system(size: 12)).foregroundStyle(FlowTheme.inkTertiary)
         }
@@ -469,6 +475,16 @@ struct GizmoComponentView: View {
         if !GizmoSurfaceActions.perItem(view).isEmpty, let value = bound("content"), let table = try? value.decode(GizmoTableValueV2.self) {
             selectableTable(table)
         } else { data(.table) }
+    }
+
+    /// The kit's line, over the series the content binding holds.
+    @ViewBuilder private var chart: some View {
+        if let values = KitChart.series(from: bound("content")) { KitChart(values: values) }
+    }
+
+    /// The kit's bar, at the fraction the content binding holds.
+    @ViewBuilder private var meter: some View {
+        if let fraction = KitMeter.fraction(from: bound("content")) { KitMeter(fraction: fraction) }
     }
 
     /// The kit's readout, counting up from the instant startedAt holds or

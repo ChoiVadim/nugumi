@@ -1616,10 +1616,27 @@ file had already settled it.
   weather resident on the top edge showed a tab called Weather until
   opened (tester1 round 15, request 3), the first request where "a tab
   shows its name, never a value" cost the person the thing they asked for.
-- **Meter and sparkline** (`SurfaceMeterBar`, `SurfaceSparkline`, in
-  `Dock/Surface/`): the legacy `.surface` renderer's gauges. No catalog
-  component reaches them, so an app cannot draw one today; they join the
-  kit the day a request fails for their absence, not before.
+- **Meter and chart** (`KitMeter`, `KitChart`): how full something is, as a
+  bar whose track is drawn even at zero, so an empty one reads as a
+  measurement that happens to be zero rather than a row that failed to
+  load; and a series of numbers as a filled line, normalised to its own
+  lowest and highest rather than to zero, because a reading that idles
+  between 18 and 22 is a flat line against a 0-100 axis and the shape is
+  the whole reason to draw one beside the number. A series with no shape
+  gets a flat line through the middle, which is honest. Two to a hundred
+  and twenty points; fewer is not a line and draws nothing, so a series an
+  operation fills over time starts as an empty array, and more than that is
+  past what a strip on an edge resolves. The `chart` and `meter` components
+  bind `content`, to an array of finite numbers and to a number from 0
+  through 1; a percent divides by a hundred in the operation that writes
+  it, where its author knows which of the two it has, since no host can
+  guess that right every time, and a value outside the range draws nothing
+  rather than a bar pinned at full hiding that the number meant something
+  else. They drew for the legacy `.surface` renderer for a year with no
+  component reaching them, on the rule that they join the kit the day a
+  request fails for their absence: that day was the one the Mac-usage
+  reading became a gizmo rather than a built-in, and it could show every
+  number and none of their shapes.
 - **Timer readout** (`KitTimer`): time in tenths, `m:ss.t` under an hour
   and `h:mm:ss.t` from one, at the H2 level (§3, 29pt regular) with
   monospaced digits in the primary ink, the one number a resident shows

@@ -43,6 +43,8 @@ enum GizmoComponentCatalog {
         .init(id: "file", summary: "Native file preview with Open and Reveal actions.", bindings: ["content"], events: []),
         .init(id: "image", summary: "Image preview from a typed image value; inside a list or grid row, a 56pt thumbnail that opens in Quick Look.", bindings: ["content"], events: []),
         .init(id: "annotations", summary: "Image with typed overlay marks; the data remains available to other tools.", bindings: ["content", "image"], events: []),
+        .init(id: "chart", summary: "A series of numbers as a line: bind content to an array of \(KitChart.minimumCount) to \(KitChart.maximumCount) finite numbers, from state or from an output. The line is normalised to its own lowest and highest rather than to zero, so a reading that idles between 18 and 22 still shows its shape, and a series with no shape draws a flat line through the middle. Fewer than \(KitChart.minimumCount) points is not a line and draws nothing, so a series an operation fills over time starts as an empty array. Inside a list or grid row it draws under the row's lines, which is how a reading shows its recent shape beside its number.", bindings: ["content"], events: []),
+        .init(id: "meter", summary: "How full something is, as a bar: bind content to a number from 0 through 1. The track is drawn at zero too, so an empty bar reads as a measurement that is zero rather than a row that failed to load. A percent divides by a hundred in the operation that produces it, where its author knows which of the two it has; a value outside 0 through 1 draws nothing, since a bar pinned at full would hide that the number meant something else.", bindings: ["content"], events: []),
         .init(id: "form", summary: "Named controls. Bind each control to input or state. Edits are held until the form's button: its submit action writes the edited state and passes the values to an operation, and a form of state-bound controls with no action gets a Save button.", bindings: ["title"], events: ["submit"], config: ["label": "The form's button, when it has one: its one submit action's, or the Save button of a form with none. Without it the button reads its action's id as words, or Save."]),
         .init(id: "button", summary: "The kit's button; label from title binding or config.label; invokes an operation.", bindings: ["title"], events: ["click"], config: ["label": "The button's label when no title is bound."]),
         .init(id: "timer", summary: "Time counted on the screen, in tenths, with no run per tick: up from startedAt, the state key holding the instant counting began as seconds since 1970 (python's time.time()), plus elapsed, the seconds counted before that instant; or down to until, the state key holding the instant a countdown ends, as seconds since 1970 or an ISO 8601 date (2026-09-17T08:00:00+09:00; with no offset, the Mac's time zone). While until holds an instant the readout counts down to it and shows 0:00.0 from then on, and lifecycle onTimerEnd runs its operation once at that instant, shown or not; otherwise while startedAt is a number the readout runs up, and null or absent, it shows elapsed. Start, stop and reset are the app's own buttons, whose operations write those keys (start: startedAt = now; stop: elapsed += now - startedAt, startedAt = null; reset: both to zero and null; a countdown: until = its end, null to clear it), so no onRefresh is needed to keep it moving. Bind badge to the key until binds and the edge tab counts down too (m:ss).", bindings: ["title", "startedAt", "elapsed", "until"], events: []),
@@ -51,7 +53,7 @@ enum GizmoComponentCatalog {
     /// The one paragraph an agent reads about how an app looks, in the
     /// initialize text and again in components_list. It is the whole of
     /// DESIGN.md §21 that a manifest can act on.
-    static let kitRule = "The components are the whole vocabulary of an app's views, and there is no styling: no colour, size, padding or radius can be named, and staging refuses a config key a component does not list. Every component draws itself through the same kit as Gizmate's own edge residents (Notes, the folder hub, Ask), so an app looks like them by construction. Use stack to group, with a title drawn as a section label; text and markdown for prose; list for records as note cards (titleKey, subtitleKey, emptyText; a text or image child for the body); grid for records as cells; gallery for images and files with previews; card for one record in a frame; table for typed columns; file, image and annotations for one typed value; form for controls the person edits; button for one action; timer for time counted on the screen from an instant in state, up from startedAt or down to until, with no run per tick. A resident draws no name of its own (its tab has it) and refreshes through a disc only when its lifecycle declares onRefresh or onMount. On an edge a resident is a tab showing its icon, plus one value when the manifest's badge binds a state key ({source: state, path: [temperature]}): a short string or a number, up to twelve characters, drawn under the icon and kept current as state changes, the tab growing to hold it, so a temperature, a count, a time or a word is seen without opening the panel, and a longer value shows its first twelve characters and an ellipsis, so keep that key short (a word or a reading, not a sentence; staging warns when the key's default is longer); everything else, its views and the numbers in them, shows only while its panel is open. An input of the operation a resident runs first (its onMount operation, else run, else the first) that no control, action input, lifecycle trigger or acquisition supplies is drawn as a field above its views; bind every such input with a control or an action's inputs, and no field is drawn. An input with an acquisition gets no field: the Mac acquires it when that operation runs, as from any surface."
+    static let kitRule = "The components are the whole vocabulary of an app's views, and there is no styling: no colour, size, padding or radius can be named, and staging refuses a config key a component does not list. Every component draws itself through the same kit as Gizmate's own edge residents (Notes, the folder hub, Ask), so an app looks like them by construction. Use stack to group, with a title drawn as a section label; text and markdown for prose; list for records as note cards (titleKey, subtitleKey, emptyText; a text or image child for the body); grid for records as cells; gallery for images and files with previews; card for one record in a frame; table for typed columns; file, image and annotations for one typed value; chart for a series of numbers as a line and meter for how full something is, each bound to content; form for controls the person edits; button for one action; timer for time counted on the screen from an instant in state, up from startedAt or down to until, with no run per tick. A resident draws no name of its own (its tab has it) and refreshes through a disc only when its lifecycle declares onRefresh or onMount. On an edge a resident is a tab showing its icon, plus one value when the manifest's badge binds a state key ({source: state, path: [temperature]}): a short string or a number, up to twelve characters, drawn under the icon and kept current as state changes, the tab growing to hold it, so a temperature, a count, a time or a word is seen without opening the panel, and a longer value shows its first twelve characters and an ellipsis, so keep that key short (a word or a reading, not a sentence; staging warns when the key's default is longer); everything else, its views and the numbers in them, shows only while its panel is open. An input of the operation a resident runs first (its onMount operation, else run, else the first) that no control, action input, lifecycle trigger or acquisition supplies is drawn as a field above its views; bind every such input with a control or an action's inputs, and no field is drawn. An input with an acquisition gets no field: the Mac acquires it when that operation runs, as from any surface."
 
     /// What a control's `config` may say, for every control kind.
     static let controlConfig = [
@@ -196,6 +198,7 @@ enum GizmoComponentCatalog {
                 }
                 try validateConfig(view.config, of: "view \"\(view.id)\" (\(view.component))", against: component.config)
                 if view.component == "timer" { try validateTimer(view, manifest: manifest) }
+                if view.component == "chart" || view.component == "meter" { try validateGauge(view, manifest: manifest) }
                 for control in view.controls {
                     try validateConfig(control.config, of: "control \"\(control.id)\"", against: controlConfig)
                     guard let binding = control.binding, binding.source == .input || binding.source == .state else {
@@ -362,6 +365,40 @@ enum GizmoComponentCatalog {
             let stopped = name == "startedAt" ? "null (stopped) or " : ""
             throw GizmoPlatformError.execution("\(subject) binds \(name) to state key \(binding.path.joined(separator: ".")), whose default is \(value.platformPreview), \(value.kindName); the readout counts only while startedAt is a number (seconds since 1970, python's time.time()) and shows elapsed only as one. Default it to \(stopped)a number and have the operation that starts the timer write the number there, then call gizmos_stage again.")
         }
+    }
+
+    /// A chart and a meter each draw one value and nothing else, so a view
+    /// that binds none is a label over an empty frame — it staged happily
+    /// and showed the person nothing. The shape is checked wherever staging
+    /// can see it: a constant carries its value and a state binding has a
+    /// default, while an output's value exists only once something has run,
+    /// which is what the preview is for. The count is not checked, because a
+    /// series an operation fills over time is empty before its first run.
+    static func validateGauge(_ view: GizmoViewV2, manifest: GizmoManifestV2) throws {
+        let subject = "view \"\(view.id)\" (\(view.component))"
+        let chart = view.component == "chart"
+        let wants = chart
+            ? "an array of \(KitChart.minimumCount) to \(KitChart.maximumCount) finite numbers"
+            : "a number from 0 through 1"
+        guard let binding = view.bindings["content"] else {
+            throw GizmoPlatformError.execution("\(subject) binds no content, so it has nothing to draw. Bind content to \(wants): a state key ({\"source\": \"state\", \"path\": [\"\(chart ? "series" : "fraction")\"]}), an output of an operation, or, inside a list or grid row, the item's own key ({\"source\": \"item\", \"path\": [\"\(chart ? "series" : "fraction")\"]}). Then call gizmos_stage again.")
+        }
+        let value: GizmoValueV2?
+        switch binding.source {
+        case .constant: value = binding.value
+        case .state: value = manifest.state.flatMap { GizmoValuePath.read($0.defaultValue, path: binding.path) }
+        default: return
+        }
+        guard let value, value != .null else { return }
+        let fits = chart
+            ? (value.arrayValue?.allSatisfy { $0.numberValue?.isFinite == true } ?? false)
+            : KitMeter.fraction(from: value) != nil
+        guard !fits else { return }
+        let source = binding.source == .state ? "state key \(binding.path.joined(separator: "."))" : "a constant"
+        let fix = chart
+            ? "Default it to an empty array and have the operation that measures write the readings there"
+            : "Default it to 0 and have the operation that measures write the fraction there, dividing a percent by a hundred where it knows it has one"
+        throw GizmoPlatformError.execution("\(subject) binds content to \(source), whose value is \(value.platformPreview), \(value.kindName); it draws \(wants). \(fix), then call gizmos_stage again.")
     }
 
     /// The state key a countdown ends at: the first timer view's until
