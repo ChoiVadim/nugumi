@@ -26,7 +26,9 @@ final class ToastHUD {
 
     private init() {}
 
-    func show(text: String) {
+    /// `held` keeps the toast up until `release()`: what a gesture run
+    /// shows while its script is still working, with no window of its own.
+    func show(text: String, held: Bool = false) {
         dismissTask?.cancel()
 
         let panel = panel ?? makePanel()
@@ -61,6 +63,7 @@ final class ToastHUD {
             panel.animator().alphaValue = 1
         }
 
+        guard !held else { return }
         dismissTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 1_200_000_000)
             guard !Task.isCancelled, let panel = self?.panel else { return }
@@ -75,6 +78,12 @@ final class ToastHUD {
                 }
             })
         }
+    }
+
+    /// Takes a held toast down at once; a toast on its own timer is left to it.
+    func release() {
+        guard dismissTask == nil || dismissTask?.isCancelled == true, let panel else { return }
+        panel.orderOut(nil)
     }
 
     private func makePanel() -> NSPanel {

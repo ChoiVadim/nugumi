@@ -277,23 +277,32 @@ extension GizmateApp {
         ) { [weak self] in
             self?.gizmoForegroundTasks[key]?.cancel()
         }
-        let progressPanel: NSPanel?
-        if nativePanel == nil {
-            let panel = gizmoPanel(key: key, title: manifest.name)
-            let progress = GizmoInvocationProgress(store: gizmoPlatform.runs, sessionID: sessionID, title: manifest.name) { [weak self] in
-                self?.gizmoForegroundTasks[key]?.cancel()
-                self?.toolPromptController?.close()
+        // No window until there is something to show (2026-09-17: a
+        // "Waiting for input…" panel, 620pt of nothing, opened over the app
+        // for every run and sat there while the person drew). What the run
+        // acquires is its own signal; a script still working after a moment
+        // gets a held toast; the result, a toast or a window, comes at the
+        // end. ponytail: nothing stops a running script, which ends at its
+        // timeout (120 s); an Esc that cancels the run if it is asked for.
+        let working: Task<Void, Never>? = nativePanel == nil ? Task { @MainActor [weak self] in
+            var runningSince: Date?
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard let self, !Task.isCancelled, self.gizmoForegroundTokens[key] == token else { return }
+                let running = self.gizmoPlatform.runs.runs.last { $0.sessionID == sessionID }?.status == .running
+                runningSince = running ? (runningSince ?? Date()) : nil
+                if let since = runningSince, Date().timeIntervalSince(since) >= 0.8 {
+                    ToastHUD.shared.show(text: manifest.name + "…", held: true)
+                    return
+                }
             }
-            panel.contentView = NSHostingView(rootView: progress)
-            panel.orderFront(nil)
-            progressPanel = panel
-        } else {
-            progressPanel = nil
-        }
+        } : nil
         // Selection must be acquired before showing a panel that takes focus.
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
             defer {
+                working?.cancel()
+                ToastHUD.shared.release()
                 if self.gizmoForegroundTokens[key] == token {
                     self.gizmoForegroundTasks[key] = nil
                     self.gizmoForegroundTokens[key] = nil
@@ -321,20 +330,17 @@ extension GizmateApp {
                     preparedPanel: nativePanel
                 ) {
                     if Self.gizmoDeliveredEverything(manifest, run: run) {
-                        progressPanel?.close()
                         if let toast = Self.gizmoDeliveryToast(manifest, run: run, deliveries: self.gizmoPlatform.deliveries[run.id] ?? []) {
                             ToastHUD.shared.show(text: toast)
                         }
                     } else if let confirmation = Self.gizmoActionConfirmation(manifest, run: run, logs: self.gizmoPlatform.logs[run.id]) {
-                        progressPanel?.close()
                         ToastHUD.shared.show(text: confirmation)
                     } else {
                         self.presentGizmo(manifest: manifest, inputs: run.inputs, run: run)
                     }
-                } else { progressPanel?.close() }
+                }
             } catch {
                 guard self.gizmoForegroundTokens[key] == token else { return }
-                progressPanel?.close()
                 guard !(error is CancellationError), error as? GizmoPlatformError != .cancelled else { return }
                 if let nativePanel {
                     nativePanel.showError(error.localizedDescription)
@@ -371,28 +377,5 @@ private final class GizmoRunPanel: NSPanel {
         // Remove the host so SwiftUI cancels lifecycle tasks for a hidden app.
         contentView = nil
         super.close()
-    }
-}
-
-private struct GizmoInvocationProgress: View {
-    @ObservedObject var store: GizmoRunStore
-    let sessionID: String
-    let title: String
-    let cancel: () -> Void
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Text(title).font(.system(size: 15, weight: .semibold))
-                Spacer()
-                Button("Stop", action: cancel).buttonStyle(.plain)
-            }
-            HStack(spacing: 10) {
-                ProgressView().controlSize(.small)
-                Text(store.runs.last(where: { $0.sessionID == sessionID })?.status == .awaitingInput ? "Waiting for input…" : "Working…")
-                    .font(.system(size: 13)).foregroundStyle(FlowTheme.inkSecondary)
-            }
-            Spacer()
-        }.padding(20).foregroundStyle(FlowTheme.ink).frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(white: 0.11)).preferredColorScheme(.dark)
     }
 }
