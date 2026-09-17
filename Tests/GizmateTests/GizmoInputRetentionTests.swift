@@ -82,11 +82,11 @@ final class GizmoInputRetentionTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: runs.appendingPathComponent(GizmoDisk.key("old-known") + ".json")), before, "a scrubbed record is not written again")
     }
 
-    func testRetainIsAnInputsWord() {
+    func testRetainOnAnOutputIsForALifecycleRunAlone() {
         var wrong = manifest(retain: false)
         wrong.operations[0].outputs[0].retain = true
         XCTAssertThrowsError(try wrong.validate()) { error in
-            XCTAssertEqual(error.localizedDescription, "$.operations.run.outputs.answer.retain: retain belongs on an input port: every output is kept as an artifact already")
+            XCTAssertEqual(error.localizedDescription, "$.operations.run.outputs.answer.retain: retain on an output keeps the artifact of a lifecycle run (onRefresh, onClipboardChange, onInterval, onTimerEnd), and none runs operation \"run\": every other run keeps every output as an artifact already, and an input's retain keeps the value it received")
         }
     }
 }

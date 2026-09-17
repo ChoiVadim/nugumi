@@ -76,7 +76,7 @@ struct GizmoSurfaceView: View {
             if let interval = model.manifest.lifecycle?.refreshIntervalSeconds, let operation = model.manifest.lifecycle?.onRefresh {
                 while !Task.isCancelled {
                     do { try await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000)) } catch { break }
-                    if !model.isRunning { model.run(operation, mayRequestPermission: false) }
+                    if !model.isRunning { model.run(operation, mayRequestPermission: false, lifecycle: true) }
                 }
             }
         }

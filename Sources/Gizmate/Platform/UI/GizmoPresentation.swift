@@ -456,8 +456,10 @@ final class GizmoSurfaceModel: ObservableObject {
 
     /// `bound` is what the invoker supplies outright, over anything the
     /// views bind: the clipboard trigger hands the run the copy it is for.
+    /// `lifecycle` is a trigger's run, which keeps no artifact
+    /// (`GizmoRunScope.lifecycle`).
     func run(_ operationID: String? = nil, action: GizmoActionV2? = nil, item: GizmoValueV2? = nil,
-             bound: [String: GizmoInputBindingV2] = [:], mayRequestPermission: Bool = true) {
+             bound: [String: GizmoInputBindingV2] = [:], mayRequestPermission: Bool = true, lifecycle: Bool = false) {
         guard let operation = manifest.operation(id: operationID ?? action?.operation ?? primaryOperation?.id ?? "run") else { return }
         guard canRun(operation.id) else { error = "Correct the highlighted fields before running."; return }
         var inputs: [String: GizmoInputBindingV2] = [:]
@@ -493,7 +495,7 @@ final class GizmoSurfaceModel: ObservableObject {
                 }
                 let run = try await GizmoPermissionPresentation.$owner.withValue(permissionOwner) {
                     try await platform.run(gizmoID: manifest.id, operationID: operation.id, inputs: inputs,
-                        scope: .init(capabilities: approvedCapabilities, fileRoots: fileRoots, sessionID: "home", mayRequestPermission: mayRequestPermission),
+                        scope: .init(capabilities: approvedCapabilities, fileRoots: fileRoots, sessionID: "home", mayRequestPermission: mayRequestPermission, lifecycle: lifecycle),
                         instanceID: manifest.state == nil ? nil : instanceID,
                         itemID: item?["id"]?.stringValue, stateTarget: action?.stateTarget, requestID: requestID,
                         revision: draftID == nil ? manifest.revision : nil, draftID: draftID)

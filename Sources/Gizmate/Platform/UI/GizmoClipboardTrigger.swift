@@ -81,7 +81,7 @@ final class GizmoClipboardTrigger {
               var queue = pending[id], !queue.isEmpty else { return }
         let change = queue.removeFirst()
         pending[id] = queue
-        model.run(operationID, bound: Self.inputs(for: change, operation: operation), mayRequestPermission: false)
+        model.run(operationID, bound: Self.inputs(for: change, operation: operation), mayRequestPermission: false, lifecycle: true)
         Task { @MainActor [weak self, weak model] in
             await model?.waitForIdle()
             guard let self, let model, self.models[id] === model else { return }

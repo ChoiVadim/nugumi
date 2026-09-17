@@ -91,7 +91,7 @@ final class GizmoTimerEndTrigger {
             guard let instant = instant(of: model), spent[id] != instant, instant <= now,
                   !model.isRunning, let operation = model.manifest.lifecycle?.onTimerEnd else { continue }
             spent[id] = instant
-            model.run(operation, mayRequestPermission: false)
+            model.run(operation, mayRequestPermission: false, lifecycle: true)
         }
     }
 }

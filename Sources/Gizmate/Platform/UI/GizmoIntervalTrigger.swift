@@ -77,7 +77,7 @@ final class GizmoIntervalTrigger {
                   let operation = model.manifest.lifecycle?.onInterval,
                   let interval = model.manifest.lifecycle?.intervalSeconds else { continue }
             due[id] = now.addingTimeInterval(interval)
-            model.run(operation, mayRequestPermission: false)
+            model.run(operation, mayRequestPermission: false, lifecycle: true)
         }
     }
 }

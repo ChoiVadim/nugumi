@@ -8,10 +8,33 @@ extension GizmoLifecycleV2 {
         [("onMount", onMount), ("onUnmount", onUnmount), ("onRefresh", onRefresh),
          ("onClipboardChange", onClipboardChange), ("onInterval", onInterval), ("onTimerEnd", onTimerEnd)]
     }
+
+    /// The triggers that run again and again with nobody there. A run they
+    /// start leaves nothing behind: a countdown's ticks left 11 artifacts in
+    /// five minutes, and a tick a second would leave 86,400 a day (tester1
+    /// round 18 D3). retain on an output keeps every such run instead.
+    /// onMount and onUnmount run once per showing and keep their outputs.
+    public static let repeatingNames = ["onRefresh", "onClipboardChange", "onInterval", "onTimerEnd"]
+    public var repeating: [(name: String, operationID: String?)] { triggers.filter { Self.repeatingNames.contains($0.name) } }
 }
 
 extension GizmoManifestV2 {
     public func operation(id: String) -> GizmoOperationV2? { operations.first { $0.id == id } }
+
+    /// Whether a view, a control or an action reads this output: what a
+    /// lifecycle run keeps an artifact for, and only the latest run's.
+    public func binds(output name: String, of operationID: String) -> Bool {
+        func reads(_ binding: GizmoViewBindingV2?) -> Bool {
+            binding?.source == .output && binding?.operation == operationID && binding?.name == name
+        }
+        func walk(_ views: [GizmoViewV2]) -> Bool {
+            views.contains { view in
+                view.bindings.values.contains(where: reads) || view.controls.contains { reads($0.binding) }
+                    || view.actions.contains { $0.inputs.values.contains(where: reads) } || walk(view.children)
+            }
+        }
+        return walk(views)
+    }
 
     public func validate() throws {
         try GizmoValueV2(encoding: self).validate()
@@ -27,6 +50,12 @@ extension GizmoManifestV2 {
             if let capability = operation.execution.capability,
                !Set(capabilities + operation.capabilities).contains(capability) {
                 throw GizmoProtocolErrorV2("$.operations.\(operation.id)", "Native executor capability must be declared")
+            }
+            // retain on an output means something only where a run keeps
+            // nothing by itself; anywhere else it would be a flag that does
+            // nothing, and the agent could not tell.
+            for port in operation.outputs where port.retain && lifecycle?.repeating.contains(where: { $0.operationID == operation.id }) != true {
+                throw GizmoProtocolErrorV2("$.operations.\(operation.id).outputs.\(port.name).retain", "retain on an output keeps the artifact of a lifecycle run (\(GizmoLifecycleV2.repeatingNames.joined(separator: ", "))), and none runs operation \"\(operation.id)\": every other run keeps every output as an artifact already, and an input's retain keeps the value it received")
             }
         }
         if let state {
@@ -173,9 +202,6 @@ extension GizmoOperationV2 {
         }
         for port in outputs {
             try port.validate(path: "\(path).outputs.\(port.name)")
-            if port.retain {
-                throw GizmoProtocolErrorV2("\(path).outputs.\(port.name).retain", "retain belongs on an input port: every output is kept as an artifact already")
-            }
             if port.sensitive, port.delivery == nil {
                 throw GizmoProtocolErrorV2("\(path).outputs.\(port.name).sensitive", "output \"\(port.name)\" is sensitive and has no delivery, so its value would reach nobody: it is kept nowhere, so give it delivery clipboard, notes, speak or replace")
             }

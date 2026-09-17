@@ -28,6 +28,12 @@ struct GizmoRunScope: Sendable {
     /// prompt that no agent can answer (tester1 F24). Consent to a capability
     /// is still the person's to give.
     var headless = false
+    /// A run a lifecycle trigger started (onRefresh, onClipboardChange,
+    /// onInterval, onTimerEnd): its outputs go to state and its deliveries,
+    /// and no artifact is kept unless the output says retain. A countdown's
+    /// ticks left 11 artifacts in five minutes, and a tick a second would
+    /// leave 86,400 a day (tester1 round 18 D3).
+    var lifecycle = false
     /// Acquisition providers the invoker already tried before any Gizmate
     /// window was key, and found nothing. `run` never tries them again: a
     /// second `selection` read behind the progress panel inspects Gizmate
@@ -196,6 +202,32 @@ final class GizmoPlatform: ObservableObject {
         }
         for artifact in artifacts.artifacts where artifact.producer.gizmoID == id && !referenced.contains(artifact.id) {
             artifacts.remove(artifact.id)
+        }
+    }
+
+    /// A lifecycle run stands in for the earlier runs of its operation on
+    /// this surface: a resident shows its latest reading, nothing shows the
+    /// ones before, so their records and artifacts go (tester1 round 18 D3:
+    /// a countdown's ticks left 11 artifacts and as many records in five
+    /// minutes, and a tick a second would leave 86,400 a day). An artifact
+    /// something else still names, a run's input or another artifact's
+    /// derivedFrom, stays, as at purge. An operation with a retained output
+    /// keeps every run, and a run still going is nobody's to replace.
+    private func replaceEarlierSurfaceRuns(of operationID: String, gizmoID: String, by runID: String) {
+        let earlier = runs.runs.filter {
+            $0.gizmoID == gizmoID && $0.operationID == operationID && $0.id != runID && $0.sessionID == Self.surfaceSession
+                && [.succeeded, .failed, .cancelled].contains($0.status)
+        }
+        guard !earlier.isEmpty else { return }
+        let removed = Set(earlier.map(\.id))
+        let orphaned = Set(earlier.flatMap { $0.outputs.values.map(\.id) })
+        var referenced: Set<String> = []
+        for run in runs.runs where !removed.contains(run.id) { referenced.formUnion(run.inputs.values.compactMap { $0.artifact?.id }) }
+        for artifact in artifacts.artifacts where !orphaned.contains(artifact.id) { referenced.formUnion(artifact.derivedFrom.map(\.id)) }
+        for id in orphaned.subtracting(referenced) { artifacts.remove(id) }
+        for run in earlier {
+            runs.remove(run.id)
+            try? FileManager.default.removeItem(at: inputsDirectory(runID: run.id))
         }
     }
 
@@ -556,6 +588,13 @@ final class GizmoPlatform: ObservableObject {
                     // 12 N3: a generated password stayed as a plaintext
                     // artifact every connected agent could list).
                     if port.sensitive { continue }
+                    // A lifecycle run leaves nothing behind (tester1 round
+                    // 18 D3): an output nothing binds goes to state and its
+                    // deliveries only, and one a view binds is kept as the
+                    // latest run's artifact alone, the earlier surface runs
+                    // of this operation replaced once this one succeeds.
+                    // retain keeps every run.
+                    if scope.lifecycle, !port.retain, !snapshot.manifest.binds(output: port.name, of: operationID) { continue }
                     let artifact: GizmoArtifactV2
                     do {
                         artifact = try artifacts.publish(type: port.type, value: value, multiple: port.multiple, schema: port.schema,
@@ -666,6 +705,7 @@ final class GizmoPlatform: ObservableObject {
                 if !receipts.isEmpty { deliveries[runID] = receipts }
                 run.status = .succeeded
                 try runs.put(run)
+                if scope.lifecycle, !operation.outputs.contains(where: \.retain) { replaceEarlierSurfaceRuns(of: operationID, gizmoID: gizmoID, by: runID) }
                 if let draftID { try packages.recordPreview(draftID, runID: runID, succeeded: true) }
                 return run
             } catch {

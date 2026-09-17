@@ -278,7 +278,7 @@
         "retain": {
           "type": "boolean",
           "default": false,
-          "description": "Inputs only. An input is used by its run and not kept, since an artifact is an output; true also keeps the value this input received as an artifact (outputName input.<name>), listed by artifacts_list and readable by every connected agent."
+          "description": "On an input: an input is used by its run and not kept, since an artifact is an output; true also keeps the value this input received as an artifact (outputName input.<name>), listed by artifacts_list and readable by every connected agent. On an output: a run a lifecycle trigger started (onRefresh, onClipboardChange, onInterval, onTimerEnd) keeps an artifact only for an output a view binds, and only the latest run's, each run replacing the records and artifacts of the earlier runs of its operation; true keeps every such run instead, and is refused on an output no such trigger runs."
         },
         "sensitive": {
           "type": "boolean",
