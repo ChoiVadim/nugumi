@@ -330,6 +330,9 @@ final class GizmoPlatform: ObservableObject {
             snapshot = GizmoPackageSnapshot(manifest: draft.manifest, directory: draft.directory)
         } else { snapshot = try package(gizmoID, revision: revision) }
         guard let operation = snapshot.manifest.operations.first(where: { $0.id == operationID }) else {
+            if snapshot.manifest.operations.isEmpty {
+                throw GizmoPlatformError.execution("\(gizmoID) declares no operation: it is an app whose views show its state, so there is nothing to run. Read its state with state_read and change it with state_update.")
+            }
             let ids = snapshot.manifest.operations.map(\.id).joined(separator: ", ")
             throw GizmoPlatformError.execution("\(gizmoID) has no operation \"\(operationID)\"; its operations are \(ids). Call gizmos_run again with one of them.")
         }

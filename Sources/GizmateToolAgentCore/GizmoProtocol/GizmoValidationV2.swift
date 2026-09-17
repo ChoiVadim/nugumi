@@ -42,7 +42,13 @@ extension GizmoManifestV2 {
         try gizmoIdentifierV2(id, path: "$.id")
         try gizmoIdentifierV2(revision, path: "$.revision")
         try gizmoNonemptyV2(name, path: "$.name")
-        guard !operations.isEmpty, operations.count <= GizmoProtocolLimitsV2.maxOperations else { throw GizmoProtocolErrorV2("$.operations", "Expected 1...\(GizmoProtocolLimitsV2.maxOperations) operations") }
+        guard operations.count <= GizmoProtocolLimitsV2.maxOperations else { throw GizmoProtocolErrorV2("$.operations", "Expected at most \(GizmoProtocolLimitsV2.maxOperations) operations") }
+        // A tool is what its first operation does. An app may be its state
+        // alone: views that show it, a form that writes it, nothing to run
+        // (tester1 round 18 D4: a word of the day was refused for that).
+        if operations.isEmpty, experience != .app {
+            throw GizmoProtocolErrorV2("$.operations", "A tool needs at least one operation, the one the Ring and a shortcut run; only an app (experience app) may declare none, its views bound to state and its form writing it")
+        }
         try gizmoUniqueV2(operations.map(\.id), path: "$.operations")
         try gizmoUniqueV2(capabilities, path: "$.capabilities")
         for operation in operations {

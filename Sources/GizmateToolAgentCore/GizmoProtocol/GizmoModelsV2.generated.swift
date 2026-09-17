@@ -80,7 +80,7 @@ public struct GizmoManifestV2: Codable, Equatable, Sendable {
         icon: String? = nil,
         origin: GizmoOriginV2,
         experience: GizmoExperienceV2 = .tool,
-        operations: [GizmoOperationV2],
+        operations: [GizmoOperationV2] = [],
         views: [GizmoViewV2] = [],
         lifecycle: GizmoLifecycleV2? = nil,
         state: GizmoStateDefinitionV2? = nil,
@@ -118,7 +118,7 @@ public struct GizmoManifestV2: Codable, Equatable, Sendable {
         self.icon = container.contains(.icon) ? try container.decode(String.self, forKey: .icon) : nil
         self.origin = try container.decode(GizmoOriginV2.self, forKey: .origin)
         self.experience = container.contains(.experience) ? try container.decode(GizmoExperienceV2.self, forKey: .experience) : .tool
-        self.operations = try container.decode([GizmoOperationV2].self, forKey: .operations)
+        self.operations = container.contains(.operations) ? try container.decode([GizmoOperationV2].self, forKey: .operations) : []
         self.views = container.contains(.views) ? try container.decode([GizmoViewV2].self, forKey: .views) : []
         self.lifecycle = container.contains(.lifecycle) ? try container.decode(GizmoLifecycleV2.self, forKey: .lifecycle) : nil
         self.state = container.contains(.state) ? try container.decode(GizmoStateDefinitionV2.self, forKey: .state) : nil

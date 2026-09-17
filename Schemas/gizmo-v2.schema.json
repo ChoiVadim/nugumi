@@ -161,7 +161,9 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/GizmoOperationV2"
-          }
+          },
+          "default": [],
+          "description": "A tool declares at least one, the first being what the Ring and a shortcut run. An app whose views show its state and whose form writes it may declare none: it is state alone, changed by the person's Save or state_update, and gizmos_run has nothing to run there."
         },
         "views": {
           "type": "array",
@@ -193,8 +195,7 @@
         "id",
         "revision",
         "name",
-        "origin",
-        "operations"
+        "origin"
       ]
     },
     "GizmoOperationV2": {
