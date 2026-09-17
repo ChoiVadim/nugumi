@@ -133,6 +133,26 @@ ones it settles:
   run whose declared secret has no value fails before the script starts and
   names the call that fixes it, since a script handed a missing key fails
   inside a third party's error message and the person reads that instead.
+- **Driving another app is a capability, not a ban; UI scripting is the
+  ban.** Decided 2026-09-17. "A script may not drive another application"
+  read like a hole in the product, and it never was one: the reason is
+  identity. `osascript` from a gizmo's python raises macOS's Automation
+  prompt in the terminal's name, which no agent can answer, no headless
+  preview can pass, and which outlives the run. The same event sent from the
+  bundle the person installed raises Gizmate's own prompt, once, visibly,
+  and the grant is Gizmate's afterwards. So it belongs behind the closed
+  catalog, through `AppleEventBroker`, which is the one place Gizmate sends
+  an Apple event for a gizmo. `app.activate` and `music.control` are the
+  first two. What does not go in, and is refused rather than approximated,
+  is UI scripting: clicking a menu item by title or sending keystrokes
+  through System Events. A menu title is localised and moves between
+  versions, so a wrong path does nothing at all rather than failing, which
+  is the confidently-broken half-gizmo the catalog exists to refuse. Every
+  capability built on the broker talks to an application's published
+  scripting dictionary, where `play` and `player state` mean the same thing
+  in every language and every version. That is also why Slack and Notion
+  cannot be driven: they publish no dictionary, and a request needing one
+  cannot be built yet rather than being built wrong.
 - **Three kinds of made thing, one model.** `ToolKind` is `prompt` (a system
   prompt over text), `native` (a parameterized macOS action from a closed
   catalog) and `python` (a PEP 723 script through `uv`). A fourth, `agent`,

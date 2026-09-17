@@ -47,7 +47,7 @@ class LockedScreenSkipTests(unittest.TestCase):
         # some case names none of them, so a skip on every case would fail here.
         skipped = {case_id for case_id, case in CASES.items()
                    if stranger_eval.skip_reason(case, {}, locked=locked) and not case.get("skip")}
-        self.assertEqual(skipped, {"eval.window-left-half", "eval.dark-mode-toggle"})
+        self.assertEqual(skipped, {"eval.window-left-half", "eval.dark-mode-toggle", "eval.jump-to-app"})
 
     def test_a_case_with_no_screen_capability_never_reads_the_lock(self):
         for case_id in ("eval.open-clipboard-url", "eval.korean-to-clipboard", "eval.next-events"):

@@ -62,6 +62,13 @@ enum GizmoScriptScan {
     static let needs: [Need] = [
         .init(markers: ["dark mode", "appearance preferences", "AppleInterfaceStyle", "AppearanceTheme", "SkyLight"],
               says: "switching light and dark is the native capability system.appearance", entries: ["system.appearance"]),
+        // The broker exists so these have an answer: an Apple event sent from
+        // Gizmate's own bundle raises Gizmate's prompt, once, while the same
+        // event from a script raises the terminal's, which nobody can answer.
+        .init(markers: ["to activate", "activateWithOptions", "activateIgnoringOtherApps", "NSRunningApplication"],
+              says: "bringing an application to the front is the native capability app.activate", entries: ["app.activate"]),
+        .init(markers: ["player state", "current track", "playpause", "next track", "previous track", "com.spotify.client"],
+              says: "playing, pausing and skipping in Music or Spotify is the native capability music.control", entries: ["music.control"]),
         .init(markers: ["AXPosition", "AXSize", "AXFrame", "set position", "set size", "set bounds"],
               says: "moving or sizing the front window is the native capability window.place", entries: ["window.place"]),
         .init(markers: openMarkers + workspaceOpenMarkers,

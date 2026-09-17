@@ -189,7 +189,7 @@ def matches(case, word):
 # refuse, so nothing is moved or switched out of sight, their previews fail and
 # nothing can be activated: a case built on them then grades the lock, not the
 # model.
-ACTS_ON_SCREEN = ("window.place", "system.appearance")
+ACTS_ON_SCREEN = ("window.place", "system.appearance", "app.activate")
 
 
 def screen_locked():

@@ -96,6 +96,20 @@ extension GizmateApp {
         platform.unavailability[WindowPlacement.capability] = { WindowPlacement.unavailableReason(accessibilityTrusted: AXIsProcessTrusted()) }
         // Always available: the one prompt it can raise is the Automation
         // prompt for System Events, Gizmate's own, once.
+        // Neither raises a prompt this copy can fail to serve: app.activate
+        // sends no Apple event at all, and music.control's is Gizmate's own,
+        // asked once. What music.control can lack is a player to talk to.
+        platform.unavailability[MusicControl.capability] = { MusicControl.unavailableReason() }
+        platform.nativeExecutors[AppActivation.capability] = { context in
+            try GizmoNativeExecutors.activateApp(context,
+                                                 screenLocked: ScreenLock.current(front: FrontApplicationTracker.shared.current()),
+                                                 activate: AppActivation.activate)
+        }
+        platform.nativeExecutors[MusicControl.capability] = { context in
+            try GizmoNativeExecutors.controlMusic(context, read: MusicControl.read) {
+                try MusicControl.target { try MusicControl.read(.status, in: $0) }
+            }
+        }
         platform.nativeExecutors[SystemAppearance.capability] = { context in
             try GizmoNativeExecutors.setAppearance(context, screenLocked: ScreenLock.current(front: FrontApplicationTracker.shared.current()),
                                                    run: SystemAppearance.run)

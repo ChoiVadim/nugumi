@@ -18,6 +18,7 @@ enum ScreenLock {
 
     static let placeRefusal = "The screen is locked; nothing to place. Unlock it and run it again."
     static let appearanceRefusal = "The screen is locked; nothing to switch. Unlock it and run it again."
+    static let activateRefusal = "The screen is locked, so nothing can be brought to the front. Unlock it and run it again."
 
     /// Whether the login session's dictionary says the screen is locked.
     /// The value is a CFBoolean (a CFNumber on some releases), and either
