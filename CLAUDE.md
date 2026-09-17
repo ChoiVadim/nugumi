@@ -259,12 +259,18 @@ Rules that fall out of this, all of them paid for:
   because a ring arranged in the Ring page reverted at the next launch while
   the agent read the old one. A store edit that does not reach the workspace
   is a bug, not a cache.
-- **Every "what can be placed" set needs a parity test.** Five now exist in
-  `Tests/GizmateTests/ToolProtocolEnumParityTests.swift`. This defect class —
-  a thing reaching every layer and missing the one UI control that made it
-  reachable — shipped three times in three days before they were written.
-  Build them from live sets typed out independently on both sides, and assert
-  inside the test that its own fixture discriminates.
+- **Every "what can be placed" set needs a parity test.** They live beside
+  the thing they hold together rather than in one file: `EdgeKitParityTests`
+  diffs `GizmoComponentCatalog.components` against `KitComponent.allCases`,
+  `MCPToolCatalogTests` diffs the wire catalog against the methods
+  `GizmoHostTools.handle` dispatches, `DockPlacementParityTests` covers the
+  edges, and `GizmoLifecycleParityTests` (core) diffs the schema's lifecycle
+  keys against `GizmoLifecycleV2.triggers`. The one that used to be named
+  here, `ToolProtocolEnumParityTests`, went with the V1 builder in `12c9dfa`.
+  This defect class — a thing reaching every layer and missing the one UI
+  control that made it reachable — shipped three times in three days before
+  they were written. Build them from live sets typed out independently on
+  both sides, and assert inside the test that its own fixture discriminates.
 - **Removing a case whose raw value is on disk is a migration, and it needs
   a test that loads the old value.** The `agent` kind left on 2026-09-16
   with no such test, and every install that held one found out its own way
