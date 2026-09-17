@@ -298,6 +298,27 @@ final class GizmoTombstoneExpiryTests: XCTestCase {
         XCTAssertEqual(nothing, "No gizmo user.nothing exists. gizmos_list names the installed ones.")
     }
 
+    /// tester1 rounds 14 and 20, N2: a purge of a gizmo only staged, at
+    /// workspace revision 1 against 625, went through without a word.
+    func testAPurgeOfAGizmoNotInstalledRefusesAStaleWorkspaceRevision() async throws {
+        let draft = try platform.packages.stage(manifest("user.draft"), files: [:])
+        try install("user.gone")
+        try await deleteThroughHost("user.gone")
+        let actual = library.workspace.snapshot().revision
+        for id in ["user.draft", "user.gone"] {
+            let stale = await refusal("gizmos.delete", ["gizmoID": .string(id), "expectedWorkspaceRevision": .number(Double(actual + 624)), "purge": .bool(true)])
+            XCTAssertEqual(stale, "The workspace is at revision \(actual), not \(actual + 624). Call workspace_inspect and retry with its revision as expectedWorkspaceRevision.")
+        }
+        XCTAssertEqual(platform.packages.drafts.map(\.id), [draft.id], "a refused purge removes nothing")
+        XCTAssertEqual(platform.packages.deletedIDs(), ["user.gone"])
+
+        // The current revision, or none, purges.
+        _ = try await host.handle("gizmos.delete", params: .object(["gizmoID": .string("user.draft"), "expectedWorkspaceRevision": .number(Double(actual)), "purge": .bool(true)]), sessionID: "mcp")
+        _ = try await host.handle("gizmos.delete", params: .object(["gizmoID": .string("user.gone"), "purge": .bool(true)]), sessionID: "mcp")
+        XCTAssertEqual(platform.packages.drafts.map(\.id), [])
+        XCTAssertEqual(platform.packages.deletedIDs(), [])
+    }
+
     /// Only a delete that changes something takes the revisions, and an
     /// installed gizmo's delete that leaves one out says which it needs.
     func testAnInstalledGizmoStillNeedsBothRevisions() async throws {

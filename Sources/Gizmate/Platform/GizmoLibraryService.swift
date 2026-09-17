@@ -294,6 +294,12 @@ final class GizmoLibraryService {
         if let expected = request.expectedActiveRevision {
             throw GizmoLibraryError.staleActiveRevision(expected: expected, actual: nil)
         }
+        // Optional, since a purge here changes no placement, but a revision
+        // given is checked like every write's: a purge at 1 against 625 went
+        // through without a word (tester1 rounds 14 and 20, N2).
+        if let expected = request.expectedWorkspaceRevision, case let actual = workspace.snapshot().revision, expected != actual {
+            throw GizmoWorkspaceError.staleRevision(expected: expected, actual: actual)
+        }
         try purge(id)
         return .init(items: [], workspace: workspace.snapshot())
     }
