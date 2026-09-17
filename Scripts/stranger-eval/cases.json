@@ -1106,6 +1106,25 @@
         ],
         "placement": "ring"
       }
+    },
+    {
+      "id": "eval.long-download",
+      "from": "background runs, 2026-09-17",
+      "request": "Download every image on a page I paste and tell me when it's finished. It takes a while.",
+      "built": {
+        "experience": "tool",
+        "runtime": [
+          "python"
+        ],
+        "acquisition": [
+          "ask",
+          "clipboard"
+        ],
+        "delivery": [
+          "notification"
+        ],
+        "placement": "ring"
+      }
     }
   ]
 }

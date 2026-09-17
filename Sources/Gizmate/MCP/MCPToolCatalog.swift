@@ -112,6 +112,21 @@ enum MCPToolCatalog {
             ], required: ["gizmoID", "expectedWorkspaceRevision"])
         ),
         .init(
+            method: "runs.inspect",
+            title: "Inspect a run",
+            description: "Ask after a run that is still going, or one that has finished: its status, live (whether anything is still working on it, which a run interrupted by a restart is not), progress as the script last reported it, its error, and, once it has succeeded, its artifacts and logs. A background operation's gizmos_run returns a runID instead of waiting; this is how that run is watched. With no runID it lists the recent runs, newest first, at most limit.",
+            inputSchema: Schema.object([
+                "runID": Schema.string,
+                "limit": Schema.nonnegativeInteger,
+            ], required: [])
+        ),
+        .init(
+            method: "runs.cancel",
+            title: "Stop a run",
+            description: "Stop a run that is still going. The script and everything it started are stopped, and the run ends cancelled; a run that has already finished is reported as it is, with nothing stopped.",
+            inputSchema: Schema.object(["runID": Schema.string], required: ["runID"])
+        ),
+        .init(
             method: "gizmos.secret",
             title: "Set a gizmo's secret",
             description: "Store, or clear, the value of one secret a gizmo's manifest declares: the API token its python script reads from os.environ. Write-only. The value is kept for this gizmo alone, is never returned by any call, and is never in the manifest, the state, a run record, an artifact or a reply; gizmos_inspect's secrets says only whether each declared name is set. Pass value null to clear one. A run whose declared secret has no value fails before the script starts and names this call.",

@@ -749,9 +749,38 @@ final class GizmoPlatform: ObservableObject {
             }
         }
         tasks[runID] = task
+        // A background operation's run outlives the call that started it, so
+        // the caller is handed the queued record and watches it with
+        // runs_inspect. The bookkeeping this function's defer would do is
+        // done by a watcher instead, since there is nobody here to do it.
+        if GizmoPythonExecutor.isBackground(operation) {
+            Task { @MainActor [weak self] in
+                _ = try? await task.value
+                self?.tasks[runID] = nil
+                self?.activeRunIDs.remove(runID)
+            }
+            return run
+        }
         defer { tasks[runID] = nil; activeRunIDs.remove(runID) }
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
+
+    /// How far a running background script says it has got, or nil when it
+    /// has not said. It writes the file itself, whenever it likes, so a run
+    /// that reports nothing is a run with no progress rather than an error.
+    /// The workspace goes when the run ends, which is also when the progress
+    /// stops being the interesting thing about it.
+    func progress(of runID: String) -> GizmoValueV2? {
+        let file = root.appendingPathComponent("Workspaces/" + runID)
+            .appendingPathComponent(GizmoPythonExecutor.progressFile)
+        guard let data = try? Data(contentsOf: file),
+              let value = try? JSONDecoder().decode(GizmoValueV2.self, from: data) else { return nil }
+        return value
+    }
+
+    /// Whether this run is still going in this process. A run the store calls
+    /// running that nothing is working on is a run a restart interrupted.
+    func isRunning(_ runID: String) -> Bool { tasks[runID] != nil }
 
     private func permit(_ requested: Set<String>, package: GizmoPackageSnapshot, scope: inout GizmoRunScope) async throws {
         let missing = requested.subtracting(scope.capabilities)

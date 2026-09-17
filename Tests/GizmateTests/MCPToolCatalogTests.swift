@@ -14,6 +14,7 @@ final class MCPToolCatalogTests: XCTestCase {
         "gizmos_list", "gizmos_inspect", "components_list", "capabilities_list",
         "gizmos_stage", "gizmos_run", "gizmos_activate", "gizmos_delete", "gizmos_restore",
         "gizmos_open", "gizmos_close", "gizmos_secret", "workspace_inspect", "workspace_apply",
+        "runs_inspect", "runs_cancel",
         "artifacts_list", "artifacts_read", "state_read", "state_update",
         "settings_inspect", "settings_apply",
     ]
@@ -43,7 +44,7 @@ final class MCPToolCatalogTests: XCTestCase {
         return found
     }
 
-    func testCatalogNamesAreTheExpectedTwenty() {
+    func testCatalogNamesAreTheExpectedTwentyTwo() {
         XCTAssertEqual(Set(MCPToolCatalog.tools.map(\.name)), expectedNames)
         XCTAssertEqual(MCPToolCatalog.tools.count, expectedNames.count, "no duplicate methods")
         let valid = try! NSRegularExpression(pattern: "^[a-zA-Z0-9_-]{1,64}$")

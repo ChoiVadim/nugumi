@@ -23,10 +23,34 @@ enum GizmoPythonExecutor {
     static let minimumTimeoutSeconds = 5
     static let maximumTimeoutSeconds = 900
 
-    static func timeoutSeconds(_ requested: Double?) -> Int {
-        guard let requested, requested.isFinite else { return defaultTimeoutSeconds }
-        return Int(min(Double(maximumTimeoutSeconds), max(Double(minimumTimeoutSeconds), requested)))
+    /// A background operation's ceiling: a day. The 900 second one exists
+    /// because a foreground run blocks whoever asked for it, and nothing
+    /// blocks on a background one, so the only question left is whether work
+    /// that has run for a day is work that has hung.
+    static let maximumBackgroundTimeoutSeconds = 86_400
+
+    /// `execution.config.background`: the operation is long, so its run is
+    /// started and watched rather than waited on.
+    static let backgroundKey = "background"
+
+    static func isBackground(_ operation: GizmoOperationV2) -> Bool {
+        operation.execution.runtime == .python && operation.execution.config[backgroundKey]?.boolValue == true
     }
+
+    static func maximumTimeoutSeconds(background: Bool) -> Int {
+        background ? maximumBackgroundTimeoutSeconds : maximumTimeoutSeconds
+    }
+
+    static func timeoutSeconds(_ requested: Double?, background: Bool = false) -> Int {
+        guard let requested, requested.isFinite else { return defaultTimeoutSeconds }
+        return Int(min(Double(maximumTimeoutSeconds(background: background)), max(Double(minimumTimeoutSeconds), requested)))
+    }
+
+    /// Where a long script says how far it has got: it writes
+    /// `{"fraction": 0.4, "note": "12 of 30"}` there whenever it likes, and
+    /// `runs_inspect` reads it. A file rather than a line on stdout, because
+    /// stdout is the run's log and a progress line would be both.
+    static let progressFile = "progress.json"
 
     static func readLogs(_ file: URL) throws -> String {
         let limit = 1024 * 1024
@@ -69,13 +93,15 @@ enum GizmoPythonExecutor {
         environment["GIZMO_INPUT_FILE"] = request.path
         environment["GIZMO_RESULT_FILE"] = resultFile.path
         environment["GIZMO_WORKSPACE"] = context.workspace.path
+        environment["GIZMO_PROGRESS_FILE"] = context.workspace.appendingPathComponent(progressFile).path
         environment["PYTHONUNBUFFERED"] = "1"
         // Last, and never overriding the runtime's own: a secret named
         // PATH or HOME would otherwise take the script's interpreter
         // with it. The platform has already refused a declared secret
         // with no value, so every name here has one.
         for (name, value) in context.secrets where environment[name] == nil { environment[name] = value }
-        let seconds = timeoutSeconds(context.operation.execution.config["timeoutSeconds"]?.numberValue)
+        let seconds = timeoutSeconds(context.operation.execution.config["timeoutSeconds"]?.numberValue,
+                                     background: isBackground(context.operation))
         let deadline = Date().addingTimeInterval(TimeInterval(seconds))
         func launch(_ arguments: [String]) throws -> Process {
             let process = Process()

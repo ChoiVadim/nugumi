@@ -193,6 +193,37 @@ final class GizmoHostTools {
                 "gizmoID": .string(gizmoID),
                 "secrets": Self.secretsEntry(snapshot.manifest, store: platform.secrets),
             ])
+        // A background run outlives the call that started it, so there has to
+        // be a way to ask after it. With no runID it is the recent ones,
+        // newest first, which is how a later session finds what an earlier
+        // one started.
+        case "runs.inspect":
+            if let runID = params["runID"]?.stringValue {
+                guard let run = platform.runs.runs.first(where: { $0.id == runID }) else {
+                    throw GizmoPlatformError.execution("No run \"\(runID)\" is on this Mac. runs_inspect with no runID lists the recent ones, newest first.")
+                }
+                var entry = try Self.runEntry(run, platform: platform)
+                if run.status == .succeeded {
+                    entry["artifacts"] = try .init(encoding: run.outputs.values.map { try platform.artifacts.artifact($0) })
+                }
+                if let logs = platform.logs[run.id] { entry["logs"] = .string(logs) }
+                return .object(entry)
+            }
+            let limit = (params["limit"]?.numberValue).map { Int(max(1, $0)) } ?? 20
+            let recent = platform.runs.runs.sorted { ($0.updatedAt ?? "") > ($1.updatedAt ?? "") }.prefix(limit)
+            return .object(["runs": .array(try recent.map { .object(try Self.runEntry($0, platform: platform)) })])
+        case "runs.cancel":
+            let runID = try string("runID", in: params)
+            guard let run = platform.runs.runs.first(where: { $0.id == runID }) else {
+                throw GizmoPlatformError.execution("No run \"\(runID)\" is on this Mac.")
+            }
+            guard platform.isRunning(runID) else {
+                return .object(["run": try .init(encoding: run), "stopped": .bool(false),
+                                "next": .string("That run is already \(run.status.rawValue); there was nothing to stop.")])
+            }
+            platform.cancel(runID)
+            return .object(["runID": .string(runID), "stopped": .bool(true),
+                            "next": .string("Asked it to stop. Call runs_inspect with that runID: the script and everything it started are stopped, and the run ends cancelled.")])
         case "components.list":
             return .object(["components": try .init(encoding: GizmoComponentCatalog.components), "kit": .string(GizmoComponentCatalog.kitRule),
                             "guide": .string(MCPInstructions.guidePointer)])
@@ -408,6 +439,18 @@ final class GizmoHostTools {
             // values arrive as inputs, as the refusal for a missing one says.
             let run = try await platform.run(gizmoID: gizmoID, operationID: operationID, inputs: inputs, scope: scope,
                 instanceID: instanceID, draftID: draftID)
+            // A background operation's run is still going: there are no
+            // outputs to read and no preview verdict yet, so the reply is the
+            // run and how to watch it. Waiting here is exactly what config
+            // background says not to do.
+            if let operation = manifest.operations.first(where: { $0.id == operationID }), GizmoPythonExecutor.isBackground(operation) {
+                return .object([
+                    "run": try .init(encoding: run),
+                    "runID": .string(run.id),
+                    "background": .bool(true),
+                    "next": .string("This operation is background, so it was started rather than waited for. Call runs_inspect with runID \"\(run.id)\" for its status, how far it says it has got and, once it succeeds, its artifacts; runs_cancel stops it. It ends if Gizmate closes." + (draftID == nil ? "" : " Activation needs a preview that succeeded, so watch this one until its status is succeeded before calling gizmos_activate.")),
+                ])
+            }
             let produced = try run.outputs.values.map { try platform.artifacts.artifact($0) }
             // Merge grants again after await: a user's attachment may have
             // arrived while the executor was running.
@@ -939,6 +982,18 @@ extension GizmoHostTools {
     /// the manifest's order and whether each has a value. Never a value, and
     /// never a length or a prefix either, since both are something to guess
     /// from.
+    /// One run as runs_inspect reports it: what it is, where it got to, and
+    /// whether anything is still working on it. A run the store calls running
+    /// that no task is behind was interrupted by a restart, and saying
+    /// "running" then would be a lie the caller waits on forever.
+    static func runEntry(_ run: GizmoRunV2, platform: GizmoPlatform) throws -> [String: GizmoValueV2] {
+        var entry: [String: GizmoValueV2] = ["run": try .init(encoding: run), "runID": .string(run.id),
+                                             "status": .string(run.status.rawValue), "live": .bool(platform.isRunning(run.id))]
+        if let progress = platform.progress(of: run.id) { entry["progress"] = progress }
+        if let error = run.error { entry["error"] = .string(error) }
+        return entry
+    }
+
     static func secretsEntry(_ manifest: GizmoManifestV2, store: GizmoSecretStore) -> GizmoValueV2 {
         .array(store.declared(manifest).map { .object(["name": .string($0.name), "set": .bool($0.isSet)]) })
     }

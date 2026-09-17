@@ -153,6 +153,24 @@ ones it settles:
   in every language and every version. That is also why Slack and Notion
   cannot be driven: they publish no dictionary, and a request needing one
   cannot be built yet rather than being built wrong.
+- **Work too long to wait for is started and watched, and it still dies
+  with the app.** Decided 2026-09-17. `gizmos_run` answered only once the run
+  had finished and a script was capped at 900 seconds, so "download this and
+  tell me when it's done" was not a gizmo: there was no way to start
+  something and no way to ask after it. A python operation now declares
+  `execution.config.background`, `gizmos_run` answers with its runID instead
+  of waiting, `runs_inspect` reports status, liveness, progress and, on
+  success, artifacts, `runs_cancel` stops it, and the timeout ceiling becomes
+  a day, since the 900 seconds only ever existed because a foreground run
+  blocks whoever asked. Progress is a file the script writes
+  (`GIZMO_PROGRESS_FILE`), not a line on stdout, because stdout is the run's
+  log. What did **not** change, and is said in the guide rather than left to
+  be discovered: nothing survives Gizmate closing. A run still going then
+  ends and the next launch marks it failed. Surviving that needs a launch
+  agent this app does not install, which is a product decision nobody has
+  asked for; until somebody does, a background gizmo the person should hear
+  about declares an output with `delivery.notification` rather than assuming
+  somebody is watching.
 - **Three kinds of made thing, one model.** `ToolKind` is `prompt` (a system
   prompt over text), `native` (a parameterized macOS action from a closed
   catalog) and `python` (a PEP 723 script through `uv`). A fourth, `agent`,

@@ -15,13 +15,14 @@ enum MCPOperationRisk: String, Equatable {
     static func forHostMethod(_ method: String) -> MCPOperationRisk {
         switch method {
         case "gizmos.list", "gizmos.inspect", "components.list", "capabilities.list",
-             "artifacts.list", "artifacts.read", "state.read", "workspace.inspect", "settings.inspect":
+             "artifacts.list", "artifacts.read", "state.read", "workspace.inspect", "settings.inspect",
+             "runs.inspect":
             return .read
         case "gizmos.stage", "state.update", "workspace.apply", "settings.apply", "gizmos.secret":
             return .reversibleWrite
         case "gizmos.delete", "gizmos.restore", "gizmos.activate":
             return .destructive
-        case "gizmos.open", "gizmos.close":
+        case "gizmos.open", "gizmos.close", "runs.cancel":
             return .external
         case "gizmos.run":
             return .execute
