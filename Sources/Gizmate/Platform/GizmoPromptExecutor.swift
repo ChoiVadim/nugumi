@@ -70,24 +70,31 @@ struct GizmoPromptRunModel: Equatable, Sendable {
     }
 }
 
-/// An input cut to the model's context: how much was sent of how much, for
-/// the prompt (where the cut is) and for the reply (that there was one).
+/// An input cut to the model's context: which one, and how much was sent of
+/// how much, for the prompt (where the cut is) and for the reply (that
+/// there was one).
 struct GizmoPromptTruncation: Equatable, Sendable {
+    /// The cut text's name: the port's (text), or the field's inside a
+    /// record (page.text). nil when no one text was the input that did not
+    /// fit and the prompt was cut as a whole.
+    let name: String?
     let sent: Int
     let total: Int
     let contextTokens: Int
 
     private static func count(_ n: Int) -> String { n.formatted(.number.locale(Locale(identifier: "en_US"))) }
+    private var input: String { name.map { "input \"\($0)\"" } ?? "the input" }
 
     /// The line the prompt ends with, so the model reads a text that stops
     /// short, not one that ends there, and can say so.
     var marker: String {
-        "[Gizmate cut the input here: the first \(Self.count(sent)) characters of \(Self.count(total)) were sent; the rest did not fit the model's context.]"
+        "[Gizmate cut \(input) here: the first \(Self.count(sent)) characters of \(Self.count(total)) were sent; the rest did not fit the model's context.]"
     }
 
     /// The reply's warning.
     var warning: String {
-        "input truncated to \(Self.count(sent)) characters of \(Self.count(total)): the rest did not fit the model's context of \(Self.count(contextTokens)) tokens (\(GizmoPromptExecutor.charactersPerToken) characters a token, a quarter kept for the answer); the prompt ends with a line saying where the cut is."
+        let others = name == nil ? "" : "every other input was sent whole, ahead of it, and "
+        return "\(input) truncated to \(Self.count(sent)) characters of \(Self.count(total)): the rest did not fit the model's context of \(Self.count(contextTokens)) tokens (\(GizmoPromptExecutor.charactersPerToken) characters a token, a quarter kept for the answer); \(others)the prompt ends with a line saying where the cut is."
     }
 }
 
@@ -104,22 +111,79 @@ enum GizmoPromptExecutor {
     /// scaffolding; the rest is for the prompt.
     nonisolated static let answerShare = 0.25
 
-    /// The input, cut to what the model's context holds beside the system
-    /// prompt and room for its answer; whole when it fits. tester1 round 19
-    /// N1: a 151,037-character page sent whole to a 32K slot failed with
-    /// the model's raw tool-call text on one slot and, on the other, came
-    /// back as an essay with no heading and no link, the instruction gone
-    /// with the start of the prompt. A cut ends at a word or a line when one
-    /// is near, and the prompt says where the cut is.
-    nonisolated static func fit(_ input: String, systemPrompt: String, contextTokens: Int) -> (prompt: String, truncation: GizmoPromptTruncation?) {
-        let budget = Int(Double(contextTokens) * (1 - answerShare)) * charactersPerToken - systemPrompt.count
+    /// The characters a prompt may hold within the model's context beside
+    /// `beside` (the system prompt, and the other inputs when one text is
+    /// cut apart from them), a quarter of the context kept for the answer.
+    nonisolated static func budget(beside: String, contextTokens: Int) -> Int {
+        Int(Double(contextTokens) * (1 - answerShare)) * charactersPerToken - beside.count
+    }
+
+    /// The inputs as the model reads them, cut to what its context holds
+    /// beside the system prompt and room for its answer; whole when they
+    /// fit. tester1 round 19 N1: a 151,037-character page sent whole to a
+    /// 32K slot failed with the model's raw tool-call text on one slot and,
+    /// on the other, came back as an essay with no heading and no link, the
+    /// instruction gone with the start of the prompt.
+    ///
+    /// What is cut is the longest text among the inputs, and only it: a
+    /// frontWindow record's text runs to 200,000 characters while its title
+    /// and url are a line each, and a prefix of the whole encoded record,
+    /// keys sorted, ended inside text and never reached them, so the model
+    /// wrote "[No URL provided]" (round 20 N5). Every other input goes first
+    /// and whole, the cut text last under its name (page.text) with a
+    /// pointer where it was, and the prompt ends with a line saying where
+    /// the cut is. Only when the other inputs alone overflow the context is
+    /// the prompt cut as a whole.
+    nonisolated static func fit(inputs: [String: GizmoValueV2], ports: [GizmoPortV2], plainText: Bool,
+                                systemPrompt: String, contextTokens: Int) -> (prompt: String, truncation: GizmoPromptTruncation?) {
+        // A text answer is asked for with text: inputs sent as a JSON object
+        // came back as one ({"source": "…"}) four times out of four (tester1
+        // N3). Structured outputs keep the JSON presentation, since the model
+        // answers in JSON there anyway.
+        func render(_ inputs: [String: GizmoValueV2]) -> String {
+            plainText ? plainPrompt(inputs, ports: ports) : ((try? GizmoValueV2(encoding: inputs))?.platformText ?? "")
+        }
+        let whole = render(inputs)
+        let budget = budget(beside: systemPrompt, contextTokens: contextTokens)
+        guard whole.count > budget else { return (whole, nil) }
+        let root = GizmoValueV2.object(inputs)
+        guard let longest = longestText(in: root) else { return fit(whole, name: nil, beside: systemPrompt, contextTokens: contextTokens) }
+        let name = longest.path.joined(separator: ".")
+        var head = ""
+        if whole != longest.text {
+            let rest = (try? GizmoValuePath.setting(root, path: longest.path, to: .string("(see \(name) below)")))?.objectValue.map(render) ?? whole
+            head = rest + "\n\n" + name + ":\n"
+        }
+        guard head.count < budget else { return fit(whole, name: nil, beside: systemPrompt, contextTokens: contextTokens) }
+        let cut = fit(longest.text, name: name, beside: systemPrompt + head, contextTokens: contextTokens)
+        return (head + cut.prompt, cut.truncation)
+    }
+
+    /// One text, cut to what the model's context holds beside `beside`. A
+    /// cut ends at a word or a line when one is near, and the text ends
+    /// with the line saying where the cut is.
+    nonisolated static func fit(_ input: String, name: String?, beside: String, contextTokens: Int) -> (prompt: String, truncation: GizmoPromptTruncation?) {
+        let budget = budget(beside: beside, contextTokens: contextTokens)
         guard input.count > budget else { return (input, nil) }
         var kept = String(input.prefix(max(budget - 200, 0)))
         if let boundary = kept.lastIndex(where: \.isWhitespace), kept.distance(from: boundary, to: kept.endIndex) < 400 {
             kept = String(kept[..<boundary])
         }
-        let truncation = GizmoPromptTruncation(sent: kept.count, total: input.count, contextTokens: contextTokens)
+        let truncation = GizmoPromptTruncation(name: name, sent: kept.count, total: input.count, contextTokens: contextTokens)
         return (kept + "\n\n" + truncation.marker, truncation)
+    }
+
+    /// The longest string anywhere in the inputs, with its path: a text
+    /// port's value ([text]) or a field of a record ([page, text]).
+    nonisolated static func longestText(in value: GizmoValueV2, path: [String] = []) -> (path: [String], text: String)? {
+        let candidates: [(path: [String], text: String)]
+        switch value {
+        case .string(let text): return (path, text)
+        case .object(let object): candidates = object.compactMap { longestText(in: $0.value, path: path + [$0.key]) }
+        case .array(let items): candidates = items.enumerated().compactMap { longestText(in: $0.element, path: path + [String($0.offset)]) }
+        default: return nil
+        }
+        return candidates.max { $0.text.count < $1.text.count }
     }
 
     static func execute(_ context: GizmoExecutionContext, backend: any LLMBackend, thinking: ThinkingLevel,
@@ -136,21 +200,17 @@ enum GizmoPromptExecutor {
         let contract = plainText ? "Return only the requested text." : Self.contract(outputs)
         let images = try GizmoImageInputs.collect(inputs: context.inputs, ports: context.operation.inputs,
             roots: context.scope.fileRoots).map(\.input)
-        // A text answer is asked for with text: inputs sent as a JSON object
-        // came back as one ({"source": "…"}) four times out of four (tester1
-        // N3). Structured outputs keep the JSON presentation, since the model
-        // answers in JSON there anyway.
-        let wholePrompt = plainText ? Self.plainPrompt(context.inputs, ports: context.operation.inputs)
-            : try GizmoValueV2(encoding: context.inputs).platformText
         // A model knows the date only when its chat template says so, and
         // none says the weekday: "next Friday" landed on a Wednesday, and
         // delivery calendar would have written it (tester1 round 11 N1).
         // Told the weekday, a 20B model still counted to "on Monday" wrong
         // nine times in thirteen (round 13 N1), so the days are listed.
         let systemPrompt = dateTable(now, in: timeZone) + "\n\n" + instruction + "\n\n" + contract
-        // Never sent whole past the context: cut to fit, with the cut named
-        // in the prompt and in the reply (tester1 round 19 N1).
-        let (userPrompt, truncation) = Self.fit(wholePrompt, systemPrompt: systemPrompt, contextTokens: contextTokens)
+        // Never sent whole past the context: the longest text is cut to fit,
+        // the other inputs go whole ahead of it, and the cut is named in the
+        // prompt and in the reply (tester1 round 19 N1, round 20 N5).
+        let (userPrompt, truncation) = Self.fit(inputs: context.inputs, ports: context.operation.inputs, plainText: plainText,
+                                                systemPrompt: systemPrompt, contextTokens: contextTokens)
         func made(_ outputs: [String: GizmoValueV2]) -> GizmoExecutionResult {
             .init(outputs: outputs, warnings: truncation.map { [$0.warning] } ?? [])
         }
@@ -292,7 +352,7 @@ enum GizmoPromptExecutor {
     /// Non-text values are shown as JSON under their name. An image is
     /// attached to the request, so its section says so rather than
     /// handing the model a path in Gizmate's storage to read out.
-    static func plainPrompt(_ inputs: [String: GizmoValueV2], ports: [GizmoPortV2]) -> String {
+    nonisolated static func plainPrompt(_ inputs: [String: GizmoValueV2], ports: [GizmoPortV2]) -> String {
         let ordered = ports.compactMap { port in inputs[port.name].map { (port, $0) } }
         let texts = ordered.filter { $0.0.type != .image }
         if ordered.count == 1, let text = ordered[0].1.stringValue { return text }
