@@ -1574,7 +1574,12 @@ file had already settled it.
   strip reads that key live, so a weather resident's tab says 16° and a
   counter's its count without anyone opening it; bound to the key a timer
   view counts down to, the tab shows the time left, `m:ss` or `h:mm:ss`,
-  redrawn each second (round 18, request 5). Nothing else reaches the
+  redrawn each second (round 18, request 5). The value is there from the
+  moment the tab appears: a resident with a badge runs its `onMount` once
+  when placed and once when Gizmate starts, shown or not, or its
+  `onInterval` when it declares no `onMount` (`GizmoMountTrigger`), since
+  a battery tab that read nothing for its first minute (round 18, D5) was
+  a tab that showed the wrong thing. Nothing else reaches the
   tab: a resident still draws no name, and the peek strip and the panel
   rail draw the badge through the one `DockTab`. Joined the kit when a
   weather resident on the top edge showed a tab called Weather until

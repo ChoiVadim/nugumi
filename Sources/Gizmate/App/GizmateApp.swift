@@ -137,6 +137,7 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     var gizmoClipboardTrigger: GizmoClipboardTrigger?
     var gizmoIntervalTrigger: GizmoIntervalTrigger?
     var gizmoTimerEndTrigger: GizmoTimerEndTrigger?
+    var gizmoMountTrigger: GizmoMountTrigger?
     var gizmoForegroundTasks: [String: Task<Void, Never>] = [:]
     /// The "Install script runtime?" card and its download while either is under way.
     var pythonRuntimeRequest: Task<URL, Error>?

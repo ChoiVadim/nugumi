@@ -103,7 +103,7 @@ final class GizmoLocaleAcquisitionTests: XCTestCase {
                          "the guide's shape: the trigger's operation reads state, a button asks")
         let tail = "a trigger binds no inputs, so it would ask"
         XCTAssertThrowsError(try GizmoComponentCatalog.validate(weather(.init(onMount: "setCity")))) { error in
-            XCTAssertEqual(error.localizedDescription, "input \"city\" of operation \"setCity\" acquires ask, which waits for the person, and lifecycle onMount runs \"setCity\": \(tail) every time the panel opens. Have \"setCity\" read the value from its state (state.city) and declare no such port, and put the ask port on an operation a button runs, which returns the state with city set; then call gizmos_stage again.")
+            XCTAssertEqual(error.localizedDescription, "input \"city\" of operation \"setCity\" acquires ask, which waits for the person, and lifecycle onMount runs \"setCity\": \(tail) every time the panel opens, and at placement and at Gizmate's start when the app has a badge. Have \"setCity\" read the value from its state (state.city) and declare no such port, and put the ask port on an operation a button runs, which returns the state with city set; then call gizmos_stage again.")
         }
         XCTAssertThrowsError(try GizmoComponentCatalog.validate(weather(.init(onRefresh: "setCity", refreshIntervalSeconds: 60),
                                                                         city: .init(name: "city", type: .text, required: false, acquisition: ["ask"])))) { error in
