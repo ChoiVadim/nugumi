@@ -47,17 +47,20 @@ struct RingFolder: Codable, Equatable, Identifiable {
     /// button reads as "opens another ring" rather than as file storage.
     static let defaultSymbolName = "circle.hexagonpath"
 
-    /// Identity of the "More" folder that ships in the default ring.
+    /// Identity of the "Shots" folder that ships in the default ring.
     ///
     /// Fixed rather than generated, because `RingLayout.default` refers to it by
     /// id and the two are persisted under **different** UserDefaults keys — a
     /// fresh id per launch would leave the saved layout pointing at a folder
-    /// nobody can find. `6D6F7265` is "more" in ASCII. Covered by
+    /// nobody can find. `53686F74` is "Shot" in ASCII. Covered by
     /// `RingDefaultLayoutTests`, which is what catches a typo here rather than
-    /// a user seeing a blank slot.
-    static let moreID = UUID(uuidString: "6D6F7265-0000-4000-8000-000000000001")!
+    /// a user seeing a blank slot. Until 2026-09-17 the shipped folder was
+    /// "More" (`6D6F7265`, Note and Summarize); an install that has it keeps
+    /// it, since its workspace names it.
+    static let shotsID = UUID(uuidString: "53686F74-0000-4000-8000-000000000001")!
 
-    /// The folder the default ring ships with: Note plus Summarize.
+    /// The folder the default ring ships with: the four screenshot tools,
+    /// Vadim's arrangement of 2026-09-17.
     ///
     /// The indices are geometry, not order. An orbit slot sits at
     /// `index × (2π / capacity)` counter-clockwise from "right"
@@ -65,19 +68,21 @@ struct RingFolder: Codable, Equatable, Identifiable {
     /// positions — so slot 0 is dead right and slot 8 is dead left. The folder
     /// lives in the ring's left slot, so its contents start at 8 and fan onward;
     /// putting them at 0 would open the folder on the opposite side of the ring.
-    static let more = RingFolder(
-        id: moreID,
-        name: "More",
-        symbolName: defaultSymbolName,
+    static let shots = RingFolder(
+        id: shotsID,
+        name: "Shots",
+        symbolName: "camera.viewfinder",
         layout: RingLayout(slots: [
             .empty, .empty, .empty, .empty, .empty, .empty, .empty, .empty,
-            .builtIn(.saveNote),   // 8 — 180°, straight out from the folder
-            .builtIn(.summarize),  // 9 — 202.5°, next along
+            .tool(GizmoPresentation.toolID("bundled.shot-marked-v2")),  // 8 — 180°, straight out from the folder
+            .tool(GizmoPresentation.toolID("bundled.shot-screen-v2")),  // 9 — 202.5°, next along
+            .tool(GizmoPresentation.toolID("bundled.shot-draw-v2")),    // 10
+            .tool(GizmoPresentation.toolID("bundled.shot-area-v2")),    // 11
         ])
     )
 
     /// Seeded alongside `RingLayout.default` — see `RingLayoutStore.init`.
-    static let defaults: [RingFolder] = [.more]
+    static let defaults: [RingFolder] = [.shots]
 }
 
 /// How deep folders may go. The radial menu draws three orbits — the ring
@@ -150,13 +155,16 @@ struct RingLayout: Codable, Equatable {
     ///
     /// The folder is referenced by id and lives under a different defaults key,
     /// so `RingLayoutStore` seeds `RingFolder.defaults` with it.
+    /// Vadim's arrangement of 2026-09-17, saved as the default: Capture and
+    /// the More folder (Note, Summarize) gave their slots to the Shots folder
+    /// and to Note itself.
     static let `default` = RingLayout(slots: [
         .builtIn(.explain),
         .builtIn(.rewrite),
         .builtIn(.reply),
         .builtIn(.ask),
-        .builtIn(.capture),
-        .folder(RingFolder.moreID),
+        .folder(RingFolder.shotsID),
+        .builtIn(.saveNote),
         .builtIn(.dictate),
         .builtIn(.live),
     ])
@@ -220,15 +228,14 @@ final class RingLayoutStore: ObservableObject {
     }
 
     /// A slot pointing at a folder that isn't in `folders` draws nothing at all,
-    /// so the default ring's "More" folder is supplied whenever a layout asks
-    /// for it and nothing saved provides one. That covers the first launch (no
-    /// folders key at all) and repairs an install whose folders key was lost
-    /// while its layout survived.
+    /// so a shipped folder is supplied whenever a layout asks for it and
+    /// nothing saved provides one. That covers the first launch (no folders
+    /// key at all) and repairs an install whose folders key was lost while
+    /// its layout survived.
     private static func seeded(_ folders: [RingFolder], for layout: RingLayout) -> [RingFolder] {
-        guard layout.slots.contains(.folder(RingFolder.moreID)),
-              !folders.contains(where: { $0.id == RingFolder.moreID })
-        else { return folders }
-        return folders + [.more]
+        folders + RingFolder.defaults.filter { shipped in
+            layout.slots.contains(.folder(shipped.id)) && !folders.contains { $0.id == shipped.id }
+        }
     }
 
     // MARK: - Paths

@@ -227,6 +227,19 @@ Rules that fall out of this, all of them paid for:
   user edits, moves, or deletes them like any built gizmo, and a deleted one
   is never re-seeded. Editing the bundled script only changes _fresh_
   installs, on purpose: an existing install's copy belongs to the user.
+  `GizmoExamples` seeds the V2 packages in `Resources/Gizmos/` the same way,
+  approving what each requests as it seeds. Since 2026-09-17 they are Explain,
+  Image Batch, Capture & Extract, the Clipboard history and the four Shots
+  (Vadim's own builds over MCP, shipped with his arrangement as the default:
+  `RingLayout.default`, `RingFolder.shots`, `DefaultTools.defaultEdges`).
+  Reading Inbox left that day; a bundled package a build no longer ships is
+  retired at launch (`retireUnshippedBundledGizmos`), placements and all.
+- **The workspace hears every edit, whoever made it.** The Ring and Edges
+  pages write the legacy stores; since 2026-09-17 each such edit is captured
+  into the workspace as a revision (`captureGizmoWorkspaceFromLegacyStores`),
+  because a ring arranged in the Ring page reverted at the next launch while
+  the agent read the old one. A store edit that does not reach the workspace
+  is a bug, not a cache.
 - **Every "what can be placed" set needs a parity test.** Five now exist in
   `Tests/GizmateTests/ToolProtocolEnumParityTests.swift`. This defect class —
   a thing reaching every layer and missing the one UI control that made it

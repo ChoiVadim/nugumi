@@ -247,6 +247,22 @@ final class GizmoLibraryService {
         return .init(items: [], workspace: workspace.snapshot())
     }
 
+    /// A bundled package the app no longer ships (Reading Inbox, 2026-09-17):
+    /// disabling keeps gizmos_restore's way back to what shipped, and nothing
+    /// ships, so it goes the way a deleted gizmo goes, placements and disabled
+    /// mark included, with its revisions purged. The mark is cleared while
+    /// the package is still there to validate the operation.
+    func retireUnshipped(_ id: String) throws {
+        guard let package = try? packages.package(id), package.manifest.origin == .bundled else { return }
+        let before = workspace.snapshot()
+        var operations = cleanupOperations(for: id, workspace: before)
+        if before.disabledBundledGizmos.contains(id) { operations.append(.setBundledEnabled(gizmoID: id, enabled: true)) }
+        _ = try workspace.apply(expectedRevision: before.revision, operations: operations)
+        workspaceObserver(workspace.snapshot())
+        try packages.delete(id)
+        try purge(id)
+    }
+
     /// Everything a tombstone keeps for gizmos_restore, and every draft
     /// staged for the id, gone now.
     private func purge(_ id: String) throws {

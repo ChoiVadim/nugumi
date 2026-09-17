@@ -5,10 +5,10 @@ import GizmateToolAgentCore
 @testable import Gizmate
 
 final class GizmoExamplesTests: XCTestCase {
-    func testAllFourPackagesUseCommonContractAndRegisteredComponents() throws {
+    func testEveryShippedPackageUsesTheCommonContractAndRegisteredComponents() throws {
         let packages = try GizmoExamples.packages()
-        XCTAssertEqual(packages.count, 4)
-        XCTAssertEqual(Set(packages.map(\.manifest.id)).count, 4)
+        XCTAssertEqual(packages.count, 8)
+        XCTAssertEqual(Set(packages.map(\.manifest.id)).count, 8)
         XCTAssertEqual(Set(packages.flatMap { $0.manifest.operations.map(\.execution.runtime) }), [.prompt, .python, .native])
         for package in packages {
             try package.manifest.validate()
@@ -19,6 +19,16 @@ final class GizmoExamplesTests: XCTestCase {
         XCTAssertEqual(explain.operation(id: "run")?.input(named: "source")?.acquisition, ["selection", "ask"])
         let capture = try XCTUnwrap(packages.first { $0.manifest.id == "bundled.capture-extract-v2" }).manifest
         XCTAssertEqual(capture.operation(id: "run")?.input(named: "image")?.acquisition, ["screenshot"])
+        // 2026-09-17: the Clipboard history and the four screenshot tools.
+        let clipboard = try XCTUnwrap(packages.first { $0.manifest.id == "bundled.clipboard-v2" }).manifest
+        XCTAssertEqual(clipboard.lifecycle?.onClipboardChange, "record")
+        XCTAssertTrue(clipboard.summary.localizedCaseInsensitiveContains("password"), "it keeps what the person copies")
+        let shots = ["area": "screenshot", "screen": "screen", "draw": "drawnScreenshot", "marked": "drawnScreen"]
+        for (slug, acquisition) in shots {
+            let shot = try XCTUnwrap(packages.first { $0.manifest.id == "bundled.shot-\(slug)-v2" }).manifest
+            XCTAssertEqual(shot.operations.first?.input(named: "image")?.acquisition, [acquisition], slug)
+            XCTAssertEqual(shot.operations.first?.outputs.first?.delivery, .clipboard, slug)
+        }
     }
 
     func testBundledViewActionsUseEventsSupportedByTheirComponents() throws {
@@ -39,7 +49,7 @@ final class GizmoExamplesTests: XCTestCase {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = GizmoPackageStore(root: directory)
-        XCTAssertEqual(try GizmoExamples.seed(into: store).count, 4)
+        XCTAssertEqual(try GizmoExamples.seed(into: store).count, 8)
         var manifest = try store.package("bundled.explain-v2").manifest
         manifest.name = "My explanation"
         manifest.revision = "user-edit-2"
@@ -48,7 +58,7 @@ final class GizmoExamplesTests: XCTestCase {
         try store.delete("bundled.image-batch-v2")
         let restarted = GizmoPackageStore(root: directory)
         XCTAssertEqual(try GizmoExamples.seed(into: restarted), [])
-        XCTAssertEqual(restarted.packages.count, 3)
+        XCTAssertEqual(restarted.packages.count, 7)
         XCTAssertEqual(try restarted.package(manifest.id).manifest.name, "My explanation")
         XCTAssertThrowsError(try restarted.package("bundled.image-batch-v2"))
     }
@@ -87,59 +97,18 @@ final class GizmoExamplesTests: XCTestCase {
         XCTAssertNotNil(NSImage(contentsOfFile: outputPath))
     }
 
-    @MainActor func testReadingInboxRealCRUDPersistenceAndStaleSummaryRejection() async throws {
+    /// Code that ships inside the app carries the app's own consent: a seeded
+    /// package's first press from the ring raises no card.
+    @MainActor func testSeedingApprovesWhatAShippedPackageRequests() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        var platform = try pythonPlatform(directory)
-        let gizmoID = "bundled.reading-inbox-v2"
-        let instanceID = "test-reading-inbox"
-        let material = directory.appendingPathComponent("reading.md")
-        try Data("# Real file\nThis text survives a relaunch.".utf8).write(to: material)
-        let added = try await platform.run(gizmoID: gizmoID, operationID: "add", inputs: [
-            "title": .inline(.string("Article")), "text": .inline(.string("Original text")),
-            "url": .inline(.string("https://example.com/article")), "files": .inline(.array([file(material)]))
-        ], scope: .init(fileRoots: [directory]), instanceID: instanceID)
-        XCTAssertEqual(added.status, .succeeded)
-        var state = try platform.states.state(instanceID: instanceID).value
-        let initialItems = try XCTUnwrap(state["items"]?.arrayValue)
-        XCTAssertEqual(initialItems.count, 2)
-        let articleID = try XCTUnwrap(initialItems[0]["id"]?.stringValue)
-        let fileID = try XCTUnwrap(initialItems[1]["id"]?.stringValue)
-        let path = try XCTUnwrap(initialItems[1]["attachments"]?.arrayValue?.first?["path"]?.stringValue)
-        XCTAssertTrue(path.contains("/Inputs/"), "the attachment is the input's kept copy: \(path)")
-        try FileManager.default.removeItem(at: material)
-        platform = try pythonPlatform(directory)
-        state = try platform.states.state(instanceID: instanceID).value
-        XCTAssertEqual(state["items"]?.arrayValue?.count, 2)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: path))
-        _ = try await platform.run(gizmoID: gizmoID, operationID: "select", inputs: ["itemID": .inline(.string(articleID))], instanceID: instanceID)
-        state = try platform.states.state(instanceID: instanceID).value
-        XCTAssertEqual(state["editor"]?["title"], .string("Article"))
-        _ = try await platform.run(gizmoID: gizmoID, operationID: "edit", inputs: [
-            "itemID": .inline(.string(articleID)), "title": .inline(.string("Edited article")),
-            "text": .inline(.string("Updated reading content")), "version": .inline(.number(1))
-        ], instanceID: instanceID)
-        _ = try await platform.run(gizmoID: gizmoID, operationID: "search", inputs: ["query": .inline(.string("Edited"))], instanceID: instanceID)
-        state = try platform.states.state(instanceID: instanceID).value
-        XCTAssertEqual(state["query"], .string("Edited"))
-        XCTAssertEqual(state["items"]?.arrayValue?.first?["version"], .number(2))
-        do {
-            _ = try await platform.run(gizmoID: gizmoID, operationID: "storeSummary", inputs: [
-                "target": .inline(.object(["id": .string(articleID), "version": .number(1)])), "summary": .inline(.string("Stale summary"))
-            ], instanceID: instanceID)
-            XCTFail("A summary for the old content must not replace the current item.")
-        } catch { XCTAssertTrue(error.localizedDescription.contains("changed after")) }
-        _ = try await platform.run(gizmoID: gizmoID, operationID: "storeSummary", inputs: [
-            "target": .inline(.object(["id": .string(articleID), "version": .number(2)])), "summary": .inline(.string("Current summary fixture"))
-        ], instanceID: instanceID)
-        _ = try await platform.run(gizmoID: gizmoID, operationID: "remove", inputs: ["itemID": .inline(.string(fileID))], instanceID: instanceID)
-        let restarted = GizmoPlatform(root: directory)
-        let persisted = try restarted.states.state(instanceID: instanceID).value
-        XCTAssertEqual(persisted["items"]?.arrayValue?.count, 1)
-        XCTAssertEqual(persisted["items"]?.arrayValue?.first?["id"], .string(articleID))
-        XCTAssertEqual(persisted["items"]?.arrayValue?.first?["summary"], .string("Current summary fixture"))
+        let store = GizmoPackageStore(root: directory)
+        _ = try GizmoExamples.seed(into: store)
+        let clipboard = try store.package("bundled.clipboard-v2")
+        let approved = try GizmoDisk.read(Set<String>.self, from: GizmoPackagePermission.file(clipboard, root: directory))
+        XCTAssertEqual(approved, GizmoPlatform.requestedCapabilities(clipboard.manifest))
+        XCTAssertTrue(approved.contains("execution.trusted-local"))
     }
-
     private func temporaryDirectory() throws -> URL {
         try GizmoDisk.ensure(FileManager.default.temporaryDirectory.appendingPathComponent("gizmo-examples-" + UUID().uuidString))
     }

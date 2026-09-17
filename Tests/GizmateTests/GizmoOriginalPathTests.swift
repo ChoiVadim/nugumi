@@ -93,7 +93,7 @@ final class GizmoOriginalPathTests: XCTestCase {
             operations: [.init(id: "run", inputs: [.init(name: "file", type: .number)],
                                execution: .init(runtime: .native, capability: "delivery.reveal"), capabilities: ["delivery.reveal"])])
         XCTAssertThrowsError(try GizmoComponentCatalog.validate(wrong)) { error in
-            XCTAssertEqual(error.localizedDescription, "operation \"run\": input \"file\" of delivery.reveal is file or image or audio or video or text, not number")
+            XCTAssertEqual(error.localizedDescription, "operation \"run\": input \"file\" of delivery.reveal is file, image, audio, video or text, not number")
         }
     }
 }

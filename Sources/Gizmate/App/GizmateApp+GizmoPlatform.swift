@@ -145,6 +145,7 @@ extension GizmateApp {
         do { try GizmoExamples.seed(into: gizmoPlatform.packages) }
         catch { presentSelectionTranslationError(error.localizedDescription, title: "Gizmos") }
         bootstrapGizmoWorkspace()
+        retireUnshippedBundledGizmos()
         let trigger = GizmoClipboardTrigger(platform: gizmoPlatform, watcher: .shared) { [weak self] id in
             guard let self else { return false }
             let workspace = self.gizmoWorkspace.snapshot()
@@ -209,6 +210,25 @@ extension GizmateApp {
             }
         }
         if !legacy.isEmpty { refreshLegacyGizmoCatalog() }
+    }
+
+    /// A bundled package this build no longer ships (Reading Inbox left on
+    /// 2026-09-17) goes the way a deleted gizmo goes, placements and disabled
+    /// mark included, with its revisions purged: nothing could restore what
+    /// nothing ships. A person's or an agent's replacement of a shipped
+    /// gizmo keeps the shipped id, so it is never touched.
+    func retireUnshippedBundledGizmos() {
+        let shipped = Set(GizmoExamples.shippedRevisions.keys)
+        for package in gizmoPlatform.packages.packages
+        where package.manifest.origin == .bundled && !shipped.contains(package.manifest.id) {
+            let id = package.manifest.id
+            do {
+                try gizmoLibrary.retireUnshipped(id)
+                GizmateLog.library.notice("retired \(id, privacy: .public): no longer shipped")
+            } catch {
+                GizmateLog.library.error("could not retire \(id, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
+        }
     }
 
     /// Imports the existing Ring/Edges settings once, then keeps the versioned

@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "id": "bundled.shot-marked-v2",
+  "revision": "1",
+  "name": "Screen + draw",
+  "origin": "bundled",
+  "experience": "tool",
+  "icon": "scribble",
+  "summary": "Draw over the screen, press Return; the whole screen with your marks goes to the clipboard and to ~/Desktop/Screenshots.",
+  "operations": [
+    {
+      "id": "shoot",
+      "name": "Screen + draw",
+      "summary": "Draw over the screen, press Return; the whole screen with your marks goes to the clipboard and to ~/Desktop/Screenshots.",
+      "execution": {
+        "runtime": "python",
+        "entry": "shot.py"
+      },
+      "inputs": [
+        {
+          "name": "image",
+          "type": "image",
+          "acquisition": [
+            "drawnScreen"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "picture",
+          "type": "image",
+          "delivery": "clipboard"
+        }
+      ]
+    }
+  ],
+  "views": []
+}

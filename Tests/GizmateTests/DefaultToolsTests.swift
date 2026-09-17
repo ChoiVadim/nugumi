@@ -54,6 +54,12 @@ final class DefaultToolsTests: XCTestCase {
             dock.edge(of: ToolRef.generated(tool.id).storageID), .right,
             "a surface living nowhere never runs, which is no default at all"
         )
+        // Vadim's arrangement of 2026-09-17, the edges a fresh install starts with.
+        XCTAssertEqual(dock.items(on: .left), [ToolRef.builtIn(.ask).storageID])
+        XCTAssertEqual(dock.items(on: .right), [ToolRef.builtIn(.saveNote).storageID,
+                                               GizmoPresentation.placementRef("bundled.clipboard-v2").storageID,
+                                               ToolRef.generated(tool.id).storageID])
+        XCTAssertEqual(dock.items(on: .top), [ToolRef.folderHub.storageID])
     }
 
     func testADeletedDefaultStaysDeleted() {

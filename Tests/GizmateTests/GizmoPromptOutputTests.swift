@@ -57,9 +57,15 @@ final class GizmoPromptOutputTests: XCTestCase {
         }
     }
 
-    func testAShippedPromptWithARecordOutputStillStages() throws {
-        let inbox = try XCTUnwrap(try GizmoExamples.packages().map(\.manifest).first { $0.operations.contains { $0.id == "summarize" && $0.execution.runtime == .prompt } })
-        XCTAssertNoThrow(try GizmoComponentCatalog.validate(inbox), "Reading Inbox's summarize returns markdown and a record")
+    /// What Reading Inbox's summarize declared until it left on 2026-09-17:
+    /// markdown beside a record, from one prompt.
+    func testAPromptWithAMarkdownAndARecordOutputStages() throws {
+        let manifest = GizmoManifestV2(id: "user.inbox", revision: "1", name: "Inbox", origin: .user, operations: [
+            .init(id: "summarize", inputs: [.init(name: "text", type: .text)],
+                  outputs: [.init(name: "summary", type: .markdown), .init(name: "selected", type: .record)],
+                  execution: .init(runtime: .prompt, instruction: "Return {\"summary\": \"…\", \"selected\": {\"id\": \"…\"}}")),
+        ])
+        XCTAssertNoThrow(try GizmoComponentCatalog.validate(manifest), "a prompt returns markdown and a record as one object")
     }
 
     func testAnAnswerThatIsNotTheObjectNamesTheOutputsAndWhatCameBack() async throws {

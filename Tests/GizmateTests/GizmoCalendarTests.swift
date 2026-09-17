@@ -157,7 +157,7 @@ final class GizmoCalendarTests: XCTestCase {
             XCTAssertTrue(error.localizedDescription.contains("one record"), error.localizedDescription)
         }
         XCTAssertThrowsError(try extractor(output: .init(name: "event", type: .record, delivery: .clipboard)).validate()) { error in
-            XCTAssertTrue(error.localizedDescription.contains("one text or markdown"), error.localizedDescription)
+            XCTAssertTrue(error.localizedDescription.contains("one text, markdown or image"), error.localizedDescription)
         }
         XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("delivery calendar"), GizmoComponentCatalog.authoringGuide)
     }

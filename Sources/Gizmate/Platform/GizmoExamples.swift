@@ -9,7 +9,11 @@ enum GizmoExamples {
         let files: [String: Data]
     }
 
-    static let resourceNames = ["explain", "image-batch", "reading-inbox", "capture-extract"]
+    /// Explain, Image Batch and Capture & Extract, the three examples; the
+    /// Clipboard history and the four screenshot tools Vadim built over MCP on
+    /// 2026-09-17 and asked to have shipped with his arrangement as the
+    /// default. Reading Inbox left the same day.
+    static let resourceNames = ["explain", "image-batch", "capture-extract", "clipboard", "shot-area", "shot-screen", "shot-draw", "shot-marked"]
 
     static func packages() throws -> [Package] {
         try resourceNames.map { name in
@@ -36,11 +40,18 @@ enum GizmoExamples {
     static let shippedRevisions: [String: String] = Dictionary(
         uniqueKeysWithValues: ((try? packages()) ?? []).map { ($0.manifest.id, $0.manifest.revision) })
 
+    /// Code that ships inside the app carries the app's own consent (the
+    /// rule Mac Usage always had): a seeded package's requested capabilities
+    /// are recorded as approved, so its first press from the ring raises no
+    /// card. Whatever a person or an agent replaces it with is approved on
+    /// its own terms, as any package is.
     @MainActor @discardableResult
     static func seed(into store: GizmoPackageStore) throws -> [String] {
         var installed: [String] = []
-        for package in try packages() {
-            if try store.seed(package.manifest, files: package.files) { installed.append(package.manifest.id) }
+        for package in try packages() where try store.seed(package.manifest, files: package.files) {
+            let snapshot = try store.package(package.manifest.id)
+            try GizmoPackagePermission.approve(GizmoPlatform.requestedCapabilities(package.manifest), for: snapshot, root: store.root)
+            installed.append(package.manifest.id)
         }
         return installed
     }

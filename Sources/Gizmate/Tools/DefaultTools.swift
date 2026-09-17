@@ -49,11 +49,23 @@ enum DefaultTools {
         )
         store.save(tool, script: script)
         ToolApprovals.approve(macUsageID, hash: store.approvalHash(for: tool))
-        let dockID = ToolRef.generated(macUsageID).storageID
-        if dock.edge(of: dockID) == nil {
-            dock.dock(dockID, to: .right)
+        // The edges a fresh install starts with, Vadim's arrangement of
+        // 2026-09-17: Ask on the left, Note and the shipped Clipboard history
+        // on the right, the folder hub on top; Mac Usage after Clipboard, so
+        // it is not born Nowhere. Each only if it is on no edge yet.
+        for (id, edge) in defaultEdges where dock.edge(of: id) == nil {
+            dock.dock(id, to: edge)
         }
     }
+
+    /// In the order they are docked, so an edge reads top to bottom as listed.
+    static let defaultEdges: [(String, DockEdge)] = [
+        (ToolRef.builtIn(.ask).storageID, .left),
+        (ToolRef.builtIn(.saveNote).storageID, .right),
+        (GizmoPresentation.placementRef("bundled.clipboard-v2").storageID, .right),
+        (ToolRef.generated(macUsageID).storageID, .right),
+        (ToolRef.folderHub.storageID, .top),
+    ]
 
     /// The same tree the builder composed for the original: one list, one
     /// card per reading, glyph bound per row so a CPU card and a battery card

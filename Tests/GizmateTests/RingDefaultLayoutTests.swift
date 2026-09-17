@@ -1,8 +1,8 @@
 import XCTest
 @testable import Gizmate
 
-/// The default ring's left slot points at the "More" folder by id, and the two
-/// are persisted under different UserDefaults keys. That split is the whole risk
+/// The default ring's bottom-left slot points at the "Shots" folder by id, and
+/// the two are persisted under different UserDefaults keys. That split is the whole risk
 /// here: get it wrong and the slot silently draws nothing, which looks like the
 /// ring lost a button rather than like a bug.
 final class RingDefaultLayoutTests: XCTestCase {
@@ -16,29 +16,32 @@ final class RingDefaultLayoutTests: XCTestCase {
         })
     }
 
-    /// `RingFolder.moreID` force-unwraps a string literal. This is what fails
+    /// `RingFolder.shotsID` force-unwraps a string literal. This is what fails
     /// when someone mistypes it, instead of the app trapping at launch.
-    func testMoreFolderIDIsAWellFormedFixedUUID() {
+    func testShotsFolderIDIsAWellFormedFixedUUID() {
         XCTAssertEqual(
-            RingFolder.moreID.uuidString.lowercased(),
-            "6d6f7265-0000-4000-8000-000000000001"
+            RingFolder.shotsID.uuidString.lowercased(),
+            "53686f74-0000-4000-8000-000000000001"
         )
     }
 
-    func testDefaultLayoutPutsTheMoreFolderInTheLeftSlot() {
-        // Slot 5 is the left position — see `RingLayout`'s slot-order note.
-        XCTAssertEqual(RingLayout.default.content(at: 5), .folder(RingFolder.moreID))
+    /// Vadim's arrangement of 2026-09-17: Shots where Capture was, Note where
+    /// the More folder was.
+    func testDefaultLayoutIsTheArrangementOf20260917() {
+        XCTAssertEqual(RingLayout.default.content(at: 4), .folder(RingFolder.shotsID))
+        XCTAssertEqual(RingLayout.default.content(at: 5), .builtIn(.saveNote))
+        XCTAssertEqual(RingLayout.default.slots.count, 8)
     }
 
     /// The indices are angles, not order: this orbit has sixteen positions at
-    /// 22.5° each, counter-clockwise from "right". The folder sits in the ring's
-    /// LEFT slot, so its contents belong at 180° — slot 8 — and anything at slot
-    /// 0 would fan out on the far side of the ring.
-    func testMoreFolderOpensOnTheSameSideAsItsButton() {
-        XCTAssertEqual(RingFolder.more.layout.content(at: 8), .builtIn(.saveNote))
-        XCTAssertEqual(RingFolder.more.layout.content(at: 9), .builtIn(.summarize))
+    /// 22.5° each, counter-clockwise from "right". The folder sits on the ring's
+    /// left side, so its contents belong from 180° — slot 8 — onward, and
+    /// anything at slot 0 would fan out on the far side of the ring.
+    func testShotsFolderOpensOnTheSameSideAsItsButton() {
+        XCTAssertEqual(RingFolder.shots.layout.content(at: 8), .tool(GizmoPresentation.toolID("bundled.shot-marked-v2")))
+        XCTAssertEqual(RingFolder.shots.layout.content(at: 11), .tool(GizmoPresentation.toolID("bundled.shot-area-v2")))
         XCTAssertEqual(
-            RingFolder.more.layout.content(at: 0), .empty,
+            RingFolder.shots.layout.content(at: 0), .empty,
             "slot 0 is dead right — the opposite side from the folder's button"
         )
     }
@@ -62,7 +65,7 @@ final class RingDefaultLayoutTests: XCTestCase {
 
         XCTAssertEqual(store.layout, .default)
         XCTAssertNotNil(
-            store.folder(RingFolder.moreID),
+            store.folder(RingFolder.shotsID),
             "the default layout references this folder; nothing else supplies it"
         )
     }
@@ -88,24 +91,20 @@ final class RingDefaultLayoutTests: XCTestCase {
             dismiss: {}
         )
 
-        let folderSlot = slots[5]
-        XCTAssertNotNil(folderSlot, "the More folder slot must not come back empty")
-        XCTAssertEqual(folderSlot?.label, "More")
-        // Summarize is in the folder too, but it is the contextual action: with
-        // no `summarize` option supplied (no chat or browser in front), its slot
-        // drops exactly as it does in the main ring.
-        XCTAssertEqual(
-            folderSlot?.subItems.compactMap { $0?.label },
-            ["Note"],
-            "the folder fans out to Note; Summarize needs a supported app"
-        )
+        let folderSlot = slots[4]
+        XCTAssertNotNil(folderSlot, "the Shots folder slot must not come back empty")
+        XCTAssertEqual(folderSlot?.label, "Shots")
+        // Its four tools are packages the platform seeds; with none supplied
+        // here the folder fans out to nothing, and still draws.
+        XCTAssertEqual(folderSlot?.subItems.compactMap { $0?.label }, [])
     }
 
-    /// Note ships inside the More folder, so its click is dispatched by the
-    /// orbit's sub-button path, not the first ring's. `firesOnClick` has to
-    /// survive the trip through the folder or clicking it only opens the tags.
+    /// Note ships on the root ring since 2026-09-17; before that it was inside
+    /// the More folder, and its click had to survive the trip through the
+    /// orbit's sub-button path. `firesOnClick` is what files on a click rather
+    /// than only opening the tags.
     @MainActor
-    func testNoteInsideTheFolderStillFilesOnClick() {
+    func testNoteOnTheRingFilesOnClick() {
         let (store, cleanup) = store()
         defer { cleanup() }
 
@@ -124,7 +123,8 @@ final class RingDefaultLayoutTests: XCTestCase {
             dismiss: {}
         )
 
-        let note = slots[5]?.subItems.compactMap { $0 }.first { $0.label == "Note" }
+        let note = slots[5]
+        XCTAssertEqual(note?.label, "Note")
         XCTAssertEqual(note?.firesOnClick, true)
         note?.handler()
         XCTAssertEqual(filed.map { $0?.id }, [NoteTag.otherID])
@@ -138,12 +138,12 @@ final class RingDefaultLayoutTests: XCTestCase {
         // Arrange the ring away from the default: the folder record itself
         // survives an overwritten slot, so what reset has to restore is the
         // slot pointing back at it.
-        store.assign(.builtIn(.explain), to: 5)
-        XCTAssertEqual(store.layout.content(at: 5), .builtIn(.explain))
+        store.assign(.builtIn(.explain), to: 4)
+        XCTAssertEqual(store.layout.content(at: 4), .builtIn(.explain))
 
         store.resetToDefault()
         XCTAssertEqual(store.layout, .default)
-        XCTAssertNotNil(store.folder(RingFolder.moreID))
+        XCTAssertNotNil(store.folder(RingFolder.shotsID))
     }
 
     @MainActor

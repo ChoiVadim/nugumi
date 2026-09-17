@@ -76,7 +76,7 @@ final class GizmoRevealDeliveryTests: XCTestCase {
         }
         // The other deliveries still take text alone.
         XCTAssertThrowsError(try saver(output: .init(name: "out", type: .file, delivery: .clipboard)).validate()) { error in
-            XCTAssertEqual((error as? GizmoProtocolErrorV2)?.message, "delivery clipboard takes one text or markdown value; output \"out\" is file")
+            XCTAssertEqual((error as? GizmoProtocolErrorV2)?.message, "delivery clipboard takes one text, markdown or image value; output \"out\" is file")
         }
         XCTAssertEqual(GizmoPlatform.capability(of: .reveal), "delivery.reveal")
         XCTAssertEqual(GizmoPlatform.executionCapabilities(saver(output: .init(name: "folder", type: .text, delivery: .reveal)).operations[0]), ["execution.trusted-local", "delivery.reveal"])

@@ -36,11 +36,12 @@ enum GizmoPresentation {
         }
     }
 
-    static func placementRef(_ manifestID: String) -> ToolRef {
+    // Pure: a default ring, built before any actor, names shipped gizmos through these.
+    nonisolated static func placementRef(_ manifestID: String) -> ToolRef {
         ToolRef(storageID: manifestID) ?? .generated(toolID(manifestID))
     }
 
-    static func toolID(_ manifestID: String) -> UUID {
+    nonisolated static func toolID(_ manifestID: String) -> UUID {
         if case .generated(let id) = ToolRef(storageID: manifestID) { return id }
         let bytes = Array(SHA256.hash(data: Data(manifestID.utf8)).prefix(16))
         return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
