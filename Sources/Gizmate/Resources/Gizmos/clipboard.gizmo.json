@@ -1,12 +1,12 @@
 {
   "schemaVersion": 2,
   "id": "bundled.clipboard-v2",
-  "revision": "2",
+  "revision": "3",
   "name": "Clipboard",
   "origin": "bundled",
   "experience": "app",
   "icon": "doc.on.clipboard",
-  "summary": "Everything you copy, text and pictures, newest first, passwords included; a copy marked concealed never lands here. Press a card to paste it where you are typing, drag it out, pin it to the top, or copy it again.",
+  "summary": "Everything you copy, text, pictures and files, newest first, passwords included; a copy marked concealed never lands here. Press a card to paste it where you are typing, drag it out, pin it to the top, or copy it again.",
   "state": {
     "defaultValue": {
       "items": [],
@@ -22,7 +22,7 @@
     {
       "id": "record",
       "name": "Record a copy",
-      "summary": "Puts the copied text or picture at the top of the list.",
+      "summary": "Puts the copied text, picture or file at the top of the list.",
       "execution": {
         "runtime": "python",
         "entry": "clipboard.py"
@@ -43,6 +43,11 @@
           "type": "image",
           "required": false,
           "retain": true
+        },
+        {
+          "name": "file",
+          "type": "record",
+          "required": false
         }
       ],
       "outputs": []
@@ -50,7 +55,7 @@
     {
       "id": "copy",
       "name": "Copy again",
-      "summary": "Puts one row's text or picture back on the clipboard.",
+      "summary": "Puts one row's text or picture back on the clipboard; a file row copies its path.",
       "execution": {
         "runtime": "python",
         "entry": "clipboard.py"
@@ -79,7 +84,7 @@
     {
       "id": "paste",
       "name": "Paste",
-      "summary": "Types one row's text, or pastes its picture, into the application in front.",
+      "summary": "Types one row's text, or pastes its picture, into the application in front; a file row types its path.",
       "execution": {
         "runtime": "python",
         "entry": "clipboard.py"
@@ -176,6 +181,18 @@
               "source": "item",
               "path": [
                 "picture"
+              ]
+            }
+          }
+        },
+        {
+          "id": "attachment",
+          "component": "file",
+          "bindings": {
+            "content": {
+              "source": "item",
+              "path": [
+                "file"
               ]
             }
           }

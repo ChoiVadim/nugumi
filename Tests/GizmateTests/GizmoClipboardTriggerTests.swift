@@ -305,6 +305,54 @@ final class GizmoClipboardTriggerTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(pictures.first?.path)), "the retained copy survives the replacement")
     }
 
+    /// A file copied in Finder is a file, not the word Finder puts beside it:
+    /// a screen recording landed in the history as "Screen Recording.mov" and
+    /// dragged back out as that text (2026-09-17).
+    func testACopiedFileReachesTheScriptAsItsOwnPathBesideTheNameFinderCopies() async throws {
+        let directory = try root()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        var definition = resident()
+        definition.operations[0].inputs = [.init(name: "text", type: .text, required: false), .init(name: "file", type: .record, required: false)]
+        let draft = try platform.packages.stage(definition, files: ["main.py": Data("print('keeps')\n".utf8)])
+        _ = try platform.packages.save(draft.id)
+        platform.approvedPackageCapabilities = { _ in ["execution.trusted-local"] }
+        platform.authorizePackage = { _, _ in XCTFail("a background run must not raise a card"); return false }
+        var seen: [(file: GizmoValueV2?, text: String?)] = []
+        platform.pythonExecutor = { context in
+            seen.append((context.inputs["file"], context.inputs["text"]?.stringValue))
+            let count = (context.state?.value["count"]?.numberValue ?? 0) + 1
+            return .init(outputs: [:], state: .object(["count": .number(count)]))
+        }
+        let movie = directory.appendingPathComponent("Screen Recording.mov")
+        try Data("not really a movie".utf8).write(to: movie)
+
+        let pasteboard = NSPasteboard(name: .init("gizmate-clipboard-file-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let watcher = ClipboardWatcher(pasteboard: pasteboard, interval: 0.05)
+        let trigger = GizmoClipboardTrigger(platform: platform, watcher: watcher) { _ in true }
+        trigger.refresh()
+
+        // What Finder puts on the pasteboard: the file, and its name as text.
+        pasteboard.clearContents()
+        pasteboard.writeObjects([movie as NSURL])
+        pasteboard.setString(movie.lastPathComponent, forType: .string)
+        let instance = GizmoPlatform.installedInstanceID(gizmoID: "user.copied")
+        try await waitUntil { (try? platform.states.state(instanceID: instance).value["count"]) == .number(1) }
+        XCTAssertEqual(seen.first?.file?["path"]?.stringValue, movie.path, "the person's own file, not a copy of it")
+        XCTAssertEqual(seen.first?.file?["name"]?.stringValue, "Screen Recording.mov")
+        XCTAssertEqual(seen.first?.file?["mediaType"]?.stringValue, "video/quicktime")
+        XCTAssertEqual(seen.first?.file?["byteCount"]?.numberValue, 18)
+        XCTAssertEqual(seen.first?.text, movie.lastPathComponent, "the name Finder copies still arrives; the gizmo prefers the file")
+        XCTAssertNil(platform.artifacts.artifacts.first { $0.producer.outputName == "input.file" }, "a record port copies nothing: a 3 GB video is not duplicated per copy")
+
+        // A text copy after it binds no file.
+        pasteboard.clearContents()
+        pasteboard.setString("plain words", forType: .string)
+        try await waitUntil { (try? platform.states.state(instanceID: instance).value["count"]) == .number(2) }
+        XCTAssertNil(seen.last?.file)
+    }
+
     /// The guide says what a missed copy looks like to the gizmo.
     func testTheGuideSaysAMissedCopyRunsWithItsCountAndNoText() {
         let guide = GizmoComponentCatalog.authoringGuide

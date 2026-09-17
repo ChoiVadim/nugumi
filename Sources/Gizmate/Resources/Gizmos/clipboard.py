@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""Clipboard history resident: every copy, text or picture, lands at the top."""
+"""Clipboard history resident: every copy, text, picture or file, lands at the top."""
 import hashlib
 import json
 import os
@@ -23,10 +23,20 @@ def digest(text=None, path=None):
 def record(items, inputs):
     text = inputs.get("text")
     image = inputs.get("image")
+    file = inputs.get("file")
     if isinstance(image, dict) and image.get("path"):
         # The retained artifact's path: it lasts, the Inputs copy does not.
         key = digest(path=image["path"])
         item = {"content": image, "picture": image, "chars": int(image.get("byteCount") or 0)}
+    elif isinstance(file, dict) and file.get("path"):
+        # A file is kept where the person keeps it, never copied: the row
+        # drags out their own file. Finder copies the name as text beside
+        # it, so the file wins over that text. Two copies of one path are
+        # one row, by the path rather than the bytes: hashing a 3 GB video
+        # on every copy is a second of the clipboard's time.
+        key = digest(text=file["path"])
+        name = file.get("name") or file["path"].rsplit("/", 1)[-1]
+        item = {"content": file, "file": file, "text": name, "chars": int(file.get("byteCount") or 0)}
     elif isinstance(text, str) and text.strip():
         key = digest(text=text)
         body = text.strip()
@@ -60,16 +70,24 @@ def pin(items, inputs):
 
 def copy(items, inputs):
     """One row back on the clipboard: its text, or its picture copied into the
-    workspace, since a file output must be under GIZMO_WORKSPACE."""
+    workspace, since a file output must be under GIZMO_WORKSPACE.
+
+    A file row gives its path as text. The clipboard takes text and pictures,
+    and a file output would have to be copied under GIZMO_WORKSPACE first,
+    which for a video is the file again on every press. Dragging the row out
+    is how the file itself moves.
+    """
     wanted = inputs.get("id")
     for item in items:
         if item.get("id") != wanted:
             continue
         content = item.get("content")
-        if isinstance(content, dict):
+        if isinstance(content, dict) and "picture" in item:
             target = os.path.join(os.environ["GIZMO_WORKSPACE"], "picture.png")
             shutil.copyfile(content["path"], target)
             return {"picture": {"path": target, "mediaType": "image/png", "name": "picture.png"}}
+        if isinstance(content, dict):
+            return {"text": content["path"]}
         return {"text": content}
     raise SystemExit("That row is no longer in the history.")
 
@@ -84,9 +102,11 @@ def main():
         if "content" not in item and isinstance(item.get("text"), str):
             item["content"] = item["text"]
             item.setdefault("hash", digest(text=item["content"]))
-        if "text" not in item and "picture" not in item:
+        if "text" not in item and "picture" not in item and "file" not in item:
             content = item.get("content")
-            if isinstance(content, dict): item["picture"] = content
+            if isinstance(content, dict) and str(content.get("mediaType", "")).startswith("image/"):
+                item["picture"] = content
+            elif isinstance(content, dict): item["file"] = content
             elif isinstance(content, str): item["text"] = content.strip()[:400]
         item.pop("preview", None)
     inputs = run.get("inputs") or {}

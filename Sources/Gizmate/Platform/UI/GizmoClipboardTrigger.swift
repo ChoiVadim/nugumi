@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 import GizmateToolAgentCore
 
 /// Runs a placed resident's `lifecycle.onClipboardChange` operation on every
@@ -16,8 +17,8 @@ import GizmateToolAgentCore
 /// must never raise a consent card, so the gizmo has to have been approved
 /// once already, by a run from its edge or by a harness's call. The run is
 /// given the copy it is for: the operation's inputs named `text`,
-/// `changeCount` and `image`, if it declares them, carry the text, change
-/// count and picture seen at the moment of the change, and copies that
+/// `changeCount`, `image` and `file`, if it declares them, carry the text,
+/// change count, picture and file seen at the moment of the change, and copies that
 /// arrive during a run queue, one run each, in order (tester1 round 5, N2: a
 /// run that read the pasteboard when it ran lost the copy before it).
 @MainActor
@@ -98,12 +99,13 @@ final class GizmoClipboardTrigger {
     /// rather than copying it once more.
     private var imageDirectory: URL { platform.inputsRoot.appendingPathComponent("clipboard", isDirectory: true) }
 
-    /// What the operation asked to be told, by the three names the guide
+    /// What the operation asked to be told, by the four names the guide
     /// gives: the copied text (absent when the pasteboard holds no text),
-    /// the change count, and the copied picture (absent when it holds none).
+    /// the change count, the copied picture (absent when it holds none) and
+    /// the copied file (likewise).
     /// The operation inputs a clipboard change fills when declared; the
     /// surface draws no field for them (`GizmoSurfaceModel.uncoveredInputs`).
-    nonisolated static let filledInputs: Set<String> = ["text", "changeCount", "image"]
+    nonisolated static let filledInputs: Set<String> = ["text", "changeCount", "image", "file"]
 
     /// `imageDirectory` is where the picture is written as a PNG file for
     /// an operation that declares `image`; nil binds no picture.
@@ -116,7 +118,27 @@ final class GizmoClipboardTrigger {
             bound["image"] = .inline(.object(["path": .string(file.path), "mediaType": .string("image/png"),
                                               "name": .string("clipboard-\(change.changeCount).png"), "byteCount": .number(Double(image.count))]))
         }
+        if operation.inputs.contains(where: { $0.name == "file" }), let file = change.file {
+            bound["file"] = .inline(fileValue(file))
+        }
         return bound
+    }
+
+    /// The shape the `file` input arrives in, for the guide and the refusal.
+    nonisolated static let fileShape = "{path, name, mediaType?, byteCount?, isDirectory?}"
+
+    /// The copied file as a record of where the person keeps it, never as a
+    /// `file` port: a file port is copied into the run's workspace before the
+    /// operation sees it, and a history that duplicated every copied video
+    /// would fill the disk. The gizmo keeps this path, so the row drags out
+    /// the person's own file.
+    static func fileValue(_ url: URL) -> GizmoValueV2 {
+        var object: [String: GizmoValueV2] = ["path": .string(url.path), "name": .string(url.lastPathComponent)]
+        if let mediaType = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType { object["mediaType"] = .string(mediaType) }
+        let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
+        if let size = values?.fileSize { object["byteCount"] = .number(Double(size)) }
+        if values?.isDirectory == true { object["isDirectory"] = .bool(true) }
+        return .object(object)
     }
 
     private static func write(_ png: Data, changeCount: Int, in directory: URL) throws -> URL {

@@ -294,6 +294,16 @@ struct GizmoComponentView: View {
     let ui: GizmoUIContext
     var item: GizmoValueV2? = nil
     @Environment(\.gizmoSurfaceWidth) private var surfaceWidth
+    /// How many records of a list, grid or gallery are drawn. Nothing lazy
+    /// may sit inside `OverlayScrollHost` (DESIGN.md §8), so every record is
+    /// a real view with its own hover and cursor tracking: a clipboard
+    /// history of 68 copies built 68 cards, and the panel took a moment to
+    /// open and trailed the pointer once it had. A page is drawn and grows
+    /// by one on a press, so a resident costs what the person asked to see
+    /// rather than what its state holds.
+    @State private var shown = Self.pageSize
+
+    static let pageSize = 20
 
     private var title: String? { bound("title")?.stringValue }
 
@@ -383,7 +393,7 @@ struct GizmoComponentView: View {
         let tap = GizmoSurfaceActions.onItemTap(view)
         if values.isEmpty { KitEmptyState(text: emptyText) }
         VStack(alignment: .leading, spacing: 14) {
-            ForEach(values) { child in
+            ForEach(values.prefix(shown)) { child in
                 KitRecordCard(title: rowTitle(child.value), subtitle: rowSubtitle(child.value),
                               hasActions: !actions.isEmpty, revealsActionsOnHover: actions.allSatisfy { $0.icon != nil },
                               onTap: tap.map { action in { model.run(action: action, item: child.value) } },
@@ -393,6 +403,17 @@ struct GizmoComponentView: View {
                     itemActions(child.value)
                 }
             }
+            showMore(values.count)
+        }
+    }
+
+    /// What a page leaves behind, named so the person knows how much is
+    /// there. A button, not a scroll trigger: a scroll view that grows as
+    /// it is scrolled never reaches its end, and this one is the whole
+    /// panel's.
+    @ViewBuilder private func showMore(_ total: Int) -> some View {
+        if total > shown {
+            SecondaryButton(title: "Show \(total - shown) more") { shown += Self.pageSize }
         }
     }
 
@@ -413,7 +434,7 @@ struct GizmoComponentView: View {
         let values = GizmoSurfaceItem.identify(filteredItems)
         if values.isEmpty { KitEmptyState(text: emptyText) }
         let tap = GizmoSurfaceActions.onItemTap(view)
-        KitEagerGrid(values, width: surfaceWidth) { child in
+        KitEagerGrid(Array(values.prefix(shown)), width: surfaceWidth) { child in
             KitGridCell(title: rowTitle(child.value), subtitle: rowSubtitle(child.value)) {
                 children(child.value)
                 itemActions(child.value)
@@ -421,13 +442,14 @@ struct GizmoComponentView: View {
             .contentShape(Rectangle())
             .onTapGesture { if let tap { model.run(action: tap, item: child.value) } }
         }
+        showMore(values.count)
     }
 
     @ViewBuilder private var gallery: some View {
         if !GizmoSurfaceActions.perItem(view).isEmpty {
             let values = GizmoSurfaceItem.identify(filteredItems)
             if values.isEmpty { KitEmptyState(text: emptyText) }
-            KitEagerGrid(values, width: surfaceWidth) { entry in
+            KitEagerGrid(Array(values.prefix(shown)), width: surfaceWidth) { entry in
                 KitGridCell(title: entry.value["label"]?.stringValue ?? "") {
                     if let typeName = entry.value["type"]?.stringValue, let type = GizmoDataTypeV2(rawValue: typeName), let value = entry.value["value"] {
                         GizmoDataView(value: value, type: type, reference: nil, platform: model.platform, ui: ui)
@@ -435,6 +457,7 @@ struct GizmoComponentView: View {
                     itemActions(entry.value)
                 }
             }
+            showMore(values.count)
         } else if filteredItems.isEmpty {
             KitEmptyState(text: emptyText)
         } else {

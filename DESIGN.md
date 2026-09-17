@@ -1530,6 +1530,15 @@ file had already settled it.
   `select` buttons runs it, the way the clipboard history's card pastes its
   copy where the person is typing. A list with a `drag` binding lets the
   card be dragged out, a text value as text, a file or image as its file.
+- **A list, grid or gallery draws a page and grows on a press.** Twenty
+  records, then a `SecondaryButton` reading "Show N more" that adds twenty.
+  Nothing lazy may sit inside `OverlayScrollHost` (§8), so every record is a
+  real view with its own hover and cursor tracking areas: a clipboard history
+  of 68 copies built 68 cards, and the panel took a moment to open and then
+  trailed the pointer (2026-09-17). A button rather than growing as the panel
+  is scrolled: a scroll view that grows while it is scrolled never reaches
+  its end, and this one is the whole resident's. What a resident costs
+  follows what the person asked to see, not what its state holds.
 - **Table** (`GizmoDataView`'s table and the per-row variant in
   `GizmoComponentView`): the kit's, drawn as rows of the panel: columns
   share the resident's width equally, headers are section labels, a cell
@@ -1565,11 +1574,15 @@ file had already settled it.
   under the header, an optional second line in 11.5pt tertiary saying how
   to fill the list. The legacy surface had this; Ask drew a left-aligned
   two-line intro at 12.5pt, and the app renderer a 12pt tertiary line.
-- **Thumbnail** (`GizmoFilePreview(thumbnail:)`): an image inside a list or
-  grid row, the note card's picture: 56pt, 6pt continuous radius, filled, a
-  click opening `QLPreviewPanel`, decoded at 112px so a strip of rows never
-  decodes a screenshot each. A panel's own image view stays the 260pt preview
-  with its name and Open row.
+- **Thumbnail** (`GizmoFilePreview(thumbnail:)`): a file of any kind inside a
+  list or grid row, the note card's picture: 56pt, 6pt continuous radius, a
+  click opening `QLPreviewPanel`. It draws `FileThumbnail`, the hub's cell
+  preview (§16: a file draws its real preview, not its type glyph), so a
+  copied picture is the picture, a copied video a frame from it, and anything
+  else the icon macOS gives it, all through one cache rather than a decode
+  per row. It was ImageIO at 112px and pictures only, which drew a copied
+  recording as a broken frame beside its name (2026-09-17). A panel's own
+  image view stays the 260pt preview with its name and Open row.
 - **Hairline** (`KitHairline`): a 1pt rectangle in `hairline`, never a
   system `Divider`, whose colour is not the theme's.
 - **Problem text** (`ChatProblemText`, `MainWindow/Core/ChatBubbles.swift`):

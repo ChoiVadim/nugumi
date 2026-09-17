@@ -96,7 +96,10 @@ struct GizmoDataView: View {
             case .image:
                 GizmoFilePreview(value: value, showsImage: true, thumbnail: thumbnail)
             case .file, .audio, .video:
-                GizmoFilePreview(value: value, showsImage: false)
+                // A file inside a row is a thumbnail too (DESIGN.md §21): a
+                // clipboard row is a card, not a place for a name and an
+                // Open row under the copy it already names.
+                GizmoFilePreview(value: value, showsImage: false, thumbnail: thumbnail)
             case .table:
                 table
             case .collection:
@@ -179,34 +182,23 @@ struct GizmoFilePreview: View {
         if thumbnail { thumbnailView } else { preview }
     }
 
+    /// `FileThumbnail`, the same preview the folder hub's cells draw
+    /// (DESIGN.md §16: a file draws its real preview, not its type glyph),
+    /// so a copied video is a frame from it and a copied archive is the icon
+    /// macOS gives it. It was ImageIO at 112px, which answers for a picture
+    /// and gives nothing for everything else, so a copied recording drew as
+    /// a broken frame beside its name; the hub's cache also keeps a long
+    /// history from decoding a screenshot per row on every open.
     @ViewBuilder private var thumbnailView: some View {
         if let url {
-            Group {
-                if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fill) }
-                else { Image(systemName: "photo").foregroundStyle(FlowTheme.inkTertiary) }
-            }
-            .frame(width: 56, height: 56)
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .contentShape(Rectangle())
-            .onTapGesture { NoteImagePreview.show([url], at: 0) }
-        .cursor(.pointingHand)
-            .help(value["name"]?.stringValue ?? url.lastPathComponent)
-            .task(id: url) { image = Self.thumbnail(at: url) }
+            FileThumbnail(path: url.path)
+                .frame(width: 56, height: 56)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(Rectangle())
+                .onTapGesture { NoteImagePreview.show([url], at: 0) }
+                .cursor(.pointingHand)
+                .help(value["name"]?.stringValue ?? url.lastPathComponent)
         }
-    }
-
-    /// Decoded at 112px through ImageIO, never the whole file: a row is
-    /// re-evaluated often, and a strip of rows each decoding a 5K screenshot
-    /// would stutter the list (the reason NoteImages keeps a small encoding).
-    /// ponytail: decoded per row appearance, an NSCache by path if a long
-    /// history scrolls slowly.
-    private static func thumbnail(at url: URL) -> NSImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                                        kCGImageSourceCreateThumbnailWithTransform: true,
-                                        kCGImageSourceThumbnailMaxPixelSize: 112]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
     }
 
     private var preview: some View {

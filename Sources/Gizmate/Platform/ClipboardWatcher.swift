@@ -9,10 +9,15 @@ import AppKit
 /// The image is the copied picture as PNG bytes, nil when the pasteboard
 /// held none; a copy carrying both (a browser's link text beside the
 /// picture) reports both.
+/// The file is the copied file, nil when the pasteboard holds none. A copy
+/// made in Finder carries the file's URL beside its display name as text,
+/// and the name alone is not the thing the person copied: a video recorded
+/// as "Screen Recording.mov" pasted that word and dragged out as it.
 struct ClipboardChange: Equatable, Sendable {
     let changeCount: Int
     let text: String?
     var image: Data? = nil
+    var file: URL? = nil
 }
 
 /// What the watcher reads of a pasteboard: `NSPasteboard` itself, or a stub
@@ -76,6 +81,17 @@ final class ClipboardWatcher {
         guard let tiff = pasteboard.data(forType: .tiff), !tiff.isEmpty, tiff.count <= ceiling,
               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]), png.count <= ceiling else { return nil }
         return png
+    }
+
+    /// The copied file, or nil when the pasteboard holds none. The first of
+    /// several, since a change carries one file: two copied together are one
+    /// copy, and a history row holds one thing.
+    /// ponytail: the first file; an array the day a request needs all of them.
+    nonisolated static func file(of pasteboard: any PasteboardReading) -> URL? {
+        guard pasteboard.types?.contains(.fileURL) == true,
+              let text = pasteboard.string(forType: .fileURL),
+              let url = URL(string: text), url.isFileURL else { return nil }
+        return url
     }
 
     var onChange: ((ClipboardChange) -> Void)?
@@ -163,9 +179,9 @@ final class ClipboardWatcher {
         // A copy the person's password manager marked is not reported at
         // all: a resident that records copies must not record this one.
         guard !Self.isConcealed(pasteboard) else { return }
-        let text = Self.text(of: pasteboard), image = Self.png(pasteboard)
-        if text != nil || image != nil {
-            onChange?(ClipboardChange(changeCount: count, text: text, image: image))
+        let text = Self.text(of: pasteboard), image = Self.png(pasteboard), file = Self.file(of: pasteboard)
+        if text != nil || image != nil || file != nil {
+            onChange?(ClipboardChange(changeCount: count, text: text, image: image, file: file))
             return
         }
         scheduleReread(count, attempt: 0)
@@ -181,8 +197,8 @@ final class ClipboardWatcher {
 
     /// A later read of a change whose first found neither text nor a
     /// picture. The count still there: the copy's text or picture once it
-    /// has landed, or none after the last delay for a copy that has neither
-    /// (a file), or no report at all when the copier's concealed mark landed
+    /// has landed, or none after the last delay for a copy that has none of
+    /// the three, or no report at all when the copier's concealed mark landed
     /// with its data. Moved on: this copy's data is gone, so it is reported
     /// with none, and the next tick reports the newer copy after it.
     private func reread(_ count: Int, attempt: Int) {
@@ -192,8 +208,8 @@ final class ClipboardWatcher {
             return
         }
         guard !Self.isConcealed(pasteboard) else { return }
-        let text = Self.text(of: pasteboard), image = Self.png(pasteboard)
-        if text != nil || image != nil { onChange?(ClipboardChange(changeCount: count, text: text, image: image)); return }
+        let text = Self.text(of: pasteboard), image = Self.png(pasteboard), file = Self.file(of: pasteboard)
+        if text != nil || image != nil || file != nil { onChange?(ClipboardChange(changeCount: count, text: text, image: image, file: file)); return }
         guard attempt + 1 < Self.rereadDelays.count else {
             onChange?(ClipboardChange(changeCount: count, text: nil))
             return
