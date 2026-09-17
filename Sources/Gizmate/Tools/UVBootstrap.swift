@@ -25,7 +25,7 @@ final class UVBootstrap: ObservableObject {
     /// Pinned release. The SHA-256s below are the ones Astral publishes as
     /// `<asset>.sha256` for exactly this tag — bump all three together, never
     /// just the version.
-    static let pinnedVersion = "0.11.26"
+    nonisolated static let pinnedVersion = "0.11.26"
     private static let checksums: [String: String] = [
         "aarch64": "8f7fbf1708399b921857bce71e1d60f0d3ccf52a30caebc1c1a2f175dce13ab6",
         "x86_64": "922b460202707dd5f4ccacbadbe7f6a546cc46e82a99bf50ca99a7977a78eddd",

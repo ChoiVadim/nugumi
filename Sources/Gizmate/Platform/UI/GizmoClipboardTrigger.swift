@@ -103,7 +103,7 @@ final class GizmoClipboardTrigger {
     /// the change count, and the copied picture (absent when it holds none).
     /// The operation inputs a clipboard change fills when declared; the
     /// surface draws no field for them (`GizmoSurfaceModel.uncoveredInputs`).
-    static let filledInputs: Set<String> = ["text", "changeCount", "image"]
+    nonisolated static let filledInputs: Set<String> = ["text", "changeCount", "image"]
 
     /// `imageDirectory` is where the picture is written as a PNG file for
     /// an operation that declares `image`; nil binds no picture.

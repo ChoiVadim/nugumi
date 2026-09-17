@@ -20,7 +20,7 @@ final class ToolsStore: ObservableObject {
     /// The pre-disk storage key. Read once to migrate, then removed.
     private static let legacyDefaultsKey = "promptTools"
     private static let manifestName = "tool.json"
-    static let scriptName = "main.py"
+    nonisolated static let scriptName = "main.py"
     private let directoryURL: URL
 
     init(directoryURL: URL = GizmatePaths.tools, migrateLegacy: Bool = true) {
