@@ -70,6 +70,11 @@ enum GizmoPythonExecutor {
         environment["GIZMO_RESULT_FILE"] = resultFile.path
         environment["GIZMO_WORKSPACE"] = context.workspace.path
         environment["PYTHONUNBUFFERED"] = "1"
+        // Last, and never overriding the runtime's own: a secret named
+        // PATH or HOME would otherwise take the script's interpreter
+        // with it. The platform has already refused a declared secret
+        // with no value, so every name here has one.
+        for (name, value) in context.secrets where environment[name] == nil { environment[name] = value }
         let seconds = timeoutSeconds(context.operation.execution.config["timeoutSeconds"]?.numberValue)
         let deadline = Date().addingTimeInterval(TimeInterval(seconds))
         func launch(_ arguments: [String]) throws -> Process {

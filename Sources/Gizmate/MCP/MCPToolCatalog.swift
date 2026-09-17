@@ -112,6 +112,16 @@ enum MCPToolCatalog {
             ], required: ["gizmoID", "expectedWorkspaceRevision"])
         ),
         .init(
+            method: "gizmos.secret",
+            title: "Set a gizmo's secret",
+            description: "Store, or clear, the value of one secret a gizmo's manifest declares: the API token its python script reads from os.environ. Write-only. The value is kept for this gizmo alone, is never returned by any call, and is never in the manifest, the state, a run record, an artifact or a reply; gizmos_inspect's secrets says only whether each declared name is set. Pass value null to clear one. A run whose declared secret has no value fails before the script starts and names this call.",
+            inputSchema: Schema.object([
+                "gizmoID": Schema.string,
+                "name": Schema.string,
+                "value": Schema.anyOf([Schema.string, Schema.null]),
+            ], required: ["gizmoID", "name", "value"])
+        ),
+        .init(
             method: "gizmos.open",
             title: "Open a gizmo",
             description: "Open an enabled gizmo in its normal Gizmate surface, on the person's screen, until gizmos_close or the person closes it.",

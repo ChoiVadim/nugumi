@@ -164,8 +164,34 @@ final class GizmoHostTools {
                 "editable": .bool(true),
                 "deletable": .bool(true),
                 "replacedBundled": .bool(library.replacesShipped(gizmoID)),
+                "secrets": Self.secretsEntry(snapshot.manifest, store: platform.secrets),
                 "workspaceRevision": .number(Double(librarySnapshot.workspace.revision)),
                 "workspace": try .init(encoding: librarySnapshot.workspace),
+            ])
+        // Write-only, and gizmo-scoped rather than a Settings page value, so
+        // it is the library's call rather than settings_apply's. The reply
+        // says set or not set and never the value, which is the whole point:
+        // a token that is never read back is a token an agent cannot echo.
+        case "gizmos.secret":
+            let gizmoID = try string("gizmoID", in: params)
+            let name = try string("name", in: params)
+            let snapshot = try platform.package(gizmoID)
+            guard snapshot.manifest.secrets.contains(name) else {
+                let declared = snapshot.manifest.secrets
+                throw GizmoPlatformError.execution("\(gizmoID) declares no secret named \"\(name)\"; it declares \(declared.isEmpty ? "none" : declared.joined(separator: ", ")). A secret is handed to a script only when the manifest names it, so add it to the manifest's secrets and stage that revision first.")
+            }
+            let value = params["value"] ?? .null
+            if value == .null {
+                platform.secrets.clear(name, for: gizmoID)
+            } else {
+                guard let text = value.stringValue else {
+                    throw GizmoPlatformError.execution("value is \(value.kindName); a secret's value is text, or null to clear it.")
+                }
+                try platform.secrets.set(text, named: name, for: gizmoID)
+            }
+            return .object([
+                "gizmoID": .string(gizmoID),
+                "secrets": Self.secretsEntry(snapshot.manifest, store: platform.secrets),
             ])
         case "components.list":
             return .object(["components": try .init(encoding: GizmoComponentCatalog.components), "kit": .string(GizmoComponentCatalog.kitRule),
@@ -900,6 +926,14 @@ extension GizmoHostTools {
     /// `execution.config` and instructions are `gizmos.inspect`; a legacy
     /// gizmo's `config.definition` alone is 16 KB, and the full manifests
     /// made this list 77 KB, which Claude Code refuses to read.
+    /// What a gizmo's secrets look like from outside: the declared names in
+    /// the manifest's order and whether each has a value. Never a value, and
+    /// never a length or a prefix either, since both are something to guess
+    /// from.
+    static func secretsEntry(_ manifest: GizmoManifestV2, store: GizmoSecretStore) -> GizmoValueV2 {
+        .array(store.declared(manifest).map { .object(["name": .string($0.name), "set": .bool($0.isSet)]) })
+    }
+
     static func unavailableEntry(_ stranded: GizmoUnavailablePackage, reachable: Bool, workspaceRevision: Int) -> GizmoValueV2 {
         .object([
             "id": .string(stranded.id), "name": .string(stranded.name), "activeRevision": .string(stranded.revision),

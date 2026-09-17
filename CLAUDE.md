@@ -114,6 +114,25 @@ ones it settles:
   like the workspace pair. Secrets are write-only: apply can set a key,
   inspect only says whether one is set. A setting the agent cannot reach is
   a request that fails for no reason the person can see.
+- **A key the person gives a gizmo is the gizmo's, and nothing reads it
+  back.** Decided 2026-09-17, when "build me something that posts this to
+  Notion" had nowhere to put the token: state is plain JSON that
+  `state_read` serves to every connected agent, and a manifest is what
+  `gizmos_inspect` returns, so the whole class of "call this API for me" was
+  unbuildable safely. A manifest now declares `secrets`, the environment
+  variable names its python operations are handed; the value is stored per
+  gizmo under `GizmoPlatform/Secrets/<digest of the id>`, set once through
+  `gizmos_secret` and returned by no call, with `gizmos_inspect` saying only
+  set or not set. Per gizmo rather than per name, so installing one never
+  hands it the key another was given, and deleting one takes its keys with
+  it; and keyed by the gizmo id rather than the package bytes its permission
+  uses, because the person gave the key to the gizmo, not to a revision of
+  it. This is not hiding the value from a connected agent, which runs as
+  this user and can read `~/Library`; it keeps a token off the protocol
+  surface so an agent does not trip over it and echo it into a transcript. A
+  run whose declared secret has no value fails before the script starts and
+  names the call that fixes it, since a script handed a missing key fails
+  inside a third party's error message and the person reads that instead.
 - **Three kinds of made thing, one model.** `ToolKind` is `prompt` (a system
   prompt over text), `native` (a parameterized macOS action from a closed
   catalog) and `python` (a PEP 723 script through `uv`). A fourth, `agent`,

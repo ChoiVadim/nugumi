@@ -188,6 +188,14 @@
             "type": "string"
           },
           "default": []
+        },
+        "secrets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "The environment variable names this gizmo's python operations are handed: uppercase, digits and underscore, 1 to 64 characters, not starting with a digit or an underscore. A value is never in the manifest, the state, a run record, an artifact or a reply: the person or their agent stores it once with settings_apply's setGizmoSecret, and settings_inspect and gizmos_inspect say only whether each one is set. A run whose declared secret has no value fails before the script starts and names the call that sets it. Declaring one requires a python operation, since that is the only runtime handed an environment."
         }
       },
       "required": [
@@ -325,9 +333,13 @@
             },
             "model": {
               "type": "string",
-              "enum": ["fast", "standard", "deep"],
+              "enum": [
+                "fast",
+                "standard",
+                "deep"
+              ],
               "default": "fast",
-              "description": "prompt only: the Settings › Models slot the prompt runs on, with that slot's model and thinking level. fast by default; standard for an instruction that must be followed exactly or an image input; deep for reasoning over long text. Any other value is refused when the draft is staged."
+              "description": "prompt only: the Settings \u203a Models slot the prompt runs on, with that slot's model and thinking level. fast by default; standard for an instruction that must be followed exactly or an image input; deep for reasoning over long text. Any other value is refused when the draft is staged."
             }
           },
           "additionalProperties": {

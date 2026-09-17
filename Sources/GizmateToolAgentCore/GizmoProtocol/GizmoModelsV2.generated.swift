@@ -70,6 +70,7 @@ public struct GizmoManifestV2: Codable, Equatable, Sendable {
     public var state: GizmoStateDefinitionV2?
     public var badge: GizmoViewBindingV2?
     public var capabilities: [String]
+    public var secrets: [String]
 
     public init(
         schemaVersion: Int = 2,
@@ -85,7 +86,8 @@ public struct GizmoManifestV2: Codable, Equatable, Sendable {
         lifecycle: GizmoLifecycleV2? = nil,
         state: GizmoStateDefinitionV2? = nil,
         badge: GizmoViewBindingV2? = nil,
-        capabilities: [String] = []
+        capabilities: [String] = [],
+        secrets: [String] = []
     ) {
         self.schemaVersion = schemaVersion
         self.id = id
@@ -101,10 +103,11 @@ public struct GizmoManifestV2: Codable, Equatable, Sendable {
         self.state = state
         self.badge = badge
         self.capabilities = capabilities
+        self.secrets = secrets
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case schemaVersion, id, revision, name, summary, icon, origin, experience, operations, views, lifecycle, state, badge, capabilities
+        case schemaVersion, id, revision, name, summary, icon, origin, experience, operations, views, lifecycle, state, badge, capabilities, secrets
     }
 
     public init(from decoder: Decoder) throws {
@@ -124,6 +127,7 @@ public struct GizmoManifestV2: Codable, Equatable, Sendable {
         self.state = container.contains(.state) ? try container.decode(GizmoStateDefinitionV2.self, forKey: .state) : nil
         self.badge = container.contains(.badge) ? try container.decode(GizmoViewBindingV2.self, forKey: .badge) : nil
         self.capabilities = container.contains(.capabilities) ? try container.decode([String].self, forKey: .capabilities) : []
+        self.secrets = container.contains(.secrets) ? try container.decode([String].self, forKey: .secrets) : []
     }
 }
 

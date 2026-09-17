@@ -54,6 +54,10 @@ struct GizmoExecutionContext: Sendable {
     /// The value being delivered is a sensitive output: a clipboard delivery
     /// marks its copy concealed, so clipboard managers skip it.
     var sensitive = false
+    /// The gizmo's declared secrets, resolved once by the platform, as a
+    /// python run's extra environment. Empty for every other runtime: only a
+    /// script is handed an environment.
+    var secrets: [String: String] = [:]
 }
 
 struct GizmoExecutionResult: Sendable {
@@ -111,6 +115,7 @@ final class GizmoPlatform: ObservableObject {
     let runs: GizmoRunStore
     let states: GizmoStateStore
     let root: URL
+    let secrets: GizmoSecretStore
     @Published private(set) var activeRunIDs: Set<String> = []
     @Published private(set) var logs: [String: String] = [:]
     /// Every delivery a run made, by run id, in the order it made them.
@@ -173,6 +178,7 @@ final class GizmoPlatform: ObservableObject {
         artifacts = GizmoArtifactStore(directory: root.appendingPathComponent("Artifacts"))
         runs = GizmoRunStore(directory: root.appendingPathComponent("Runs"))
         states = GizmoStateStore(directory: root.appendingPathComponent("State"))
+        secrets = GizmoSecretStore(root: root)
         for publisher in [packages.objectWillChange, artifacts.objectWillChange, runs.objectWillChange, states.objectWillChange] {
             publisher.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &subscriptions)
         }
@@ -187,7 +193,20 @@ final class GizmoPlatform: ObservableObject {
     /// run took as input and no remaining artifact was derived from. One
     /// another gizmo took stays: that gizmo's run still names it. Its
     /// python environment went with the delete, so nothing is pruned here.
+    /// A script handed a missing key fails inside a third party's error
+    /// message, and the person reads that instead of "nobody has given it
+    /// the key yet". So the run stops first, and names the call that fixes
+    /// it rather than describing the problem.
+    static func missingSecrets(_ names: [String], gizmoID: String) -> String {
+        let list = names.joined(separator: ", ")
+        let one = names.count == 1
+        return "This gizmo declares \(one ? "a secret" : "secrets") with no value on this Mac: \(list). "
+            + "Set \(one ? "it" : "each") with gizmos_secret {gizmoID: \"\(gizmoID)\", name: \"\(names[0])\", value: \"...\"}, "
+            + "then run it again. The value is stored for this gizmo alone and never read back: gizmos_inspect says only whether it is set."
+    }
+
     func forget(_ id: String) {
+        secrets.removeAll(for: id)
         for key in states.instanceIDs(prefix: "") where Self.gizmoID(ofInstanceKey: key) == id {
             states.remove(instanceID: key)
         }
@@ -526,8 +545,15 @@ final class GizmoPlatform: ObservableObject {
                 run.status = .running
                 try runs.put(run)
                 runScope.fileRoots += [workspace, snapshot.directory]
-                let context = GizmoExecutionContext(package: snapshot, operation: operation, runID: runID,
+                var context = GizmoExecutionContext(package: snapshot, operation: operation, runID: runID,
                                                      inputs: values, workspace: workspace, scope: runScope, state: state)
+                if operation.execution.runtime == .python {
+                    let missing = secrets.missing(snapshot.manifest)
+                    guard missing.isEmpty else {
+                        throw GizmoPlatformError.execution(Self.missingSecrets(missing, gizmoID: gizmoID))
+                    }
+                    context.secrets = secrets.environment(snapshot.manifest)
+                }
                 let executor: Executor?
                 if legacyPackages.contains(where: { $0.manifest.id == gizmoID }) && !packages.packages.contains(where: { $0.manifest.id == gizmoID }) {
                     executor = legacyExecutor
