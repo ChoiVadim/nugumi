@@ -152,15 +152,41 @@ final class GizmoPackageStore: ObservableObject {
         return try package(manifest.id)
     }
 
-    /// A bundled package is ordinary editable content once installed. Deleted
-    /// or changed packages are never silently restored by a later launch.
+    /// What Gizmate last seeded under each bundled id, by revision: the one
+    /// value that tells a package the person still has as it shipped from one
+    /// they, or an agent, replaced. An id here that is not installed was
+    /// deleted, and a deleted gizmo never comes back by itself.
+    ///
+    /// The record was a plain list of ids until 2026-09-17, when a fix to a
+    /// shipped gizmo (the clipboard history, which recorded a copied file as
+    /// its name) could reach no install that already had it. A list is read
+    /// as "seeded at whatever is installed now", so the next build's fix
+    /// lands; the one cost is a bundled gizmo replaced before that day, which
+    /// takes the shipped one back with its own revision still retained and
+    /// `gizmos_restore` with that revision bringing it back.
+    func seededRevisions() -> [String: String] {
+        if let record = try? GizmoDisk.read([String: String].self, from: seedRecord) { return record }
+        let legacy = (try? GizmoDisk.read(Set<String>.self, from: seedRecord)) ?? []
+        return Dictionary(uniqueKeysWithValues: legacy.map { ($0, activeRevision(for: $0) ?? "") })
+    }
+
+    /// A bundled package is ordinary editable content once installed: deleted
+    /// or changed packages are never silently restored by a later launch. One
+    /// the person still has exactly as Gizmate seeded it is a different thing
+    /// — nothing of theirs is in it — so a build that ships a newer revision
+    /// of it seeds that revision over the old one, the way every other part of
+    /// the app updates.
     @discardableResult
     func seed(_ manifest: GizmoManifestV2, files: [String: Data]) throws -> Bool {
-        var seeded = (try? GizmoDisk.read(Set<String>.self, from: seedRecord)) ?? []
-        guard !seeded.contains(manifest.id), !packages.contains(where: { $0.manifest.id == manifest.id }) else { return false }
+        var seeded = seededRevisions()
+        if let installed = activeRevision(for: manifest.id) {
+            guard seeded[manifest.id] == installed, installed != manifest.revision else { return false }
+        } else {
+            guard seeded[manifest.id] == nil else { return false }
+        }
         let draft = try stage(manifest, files: files)
         _ = try save(draft.id)
-        seeded.insert(manifest.id)
+        seeded[manifest.id] = manifest.revision
         try GizmoDisk.write(seeded, to: seedRecord)
         return true
     }
@@ -174,8 +200,8 @@ final class GizmoPackageStore: ObservableObject {
         if FileManager.default.fileExists(atPath: directory.path) {
             try GizmoDisk.write(Deleted(deletedAt: ISO8601DateFormatter().string(from: Date())), to: directory.appendingPathComponent("deleted.json"))
         }
-        var seeded = (try? GizmoDisk.read(Set<String>.self, from: seedRecord)) ?? []
-        seeded.insert(id)
+        var seeded = seededRevisions()
+        seeded[id] = activeRevision(for: id) ?? seeded[id] ?? ""
         try GizmoDisk.write(seeded, to: seedRecord)
         reload()
         didDelete(id)

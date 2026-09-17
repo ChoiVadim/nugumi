@@ -63,6 +63,40 @@ final class GizmoExamplesTests: XCTestCase {
         XCTAssertThrowsError(try restarted.package("bundled.image-batch-v2"))
     }
 
+    /// A fix to a shipped gizmo has to reach the people who already have it.
+    /// Until 2026-09-17 the seed record held only ids, so it never did: the
+    /// clipboard history that recorded a copied video as its name went on
+    /// doing that forever on every Mac that had it.
+    @MainActor func testANewerShippedRevisionSeedsOverAnUntouchedBundledGizmo() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = GizmoPackageStore(root: directory)
+        let shipped = try XCTUnwrap(GizmoExamples.packages().first { $0.manifest.id == "bundled.clipboard-v2" })
+        let files = shipped.files
+        // The build before this one: the same gizmo at an earlier revision.
+        var earlier = shipped.manifest
+        earlier.revision = "seeded-earlier"
+        XCTAssertTrue(try store.seed(earlier, files: files))
+        XCTAssertEqual(store.activeRevision(for: earlier.id), "seeded-earlier")
+
+        var fixed = shipped.manifest
+        fixed.name = "Clipboard, fixed"
+        XCTAssertTrue(try store.seed(fixed, files: files), "an untouched bundled gizmo takes the fix")
+        XCTAssertEqual(store.activeRevision(for: earlier.id), shipped.manifest.revision)
+        XCTAssertEqual(try store.package(earlier.id).manifest.name, "Clipboard, fixed")
+        XCTAssertFalse(try store.seed(fixed, files: files), "and only once")
+
+        // Changed by the person or an agent: theirs, and it stays theirs.
+        var mine = shipped.manifest
+        mine.revision = "mine-1"
+        mine.name = "My clipboard"
+        _ = try store.save(try store.stage(mine, files: files).id)
+        var later = shipped.manifest
+        later.revision = "later-still"
+        XCTAssertFalse(try store.seed(later, files: files))
+        XCTAssertEqual(try store.package(earlier.id).manifest.name, "My clipboard")
+    }
+
     @MainActor func testImageBatchRealPythonPartialFailureAndDurableFiles() async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
