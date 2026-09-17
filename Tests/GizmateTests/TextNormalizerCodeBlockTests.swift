@@ -28,8 +28,44 @@ final class TextNormalizerCodeBlockTests: XCTestCase {
         XCTAssertEqual(TextNormalizer.cleanedTranslation(open), "Look:\n```\n    indented()\n", "an unterminated fence runs to the end")
     }
 
-    func testProseWithoutAFenceIsCleanedAsBefore() {
-        XCTAssertEqual(TextNormalizer.cleanedTranslation("  a  b — c  \n\n\n\n   d ."), "a b, c\n\nd.")
+    func testProseWithoutAFenceIsCleanedButKeepsALinesLeadingWhitespace() {
+        XCTAssertEqual(TextNormalizer.cleanedTranslation("  a  b — c  \n\n\n\n   d ."), "a b, c\n\n   d.",
+                       "runs inside a line collapse, blank lines fold, the edges go; what a line starts with stays")
+    }
+
+    /// tester1 round 13, re-checking round 12 N2: in 2 of 5 runs the model
+    /// echoed the code without a fence, and those answers came back flat.
+    /// The cleaner no longer strips a line's leading whitespace, so code the
+    /// model did not fence keeps its shape, and the view shows it as written.
+    private let unfenced = "This loop prints Fizz, Buzz or the number:\nfor n in range(1, 16):\n    if n % 15 == 0:\n        print(\"FizzBuzz\")\n    elif n % 3 == 0:\n        print(\"Fizz\")\nThat is all."
+
+    func testCodeTheModelDidNotFenceKeepsItsIndentation() {
+        XCTAssertEqual(TextNormalizer.cleanedTranslation(unfenced), unfenced)
+        XCTAssertEqual(TextNormalizer.cleanedTranslation(TextNormalizer.cleanedTranslation(unfenced)), unfenced, "the view cleans the same text again")
+        XCTAssertEqual(TextNormalizer.cleanedTranslation("Chained:\nlet x = a\n    .map { $0 }\n    .first"), "Chained:\nlet x = a\n    .map { $0 }\n    .first",
+                       "a line that starts with punctuation is not pulled up to the one before")
+    }
+
+    @MainActor
+    func testTheResultViewShowsUnfencedCodeWithItsIndentationAndNestsAList() {
+        let text = TranslationContentView.renderedMarkdownText(unfenced, font: .systemFont(ofSize: 13), color: .white).string
+        XCTAssertTrue(text.contains("    if n % 15 == 0:\n        print(\"FizzBuzz\")"), text)
+
+        let list = TranslationContentView.renderedMarkdownText("- one\n  - two\n    - three\n- four", font: .systemFont(ofSize: 13), color: .white)
+        func indent(of item: String) -> CGFloat {
+            let range = (list.string as NSString).range(of: item)
+            return (list.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle)?.firstLineHeadIndent ?? -1
+        }
+        XCTAssertEqual(indent(of: "one"), 0)
+        XCTAssertGreaterThan(indent(of: "two"), indent(of: "one"))
+        XCTAssertGreaterThan(indent(of: "three"), indent(of: "two"))
+        XCTAssertEqual(indent(of: "four"), 0)
+        XCTAssertEqual(TranslationContentView.parseListItem("\t- tabbed")?.depth, 2, "a tab nests as four spaces")
+    }
+
+    func testTheExplainPromptJoinsWrappedLinesOnlyInProse() {
+        let prompt = TranslationMode.selection.systemPrompt(targetLanguage: TranslationLanguage.language(id: "en"), composition: nil)
+        XCTAssertTrue(prompt.contains("In prose, treat a single `\\n` as a wrapped line inside one paragraph — join it silently; never inside code"), prompt)
     }
 
     @MainActor

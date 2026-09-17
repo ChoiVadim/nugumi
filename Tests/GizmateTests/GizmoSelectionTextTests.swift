@@ -44,6 +44,20 @@ final class GizmoSelectionTextTests: XCTestCase {
         XCTAssertFalse(TextNormalizer.looksStructured("    one indented line"), "one line is not structure")
     }
 
+    /// tester1 round 12 N2, the input side: a four-line snippet with one
+    /// indented line (a brace language's bodies are short and its closers
+    /// are not indented) fell under the half-indented rule and reached the
+    /// model as one line, so the fence the prompt asks for held flat code.
+    func testAShortBraceSnippetStaysCodeOnItsWayToTheModel() {
+        let snippet = "if (ready) {\n    send(payload);\n}\nlog(\"done\");"
+        XCTAssertTrue(TextNormalizer.looksStructured(snippet))
+        XCTAssertEqual(TextNormalizer.cleanedSelection(snippet), snippet)
+        let python = "def f(x):\n    return x\nprint(f(1))\nprint(f(2))"
+        XCTAssertEqual(TextNormalizer.cleanedSelection(python), python, "a colon opens a body too")
+        XCTAssertFalse(TextNormalizer.looksStructured("Dear all,\n    the meeting moved to\nThursday. See you there."),
+                       "a letter's indented first line follows no opener, and still joins")
+    }
+
     func testACodeSelectionReachesAPythonPortWithItsLinesOnBothPaths() async throws {
         let directory = try GizmoDisk.ensure(FileManager.default.temporaryDirectory.appendingPathComponent("gizmo-selection-\(UUID().uuidString)"))
         defer { try? FileManager.default.removeItem(at: directory) }

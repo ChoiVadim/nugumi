@@ -492,7 +492,7 @@ final class TranslationContentView: NSView, NSTextFieldDelegate {
 
             // List item (-, *, +, or "1.")
             if let item = parseListItem(raw) {
-                out.append(renderListItem(marker: item.marker, content: item.content, font: font, color: color))
+                out.append(renderListItem(marker: item.marker, content: item.content, depth: item.depth, font: font, color: color))
                 lastWasTable = false
                 i += 1
                 continue
@@ -620,11 +620,15 @@ final class TranslationContentView: NSView, NSTextFieldDelegate {
         return s
     }
 
-    private static func renderListItem(marker: String, content: String, font: NSFont, color: NSColor) -> NSAttributedString {
+    /// A nested item sits one marker's width in per level of its depth, so
+    /// a list the model nested reads nested (tester1 round 12 N2).
+    private static func renderListItem(marker: String, content: String, depth: Int = 0, font: NSFont, color: NSColor) -> NSAttributedString {
         let indent = font.pointSize * 1.5
         let s = NSMutableAttributedString(string: "\(marker)\t", attributes: [.font: font, .foregroundColor: color])
         s.append(inlineAttributed(content, font: font, color: color))
-        s.addAttribute(.paragraphStyle, value: blockParagraphStyle(font: font, headIndent: indent), range: NSRange(location: 0, length: s.length))
+        let style = blockParagraphStyle(font: font, headIndent: indent * CGFloat(depth + 1))
+        style.firstLineHeadIndent = indent * CGFloat(depth)
+        s.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: s.length))
         s.append(NSAttributedString(string: "\n"))
         return s
     }
@@ -652,15 +656,19 @@ final class TranslationContentView: NSView, NSTextFieldDelegate {
         return (level, String(trimmed[idx...]).trimmingCharacters(in: .whitespaces))
     }
 
-    private static func parseListItem(_ line: String) -> (marker: String, content: String)? {
+    /// `depth` is the item's nesting, one level per two leading spaces or
+    /// one tab, as Markdown nests.
+    static func parseListItem(_ line: String) -> (marker: String, content: String, depth: Int)? {
         let t = line.trimmingCharacters(in: .whitespaces)
+        let leading = line.prefix { $0 == " " || $0 == "\t" }
+        let depth = leading.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) } / 2
         for prefix in ["- ", "* ", "+ "] where t.hasPrefix(prefix) {
-            return ("•", String(t.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces))
+            return ("•", String(t.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces), depth)
         }
         if let dot = t.range(of: ". ") {
             let num = t[t.startIndex..<dot.lowerBound]
             if !num.isEmpty, num.allSatisfy(\.isNumber) {
-                return ("\(num).", String(t[dot.upperBound...]).trimmingCharacters(in: .whitespaces))
+                return ("\(num).", String(t[dot.upperBound...]).trimmingCharacters(in: .whitespaces), depth)
             }
         }
         return nil

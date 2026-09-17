@@ -85,22 +85,21 @@ enum TextNormalizer {
             options: .regularExpression
         )
         cleaned = cleaned.replacingOccurrences(
-            of: #"\n[ \t]+"#,
-            with: "\n",
-            options: .regularExpression
-        )
-        cleaned = cleaned.replacingOccurrences(
             of: #"\n{3,}"#,
             with: "\n\n",
             options: .regularExpression
         )
+        // A line's leading whitespace stays: code the model quoted without a
+        // fence, and a nested list's depth, are that whitespace (tester1
+        // round 12 N2, still flat in round 13 when the model did not fence).
+        // Only runs inside a line collapse.
         cleaned = cleaned.replacingOccurrences(
-            of: #"[ \t]{2,}"#,
+            of: #"(?<=\S)[ \t]{2,}"#,
             with: " ",
             options: .regularExpression
         )
         cleaned = cleaned.replacingOccurrences(
-            of: #"\s+([,.;:!?…])"#,
+            of: #"(?<=\S)[ \t]+([,.;:!?…])"#,
             with: "$1",
             options: .regularExpression
         )
@@ -108,18 +107,26 @@ enum TextNormalizer {
     }
 
     /// Code or Markdown: a fenced block, a heading, a table, a nested list,
-    /// or indentation on at least half of its lines.
+    /// a line that opens a block (`{`, `(`, `[`, `:`) with an indented line
+    /// under it, or indentation on at least half of its lines. The opener
+    /// rule is for code whose bodies are short and whose closers are not
+    /// indented: `if (ready) {`, one indented call, `}` and a call after it
+    /// were one line before the model saw them (tester1 round 12 N2).
     static func looksStructured(_ text: String) -> Bool {
         let lines = text.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         guard lines.count >= 2 else { return false }
         var indented = 0
         var tableRows = 0
+        var previousOpened = false
         for line in lines {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") { return true }
             if trimmed.range(of: #"^#{1,6} "#, options: .regularExpression) != nil { return true }
             if trimmed.hasPrefix("|") { tableRows += 1 }
+            let opened = previousOpened
+            previousOpened = trimmed.last.map { "{([:".contains($0) } ?? false
             guard line.hasPrefix(" ") || line.hasPrefix("\t") else { continue }
+            if opened { return true }
             indented += 1
             if trimmed.range(of: #"^(?:[-*+•]|\d+[.)]) "#, options: .regularExpression) != nil { return true }
         }
