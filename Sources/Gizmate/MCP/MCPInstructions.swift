@@ -25,7 +25,9 @@ enum MCPInstructions {
     3. gizmos_run with gizmoID and draftID previews the draft for real. The draft's latest \
     preview must have succeeded before activation, so preview a deliberate failure before \
     the last passing one; read the run and artifacts it returns and fix the package if the \
-    outcome is wrong.
+    outcome is wrong. An app that declares no operation is rendered instead: the reply is \
+    what its views show from the draft's state and no run, and that render is its passing \
+    preview.
     4. gizmos_activate installs the exact draft: pass its fingerprint, and the \
     activeRevision from gizmos_inspect when replacing an existing gizmo.
     5. Placement is a workspace edit: workspace_inspect, then workspace_apply at that \

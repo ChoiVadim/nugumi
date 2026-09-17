@@ -237,7 +237,8 @@ final class GizmoHostTools {
             var reply: [String: GizmoValueV2] = ["draftID": .string(draft.id), "manifest": try .init(encoding: draft.manifest),
                                                  "fingerprint": .string(draft.fingerprint),
                                                  "validation": .object(["schema": .bool(true), "components": .bool(true), "executed": .bool(false)]),
-                                                 "next": .string("Preview with gizmos_run (gizmoID and draftID). Then gizmos_activate with this fingerprint, plus expectedActiveRevision from gizmos_inspect if the gizmo already exists; then workspace_apply to place it.")]
+                                                 "next": .string(GizmoRenderCheck.applies(manifest) ? GizmoRenderCheck.stagedNext
+                                                     : "Preview with gizmos_run (gizmoID and draftID). Then gizmos_activate with this fingerprint, plus expectedActiveRevision from gizmos_inspect if the gizmo already exists; then workspace_apply to place it.")]
             let warnings = GizmoComponentCatalog.warnings(manifest)
             if !warnings.isEmpty { reply["warnings"] = .array(warnings.map(GizmoValueV2.string)) }
             return .object(reply)
@@ -347,6 +348,18 @@ final class GizmoHostTools {
                 let name = params["instanceID"]?.stringValue ?? "default"
                 return draftID == nil ? GizmoPlatform.installedInstanceID(gizmoID: gizmoID, instanceID: name)
                     : GizmoPlatform.appInstanceID(sessionID: sessionID, gizmoID: gizmoID, instanceID: name, draftID: draftID)
+            }
+            // An app with no operation is rendered, not run: its preview is
+            // what its views show from the state, and for a draft that render
+            // is the passing preview (tester1 round 21 N1).
+            if GizmoRenderCheck.applies(manifest) {
+                try GizmoRenderCheck.validate(manifest)
+                let state = try instanceID.map { try platform.states.state(instanceID: $0, definition: manifest.state) }
+                if let draftID { try platform.packages.recordPreview(draftID, runID: GizmoRenderCheck.previewID, succeeded: true) }
+                var reply: [String: GizmoValueV2] = ["rendered": GizmoRenderCheck.render(manifest, state: state),
+                                                     "preview": .string(GizmoRenderCheck.previewNote(draft: draftID != nil))]
+                if let state { reply["state"] = try .init(encoding: state) }
+                return .object(reply)
             }
             // No itemID: it only keyed a row's request lock, filled no item
             // binding, and nothing said so (tester1 round 10 N4). A row's
