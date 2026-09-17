@@ -38,17 +38,18 @@ struct KitRecordCard<Content: View, Actions: View>: View {
                         }
                     }
                 }
-                content()
-                if hasActions {
-                    // Laid out, not floated: the row keeps its place while it
-                    // fades, and the last line of the content never sits
-                    // under a button.
-                    HStack(spacing: 8) {
-                        Spacer(minLength: 0)
-                        actions()
-                    }
+                // The bottom inset is the floated actions' height, so the
+                // last line never sits under a button when the pointer arrives.
+                content().padding(.bottom, hasActions ? 20 : 0)
+            }
+        }
+        // Floated over the corner, as a note's paperclip and bin are, rather
+        // than laid out under the body: the card is no taller for them.
+        .overlay(alignment: .bottomTrailing) {
+            if hasActions {
+                HStack(spacing: 4) { actions() }
+                    .padding(6)
                     .opacity(revealsActionsOnHover && !hovering ? 0 : 1)
-                }
             }
         }
         .onHover { hovering = $0 }
