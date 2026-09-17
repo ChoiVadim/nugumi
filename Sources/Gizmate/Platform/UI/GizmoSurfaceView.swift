@@ -32,41 +32,16 @@ struct GizmoSurfaceView: View {
     private var refreshOperation: String? { model.manifest.lifecycle?.onRefresh ?? model.manifest.lifecycle?.onMount }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if !isResident { runCardHeader }
-                if let operation = model.primaryOperation, !model.uncoveredInputs(operation).isEmpty {
-                    GizmoInputForm(model: model, operation: operation)
-                }
-                if let error = model.error { ChatProblemText(message: error) }
-                ForEach(model.manifest.views, id: \.id) { view in
-                    GizmoComponentView(model: model, view: view, ui: ui)
-                }
-                if model.manifest.views.isEmpty {
-                    ForEach(model.operationRuns.values.sorted(by: { $0.operationID < $1.operationID }), id: \.id) { run in
-                        ForEach(run.outputs.keys.sorted(), id: \.self) { name in
-                            if let reference = run.outputs[name], let artifact = try? platform.artifacts.artifact(reference) {
-                                GizmoArtifactView(artifact: artifact, platform: platform, ui: ui)
-                            }
-                        }
-                    }
-                }
-                // A run's plumbing belongs to a run card; a resident shows
-                // what it holds, the way Notes never lists its saves.
-                if !isResident, !model.operationRuns.isEmpty {
-                    DisclosureGroup("Inputs and results") {
-                        ForEach(model.operationRuns.values.sorted(by: { $0.operationID < $1.operationID }), id: \.id) { run in
-                            ForEach((run.inputs.values.compactMap(\.artifact) + Array(run.outputs.values)), id: \.id) { reference in
-                                if let artifact = try? platform.artifacts.artifact(reference) { GizmoArtifactView(artifact: artifact, platform: platform, ui: ui) }
-                            }
-                        }
-                    }.font(.system(size: 12)).foregroundStyle(FlowTheme.inkSecondary)
-                }
+        // `OverlayScrollHost`, not a SwiftUI `ScrollView`: in the dock's
+        // borderless panel AppKit reverts a set-by-property overlay scroller
+        // to the wide legacy one whose track never hides (DESIGN.md §8), the
+        // one Notes never shows because it reads through this host. Nothing
+        // lazy sits inside it (§8), so the grids take their width from a
+        // reader placed out here, where the container is already resolved.
+        GeometryReader { proxy in
+            OverlayScrollHost {
+                content.environment(\.gizmoSurfaceWidth, max(proxy.size.width - 4, 0))
             }
-            // Clear of the scroller, as every resident keeps; the panel or the
-            // window holds the whole view off the glass (DESIGN.md §21).
-            .padding(.trailing, 4)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .overlay(alignment: .topTrailing) { if isResident { residentControls } }
         .foregroundStyle(FlowTheme.ink)
@@ -83,6 +58,43 @@ struct GizmoSurfaceView: View {
         .onDisappear {
             if let operation = model.manifest.lifecycle?.onUnmount { model.run(operation, mayRequestPermission: false) }
         }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if !isResident { runCardHeader }
+            if let operation = model.primaryOperation, !model.uncoveredInputs(operation).isEmpty {
+                GizmoInputForm(model: model, operation: operation)
+            }
+            if let error = model.error { ChatProblemText(message: error) }
+            ForEach(model.manifest.views, id: \.id) { view in
+                GizmoComponentView(model: model, view: view, ui: ui)
+            }
+            if model.manifest.views.isEmpty {
+                ForEach(model.operationRuns.values.sorted(by: { $0.operationID < $1.operationID }), id: \.id) { run in
+                    ForEach(run.outputs.keys.sorted(), id: \.self) { name in
+                        if let reference = run.outputs[name], let artifact = try? platform.artifacts.artifact(reference) {
+                            GizmoArtifactView(artifact: artifact, platform: platform, ui: ui)
+                        }
+                    }
+                }
+            }
+            // A run's plumbing belongs to a run card; a resident shows
+            // what it holds, the way Notes never lists its saves.
+            if !isResident, !model.operationRuns.isEmpty {
+                DisclosureGroup("Inputs and results") {
+                    ForEach(model.operationRuns.values.sorted(by: { $0.operationID < $1.operationID }), id: \.id) { run in
+                        ForEach((run.inputs.values.compactMap(\.artifact) + Array(run.outputs.values)), id: \.id) { reference in
+                            if let artifact = try? platform.artifacts.artifact(reference) { GizmoArtifactView(artifact: artifact, platform: platform, ui: ui) }
+                        }
+                    }
+                }.font(.system(size: 12)).foregroundStyle(FlowTheme.inkSecondary)
+            }
+        }
+        // Clear of the scroller, as every resident keeps; the panel or the
+        // window holds the whole view off the glass (DESIGN.md §21).
+        .padding(.trailing, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// A tool's run card names itself: it is a card in a window, not a tab.
@@ -281,6 +293,7 @@ struct GizmoComponentView: View {
     let view: GizmoViewV2
     let ui: GizmoUIContext
     var item: GizmoValueV2? = nil
+    @Environment(\.gizmoSurfaceWidth) private var surfaceWidth
 
     private var title: String? { bound("title")?.stringValue }
 
@@ -361,7 +374,7 @@ struct GizmoComponentView: View {
     @ViewBuilder private var list: some View {
         let values = GizmoSurfaceItem.identify(filteredItems)
         if values.isEmpty { KitEmptyState(text: emptyText) }
-        LazyVStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(values.enumerated()), id: \.element.id) { index, child in
                 if index > 0 { KitHairline() }
                 KitRow(title: rowTitle(child.value), subtitle: rowSubtitle(child.value)) {
@@ -376,12 +389,10 @@ struct GizmoComponentView: View {
     @ViewBuilder private var grid: some View {
         let values = GizmoSurfaceItem.identify(filteredItems)
         if values.isEmpty { KitEmptyState(text: emptyText) }
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .top)], alignment: .leading, spacing: SurfaceGridMetrics.spacing) {
-            ForEach(values) { child in
-                KitGridCell(title: rowTitle(child.value), subtitle: rowSubtitle(child.value)) {
-                    children(child.value)
-                    itemActions(child.value)
-                }
+        KitEagerGrid(values, width: surfaceWidth) { child in
+            KitGridCell(title: rowTitle(child.value), subtitle: rowSubtitle(child.value)) {
+                children(child.value)
+                itemActions(child.value)
             }
         }
     }
@@ -390,14 +401,12 @@ struct GizmoComponentView: View {
         if !GizmoSurfaceActions.perItem(view).isEmpty {
             let values = GizmoSurfaceItem.identify(filteredItems)
             if values.isEmpty { KitEmptyState(text: emptyText) }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .top)], alignment: .leading, spacing: SurfaceGridMetrics.spacing) {
-                ForEach(values) { entry in
-                    KitGridCell(title: entry.value["label"]?.stringValue ?? "") {
-                        if let typeName = entry.value["type"]?.stringValue, let type = GizmoDataTypeV2(rawValue: typeName), let value = entry.value["value"] {
-                            GizmoDataView(value: value, type: type, reference: nil, platform: model.platform, ui: ui)
-                        }
-                        itemActions(entry.value)
+            KitEagerGrid(values, width: surfaceWidth) { entry in
+                KitGridCell(title: entry.value["label"]?.stringValue ?? "") {
+                    if let typeName = entry.value["type"]?.stringValue, let type = GizmoDataTypeV2(rawValue: typeName), let value = entry.value["value"] {
+                        GizmoDataView(value: value, type: type, reference: nil, platform: model.platform, ui: ui)
                     }
+                    itemActions(entry.value)
                 }
             }
         } else if filteredItems.isEmpty {
@@ -440,10 +449,24 @@ struct GizmoComponentView: View {
         return text
     }
 
+    /// One action's control: the kit's icon button when the action names an
+    /// icon, bare until hovered with its words in the tooltip, the way Notes
+    /// draws a row's own actions (DESIGN.md §21); the labelled button
+    /// otherwise. A symbol this Mac lacks shows sparkles, as a manifest's does.
+    @ViewBuilder private func actionControl(_ action: GizmoActionV2, run: @escaping () -> Void) -> some View {
+        let title = GizmoSurfaceActions.title(of: action, in: view)
+        if let icon = action.icon {
+            RowIconButton(symbol: NSImage(systemSymbolName: icon, accessibilityDescription: nil) == nil ? "sparkles" : icon, action: run)
+                .help(title)
+        } else {
+            SecondaryButton(title: title, action: run)
+        }
+    }
+
     private func itemActions(_ child: GizmoValueV2) -> some View {
         HStack(spacing: 8) {
             ForEach(GizmoSurfaceActions.perItem(view), id: \.id) { action in
-                SecondaryButton(title: GizmoSurfaceActions.title(of: action, in: view)) { model.run(action: action, item: child) }
+                actionControl(action) { model.run(action: action, item: child) }
                     .disabled(!model.canRun(action.operation))
             }
         }
@@ -498,7 +521,7 @@ struct GizmoComponentView: View {
         if !actions.isEmpty {
             HStack(spacing: 10) {
                 ForEach(actions, id: \.id) { action in
-                    SecondaryButton(title: GizmoSurfaceActions.title(of: action, in: view)) {
+                    actionControl(action) {
                         if isForm { model.submit(view, action: action, item: item) } else { model.run(action: action, item: item) }
                     }
                     .disabled(!model.canRun(action.operation))
@@ -593,6 +616,49 @@ private struct GizmoAnnotationImage: View {
             .aspectRatio(image.size.width / image.size.height, contentMode: .fit)
             .frame(maxHeight: 320)
             .accessibilityLabel("Annotated image")
+        }
+    }
+}
+
+/// The width the surface was given, read outside the scroll host (DESIGN.md
+/// §8) and passed down to the eager grids inside it.
+private struct GizmoSurfaceWidthKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+
+extension EnvironmentValues {
+    var gizmoSurfaceWidth: CGFloat {
+        get { self[GizmoSurfaceWidthKey.self] }
+        set { self[GizmoSurfaceWidthKey.self] = newValue }
+    }
+}
+
+/// Rows of cells laid out eagerly, as many columns of at least 150pt as the
+/// width allows: what `LazyVGrid(.adaptive)` drew, without the lazy container
+/// that collapses to nothing inside `OverlayScrollHost` (DESIGN.md §8). The
+/// width is the surface's, read outside the host; before its first frame
+/// there is one column.
+private struct KitEagerGrid<Item: Identifiable, Cell: View>: View {
+    private let items: [Item]
+    private let width: CGFloat
+    private let cell: (Item) -> Cell
+    private static var minimum: CGFloat { 150 }
+
+    init(_ items: [Item], width: CGFloat, @ViewBuilder cell: @escaping (Item) -> Cell) {
+        self.items = items
+        self.width = width
+        self.cell = cell
+    }
+
+    var body: some View {
+        let columns = SurfaceGridMetrics.columns(available: width, minimum: Self.minimum)
+        let cellWidth = SurfaceGridMetrics.columnWidth(available: width, minimum: Self.minimum)
+        VStack(alignment: .leading, spacing: SurfaceGridMetrics.spacing) {
+            ForEach(Array(stride(from: 0, to: items.count, by: columns)), id: \.self) { start in
+                HStack(alignment: .top, spacing: SurfaceGridMetrics.spacing) {
+                    ForEach(items[start..<min(start + columns, items.count)]) { item in
+                        cell(item).frame(width: cellWidth, alignment: .top)
+                    }
+                }
+            }
         }
     }
 }

@@ -353,23 +353,26 @@ public struct GizmoActionV2: Codable, Equatable, Sendable {
     public var operation: String
     public var inputs: [String: GizmoViewBindingV2]
     public var stateTarget: [String]?
+    public var icon: String?
 
     public init(
         id: String,
         event: String,
         operation: String,
         inputs: [String: GizmoViewBindingV2] = [:],
-        stateTarget: [String]? = nil
+        stateTarget: [String]? = nil,
+        icon: String? = nil
     ) {
         self.id = id
         self.event = event
         self.operation = operation
         self.inputs = inputs
         self.stateTarget = stateTarget
+        self.icon = icon
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, event, operation, inputs, stateTarget
+        case id, event, operation, inputs, stateTarget, icon
     }
 
     public init(from decoder: Decoder) throws {
@@ -380,6 +383,7 @@ public struct GizmoActionV2: Codable, Equatable, Sendable {
         self.operation = try container.decode(String.self, forKey: .operation)
         self.inputs = container.contains(.inputs) ? try container.decode([String: GizmoViewBindingV2].self, forKey: .inputs) : [:]
         self.stateTarget = container.contains(.stateTarget) ? try container.decode([String].self, forKey: .stateTarget) : nil
+        self.icon = container.contains(.icon) ? try container.decode(String.self, forKey: .icon) : nil
     }
 }
 

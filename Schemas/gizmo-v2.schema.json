@@ -444,6 +444,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "icon": {
+          "type": "string",
+          "description": "An SF Symbol name (doc.on.doc, trash): the action is drawn as the kit's icon button, bare until hovered, its id as words in the tooltip, the way Notes draws a row's own actions. Not validated; a name this Mac lacks shows sparkles."
         }
       },
       "required": [

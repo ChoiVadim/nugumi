@@ -1540,7 +1540,10 @@ file had already settled it.
   the Mac that does not look like Gizmate's.
 - **Header disc** (`ResetDiscButton`, same file) for an action that belongs
   to the whole panel; **row icon button** (`RowIconButton`, same file) for
-  one that belongs to a row. Both bare until hovered (§9).
+  one that belongs to a row. Both bare until hovered (§9). An app's action
+  that names an `icon` (`GizmoActionV2.icon`, an SF Symbol) is drawn as the row
+  icon button with its words in the tooltip; one without is a Button, so a
+  capsule reading Copy on every row is a manifest that forgot the icon.
 - **Text field** (`KitTextField`, and `KitFieldChrome` for a drop zone that
   only names what was chosen): 13pt on a 9pt rounded rectangle, white at
   0.05, a hairline that turns to the accent while focused; the tag editor's

@@ -398,4 +398,21 @@ final class GizmoSurfaceTests: XCTestCase {
             XCTAssertTrue(GizmoSurfaceActions.global(view).isEmpty)
         }
     }
+
+    /// 2026-09-17: a clipboard resident's rows each drew a capsule reading
+    /// Copy, where Notes draws a row's actions as bare icons. An action may
+    /// name one, and staging keeps it.
+    @MainActor func testAnActionMayNameAnIconAndStagingKeepsIt() throws {
+        let directory = try root()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        var definition = manifest()
+        definition.experience = .app
+        definition.state = .init(defaultValue: .object(["items": .array([])]))
+        definition.views = [GizmoViewV2(id: "rows", component: "list", bindings: ["items": .init(source: .state, path: ["items"])], actions: [
+            .init(id: "copy", event: "click", operation: "run", inputs: ["source": .init(source: .item, path: ["text"])], icon: "doc.on.doc"),
+            .init(id: "open", event: "select", operation: "run")])]
+        let draft = try platform.packages.stage(definition, files: [:])
+        XCTAssertEqual(draft.manifest.views[0].actions.map(\.icon), ["doc.on.doc", nil])
+    }
 }
