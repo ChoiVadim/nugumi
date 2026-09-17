@@ -259,7 +259,13 @@ enum GizmoPromptExecutor {
     /// the header says which it means. Handed a table, a model also wrote
     /// "(2026-09-22)" after a "next Tuesday" in an email that asked for no
     /// dates (round 15 N3), so the header says the table resolves a date
-    /// the person wrote and never adds one.
+    /// the person wrote and never adds one. Told that "next" means the
+    /// first such day after today, the fast model still wrote a Wednesday
+    /// for "next Friday" half the time and called it Friday (round 21), so
+    /// no rule is left for it to apply: the second line names the date
+    /// each "next <weekday>" and "this <weekday>" means, computed here
+    /// under one rule (the first such day after today), and the answer is
+    /// a copy.
     static func dateTable(_ now: Date, in zone: TimeZone) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -267,18 +273,33 @@ enum GizmoPromptExecutor {
         formatter.dateFormat = "EEEE, yyyy-MM-dd HH:mm"
         let offset = zone.secondsFromGMT(for: now)
         let utc = String(format: "UTC%@%02d:%02d", offset < 0 ? "-" : "+", abs(offset) / 3600, abs(offset) % 3600 / 60)
-        let header = "The current date and time is \(formatter.string(from: now)) (\(zone.identifier), \(utc)). It and the table below are context for resolving a date the person wrote, never something to add: put a date, weekday or time in an answer only where the input names one or the instruction asks for one, and leave a relative day as the person wrote it (\"next Tuesday\", without its date) unless the instruction asks for the date. \"Next\" before a weekday means the first such day after today, never the one a week after it. Resolve a relative day such as \"tomorrow\", \"next Friday\" or \"on Monday\" by looking it up in this table of today and the next seven days, never by counting:"
+        let header = "The current date and time is \(formatter.string(from: now)) (\(zone.identifier), \(utc)). It and the lines below are context for resolving a date the person wrote, never something to add: put a date, weekday or time in an answer only where the input names one or the instruction asks for one, and leave a relative day as the person wrote it (\"next Tuesday\", without its date) unless the instruction asks for the date."
         // Days are added on the calendar, not as 86400 s, so a table across
         // a daylight-saving change still lists eight consecutive dates.
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
+        let days = (0...7).map { ahead in
+            calendar.date(byAdding: .day, value: ahead, to: now) ?? now.addingTimeInterval(TimeInterval(ahead) * 86400)
+        }
+        let weekday = DateFormatter()
+        weekday.locale = formatter.locale
+        weekday.timeZone = zone
+        weekday.dateFormat = "EEEE"
+        formatter.dateFormat = "yyyy-MM-dd"
+        // Tomorrow through today's weekday a week on: each weekday once,
+        // the first such day after today, whichever word is before it.
+        let pairs = days.dropFirst().map { date in
+            let name = weekday.string(from: date), day = formatter.string(from: date)
+            return "next \(name) = \(day), this \(name) = \(day)"
+        }
+        let lookup = "A weekday the person names, after \"next\", \"this\", \"on\" or alone, means the first such day after today, one rule for every wording, and this is the date each one means; copy it from here, never count or reason: " + pairs.joined(separator: "; ") + "."
+        let intro = "Resolve \"today\", \"tomorrow\" and any other relative day by looking it up in this table of today and the next seven days, never by counting:"
         formatter.dateFormat = "yyyy-MM-dd EEEE"
-        let rows = (0...7).map { ahead -> String in
-            let date = calendar.date(byAdding: .day, value: ahead, to: now) ?? now.addingTimeInterval(TimeInterval(ahead) * 86400)
+        let rows = days.enumerated().map { ahead, date -> String in
             let label = ahead == 0 ? " (today)" : ahead == 1 ? " (tomorrow)" : ""
             return formatter.string(from: date) + label
         }
-        return ([header] + rows).joined(separator: "\n")
+        return ([header, lookup, intro] + rows).joined(separator: "\n")
     }
 
     private struct Rejection: Error { let reason: String }
