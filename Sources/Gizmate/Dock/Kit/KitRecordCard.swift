@@ -40,7 +40,12 @@ struct KitRecordCard<Content: View, Actions: View>: View {
                 }
                 // The bottom inset is the floated actions' height, so the
                 // last line never sits under a button when the pointer arrives.
-                content().padding(.bottom, hasActions ? 20 : 0)
+                // On the group, not on `content()` itself: that is a ForEach,
+                // and a modifier on a ForEach lands on each child (every
+                // child of a clipboard card carried its own 20pt, and a
+                // child with nothing to draw carried it too).
+                VStack(alignment: .leading, spacing: 8) { content() }
+                    .padding(.bottom, hasActions ? 20 : 0)
             }
         }
         // Floated over the corner, as a note's paperclip and bin are, rather

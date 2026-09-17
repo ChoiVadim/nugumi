@@ -305,11 +305,14 @@ struct GizmoComponentView: View {
         case .list?: labelled { list }
         case .grid?: labelled { grid }
         case .gallery?: labelled { gallery }
-        case .text?: labelled { data(.text) }
-        case .markdown?: labelled { data(.markdown) }
+        // A value view bound to nothing draws nothing at all, not an empty
+        // group: inside a card each empty group still took the stack's
+        // spacing, and a text child on a picture's card is bound to nothing.
+        case .text?: if bound("content") != nil { labelled { data(.text) } }
+        case .markdown?: if bound("content") != nil { labelled { data(.markdown) } }
         case .table?: labelled { table }
-        case .image?: labelled { data(.image) }
-        case .file?: labelled { data(.file) }
+        case .image?: if bound("content") != nil { labelled { data(.image) } }
+        case .file?: if bound("content") != nil { labelled { data(.file) } }
         case .annotations?: labelled { annotations }
         case .timer?: labelled { timer }
         case nil: Text("This view needs a newer version of Gizmate.").font(.system(size: 12)).foregroundStyle(FlowTheme.inkTertiary)
