@@ -78,7 +78,11 @@ Three traps, all measured:
 The three Claudes are three accounts with separate usage limits. The status
 line at the bottom of a Claude pane shows `Hourly` / `Weekly` bars; when one is
 near full, or the session answers with a limit error, start the next request
-in another account. They are aliases, so they exist only in the pane's zsh,
+in another account. A third limit hides behind those bars: "You've reached
+your Fable limit" is a per-model cap that fires with the hourly bar at 20%
+(dev1, 2026-09-17 10:35). The pane's task lives in a file, so the move is
+`/exit`, launch the next account with the same `--mcp-config`, and send the
+same one-line pointer; check `git status` first so nothing in flight is lost. They are aliases, so they exist only in the pane's zsh,
 not in this session's Bash tool; from here, spell it out:
 `CLAUDE_CONFIG_DIR="$HOME/.claude-2025" claude ...`.
 
