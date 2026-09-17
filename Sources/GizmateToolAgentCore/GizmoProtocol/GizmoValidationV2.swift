@@ -6,7 +6,8 @@ extension GizmoLifecycleV2 {
     /// list, and a parity test holds this to it.
     public var triggers: [(name: String, operationID: String?)] {
         [("onMount", onMount), ("onUnmount", onUnmount), ("onRefresh", onRefresh),
-         ("onClipboardChange", onClipboardChange), ("onInterval", onInterval), ("onTimerEnd", onTimerEnd)]
+         ("onClipboardChange", onClipboardChange), ("onInterval", onInterval), ("onSchedule", onSchedule),
+         ("onTimerEnd", onTimerEnd)]
     }
 
     /// The triggers that run again and again with nobody there. A run they
@@ -14,8 +15,23 @@ extension GizmoLifecycleV2 {
     /// five minutes, and a tick a second would leave 86,400 a day (tester1
     /// round 18 D3). retain on an output keeps every such run instead.
     /// onMount and onUnmount run once per showing and keep their outputs.
-    public static let repeatingNames = ["onRefresh", "onClipboardChange", "onInterval", "onTimerEnd"]
+    public static let repeatingNames = ["onRefresh", "onClipboardChange", "onInterval", "onSchedule", "onTimerEnd"]
     public var repeating: [(name: String, operationID: String?)] { triggers.filter { Self.repeatingNames.contains($0.name) } }
+}
+
+extension GizmoScheduleV2 {
+    /// `HH:MM` on a 24 hour clock and nothing else, so "9am", "09.00" and
+    /// "24:00" are refused at staging rather than read as something near
+    /// enough. One parser, shared by that refusal and by the clock, because a
+    /// time the check accepts and the clock cannot read would be the worst of
+    /// both.
+    public var timeOfDay: (hour: Int, minute: Int)? {
+        let parts = at.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2, parts[0].count == 2, parts[1].count == 2,
+              let hour = Int(parts[0]), let minute = Int(parts[1]),
+              (0...23).contains(hour), (0...59).contains(minute) else { return nil }
+        return (hour, minute)
+    }
 }
 
 extension GizmoManifestV2 {
@@ -81,6 +97,14 @@ extension GizmoManifestV2 {
             if lifecycle.onInterval != nil || lifecycle.intervalSeconds != nil {
                 guard let interval = lifecycle.intervalSeconds, interval.isFinite, interval >= 1, interval <= 86_400, lifecycle.onInterval != nil else {
                     throw GizmoProtocolErrorV2("$.lifecycle", "onInterval and intervalSeconds go together, and intervalSeconds must be 1...86400 seconds")
+                }
+            }
+            if lifecycle.onSchedule != nil || lifecycle.schedule != nil {
+                guard let schedule = lifecycle.schedule, lifecycle.onSchedule != nil, schedule.timeOfDay != nil else {
+                    throw GizmoProtocolErrorV2("$.lifecycle", "onSchedule and schedule go together, and schedule.at is HH:MM on a 24 hour clock (09:00, 17:30)")
+                }
+                guard Set(schedule.days).count == schedule.days.count else {
+                    throw GizmoProtocolErrorV2("$.lifecycle", "schedule.days names the same day twice; list each day once, or none at all for every day")
                 }
             }
         }

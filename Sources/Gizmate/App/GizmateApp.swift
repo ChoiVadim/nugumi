@@ -138,6 +138,7 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     /// `startGizmoPlatform()`, refreshed with the library and the workspace.
     var gizmoClipboardTrigger: GizmoClipboardTrigger?
     var gizmoIntervalTrigger: GizmoIntervalTrigger?
+    var gizmoScheduleTrigger: GizmoScheduleTrigger?
     var gizmoTimerEndTrigger: GizmoTimerEndTrigger?
     var gizmoMountTrigger: GizmoMountTrigger?
     var gizmoForegroundTasks: [String: Task<Void, Never>] = [:]

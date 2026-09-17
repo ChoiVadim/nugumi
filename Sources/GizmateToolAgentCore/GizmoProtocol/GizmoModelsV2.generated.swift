@@ -55,6 +55,34 @@ public enum GizmoDeliveryV2: String, Codable, Equatable, Sendable, CaseIterable 
     case clipboard, replace, speak, notes, notification, calendar, reveal
 }
 
+public enum GizmoWeekdayV2: String, Codable, Equatable, Sendable, CaseIterable {
+    case monday, tuesday, wednesday, thursday, friday, saturday, sunday
+}
+
+public struct GizmoScheduleV2: Codable, Equatable, Sendable {
+    public var at: String
+    public var days: [GizmoWeekdayV2]
+
+    public init(
+        at: String,
+        days: [GizmoWeekdayV2] = []
+    ) {
+        self.at = at
+        self.days = days
+    }
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case at, days
+    }
+
+    public init(from decoder: Decoder) throws {
+        try GizmoProtocolDecodingV2.rejectUnknownKeys(decoder, allowed: Set(CodingKeys.allCases.map(\.rawValue)))
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.at = try container.decode(String.self, forKey: .at)
+        self.days = container.contains(.days) ? try container.decode([GizmoWeekdayV2].self, forKey: .days) : []
+    }
+}
+
 public struct GizmoManifestV2: Codable, Equatable, Sendable {
     public var schemaVersion: Int
     public var id: String
@@ -437,9 +465,11 @@ public struct GizmoLifecycleV2: Codable, Equatable, Sendable {
     public var onRefresh: String?
     public var onClipboardChange: String?
     public var onInterval: String?
+    public var onSchedule: String?
     public var onTimerEnd: String?
     public var refreshIntervalSeconds: Double?
     public var intervalSeconds: Double?
+    public var schedule: GizmoScheduleV2?
 
     public init(
         onMount: String? = nil,
@@ -447,22 +477,26 @@ public struct GizmoLifecycleV2: Codable, Equatable, Sendable {
         onRefresh: String? = nil,
         onClipboardChange: String? = nil,
         onInterval: String? = nil,
+        onSchedule: String? = nil,
         onTimerEnd: String? = nil,
         refreshIntervalSeconds: Double? = nil,
-        intervalSeconds: Double? = nil
+        intervalSeconds: Double? = nil,
+        schedule: GizmoScheduleV2? = nil
     ) {
         self.onMount = onMount
         self.onUnmount = onUnmount
         self.onRefresh = onRefresh
         self.onClipboardChange = onClipboardChange
         self.onInterval = onInterval
+        self.onSchedule = onSchedule
         self.onTimerEnd = onTimerEnd
         self.refreshIntervalSeconds = refreshIntervalSeconds
         self.intervalSeconds = intervalSeconds
+        self.schedule = schedule
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case onMount, onUnmount, onRefresh, onClipboardChange, onInterval, onTimerEnd, refreshIntervalSeconds, intervalSeconds
+        case onMount, onUnmount, onRefresh, onClipboardChange, onInterval, onSchedule, onTimerEnd, refreshIntervalSeconds, intervalSeconds, schedule
     }
 
     public init(from decoder: Decoder) throws {
@@ -473,9 +507,11 @@ public struct GizmoLifecycleV2: Codable, Equatable, Sendable {
         self.onRefresh = container.contains(.onRefresh) ? try container.decode(String.self, forKey: .onRefresh) : nil
         self.onClipboardChange = container.contains(.onClipboardChange) ? try container.decode(String.self, forKey: .onClipboardChange) : nil
         self.onInterval = container.contains(.onInterval) ? try container.decode(String.self, forKey: .onInterval) : nil
+        self.onSchedule = container.contains(.onSchedule) ? try container.decode(String.self, forKey: .onSchedule) : nil
         self.onTimerEnd = container.contains(.onTimerEnd) ? try container.decode(String.self, forKey: .onTimerEnd) : nil
         self.refreshIntervalSeconds = container.contains(.refreshIntervalSeconds) ? try container.decode(Double.self, forKey: .refreshIntervalSeconds) : nil
         self.intervalSeconds = container.contains(.intervalSeconds) ? try container.decode(Double.self, forKey: .intervalSeconds) : nil
+        self.schedule = container.contains(.schedule) ? try container.decode(GizmoScheduleV2.self, forKey: .schedule) : nil
     }
 }
 

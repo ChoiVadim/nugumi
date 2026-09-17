@@ -169,6 +169,13 @@ extension GizmateApp {
         }
         gizmoTimerEndTrigger = countdown
         countdown.refresh()
+        let schedule = GizmoScheduleTrigger(platform: gizmoPlatform) { [weak self] id in
+            guard let self else { return false }
+            let workspace = self.gizmoWorkspace.snapshot()
+            return workspace.places(id) && !workspace.disabledBundledGizmos.contains(id)
+        }
+        gizmoScheduleTrigger = schedule
+        schedule.refresh()
         let mount = GizmoMountTrigger(platform: gizmoPlatform) { [weak self] id in
             guard let self else { return false }
             let workspace = self.gizmoWorkspace.snapshot()
@@ -185,6 +192,7 @@ extension GizmateApp {
             self.gizmoClipboardTrigger?.refresh()
             self.gizmoIntervalTrigger?.refresh()
             self.gizmoTimerEndTrigger?.refresh()
+            self.gizmoScheduleTrigger?.refresh()
             self.gizmoMountTrigger?.refresh()
             self.mainWindowController?.bridge.refreshFromHost()
         }.store(in: &gizmoSubscriptions)
@@ -328,6 +336,7 @@ extension GizmateApp {
         setupGlobalHotKeys()
         gizmoClipboardTrigger?.refresh()
         gizmoIntervalTrigger?.refresh()
+        gizmoScheduleTrigger?.refresh()
         gizmoTimerEndTrigger?.refresh()
         gizmoMountTrigger?.refresh()
         mainWindowController?.bridge.refreshFromHost()

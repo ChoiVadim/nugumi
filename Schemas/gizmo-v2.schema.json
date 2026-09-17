@@ -125,6 +125,39 @@
       ],
       "description": "Where an output also goes once its operation succeeds, in the same run: clipboard copies its text or its image (a picture goes on the clipboard as PNG and TIFF), replace types it over the selection the run started from (a run from the Ring or a shortcut has one; a run over MCP skips it), speak reads it aloud, notes saves it as a note titled with the gizmo's name, notification shows it as a macOS notification titled with the gizmo's name, calendar adds the event a record output describes (calendar.createEvent's shape), reveal shows the file or folder a file output or a text output's path names in Finder."
     },
+    "GizmoWeekdayV2": {
+      "type": "string",
+      "enum": [
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday"
+      ]
+    },
+    "GizmoScheduleV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "type": "string",
+          "description": "The time of day it runs, HH:MM on a 24 hour clock, read in the Mac's own time zone so it follows the person rather than a fixed offset."
+        },
+        "days": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GizmoWeekdayV2"
+          },
+          "default": [],
+          "description": "The days it runs on. Empty is every day; [\"monday\",\"tuesday\",\"wednesday\",\"thursday\",\"friday\"] is every weekday."
+        }
+      },
+      "required": [
+        "at"
+      ]
+    },
     "GizmoManifestV2": {
       "type": "object",
       "additionalProperties": false,
@@ -195,7 +228,7 @@
             "type": "string"
           },
           "default": [],
-          "description": "The environment variable names this gizmo's python operations are handed: uppercase, digits and underscore, 1 to 64 characters, not starting with a digit or an underscore. A value is never in the manifest, the state, a run record, an artifact or a reply: the person or their agent stores it once with settings_apply's setGizmoSecret, and settings_inspect and gizmos_inspect say only whether each one is set. A run whose declared secret has no value fails before the script starts and names the call that sets it. Declaring one requires a python operation, since that is the only runtime handed an environment."
+          "description": "The environment variable names this gizmo's python operations are handed: uppercase, digits and underscore, 1 to 64 characters, not starting with a digit or an underscore. A value is never in the manifest, the state, a run record, an artifact or a reply: the person or their agent stores it once with gizmos_secret, and gizmos_inspect says only whether each one is set. A run whose declared secret has no value fails before the script starts and names the call that sets it. Declaring one requires a python operation, since that is the only runtime handed an environment."
         }
       },
       "required": [
@@ -287,7 +320,7 @@
         "retain": {
           "type": "boolean",
           "default": false,
-          "description": "On an input: an input is used by its run and not kept, since an artifact is an output; true also keeps the value this input received as an artifact (outputName input.<name>), listed by artifacts_list and readable by every connected agent. On an output: a run a lifecycle trigger started (onRefresh, onClipboardChange, onInterval, onTimerEnd) keeps an artifact only for an output a view binds, and only the latest run's, each run replacing the records and artifacts of the earlier runs of its operation; true keeps every such run instead, and is refused on an output no such trigger runs."
+          "description": "On an input: an input is used by its run and not kept, since an artifact is an output; true also keeps the value this input received as an artifact (outputName input.<name>), listed by artifacts_list and readable by every connected agent. On an output: a run a lifecycle trigger started (onRefresh, onClipboardChange, onInterval, onSchedule, onTimerEnd) keeps an artifact only for an output a view binds, and only the latest run's, each run replacing the records and artifacts of the earlier runs of its operation; true keeps every such run instead, and is refused on an output no such trigger runs."
         },
         "sensitive": {
           "type": "boolean",
@@ -523,6 +556,9 @@
         "onInterval": {
           "type": "string"
         },
+        "onSchedule": {
+          "type": "string"
+        },
         "onTimerEnd": {
           "type": "string"
         },
@@ -531,6 +567,10 @@
         },
         "intervalSeconds": {
           "type": "number"
+        },
+        "schedule": {
+          "$ref": "#/$defs/GizmoScheduleV2",
+          "description": "Goes with onSchedule: the time of day and the days its operation runs on, shown or not, with nobody there to answer. The Mac has to be awake and Gizmate running; a time missed because it was not is run once at the next launch, not once per day missed."
         }
       },
       "required": []
