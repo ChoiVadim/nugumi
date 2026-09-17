@@ -176,6 +176,13 @@ extension GizmateApp {
         }
         gizmoScheduleTrigger = schedule
         schedule.refresh()
+        let watcher = GizmoPathTrigger(platform: gizmoPlatform) { [weak self] id in
+            guard let self else { return false }
+            let workspace = self.gizmoWorkspace.snapshot()
+            return workspace.places(id) && !workspace.disabledBundledGizmos.contains(id)
+        }
+        gizmoPathTrigger = watcher
+        watcher.refresh()
         let mount = GizmoMountTrigger(platform: gizmoPlatform) { [weak self] id in
             guard let self else { return false }
             let workspace = self.gizmoWorkspace.snapshot()
@@ -193,6 +200,7 @@ extension GizmateApp {
             self.gizmoIntervalTrigger?.refresh()
             self.gizmoTimerEndTrigger?.refresh()
             self.gizmoScheduleTrigger?.refresh()
+            self.gizmoPathTrigger?.refresh()
             self.gizmoMountTrigger?.refresh()
             self.mainWindowController?.bridge.refreshFromHost()
         }.store(in: &gizmoSubscriptions)
@@ -337,6 +345,7 @@ extension GizmateApp {
         gizmoClipboardTrigger?.refresh()
         gizmoIntervalTrigger?.refresh()
         gizmoScheduleTrigger?.refresh()
+        gizmoPathTrigger?.refresh()
         gizmoTimerEndTrigger?.refresh()
         gizmoMountTrigger?.refresh()
         mainWindowController?.bridge.refreshFromHost()
@@ -418,6 +427,7 @@ extension GizmateApp {
             case "input.frontWindow": return "Read the front application's name, its window title and, in a browser, the page address and text."
             case "input.locale": return "Read your Mac's language, region, time zone and units settings."
             case "input.power": return "Read your Mac's battery: its charge, whether it is charging, and the time remaining."
+            case "watch.folder": return "Notice when \(manifest.lifecycle?.watch?.path ?? "a folder") changes, and run on its own when it does."
             case GizmoComponentCatalog.legacyCapability: return "Run one of Gizmate's shipped actions."
             default: return GizmoComponentCatalog.nativeCapabilities[capability]?.summary ?? capability
             }

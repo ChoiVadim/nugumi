@@ -158,6 +158,19 @@
         "at"
       ]
     },
+    "GizmoWatchV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The folder, absolute or starting with ~/. It must exist when the draft is staged."
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
     "GizmoManifestV2": {
       "type": "object",
       "additionalProperties": false,
@@ -320,7 +333,7 @@
         "retain": {
           "type": "boolean",
           "default": false,
-          "description": "On an input: an input is used by its run and not kept, since an artifact is an output; true also keeps the value this input received as an artifact (outputName input.<name>), listed by artifacts_list and readable by every connected agent. On an output: a run a lifecycle trigger started (onRefresh, onClipboardChange, onInterval, onSchedule, onTimerEnd) keeps an artifact only for an output a view binds, and only the latest run's, each run replacing the records and artifacts of the earlier runs of its operation; true keeps every such run instead, and is refused on an output no such trigger runs."
+          "description": "On an input: an input is used by its run and not kept, since an artifact is an output; true also keeps the value this input received as an artifact (outputName input.<name>), listed by artifacts_list and readable by every connected agent. On an output: a run a lifecycle trigger started (onRefresh, onClipboardChange, onInterval, onSchedule, onPathChange, onTimerEnd) keeps an artifact only for an output a view binds, and only the latest run's, each run replacing the records and artifacts of the earlier runs of its operation; true keeps every such run instead, and is refused on an output no such trigger runs."
         },
         "sensitive": {
           "type": "boolean",
@@ -559,6 +572,9 @@
         "onSchedule": {
           "type": "string"
         },
+        "onPathChange": {
+          "type": "string"
+        },
         "onTimerEnd": {
           "type": "string"
         },
@@ -571,6 +587,10 @@
         "schedule": {
           "$ref": "#/$defs/GizmoScheduleV2",
           "description": "Goes with onSchedule: the time of day and the days its operation runs on, shown or not, with nobody there to answer. The Mac has to be awake and Gizmate running; a time missed because it was not is run once at the next launch, not once per day missed."
+        },
+        "watch": {
+          "$ref": "#/$defs/GizmoWatchV2",
+          "description": "Goes with onPathChange: the folder whose contents it watches. Its operation runs shortly after anything is added, removed or renamed there, shown or not, with nobody there to answer, and an input named path is filled with the folder so the script need not repeat it. The folder's own entries, not what is inside them: a change in a subfolder is not one here. Declare the capability watch.folder, so the person is told which folder before it is watched."
         }
       },
       "required": []

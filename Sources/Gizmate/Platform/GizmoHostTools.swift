@@ -249,6 +249,15 @@ final class GizmoHostTools {
                 }
             }
             for operation in manifest.operations { try platform.checkPromptModelSees(operation, staging: true) }
+            // The folder is read here rather than in the catalog, which is
+            // pure: this is the layer that already asks the world whether a
+            // capability can be served. A watcher that quietly watches
+            // nothing would never reach the agent, since a preview runs the
+            // operation and never the watch.
+            if let path = manifest.lifecycle?.watch?.path, manifest.lifecycle?.onPathChange != nil,
+               let reason = GizmoPathTrigger.unwatchableReason(path) {
+                throw GizmoPlatformError.execution("lifecycle watches \(path), but \(reason). Watch a folder that is there, or have the gizmo make it before it is placed, then call gizmos_stage again.")
+            }
             if let installed = try? platform.package(manifest.id) {
                 guard manifest.origin == installed.manifest.origin else {
                     throw GizmoPlatformError.execution("An installed gizmo cannot change its origin.")

@@ -139,6 +139,7 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     var gizmoClipboardTrigger: GizmoClipboardTrigger?
     var gizmoIntervalTrigger: GizmoIntervalTrigger?
     var gizmoScheduleTrigger: GizmoScheduleTrigger?
+    var gizmoPathTrigger: GizmoPathTrigger?
     var gizmoTimerEndTrigger: GizmoTimerEndTrigger?
     var gizmoMountTrigger: GizmoMountTrigger?
     var gizmoForegroundTasks: [String: Task<Void, Never>] = [:]

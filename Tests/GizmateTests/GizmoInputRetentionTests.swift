@@ -86,7 +86,7 @@ final class GizmoInputRetentionTests: XCTestCase {
         var wrong = manifest(retain: false)
         wrong.operations[0].outputs[0].retain = true
         XCTAssertThrowsError(try wrong.validate()) { error in
-            XCTAssertEqual(error.localizedDescription, "$.operations.run.outputs.answer.retain: retain on an output keeps the artifact of a lifecycle run (onRefresh, onClipboardChange, onInterval, onSchedule, onTimerEnd), and none runs operation \"run\": every other run keeps every output as an artifact already, and an input's retain keeps the value it received")
+            XCTAssertEqual(error.localizedDescription, "$.operations.run.outputs.answer.retain: retain on an output keeps the artifact of a lifecycle run (onRefresh, onClipboardChange, onInterval, onSchedule, onPathChange, onTimerEnd), and none runs operation \"run\": every other run keeps every output as an artifact already, and an input's retain keeps the value it received")
         }
     }
 }

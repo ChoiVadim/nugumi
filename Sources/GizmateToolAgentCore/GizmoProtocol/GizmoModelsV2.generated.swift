@@ -83,6 +83,26 @@ public struct GizmoScheduleV2: Codable, Equatable, Sendable {
     }
 }
 
+public struct GizmoWatchV2: Codable, Equatable, Sendable {
+    public var path: String
+
+    public init(
+        path: String
+    ) {
+        self.path = path
+    }
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case path
+    }
+
+    public init(from decoder: Decoder) throws {
+        try GizmoProtocolDecodingV2.rejectUnknownKeys(decoder, allowed: Set(CodingKeys.allCases.map(\.rawValue)))
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.path = try container.decode(String.self, forKey: .path)
+    }
+}
+
 public struct GizmoManifestV2: Codable, Equatable, Sendable {
     public var schemaVersion: Int
     public var id: String
@@ -466,10 +486,12 @@ public struct GizmoLifecycleV2: Codable, Equatable, Sendable {
     public var onClipboardChange: String?
     public var onInterval: String?
     public var onSchedule: String?
+    public var onPathChange: String?
     public var onTimerEnd: String?
     public var refreshIntervalSeconds: Double?
     public var intervalSeconds: Double?
     public var schedule: GizmoScheduleV2?
+    public var watch: GizmoWatchV2?
 
     public init(
         onMount: String? = nil,
@@ -478,10 +500,12 @@ public struct GizmoLifecycleV2: Codable, Equatable, Sendable {
         onClipboardChange: String? = nil,
         onInterval: String? = nil,
         onSchedule: String? = nil,
+        onPathChange: String? = nil,
         onTimerEnd: String? = nil,
         refreshIntervalSeconds: Double? = nil,
         intervalSeconds: Double? = nil,
-        schedule: GizmoScheduleV2? = nil
+        schedule: GizmoScheduleV2? = nil,
+        watch: GizmoWatchV2? = nil
     ) {
         self.onMount = onMount
         self.onUnmount = onUnmount
@@ -489,14 +513,16 @@ public struct GizmoLifecycleV2: Codable, Equatable, Sendable {
         self.onClipboardChange = onClipboardChange
         self.onInterval = onInterval
         self.onSchedule = onSchedule
+        self.onPathChange = onPathChange
         self.onTimerEnd = onTimerEnd
         self.refreshIntervalSeconds = refreshIntervalSeconds
         self.intervalSeconds = intervalSeconds
         self.schedule = schedule
+        self.watch = watch
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case onMount, onUnmount, onRefresh, onClipboardChange, onInterval, onSchedule, onTimerEnd, refreshIntervalSeconds, intervalSeconds, schedule
+        case onMount, onUnmount, onRefresh, onClipboardChange, onInterval, onSchedule, onPathChange, onTimerEnd, refreshIntervalSeconds, intervalSeconds, schedule, watch
     }
 
     public init(from decoder: Decoder) throws {
@@ -508,10 +534,12 @@ public struct GizmoLifecycleV2: Codable, Equatable, Sendable {
         self.onClipboardChange = container.contains(.onClipboardChange) ? try container.decode(String.self, forKey: .onClipboardChange) : nil
         self.onInterval = container.contains(.onInterval) ? try container.decode(String.self, forKey: .onInterval) : nil
         self.onSchedule = container.contains(.onSchedule) ? try container.decode(String.self, forKey: .onSchedule) : nil
+        self.onPathChange = container.contains(.onPathChange) ? try container.decode(String.self, forKey: .onPathChange) : nil
         self.onTimerEnd = container.contains(.onTimerEnd) ? try container.decode(String.self, forKey: .onTimerEnd) : nil
         self.refreshIntervalSeconds = container.contains(.refreshIntervalSeconds) ? try container.decode(Double.self, forKey: .refreshIntervalSeconds) : nil
         self.intervalSeconds = container.contains(.intervalSeconds) ? try container.decode(Double.self, forKey: .intervalSeconds) : nil
         self.schedule = container.contains(.schedule) ? try container.decode(GizmoScheduleV2.self, forKey: .schedule) : nil
+        self.watch = container.contains(.watch) ? try container.decode(GizmoWatchV2.self, forKey: .watch) : nil
     }
 }
 

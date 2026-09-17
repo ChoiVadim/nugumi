@@ -5,7 +5,7 @@ import GizmateToolAgentCore
 /// tester1 round 18 D3: a countdown's onInterval left 11 artifacts and as
 /// many run records in five minutes, 2,880 a day, 86,400 at a tick a
 /// second, and only a purge took them away. A run a lifecycle trigger
-/// starts (onRefresh, onClipboardChange, onInterval, onSchedule, onTimerEnd) leaves
+/// starts (onRefresh, onClipboardChange, onInterval, onSchedule, onPathChange, onTimerEnd) leaves
 /// nothing behind: an output nothing binds goes to state and its
 /// deliveries only, an output a view binds is kept as the latest run's
 /// artifact alone, and each run replaces the earlier surface runs of its
@@ -109,7 +109,7 @@ final class GizmoLifecycleArtifactTests: XCTestCase {
     /// events resident does; retain on an output nothing repeats would do
     /// nothing, so it is refused and says where it belongs.
     func testRetainOnAnOutputIsForARepeatingTriggerAloneAndBoundOutputsStage() throws {
-        XCTAssertEqual(GizmoLifecycleV2().repeating.map(\.name), ["onRefresh", "onClipboardChange", "onInterval", "onSchedule", "onTimerEnd"])
+        XCTAssertEqual(GizmoLifecycleV2().repeating.map(\.name), ["onRefresh", "onClipboardChange", "onInterval", "onSchedule", "onPathChange", "onTimerEnd"])
         XCTAssertEqual(GizmoLifecycleV2().triggers.count, GizmoLifecycleV2().repeating.count + 2, "onMount and onUnmount are the ones that do not repeat")
         XCTAssertNoThrow(try counter(views: [Self.outputView]).validate())
         XCTAssertNoThrow(try counter(retain: true).validate())
@@ -123,7 +123,7 @@ final class GizmoLifecycleArtifactTests: XCTestCase {
         var idle = counter(retain: true)
         idle.lifecycle = nil
         XCTAssertThrowsError(try idle.validate()) { error in
-            XCTAssertEqual(error.localizedDescription, "$.operations.tick.outputs.count.retain: retain on an output keeps the artifact of a lifecycle run (onRefresh, onClipboardChange, onInterval, onSchedule, onTimerEnd), and none runs operation \"tick\": every other run keeps every output as an artifact already, and an input's retain keeps the value it received")
+            XCTAssertEqual(error.localizedDescription, "$.operations.tick.outputs.count.retain: retain on an output keeps the artifact of a lifecycle run (onRefresh, onClipboardChange, onInterval, onSchedule, onPathChange, onTimerEnd), and none runs operation \"tick\": every other run keeps every output as an artifact already, and an input's retain keeps the value it received")
         }
         var mounted = counter(retain: true)
         mounted.lifecycle = .init(onMount: "tick")
@@ -135,7 +135,7 @@ final class GizmoLifecycleArtifactTests: XCTestCase {
         XCTAssertTrue(guide.contains("A run onRefresh, onClipboardChange, onInterval or onTimerEnd starts leaves nothing behind: its outputs go to the state the operation returns and its deliveries, an output a view binds is kept as one artifact, the latest run's, and each such run replaces the records and artifacts of the earlier runs of its operation"), guide)
         XCTAssertTrue(guide.contains("an output with retain true keeps every such run instead. A person's press, an agent's gizmos_run and onMount keep every output as an artifact."), guide)
         XCTAssertTrue(guide.contains("a run leaves an artifact for each output it produced (a lifecycle run only for an output a view binds, the latest run's)"), guide)
-        XCTAssertTrue(GizmoWireSchemaV2.json.contains("On an output: a run a lifecycle trigger started (onRefresh, onClipboardChange, onInterval, onSchedule, onTimerEnd) keeps an artifact only for an output a view binds, and only the latest run's"), GizmoWireSchemaV2.json)
+        XCTAssertTrue(GizmoWireSchemaV2.json.contains("On an output: a run a lifecycle trigger started (onRefresh, onClipboardChange, onInterval, onSchedule, onPathChange, onTimerEnd) keeps an artifact only for an output a view binds, and only the latest run's"), GizmoWireSchemaV2.json)
     }
 
     private func waitUntil(timeout: TimeInterval, _ condition: () -> Bool) async throws {

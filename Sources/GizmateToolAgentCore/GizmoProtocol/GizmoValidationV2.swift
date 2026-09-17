@@ -7,7 +7,7 @@ extension GizmoLifecycleV2 {
     public var triggers: [(name: String, operationID: String?)] {
         [("onMount", onMount), ("onUnmount", onUnmount), ("onRefresh", onRefresh),
          ("onClipboardChange", onClipboardChange), ("onInterval", onInterval), ("onSchedule", onSchedule),
-         ("onTimerEnd", onTimerEnd)]
+         ("onPathChange", onPathChange), ("onTimerEnd", onTimerEnd)]
     }
 
     /// The triggers that run again and again with nobody there. A run they
@@ -15,7 +15,7 @@ extension GizmoLifecycleV2 {
     /// five minutes, and a tick a second would leave 86,400 a day (tester1
     /// round 18 D3). retain on an output keeps every such run instead.
     /// onMount and onUnmount run once per showing and keep their outputs.
-    public static let repeatingNames = ["onRefresh", "onClipboardChange", "onInterval", "onSchedule", "onTimerEnd"]
+    public static let repeatingNames = ["onRefresh", "onClipboardChange", "onInterval", "onSchedule", "onPathChange", "onTimerEnd"]
     public var repeating: [(name: String, operationID: String?)] { triggers.filter { Self.repeatingNames.contains($0.name) } }
 }
 
@@ -105,6 +105,12 @@ extension GizmoManifestV2 {
                 }
                 guard Set(schedule.days).count == schedule.days.count else {
                     throw GizmoProtocolErrorV2("$.lifecycle", "schedule.days names the same day twice; list each day once, or none at all for every day")
+                }
+            }
+            if lifecycle.onPathChange != nil || lifecycle.watch != nil {
+                guard let path = lifecycle.watch?.path, lifecycle.onPathChange != nil,
+                      path.hasPrefix("/") || path.hasPrefix("~/") else {
+                    throw GizmoProtocolErrorV2("$.lifecycle", "onPathChange and watch go together, and watch.path is one folder, absolute or starting with ~/ (~/Downloads)")
                 }
             }
         }
