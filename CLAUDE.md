@@ -99,7 +99,11 @@ ones it settles:
   labelled capsule), an `image` input a clipboard change fills, an image
   value through `delivery.clipboard`, and a row's image drawn as a
   thumbnail; the wide scroller it also showed was a rule DESIGN.md §8
-  already had and the surface broke. When a request fails, ask
+  already had and the surface broke. A Shottr-like tool the same afternoon
+  added `screen` (the display under the pointer at native pixels, asking
+  nobody, so an interval resident may take it) and `drawnScreenshot` (an
+  area the person drags, then draws on, cut to it), and made `drawnScreen`
+  hand a gizmo native PNG rather than Ask's vision JPEG. When a request fails, ask
   which enum case or port is missing before touching the guide; the guide
   only explains what the model can already do.
 - **The agent has the person's access, Settings included.** Decided
