@@ -65,6 +65,8 @@ enum GizmoScriptScan {
         // The broker exists so these have an answer: an Apple event sent from
         // Gizmate's own bundle raises Gizmate's prompt, once, while the same
         // event from a script raises the terminal's, which nobody can answer.
+        .init(markers: ["EKReminder", "Reminders.app", "tell application \"Reminders\"", "requestFullAccessToReminders"],
+              says: "reading and adding reminders is the pair reminders.list and reminders.create", entries: ["reminders.list", "reminders.create"]),
         .init(markers: ["to activate", "activateWithOptions", "activateIgnoringOtherApps", "NSRunningApplication"],
               says: "bringing an application to the front is the native capability app.activate", entries: ["app.activate"]),
         .init(markers: ["player state", "current track", "playpause", "next track", "previous track", "com.spotify.client"],

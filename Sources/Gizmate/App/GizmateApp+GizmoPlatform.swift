@@ -100,6 +100,15 @@ extension GizmateApp {
         // sends no Apple event at all, and music.control's is Gizmate's own,
         // asked once. What music.control can lack is a player to talk to.
         platform.unavailability[MusicControl.capability] = { MusicControl.unavailableReason() }
+        let reminders = EventKitReminderSource()
+        platform.unavailability["reminders.list"] = { EventKitReminderSource.unavailableReason }
+        platform.unavailability["reminders.create"] = { EventKitReminderSource.unavailableReason }
+        platform.nativeExecutors["reminders.list"] = { context in
+            try await GizmoNativeExecutors.reminders(context, source: reminders)
+        }
+        platform.nativeExecutors["reminders.create"] = { context in
+            try await GizmoNativeExecutors.createReminder(context, source: reminders)
+        }
         platform.nativeExecutors[AppActivation.capability] = { context in
             try GizmoNativeExecutors.activateApp(context,
                                                  screenLocked: ScreenLock.current(front: FrontApplicationTracker.shared.current()),

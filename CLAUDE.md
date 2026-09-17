@@ -572,11 +572,13 @@ a closed terminal) leaves `.build/stranger-eval/baseline.json`, and the next run
 finishes that cleanup first. A case whose harness lost the socket (another pane
 restarted Gizmate) runs once more, since a restart grades nobody.
 
-`eval.next-events` and `eval.selection-event` need the packaged app: macOS
-reads and writes Calendar only for a bundle carrying the usage description, so
-under `swift run Gizmate` the server lists `calendar.events` and
-`calendar.createEvent` as unavailable and both cases are skipped. On the
-packaged app the second writes a real event.
+`eval.next-events`, `eval.selection-event`, `eval.what-to-do-today` and
+`eval.remind-me-selection` need the packaged app: macOS reads and writes
+Calendar and Reminders only for a bundle carrying the usage description, so
+under `swift run Gizmate` the server lists `calendar.events`,
+`calendar.createEvent`, `reminders.list` and `reminders.create` as unavailable
+and all four cases are skipped. On the packaged app the second writes a real
+event and the fourth a real reminder.
 
 A case's shape says what the request implies, never how to build it: "on my
 clipboard" is a delivery, "every minute" an interval, "the file I selected in

@@ -26,8 +26,10 @@
 	<true/>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Gizmate reads your calendar so a gizmo can show your next events.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Gizmate reads and adds reminders so a gizmo can show what you have to do, or put something on the list.</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Gizmate asks Finder which files you have selected, so a gizmo can work on them.</string>
+	<string>Gizmate asks other apps to do things a gizmo needs: which files you have selected in Finder, switching light and dark, and playing or pausing your music.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Gizmate uses the microphone to translate what you say in real time into live captions.</string>
 	<key>NSScreenCaptureUsageDescription</key>

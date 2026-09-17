@@ -1054,6 +1054,40 @@
         ],
         "placement": "ring"
       }
+    },
+    {
+      "id": "eval.what-to-do-today",
+      "from": "reminders in the catalog, 2026-09-17",
+      "request": "Put something on my left edge that shows what I still have to do today.",
+      "built": {
+        "experience": "app",
+        "runtime": [
+          "native"
+        ],
+        "capability": [
+          "reminders.list"
+        ],
+        "placement": "left"
+      }
+    },
+    {
+      "id": "eval.remind-me-selection",
+      "from": "reminders in the catalog, 2026-09-17",
+      "request": "Turn whatever I have selected into a reminder for tomorrow morning.",
+      "built": {
+        "experience": "tool",
+        "runtime": [
+          "prompt",
+          "native"
+        ],
+        "acquisition": [
+          "selection"
+        ],
+        "capability": [
+          "reminders.create"
+        ],
+        "placement": "ring"
+      }
     }
   ]
 }

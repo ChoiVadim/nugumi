@@ -67,7 +67,7 @@ final class EdgeKitTests: XCTestCase {
     func testEveryConfigKeyTheGuideNamesStagesWhereItSays() {
         let named: [(key: String, on: [Configured])] = [
             ("model", [.prompt]), ("model", [.prompt]), ("model", [.prompt]), ("model", [.prompt]),
-            ("timeoutSeconds", [.python]), ("app", [.native("system.open")]),
+            ("timeoutSeconds", [.python]), ("undated", [.native("reminders.list")]), ("app", [.native("system.open")]),
             ("placeholder", [.control]), ("typedJSON", [.control]),
             ("label", [.view("button"), .view("form")]),
             ("titleKey", [.view("list"), .view("grid")]), ("subtitleKey", [.view("list"), .view("grid")]),
@@ -88,7 +88,7 @@ final class EdgeKitTests: XCTestCase {
     }
 
     private func manifest(configuring key: String, on place: Configured) -> GizmoManifestV2 {
-        let value: GizmoValueV2 = key == "timeoutSeconds" ? .number(60) : key == "typedJSON" ? .bool(true) : key == "model" ? .string("standard") : .string("name")
+        let value: GizmoValueV2 = key == "timeoutSeconds" ? .number(60) : (key == "typedJSON" || key == "undated") ? .bool(true) : key == "model" ? .string("standard") : .string("name")
         var manifest = GizmoManifestV2(id: "user.configured", revision: "1", name: "Configured", origin: .user, experience: .app,
             operations: [.init(id: "run", execution: .init(runtime: .prompt, instruction: "Run"))],
             views: [.init(id: "text", component: "text")], state: .init(defaultValue: .object(["text": .string("")])))
