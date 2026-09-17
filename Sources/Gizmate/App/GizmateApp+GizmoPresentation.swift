@@ -55,12 +55,27 @@ extension GizmateApp {
         }
     }
 
+    /// What a gesture that carries no selection of its own works on: the text
+    /// the selection bar armed at the last drag, read while the source app was
+    /// still in front, or nothing. The ring on that bar hands its text over
+    /// without a second read; the quick menu, the shortcuts and an edge run a
+    /// built-in with an empty string and read again, and an app with no AX
+    /// text that answers no synthetic ⌘C (cmux, 2026-09-17) turned that into
+    /// "couldn't read the selected text" beside the very text the bar showed.
+    /// Only a gesture with nothing armed still reads now.
+    static func gestureSelection(_ selection: String, armed: String?) -> String {
+        selection.isEmpty ? armed ?? "" : selection
+    }
+
+    private var armedSelection: String? { translateButtonController?.selectedText }
+
     func runRegisteredGizmo(_ tool: GizmateTool, selection: String) {
         let id: String
         if tool.target.hasPrefix("gizmo:") { id = String(tool.target.dropFirst(6)) }
         else { id = ToolRef.generated(tool.id).storageID }
         do {
             let manifest = try gizmoPlatform.package(id).manifest
+            let selection = Self.gestureSelection(selection, armed: armedSelection)
             let inputs = Self.gizmoGestureInputs(manifest, selectedText: selection, option: tool.chosenOption)
             runGizmoFromGesture(manifest, inputs: inputs)
         } catch { presentSelectionTranslationError(error.localizedDescription, title: tool.name) }
@@ -69,7 +84,7 @@ extension GizmateApp {
     func runBuiltInGizmo(_ id: RingActionID, selection: String = "") {
         do {
             let manifest = try gizmoPlatform.package(ToolRef.builtIn(id).storageID).manifest
-            let inputs = Self.gizmoGestureInputs(manifest, selectedText: selection)
+            let inputs = Self.gizmoGestureInputs(manifest, selectedText: Self.gestureSelection(selection, armed: armedSelection))
             runGizmoFromGesture(manifest, inputs: inputs)
         } catch { presentSelectionTranslationError(error.localizedDescription, title: id.summary) }
     }
@@ -168,7 +183,7 @@ extension GizmateApp {
     func runNoteGizmo(_ text: String, tag: NoteTag?) {
         do {
             let manifest = try gizmoPlatform.package(ToolRef.builtIn(.saveNote).storageID).manifest
-            var inputs = Self.gizmoGestureInputs(manifest, selectedText: text)
+            var inputs = Self.gizmoGestureInputs(manifest, selectedText: Self.gestureSelection(text, armed: armedSelection))
             if let tag, manifest.operations.first?.inputs.contains(where: { $0.name == "noteTag" }) == true {
                 inputs["noteTag"] = .inline(.string(tag.id.uuidString))
             }

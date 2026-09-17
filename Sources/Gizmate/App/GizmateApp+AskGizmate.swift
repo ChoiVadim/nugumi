@@ -74,8 +74,8 @@ extension GizmateApp {
             },
             noteTags: { [weak self] in self?.notesStore.tags ?? [] },
             summarizeOption: makeSummarizeOption(near: cursor, selectionRect: nil, panelSide: .right),
-            // The quick menu arms no selection, so the empty string routes
-            // `runTool` through its read-the-selection-now branch.
+            // The quick menu arms no selection of its own: the empty string
+            // takes what the selection bar armed, else `runTool` reads now.
             onTool: { [weak self] tool, text in
                 self?.runTool(tool, selection: text)
             }

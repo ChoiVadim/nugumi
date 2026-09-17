@@ -113,6 +113,19 @@ final class GizmoGestureSelectionHandoffTests: XCTestCase {
         }
     }
 
+    // MARK: An empty gesture works on what the bar armed
+
+    /// 2026-09-17: a drag in cmux armed the bar (the app copies on select, so
+    /// the mouse-up read took its copy), then the middle button's quick menu
+    /// ran Explain with an empty string, read again, got nothing from AX and
+    /// nothing from a synthetic ⌘C, and said "couldn't read the selected text"
+    /// beside the text the bar was showing.
+    func testAnEmptyGestureTakesTheSelectionTheBarArmed() {
+        XCTAssertEqual(GizmateApp.gestureSelection("", armed: selected), selected, "the quick menu and the shortcuts pass an empty string; the bar read the selection at the drag")
+        XCTAssertEqual(GizmateApp.gestureSelection(typed, armed: selected), typed, "a gesture's own text wins over the bar's")
+        XCTAssertEqual(GizmateApp.gestureSelection("", armed: nil), "", "nothing armed: the run reads now, as before")
+    }
+
     // MARK: A non-empty read reaches the run
 
     func testAPromptRunReceivesTheSelectionTheGestureRead() async throws {

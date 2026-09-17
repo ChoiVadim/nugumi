@@ -15,7 +15,10 @@ import Vision
 @MainActor
 final class FloatingTranslateButtonController {
     private let panel: NSPanel
-    private let selectedText: String
+    /// The text the bar was armed with, as selected. Read by the app when a
+    /// gesture that carries no selection of its own (the quick menu, a
+    /// shortcut, an edge) runs a built-in: `GizmateApp.gestureSelection`.
+    let selectedText: String
     private let onTranslate: (String) -> Void
     private let onRewrite: (String) -> Void
     /// Rewrite's sibling: same replace-in-place flow, Gen Z's prompt.

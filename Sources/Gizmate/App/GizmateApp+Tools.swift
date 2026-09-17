@@ -5,8 +5,8 @@ extension GizmateApp {
     /// Runs one of the user's tools. Script tools take their input from the
     /// context snapshot; prompt tools work on the ring's armed selection, and the
     /// quick menu arms its ring with no selection, so an empty `selection` means
-    /// "read what's selected now" — the same arrangement the built-in ring
-    /// actions use.
+    /// the selection bar's armed text, else "read what's selected now" — the
+    /// same arrangement the built-in ring actions use (`gestureSelection`).
     @MainActor
     func runTool(_ tool: GizmateTool, selection: String) {
         runRegisteredGizmo(tool, selection: selection)
