@@ -512,7 +512,11 @@ final class GizmoLibraryService {
         // An unavailable gizmo is still the user's: its slot may be kept or
         // moved, which is not the dangling id N6 refuses.
         let stranded = Set(packages.unavailable.map(\.id))
-        for id in ids where !stranded.contains(id) && (try? packages.package(id)) == nil && fallbackPackage(id) == nil {
+        // The folder hub is the one resident that is no package: a shipped
+        // shelf the Edges page places by this id, so an agent may too
+        // (2026-09-17: "put the folder hub on the top edge" was refused).
+        let residents: Set<String> = [ToolRef.folderHub.storageID]
+        for id in ids where !stranded.contains(id) && !residents.contains(id) && (try? packages.package(id)) == nil && fallbackPackage(id) == nil {
             // An apply chained after a refused activation read "No gizmo … exists"
             // for the gizmo the agent had just staged (tester1 round 6, request 6).
             if let draft = packages.drafts.last(where: { $0.manifest.id == id }) {

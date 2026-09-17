@@ -230,7 +230,46 @@ extension GizmateApp {
         applyGizmoWorkspace(gizmoWorkspace.snapshot())
     }
 
+    /// The Ring and Edges pages and the built-in editor still write the
+    /// legacy stores; the workspace is what the next launch applies back. So
+    /// each of their edits is captured into the workspace at once, as a
+    /// revision, the way a workspace_apply is (2026-09-17: a ring Vadim
+    /// arranged in the Ring page reverted at the next restart, and the agent
+    /// read the old one all afternoon). Called once the docks and the
+    /// built-in editor have set their own hooks, which this chains onto.
+    func watchLegacyWorkspaceStores() {
+        for store in [ringLayoutStore, dockStore, builtInOverridesStore] as [any LegacyWorkspaceStore] {
+            let previous = store.onChange
+            store.onChange = { [weak self] in
+                previous?()
+                self?.captureGizmoWorkspaceFromLegacyStores()
+            }
+        }
+    }
+
+    /// The legacy stores' ring, edges, shortcuts and overrides into the
+    /// workspace, when they differ from it; an apply from the workspace round
+    /// trips to the same document and writes nothing. Guarded while an apply
+    /// is half done, or the ring's new state would be captured beside the
+    /// dock's old one.
+    func captureGizmoWorkspaceFromLegacyStores() {
+        guard !isApplyingGizmoWorkspace, FileManager.default.fileExists(atPath: gizmoWorkspace.fileURL.path) else { return }
+        let captured = GizmoWorkspaceLegacyProjection.capture(
+            ring: ringLayoutStore, dock: dockStore, overrides: builtInOverridesStore, manifests: gizmoPlatform.catalog)
+        var next = gizmoWorkspace.snapshot()
+        next.ring = captured.ring
+        next.edges = captured.edges
+        next.shortcuts = captured.shortcuts
+        next.overrides = captured.overrides
+        guard next != gizmoWorkspace.snapshot() else { return }
+        next.revision += 1
+        do { try gizmoWorkspace.restore(next) }
+        catch { GizmateLog.library.error("workspace: a Ring or Edges edit could not be kept: \(error.localizedDescription, privacy: .public)") }
+    }
+
     func applyGizmoWorkspace(_ snapshot: GizmoWorkspaceV1) {
+        isApplyingGizmoWorkspace = true
+        defer { isApplyingGizmoWorkspace = false }
         GizmoWorkspaceLegacyProjection.apply(
             snapshot,
             ring: ringLayoutStore,
@@ -474,3 +513,14 @@ extension GizmateApp {
         return GizmoNativeExecutors.delivered(text, context: context, receipt: receipt)
     }
 }
+
+/// The three stores the Ring and Edges pages and the built-in editor write,
+/// each with the same `onChange` hook, so one loop can chain a capture onto it.
+@MainActor
+protocol LegacyWorkspaceStore: AnyObject {
+    var onChange: (() -> Void)? { get set }
+}
+
+extension RingLayoutStore: LegacyWorkspaceStore {}
+extension DockStore: LegacyWorkspaceStore {}
+extension BuiltInOverridesStore: LegacyWorkspaceStore {}

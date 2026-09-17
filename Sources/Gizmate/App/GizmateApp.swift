@@ -29,6 +29,8 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     /// copied on its own (copy-on-select TUIs, click-to-copy sites) — that
     /// copy is the selection and must survive on the clipboard.
     var lastMouseDownPasteboardChangeCount: Int?
+    /// True while a workspace snapshot is being written into the legacy stores.
+    var isApplyingGizmoWorkspace = false
     var lastMouseDownDragPasteboardChangeCount: Int?
     var lastMouseDownWindowNumber: Int?
     var lastMouseDownWindowBounds: CGRect?
@@ -469,6 +471,7 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         setupGlobalHotKeys()
         syncAppClassifierOverrides()
         startDocks()
+        watchLegacyWorkspaceStores()
         setupBootstrap()
         // Refresh the API-key providers' + Claude Code model catalogs and the
         // ChatGPT/Codex catalog (best-effort, cached). Codex previously only
