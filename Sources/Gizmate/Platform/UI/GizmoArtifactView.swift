@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import SwiftUI
 import GizmateToolAgentCore
 
@@ -69,6 +70,8 @@ struct GizmoDataView: View {
     let value: GizmoValueV2
     let type: GizmoDataTypeV2
     var multiple = false
+    /// An image inside a list or grid row is a thumbnail (DESIGN.md §21).
+    var thumbnail = false
     var reference: GizmoArtifactReferenceV2?
     let platform: GizmoPlatform
     let ui: GizmoUIContext
@@ -91,7 +94,7 @@ struct GizmoDataView: View {
                 // counter's count drew nothing here for want of a string.
                 ChatAnswerText(markdown: value.stringValue ?? value.platformText)
             case .image:
-                GizmoFilePreview(value: value, showsImage: true)
+                GizmoFilePreview(value: value, showsImage: true, thumbnail: thumbnail)
             case .file, .audio, .video:
                 GizmoFilePreview(value: value, showsImage: false)
             case .table:
@@ -163,10 +166,50 @@ struct GizmoDataView: View {
 struct GizmoFilePreview: View {
     let value: GizmoValueV2
     var showsImage: Bool
+    /// The note card's picture rather than a preview: 56pt, 6pt radius, no
+    /// name or Open row, a click opening Quick Look; nothing when the value
+    /// names no file. What an image inside a list or grid row draws as
+    /// (DESIGN.md §21), so a clipboard history's pictures sit in its rows the
+    /// way Notes' do.
+    var thumbnail = false
     @State private var image: NSImage?
     private var url: URL? { value["path"]?.stringValue.map { URL(fileURLWithPath: $0) } }
 
     var body: some View {
+        if thumbnail { thumbnailView } else { preview }
+    }
+
+    @ViewBuilder private var thumbnailView: some View {
+        if let url {
+            Group {
+                if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fill) }
+                else { Image(systemName: "photo").foregroundStyle(FlowTheme.inkTertiary) }
+            }
+            .frame(width: 56, height: 56)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(Rectangle())
+            .onTapGesture { NoteImagePreview.show([url], at: 0) }
+        .cursor(.pointingHand)
+            .help(value["name"]?.stringValue ?? url.lastPathComponent)
+            .task(id: url) { image = Self.thumbnail(at: url) }
+        }
+    }
+
+    /// Decoded at 112px through ImageIO, never the whole file: a row is
+    /// re-evaluated often, and a strip of rows each decoding a 5K screenshot
+    /// would stutter the list (the reason NoteImages keeps a small encoding).
+    /// ponytail: decoded per row appearance, an NSCache by path if a long
+    /// history scrolls slowly.
+    private static func thumbnail(at url: URL) -> NSImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                        kCGImageSourceCreateThumbnailWithTransform: true,
+                                        kCGImageSourceThumbnailMaxPixelSize: 112]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+    }
+
+    private var preview: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let image, showsImage {
                 Image(nsImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 260)

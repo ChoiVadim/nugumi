@@ -505,7 +505,8 @@ struct GizmoComponentView: View {
         ForEach(view.children, id: \.id) { child in AnyView(GizmoComponentView(model: model, view: child, ui: ui, item: item)) }
     }
     @ViewBuilder private func data(_ type: GizmoDataTypeV2, key: String = "content") -> some View {
-        if let value = bound(key) { GizmoDataView(value: value, type: type, reference: view.bindings[key].flatMap(model.reference), platform: model.platform, ui: ui) }
+        // An image inside a row is a thumbnail; a panel's own is the preview (DESIGN.md §21).
+        if let value = bound(key) { GizmoDataView(value: value, type: type, thumbnail: item != nil, reference: view.bindings[key].flatMap(model.reference), platform: model.platform, ui: ui) }
     }
     @ViewBuilder private var reuse: some View {
         if let binding = view.bindings["content"] ?? view.bindings["items"], let reference = model.reference(binding),

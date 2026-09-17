@@ -41,7 +41,7 @@ enum GizmoComponentCatalog {
         .init(id: "gallery", summary: "Image/file collection with previews, drag and reusable item references.", bindings: ["items"], events: ["select"], config: ["emptyText": rowKeys["emptyText"]!]),
         .init(id: "card", summary: "A titled record in a card: child components and action buttons inside one frame.", bindings: ["title", "subtitle", "content"], events: ["click"]),
         .init(id: "file", summary: "Native file preview with Open and Reveal actions.", bindings: ["content"], events: []),
-        .init(id: "image", summary: "Image preview from a typed image value.", bindings: ["content"], events: []),
+        .init(id: "image", summary: "Image preview from a typed image value; inside a list or grid row, a 56pt thumbnail that opens in Quick Look.", bindings: ["content"], events: []),
         .init(id: "annotations", summary: "Image with typed overlay marks; the data remains available to other tools.", bindings: ["content", "image"], events: []),
         .init(id: "form", summary: "Named controls. Bind each control to input or state. Edits are held until the form's button: its submit action writes the edited state and passes the values to an operation, and a form of state-bound controls with no action gets a Save button.", bindings: ["title"], events: ["submit"], config: ["label": "The form's button, when it has one: its one submit action's, or the Save button of a form with none. Without it the button reads its action's id as words, or Save."]),
         .init(id: "button", summary: "The kit's button; label from title binding or config.label; invokes an operation.", bindings: ["title"], events: ["click"], config: ["label": "The button's label when no title is bound."]),

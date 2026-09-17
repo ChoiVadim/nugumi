@@ -1555,6 +1555,11 @@ file had already settled it.
   under the header, an optional second line in 11.5pt tertiary saying how
   to fill the list. The legacy surface had this; Ask drew a left-aligned
   two-line intro at 12.5pt, and the app renderer a 12pt tertiary line.
+- **Thumbnail** (`GizmoFilePreview(thumbnail:)`): an image inside a list or
+  grid row, the note card's picture: 56pt, 6pt continuous radius, filled, a
+  click opening `QLPreviewPanel`, decoded at 112px so a strip of rows never
+  decodes a screenshot each. A panel's own image view stays the 260pt preview
+  with its name and Open row.
 - **Hairline** (`KitHairline`): a 1pt rectangle in `hairline`, never a
   system `Divider`, whose colour is not the theme's.
 - **Problem text** (`ChatProblemText`, `MainWindow/Core/ChatBubbles.swift`):
