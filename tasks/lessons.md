@@ -126,3 +126,4 @@
   <file>` and re-read the region if the commit is newer than the read; an
   exact-match replace that fails is the cheap way to find out, a plan built
   on the stale text is the expensive one.
+- A selection in cmux reaches Gizmate one way only: the copy cmux makes on select, taken by the mouse-up read against the mouse-down pasteboard baseline. Its terminal view answers no AX selected-text read Gizmate makes, and a synthetic ⌘C is swallowed as terminal input whenever Edit ▸ Copy validates false, which it does the moment the selected pane is not the first responder (cmux 0.64.22 `AppDelegate.swift` `consumeUnavailableCopyMenuAction`). So a gesture that carries no selection of its own must use what the bar armed (`GizmateApp.gestureSelection`, 2026-09-17), and "couldn't read the selected text" in cmux after a drag is a re-read, not a missing selection.
