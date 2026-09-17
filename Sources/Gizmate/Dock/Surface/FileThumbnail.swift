@@ -140,20 +140,34 @@ enum FileThumbnails {
         cache.object(forKey: path as NSString)
     }
 
+    /// Paths QuickLook has no preview for, so a shelf of archives asks once
+    /// each rather than on every redraw. Cleared with the cache it shadows.
+    private static var withoutPreview: Set<String> = []
+
     // ponytail: keyed by path alone, so a file edited in place keeps its old
     // preview until the app restarts. Fold the modification date into the key
     // if that ever bites — the rows already read it for sorting.
     static func generate(for path: String) async -> NSImage? {
+        guard !withoutPreview.contains(path) else { return nil }
         let request = QLThumbnailGenerator.Request(
             fileAt: URL(fileURLWithPath: path),
             size: CGSize(width: side, height: side),
             scale: NSScreen.main?.backingScaleFactor ?? 2,
-            representationTypes: .all
+            // `.thumbnail` alone, not `.all`: asked for all of them, QuickLook
+            // answers with whatever it can produce *now*, and for a file it has
+            // not previewed before — a 3 GB screen recording — that is the type
+            // icon. The cache then kept that icon for the rest of the session,
+            // so a clipboard history showed the recording as a grey .MOV glyph
+            // and never caught up (2026-09-17). The caller already draws the
+            // type icon while this is in flight and if it comes back with
+            // nothing, so the degrade `.all` was there for is not lost.
+            representationTypes: .thumbnail
         )
         // A failure here is not worth surfacing: the caller already draws the
         // type icon, which is a correct answer to "what is this file", just a
         // less specific one.
         guard let representation = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) else {
+            withoutPreview.insert(path)
             return nil
         }
         cache.setObject(representation.nsImage, forKey: path as NSString)
