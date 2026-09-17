@@ -380,11 +380,14 @@ struct GizmoComponentView: View {
     @ViewBuilder private var list: some View {
         let values = GizmoSurfaceItem.identify(filteredItems)
         let actions = GizmoSurfaceActions.perItem(view)
+        let tap = GizmoSurfaceActions.onItemTap(view)
         if values.isEmpty { KitEmptyState(text: emptyText) }
         VStack(alignment: .leading, spacing: 14) {
             ForEach(values) { child in
                 KitRecordCard(title: rowTitle(child.value), subtitle: rowSubtitle(child.value),
-                              hasActions: !actions.isEmpty, revealsActionsOnHover: actions.allSatisfy { $0.icon != nil }) {
+                              hasActions: !actions.isEmpty, revealsActionsOnHover: actions.allSatisfy { $0.icon != nil },
+                              onTap: tap.map { action in { model.run(action: action, item: child.value) } },
+                              drag: dragProvider(for: child.value)) {
                     children(child.value)
                 } actions: {
                     itemActions(child.value)
@@ -393,14 +396,30 @@ struct GizmoComponentView: View {
         }
     }
 
+    /// What a card drags out of the panel, from the list's `drag` binding
+    /// read against the item: a text value as text, a file or image value as
+    /// its file, so a copy lands in a field and a picture in a folder, as a
+    /// gallery's files always did. Nil, and the card does not drag.
+    private func dragProvider(for item: GizmoValueV2) -> (() -> NSItemProvider)? {
+        guard let binding = view.bindings["drag"], let value = model.value(binding, item: item) else { return nil }
+        if let path = value["path"]?.stringValue {
+            return { NSItemProvider(contentsOf: URL(fileURLWithPath: path)) ?? NSItemProvider() }
+        }
+        guard let text = value.stringValue, !text.isEmpty else { return nil }
+        return { NSItemProvider(object: text as NSString) }
+    }
+
     @ViewBuilder private var grid: some View {
         let values = GizmoSurfaceItem.identify(filteredItems)
         if values.isEmpty { KitEmptyState(text: emptyText) }
+        let tap = GizmoSurfaceActions.onItemTap(view)
         KitEagerGrid(values, width: surfaceWidth) { child in
             KitGridCell(title: rowTitle(child.value), subtitle: rowSubtitle(child.value)) {
                 children(child.value)
                 itemActions(child.value)
             }
+            .contentShape(Rectangle())
+            .onTapGesture { if let tap { model.run(action: tap, item: child.value) } }
         }
     }
 

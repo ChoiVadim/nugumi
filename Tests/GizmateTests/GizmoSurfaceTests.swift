@@ -394,7 +394,10 @@ final class GizmoSurfaceTests: XCTestCase {
             let view = GizmoViewV2(id: "items", component: component, actions: [
                 .init(id: "click", event: "click", operation: "run"), .init(id: "select", event: "select", operation: "run"),
                 .init(id: "refresh", event: "submit", operation: "run")])
-            XCTAssertEqual(GizmoSurfaceActions.perItem(view).map(\.id), ["list", "grid"].contains(component) ? ["click", "select"] : ["select"])
+            // A select action is the item's button; on a list or a grid the
+            // one click action is the card or cell itself (2026-09-17).
+            XCTAssertEqual(GizmoSurfaceActions.perItem(view).map(\.id), ["select"])
+            XCTAssertEqual(GizmoSurfaceActions.onItemTap(view)?.id, ["list", "grid"].contains(component) ? "click" : nil)
             XCTAssertTrue(GizmoSurfaceActions.global(view).isEmpty)
         }
     }

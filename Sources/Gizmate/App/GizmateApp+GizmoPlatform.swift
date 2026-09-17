@@ -513,6 +513,20 @@ extension GizmateApp {
     }
 
     private func executeGizmoDelivery(_ capability: String, context: GizmoExecutionContext) throws -> GizmoExecutionResult {
+        // A picture goes only where a paste can take it: replace (2026-09-17,
+        // a clipboard history's card putting its picture into the front app).
+        if capability == "delivery.replace", let image = context.inputs["text"], let path = image["path"]?.stringValue {
+            let target = try replacementTarget(context)
+            let file = try GizmoDisk.regularFile(URL(fileURLWithPath: path), within: context.scope.fileRoots, maximumBytes: GizmoImageInputs.maximumBytes)
+            let data = try Data(contentsOf: file)
+            guard let bitmap = NSBitmapImageRep(data: data), let tiff = bitmap.tiffRepresentation,
+                  let png = data.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? data : bitmap.representation(using: .png, properties: [:])
+            else { throw GizmoPlatformError.execution("input \"text\": \"\(path)\" is not an image. Pass text or an image value.") }
+            lastReplacementSourcePID = target
+            replaceCurrentSelection(with: [(png, .png), (tiff, .tiff)])
+            return .init(outputs: Dictionary(uniqueKeysWithValues: context.operation.outputs.map { ($0.name, image) }),
+                         logs: "Pasted a \(bitmap.pixelsWide)×\(bitmap.pixelsHigh) image.", receipt: ["bytes": .number(Double(png.count))])
+        }
         let text = try GizmoNativeExecutors.deliveryText(context)
         var receipt: [String: GizmoValueV2] = [:]
         switch capability {
@@ -523,14 +537,25 @@ extension GizmateApp {
             receipt.merge(speech?.detail ?? [:]) { $1 }
             if let reason = speech?.notRead { return GizmoNativeExecutors.undelivered(text, reason: reason, context: context, receipt: receipt) }
         case "delivery.replace":
-            guard let session = context.scope.sessionID, let pid = gizmoReplacementTargets[session] else {
-                throw GizmoPlatformError.execution("Run Replace from the Ring or a shortcut in the application whose selection you want to change.")
-            }
-            lastReplacementSourcePID = pid
+            lastReplacementSourcePID = try replacementTarget(context)
             replaceCurrentSelection(with: text)
         default: throw GizmoPlatformError.unsupportedCapability(capability)
         }
         return GizmoNativeExecutors.delivered(text, context: context, receipt: receipt)
+    }
+
+    /// The application a replace pastes into: the one a Ring or shortcut run
+    /// captured at its invocation, or, for a resident's own run (a card
+    /// pressed on an edge), the application in front at that moment, since
+    /// the dock's panel never activates Gizmate (2026-09-17: a clipboard
+    /// history's card pasting into the field the person is typing in). A
+    /// lifecycle run has nobody pressing anything, and pastes nowhere.
+    private func replacementTarget(_ context: GizmoExecutionContext) throws -> pid_t {
+        if let session = context.scope.sessionID, let pid = gizmoReplacementTargets[session] { return pid }
+        if context.scope.sessionID == "home", !context.scope.lifecycle, !context.scope.headless,
+           let front = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+           front != ProcessInfo.processInfo.processIdentifier { return front }
+        throw GizmoPlatformError.execution("Run Replace from the Ring, a shortcut or an edge in the application whose selection you want to change.")
     }
 }
 

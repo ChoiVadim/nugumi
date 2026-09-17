@@ -232,7 +232,7 @@ extension GizmoOperationV2 {
                 case .reveal:
                     accepted = [.file, .image, .audio, .video, .text]
                     takes = "one file, image, audio or video value, or one text holding the path of a file or folder"
-                case .clipboard:
+                case .clipboard, .replace:
                     accepted = [.text, .markdown, .image]
                     takes = "one text, markdown or image value"
                 default:

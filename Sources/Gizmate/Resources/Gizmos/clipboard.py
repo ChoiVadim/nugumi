@@ -94,7 +94,9 @@ def main():
     op = run.get("operationID")
     if op == "clear":
         items = []
-    elif op == "copy":
+    elif op in ("copy", "paste"):
+        # The same row, two ways out: copy puts it on the clipboard, paste
+        # (a press on the card) types it into the application in front.
         outputs = copy(items, inputs)
     elif op == "pin":
         items = pin(items, inputs)

@@ -1525,7 +1525,11 @@ file had already settled it.
   a capsule each beside a Notes that draws the same kind of thing as cards;
   `KitRow`, the hairlined row it replaced, went with it. A list of readings
   (§13, `SurfaceCard`) keeps its rows: a reading is one line, a record is
-  not.
+  not. A card with a `click` action is the button: its fill lifts to
+  `subtleFill` under the pointer (§9) and a press anywhere but on its own
+  `select` buttons runs it, the way the clipboard history's card pastes its
+  copy where the person is typing. A list with a `drag` binding lets the
+  card be dragged out, a text value as text, a file or image as its file.
 - **Table** (`GizmoDataView`'s table and the per-row variant in
   `GizmoComponentView`): the kit's, drawn as rows of the panel: columns
   share the resident's width equally, headers are section labels, a cell

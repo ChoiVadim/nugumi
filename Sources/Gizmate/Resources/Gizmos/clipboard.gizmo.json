@@ -1,12 +1,12 @@
 {
   "schemaVersion": 2,
   "id": "bundled.clipboard-v2",
-  "revision": "1",
+  "revision": "2",
   "name": "Clipboard",
   "origin": "bundled",
   "experience": "app",
   "icon": "doc.on.clipboard",
-  "summary": "Everything you copy, text and pictures, newest first, passwords included; a copy marked concealed never lands here. A row's pin keeps it at the top; its copy icon puts it back on the clipboard.",
+  "summary": "Everything you copy, text and pictures, newest first, passwords included; a copy marked concealed never lands here. Press a card to paste it where you are typing, drag it out, pin it to the top, or copy it again.",
   "state": {
     "defaultValue": {
       "items": [],
@@ -77,6 +77,35 @@
       ]
     },
     {
+      "id": "paste",
+      "name": "Paste",
+      "summary": "Types one row's text, or pastes its picture, into the application in front.",
+      "execution": {
+        "runtime": "python",
+        "entry": "clipboard.py"
+      },
+      "inputs": [
+        {
+          "name": "id",
+          "type": "text"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "text",
+          "type": "text",
+          "required": false,
+          "delivery": "replace"
+        },
+        {
+          "name": "picture",
+          "type": "image",
+          "required": false,
+          "delivery": "replace"
+        }
+      ]
+    },
+    {
       "id": "pin",
       "name": "Pin",
       "summary": "Keeps one row at the top; pressing again unpins it.",
@@ -114,6 +143,12 @@
           "path": [
             "items"
           ]
+        },
+        "drag": {
+          "source": "item",
+          "path": [
+            "content"
+          ]
         }
       },
       "config": {
@@ -149,7 +184,7 @@
       "actions": [
         {
           "id": "pin",
-          "event": "click",
+          "event": "select",
           "operation": "pin",
           "icon": "pin",
           "inputs": {
@@ -163,9 +198,22 @@
         },
         {
           "id": "copy",
-          "event": "click",
+          "event": "select",
           "operation": "copy",
           "icon": "doc.on.doc",
+          "inputs": {
+            "id": {
+              "source": "item",
+              "path": [
+                "id"
+              ]
+            }
+          }
+        },
+        {
+          "id": "paste",
+          "event": "click",
+          "operation": "paste",
           "inputs": {
             "id": {
               "source": "item",

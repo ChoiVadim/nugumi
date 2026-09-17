@@ -258,7 +258,17 @@ extension GizmateApp {
         guard !cleanTranslation.isEmpty else {
             return
         }
+        replaceCurrentSelection(paste: { PasteboardTextInserter.replaceCurrentSelection(with: cleanTranslation) },
+                                record: { [weak self] in self?.usageStatsStore.recordReplacement(text: cleanTranslation) })
+    }
 
+    /// A picture in place of the selection, the same way: on the pasteboard
+    /// as the items given, ⌘V into the source app, the person's clipboard back.
+    func replaceCurrentSelection(with items: [(Data, NSPasteboard.PasteboardType)]) {
+        replaceCurrentSelection(paste: { PasteboardTextInserter.replaceCurrentSelection(withItems: items) }, record: {})
+    }
+
+    private func replaceCurrentSelection(paste: @escaping @MainActor () -> Void, record: @escaping @MainActor () -> Void) {
         let sourcePID = lastReplacementSourcePID
         lastReplacementSourcePID = nil
 
@@ -268,9 +278,9 @@ extension GizmateApp {
         translationPanelController?.close()
         translationPanelController = nil
 
-        let performPaste: @MainActor () -> Void = { [weak self] in
-            PasteboardTextInserter.replaceCurrentSelection(with: cleanTranslation)
-            self?.usageStatsStore.recordReplacement(text: cleanTranslation)
+        let performPaste: @MainActor () -> Void = {
+            paste()
+            record()
         }
 
         if let pid = sourcePID, let runningApp = NSRunningApplication(processIdentifier: pid) {

@@ -123,12 +123,20 @@ struct GizmoSurfaceItem: Identifiable {
 }
 
 enum GizmoSurfaceActions {
+    /// An item's buttons: its `select` actions. On a list or a grid the one
+    /// `click` action is the card itself (2026-09-17: a clipboard history's
+    /// card pasting on a press), so it draws no button.
     static func perItem(_ view: GizmoViewV2) -> [GizmoActionV2] {
         switch view.component {
-        case "list", "grid": return view.actions.filter { $0.event == "select" || $0.event == "click" }
-        case "table", "gallery": return view.actions.filter { $0.event == "select" }
+        case "list", "grid", "table", "gallery": return view.actions.filter { $0.event == "select" }
         default: return []
         }
+    }
+
+    /// What a press on the card itself runs, on a list or a grid.
+    static func onItemTap(_ view: GizmoViewV2) -> GizmoActionV2? {
+        guard ["list", "grid"].contains(view.component) else { return nil }
+        return view.actions.first { $0.event == "click" }
     }
     static func global(_ view: GizmoViewV2) -> [GizmoActionV2] {
         switch view.component {

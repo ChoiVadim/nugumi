@@ -699,11 +699,17 @@ struct PasteboardSnapshot {
 
 enum PasteboardTextInserter {
     static func replaceCurrentSelection(with text: String) {
+        replaceCurrentSelection(withItems: [(Data(text.utf8), .string)])
+    }
+
+    /// Whatever the paste should carry: one string, or a picture as PNG and
+    /// TIFF, the two every Mac app pastes.
+    static func replaceCurrentSelection(withItems items: [(Data, NSPasteboard.PasteboardType)]) {
         let pasteboard = NSPasteboard.general
         let snapshot = PasteboardSnapshot.capture(from: pasteboard)
 
         pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+        for (data, type) in items { pasteboard.setData(data, forType: type) }
         let replacementChangeCount = pasteboard.changeCount
 
         postCommandV()
