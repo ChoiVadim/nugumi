@@ -12,8 +12,12 @@ enum GizmoExamples {
     /// Explain, Image Batch and Capture & Extract, the three examples; the
     /// Clipboard history and the four screenshot tools Vadim built over MCP on
     /// 2026-09-17 and asked to have shipped with his arrangement as the
-    /// default. Reading Inbox left the same day.
-    static let resourceNames = ["explain", "image-batch", "capture-extract", "clipboard", "shot-area", "shot-screen", "shot-draw", "shot-marked"]
+    /// default. Reading Inbox left the same day. Mac Usage joined them the
+    /// day the kit could draw a meter and a chart: it was the one shipped
+    /// gizmo still seeded as a legacy tool, and it is now a package like
+    /// every other, keeping the shape of its last minute in its own state
+    /// rather than in a file in the temp dir.
+    static let resourceNames = ["explain", "image-batch", "capture-extract", "clipboard", "mac-usage", "shot-area", "shot-screen", "shot-draw", "shot-marked"]
 
     static func packages() throws -> [Package] {
         try resourceNames.map { name in

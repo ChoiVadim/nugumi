@@ -7,8 +7,8 @@ import GizmateToolAgentCore
 final class GizmoExamplesTests: XCTestCase {
     func testEveryShippedPackageUsesTheCommonContractAndRegisteredComponents() throws {
         let packages = try GizmoExamples.packages()
-        XCTAssertEqual(packages.count, 8)
-        XCTAssertEqual(Set(packages.map(\.manifest.id)).count, 8)
+        XCTAssertEqual(packages.count, 9)
+        XCTAssertEqual(Set(packages.map(\.manifest.id)).count, 9)
         XCTAssertEqual(Set(packages.flatMap { $0.manifest.operations.map(\.execution.runtime) }), [.prompt, .python, .native])
         for package in packages {
             try package.manifest.validate()
@@ -49,7 +49,7 @@ final class GizmoExamplesTests: XCTestCase {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = GizmoPackageStore(root: directory)
-        XCTAssertEqual(try GizmoExamples.seed(into: store).count, 8)
+        XCTAssertEqual(try GizmoExamples.seed(into: store).count, 9)
         var manifest = try store.package("bundled.explain-v2").manifest
         manifest.name = "My explanation"
         manifest.revision = "user-edit-2"
@@ -58,7 +58,7 @@ final class GizmoExamplesTests: XCTestCase {
         try store.delete("bundled.image-batch-v2")
         let restarted = GizmoPackageStore(root: directory)
         XCTAssertEqual(try GizmoExamples.seed(into: restarted), [])
-        XCTAssertEqual(restarted.packages.count, 7)
+        XCTAssertEqual(restarted.packages.count, 8)
         XCTAssertEqual(try restarted.package(manifest.id).manifest.name, "My explanation")
         XCTAssertThrowsError(try restarted.package("bundled.image-batch-v2"))
     }

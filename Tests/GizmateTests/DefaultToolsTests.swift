@@ -1,92 +1,84 @@
 import XCTest
+import GizmateToolAgentCore
 
 @testable import Gizmate
 
-/// The shipped-gizmo seed: installs once with a stable id, approved and
-/// docked, and never fights the user about it afterwards.
+/// The arrangement a fresh install starts with: placed once, and never
+/// fought over afterwards. Mac Usage was seeded here as a legacy tool until
+/// the kit could draw a meter and a chart; it is a bundled package now, so
+/// what this file guards is where the shipped gizmos land, not what they are.
 @MainActor
 final class DefaultToolsTests: XCTestCase {
-    private var directory: URL!
     private var defaults: UserDefaults!
     private var suiteName: String!
 
     override func setUp() {
         super.setUp()
-        directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("default-tools-tests-\(UUID().uuidString)")
         suiteName = "default-tools-tests-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)
     }
 
     override func tearDown() {
-        // `ToolApprovals` writes to the runner's standard defaults; the seed
-        // approves, so the test cleans that up rather than leaking it into
-        // every later test in the process.
-        ToolApprovals.revoke(DefaultTools.macUsageID)
         defaults.removePersistentDomain(forName: suiteName)
-        try? FileManager.default.removeItem(at: directory)
         super.tearDown()
     }
 
-    private func makeStores() -> (ToolsStore, DockStore) {
-        (
-            ToolsStore(directoryURL: directory, migrateLegacy: false),
-            DockStore(defaults: defaults)
-        )
-    }
+    private var macUsage: String { GizmoPresentation.placementRef("bundled.mac-usage-v2").storageID }
 
-    func testAFreshInstallGetsMacUsageApprovedAndDocked() {
-        let (store, dock) = makeStores()
-        DefaultTools.seed(into: store, dock: dock, defaults: defaults)
-
-        guard let tool = store.tool(id: DefaultTools.macUsageID) else {
-            return XCTFail("the default tool was not installed")
+    func testAFreshInstallGetsTheArrangementIncludingMacUsage() {
+        let dock = DockStore(defaults: defaults)
+        DefaultTools.seed(dock: dock, defaults: defaults)
+        for (id, edge) in DefaultTools.defaultEdges {
+            XCTAssertEqual(dock.edge(of: id), edge, "\(id) starts on \(edge)")
         }
-        XCTAssertEqual(tool.output, .surface)
-        XCTAssertEqual(tool.refreshSeconds, 1)
-        XCTAssertNotNil(tool.layout)
-        XCTAssertEqual(store.script(for: tool.id)?.isEmpty, false)
-        XCTAssertTrue(
-            ToolApprovals.isApproved(tool.id, hash: store.approvalHash(for: tool)),
-            "a script that shipped inside the app carries the app's own consent"
-        )
-        XCTAssertEqual(
-            dock.edge(of: ToolRef.generated(tool.id).storageID), .right,
-            "a surface living nowhere never runs, which is no default at all"
-        )
-        // Vadim's arrangement of 2026-09-17, the edges a fresh install starts with.
-        XCTAssertEqual(dock.items(on: .left), [ToolRef.builtIn(.ask).storageID])
-        XCTAssertEqual(dock.items(on: .right), [ToolRef.builtIn(.saveNote).storageID,
-                                               GizmoPresentation.placementRef("bundled.clipboard-v2").storageID,
-                                               ToolRef.generated(tool.id).storageID])
-        XCTAssertEqual(dock.items(on: .top), [ToolRef.folderHub.storageID])
+        XCTAssertEqual(dock.edge(of: macUsage), .right, "the reading the person asked to have back has somewhere to be")
     }
 
-    func testADeletedDefaultStaysDeleted() {
-        let (store, dock) = makeStores()
-        DefaultTools.seed(into: store, dock: dock, defaults: defaults)
-        store.delete(DefaultTools.macUsageID)
-
-        DefaultTools.seed(into: store, dock: dock, defaults: defaults)
-        XCTAssertNil(
-            store.tool(id: DefaultTools.macUsageID),
-            "the user answered \"do I want this\"; a launch must not re-ask"
-        )
+    /// Seed-once, not ensure-always. Taking one off an edge is an answer.
+    func testASecondLaunchDoesNotPutBackWhatTheUserTookOff() {
+        let dock = DockStore(defaults: defaults)
+        DefaultTools.seed(dock: dock, defaults: defaults)
+        dock.dock(macUsage, to: nil)
+        XCTAssertNil(dock.edge(of: macUsage))
+        DefaultTools.seed(dock: dock, defaults: defaults)
+        XCTAssertNil(dock.edge(of: macUsage), "a launch must not re-ask what the user already answered")
     }
 
-    /// The machine the tool was originally built on already holds it under
-    /// the same id — seeding there must change nothing, not overwrite the
-    /// user's own copy of the script.
-    func testAnExistingToolWithTheStableIDIsLeftAlone() {
-        let (store, dock) = makeStores()
-        var existing = GizmateTool(id: DefaultTools.macUsageID, name: "Mac Usage")
-        existing.kind = .python
-        existing.output = .surface
-        existing.layout = DefaultTools.macUsageLayout
-        store.save(existing, script: "print('mine')")
+    /// The gap that put Mac Usage nowhere: every install that ran the seed
+    /// before this build has the flag set, so a gizmo shipped for the first
+    /// time is placed into the workspace on the launch that installs it.
+    func testAGizmoShippedForTheFirstTimeIsPlacedOnAnInstallThatAlreadySeeded() {
+        let dock = DockStore(defaults: defaults)
+        defaults.set(true, forKey: DefaultTools.seededDefaultsKey)
+        DefaultTools.seed(dock: dock, defaults: defaults)
+        XCTAssertNil(dock.edge(of: macUsage), "the seed is spent")
 
-        DefaultTools.seed(into: store, dock: dock, defaults: defaults)
-        XCTAssertEqual(store.script(for: DefaultTools.macUsageID), "print('mine')")
-        XCTAssertNil(dock.edge(of: ToolRef.generated(DefaultTools.macUsageID).storageID))
+        let before = GizmoWorkspaceV1(revision: 7, ring: .init(), edges: .init(right: ["builtin.saveNote"]))
+        let after = DefaultTools.placing(["bundled.mac-usage-v2"], in: before)
+        XCTAssertEqual(after?.edges.right, ["builtin.saveNote", "bundled.mac-usage-v2"], "after what is already there")
+        XCTAssertEqual(after?.revision, 8, "a placement is a revision, so the agent sees it")
+    }
+
+    /// One placement, at install, never repeated: wherever the person moved
+    /// it to, the ring included, is where it stays.
+    func testAGizmoTheWorkspaceAlreadyPlacesIsLeftAlone() {
+        let onAnEdge = GizmoWorkspaceV1(revision: 1, ring: .init(), edges: .init(left: ["bundled.mac-usage-v2"]))
+        XCTAssertNil(DefaultTools.placing(["bundled.mac-usage-v2"], in: onAnEdge), "moved to another edge")
+        let onTheRing = GizmoWorkspaceV1(revision: 1, ring: .init(slots: [.gizmo("bundled.mac-usage-v2")]), edges: .init())
+        XCTAssertNil(DefaultTools.placing(["bundled.mac-usage-v2"], in: onTheRing), "taken to the ring")
+        XCTAssertNil(DefaultTools.placing([], in: onAnEdge))
+        XCTAssertNil(DefaultTools.placing(["bundled.nothing-ships-this"], in: GizmoWorkspaceV1(revision: 1, ring: .init(), edges: .init())),
+                     "the arrangement names no edge for it")
+    }
+
+    /// Every bundled gizmo the arrangement names is one this build ships:
+    /// an entry naming a package nobody installs is a slot nothing fills.
+    func testTheArrangementNamesOnlyBundledGizmosThisBuildShips() throws {
+        let shipped = Set(try GizmoExamples.packages().map { GizmoPresentation.placementRef($0.manifest.id).storageID })
+        let builtIn = Set([ToolRef.builtIn(.ask).storageID, ToolRef.builtIn(.saveNote).storageID, ToolRef.folderHub.storageID])
+        for (id, _) in DefaultTools.defaultEdges where !builtIn.contains(id) {
+            XCTAssertTrue(shipped.contains(id), "\(id) is placed by the arrangement but shipped by nothing")
+        }
+        XCTAssertTrue(shipped.contains(macUsage), "Mac Usage is one of them")
     }
 }

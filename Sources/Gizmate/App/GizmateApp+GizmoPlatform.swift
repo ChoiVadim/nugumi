@@ -142,9 +142,11 @@ extension GizmateApp {
         GizmateLog.library.notice("deleted gizmos: purged \(purged.count, privacy: .public) whose revisions expired\(purged.isEmpty ? "" : ": " + purged.joined(separator: ", "), privacy: .public)")
         refreshLegacyGizmoCatalog()
         migrateLegacyUserGizmos()
-        do { try GizmoExamples.seed(into: gizmoPlatform.packages) }
+        var newlyShipped: [String] = []
+        do { newlyShipped = try GizmoExamples.seed(into: gizmoPlatform.packages) }
         catch { presentSelectionTranslationError(error.localizedDescription, title: "Gizmos") }
         bootstrapGizmoWorkspace()
+        placeNewlyShippedGizmos(newlyShipped)
         retireUnshippedBundledGizmos()
         let trigger = GizmoClipboardTrigger(platform: gizmoPlatform, watcher: .shared) { [weak self] id in
             guard let self else { return false }
@@ -217,6 +219,30 @@ extension GizmateApp {
     /// mark included, with its revisions purged: nothing could restore what
     /// nothing ships. A person's or an agent's replacement of a shipped
     /// gizmo keeps the shipped id, so it is never touched.
+    /// A shipped gizmo that lives nowhere never runs. `DefaultTools.seed`
+    /// says where the arrangement goes, but it is seed-once and every install
+    /// has run it, so a gizmo this build ships for the first time arrives with
+    /// nowhere to be and the person has to go find it in Home to use it at
+    /// all. So a bundled gizmo is placed on the launch that installs it, at
+    /// the edge the arrangement names, and never again: take it off that edge
+    /// and it stays off, the way a seeded default always has.
+    ///
+    /// It writes the workspace rather than the dock, and after the bootstrap
+    /// rather than before: the workspace is what the launch applies over the
+    /// legacy stores, so a dock written first is a dock overwritten a line
+    /// later (Mac Usage seeded and landed Nowhere exactly that way).
+    @MainActor
+    func placeNewlyShippedGizmos(_ installed: [String]) {
+        guard let next = DefaultTools.placing(installed, in: gizmoWorkspace.snapshot()) else { return }
+        do {
+            try gizmoWorkspace.restore(next)
+            applyGizmoWorkspace(next)
+            GizmateLog.library.notice("shipped gizmos: placed \(installed.joined(separator: ", "), privacy: .public)")
+        } catch {
+            GizmateLog.library.error("shipped gizmos: could not be placed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
     func retireUnshippedBundledGizmos() {
         let shipped = Set(GizmoExamples.shippedRevisions.keys)
         for package in gizmoPlatform.packages.packages

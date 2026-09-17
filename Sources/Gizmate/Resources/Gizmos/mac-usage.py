@@ -10,7 +10,6 @@ import plistlib
 import re
 import socket
 import subprocess
-import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -248,31 +247,26 @@ def memory_details() -> dict[str, float]:
     }
 
 
-def rolling_series(key: str, value: float, cap: int = 60) -> str:
-    # Each run is a fresh process, so chart history has to live outside it: a
-    # small JSON in the user's temp dir, appended once per refresh. The chart
-    # then shows the last ~minute of real readings, not one run's noise.
-    path = os.path.join(tempfile.gettempdir(), "gizmate-mac-usage-history.json")
-    try:
-        with open(path) as handle:
-            data = json.load(handle)
-        if not isinstance(data, dict):
-            data = {}
-    except (OSError, ValueError):
-        data = {}
+def rolling_series(key: str, value: float, cap: int = 60) -> list[float]:
+    # Each run is a fresh process, so the shape of the last minute has to live
+    # outside it. It lives in the app's own state: the run is handed the state
+    # in and returns it out, so the readings belong to this gizmo, survive a
+    # restart, and no longer sit in a file in the temp dir that nothing owns.
     series = [
         float(v)
-        for v in data.get(key, [])
+        for v in HISTORY.get(key, [])
         if isinstance(v, (int, float)) and not isinstance(v, bool)
     ][-(cap - 1) :]
     series.append(round(float(value), 1))
-    data[key] = series
-    try:
-        with open(path, "w") as handle:
-            json.dump(data, handle)
-    except OSError:
-        pass
-    return ",".join(str(v) for v in series)
+    return series
+
+
+REQUEST = json.load(open(os.environ["GIZMO_INPUT_FILE"]))
+HISTORY = {
+    row["id"]: row.get("series", [])
+    for row in (REQUEST.get("state") or {}).get("rows", [])
+    if isinstance(row, dict) and isinstance(row.get("id"), str)
+}
 
 
 interface, network_label, local_ip = active_network()
@@ -339,24 +333,21 @@ compressed = vm["compressed"]
 rows = [
     {
         "id": "cpu",
-        "icon": "cpu",
-        "name": f"CPU: {cpu_percent:.1f}%",
-        "detail1": f"System: {system_percent:.1f}%  ·  User: {user_percent:.1f}%",
-        "chart": rolling_series("cpu", cpu_percent),
+        "name": f"CPU {cpu_percent:.1f}%",
+        "detail": f"System {system_percent:.1f}%  ·  User {user_percent:.1f}%",
+        "series": rolling_series("cpu", cpu_percent),
     },
     {
         "id": "memory",
-        "icon": "memorychip",
-        "name": f"Memory: {memory.percent:.1f}%",
-        "detail1": f"Pressure: {memory_pressure}  ·  App: {format_bytes(app_memory)}",
-        "meter": f"{memory.percent:.1f}%",
+        "name": f"Memory {memory.percent:.1f}%",
+        "detail": f"Pressure {memory_pressure}  ·  App {format_bytes(app_memory)}",
+        "fraction": round(memory.percent / 100.0, 4),
     },
     {
         "id": "storage",
-        "icon": "internaldrive",
-        "name": f"Storage: {storage_percent:.1f}% used",
-        "detail1": f"Free: {format_bytes(storage_free)} of {format_bytes(storage_total)}",
-        "meter": f"{storage_percent:.1f}%",
+        "name": f"Storage {storage_percent:.1f}% used",
+        "detail": f"Free {format_bytes(storage_free)} of {format_bytes(storage_total)}",
+        "fraction": round(storage_percent / 100.0, 4),
     },
 ]
 
@@ -364,31 +355,29 @@ if battery is not None:
     rows.append(
         {
             "id": "battery",
-            "icon": "battery.100percent",
-            "name": f"Battery: {battery.percent:.1f}%",
-            "detail1": f"{'Power Adapter' if battery.power_plugged else 'Battery'}"
+            "name": f"Battery {battery.percent:.1f}%",
+            "detail": f"{'Power Adapter' if battery.power_plugged else 'Battery'}"
             + f"  ·  {power.get('health', '?')} health  ·  {power.get('cycles', '?')} cycles",
-            "meter": f"{battery.percent:.1f}%",
+            "fraction": round(battery.percent / 100.0, 4),
         }
     )
 else:
     rows.append(
         {
             "id": "battery",
-            "icon": "battery.100percent",
-            "name": "Battery: Not available",
-            "detail1": "No battery was detected on this Mac",
+            "name": "Battery not available",
+            "detail": "No battery was detected on this Mac",
         }
     )
 
 rows.append(
     {
         "id": "network",
-        "icon": "wifi",
-        "name": f"Network: {network_label}",
-        "detail1": f"↑ {format_rate(upload_rate)}  ·  ↓ {format_rate(download_rate)}",
-        "chart": rolling_series("network", (upload_rate + download_rate) / 1024.0),
+        "name": f"Network {network_label}",
+        "detail": f"↑ {format_rate(upload_rate)}  ·  ↓ {format_rate(download_rate)}",
+        "series": rolling_series("network", (upload_rate + download_rate) / 1024.0),
     }
 )
 
-print(json.dumps({"rows": rows}, ensure_ascii=False))
+with open(os.environ["GIZMO_RESULT_FILE"], "w") as handle:
+    json.dump({"outputs": {}, "state": {"rows": rows}}, handle, ensure_ascii=False)
