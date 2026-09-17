@@ -673,11 +673,14 @@ final class GizmoPlatform: ObservableObject {
                 // is one run (tester1 round 3 F1).
                 for port in operation.outputs {
                     guard let delivery = port.delivery, var value = produced[port.name] else { continue }
-                    // A file output is shown where Gizmate keeps it: the
-                    // workspace it was written to is gone once the run ends,
-                    // and a text path is the person's own place, shown as is.
-                    if delivery == .reveal, port.type != .text, let reference = run.outputs[port.name], let kept = try? artifacts.value(reference) {
+                    // A file output is delivered from where Gizmate keeps it:
+                    // the workspace it was written to is gone once the run
+                    // ends, and a text path is the person's own place, shown
+                    // as is. The action reads the kept copy, so its directory
+                    // joins the roots.
+                    if ![.text, .markdown].contains(port.type), let reference = run.outputs[port.name], let kept = try? artifacts.value(reference) {
                         value = kept
+                        if let directory = try? artifacts.managedDirectory(reference) { runScope.fileRoots.append(directory) }
                     }
                     let capability = Self.capability(of: delivery)
                     // An output of no text delivers nothing: the artifact is

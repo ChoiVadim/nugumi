@@ -6,9 +6,13 @@ import AppKit
 /// N2: a copy 0.3 s before the next one never reached the resident). The
 /// text is nil when the pasteboard held no text, and for a copy that came
 /// and went between two polls, whose count was seen and whose text was not.
+/// The image is the copied picture as PNG bytes, nil when the pasteboard
+/// held none; a copy carrying both (a browser's link text beside the
+/// picture) reports both.
 struct ClipboardChange: Equatable, Sendable {
     let changeCount: Int
     let text: String?
+    var image: Data? = nil
 }
 
 /// What the watcher reads of a pasteboard: `NSPasteboard` itself, or a stub
@@ -17,6 +21,7 @@ protocol PasteboardReading: AnyObject {
     var changeCount: Int { get }
     var types: [NSPasteboard.PasteboardType]? { get }
     func string(forType dataType: NSPasteboard.PasteboardType) -> String?
+    func data(forType dataType: NSPasteboard.PasteboardType) -> Data?
 }
 
 extension NSPasteboard: PasteboardReading {}
@@ -51,6 +56,26 @@ final class ClipboardWatcher {
     nonisolated static func isConcealed(_ pasteboard: any PasteboardReading) -> Bool {
         let types = pasteboard.types ?? []
         return concealedTypes.contains { types.contains($0) }
+    }
+
+    /// The copied text, or nil when the pasteboard holds none.
+    nonisolated static func text(of pasteboard: any PasteboardReading) -> String? {
+        guard let text = pasteboard.string(forType: .string), !text.isEmpty else { return nil }
+        return text
+    }
+
+    /// The copied picture as PNG, or nil when the pasteboard holds none: its
+    /// PNG as is when the copier put one there (most do), else its TIFF
+    /// encoded, and nothing past `GizmoImageInputs.maximumBytes`.
+    /// The TIFF-to-PNG encode runs on the main actor, one to three tenths of
+    /// a second for a 5K screenshot; a copier that supplies PNG (Preview, the
+    /// browsers, the screenshot tool) never reaches it.
+    nonisolated static func png(_ pasteboard: any PasteboardReading) -> Data? {
+        let ceiling = GizmoImageInputs.maximumBytes
+        if let png = pasteboard.data(forType: .png), !png.isEmpty { return png.count <= ceiling ? png : nil }
+        guard let tiff = pasteboard.data(forType: .tiff), !tiff.isEmpty, tiff.count <= ceiling,
+              let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]), png.count <= ceiling else { return nil }
+        return png
     }
 
     var onChange: ((ClipboardChange) -> Void)?
@@ -138,8 +163,9 @@ final class ClipboardWatcher {
         // A copy the person's password manager marked is not reported at
         // all: a resident that records copies must not record this one.
         guard !Self.isConcealed(pasteboard) else { return }
-        if let text = pasteboard.string(forType: .string), !text.isEmpty {
-            onChange?(ClipboardChange(changeCount: count, text: text))
+        let text = Self.text(of: pasteboard), image = Self.png(pasteboard)
+        if text != nil || image != nil {
+            onChange?(ClipboardChange(changeCount: count, text: text, image: image))
             return
         }
         scheduleReread(count, attempt: 0)
@@ -153,12 +179,12 @@ final class ClipboardWatcher {
         reread = timer
     }
 
-    /// A later read of a change whose first found no text. The count still
-    /// there: the copy's text once it has landed, or none after the last
-    /// delay for a copy that has none (an image), or no report at all when
-    /// the copier's concealed mark landed with its data. Moved on: this
-    /// copy's text is gone, so it is reported with none, and the next tick
-    /// reports the newer copy after it.
+    /// A later read of a change whose first found neither text nor a
+    /// picture. The count still there: the copy's text or picture once it
+    /// has landed, or none after the last delay for a copy that has neither
+    /// (a file), or no report at all when the copier's concealed mark landed
+    /// with its data. Moved on: this copy's data is gone, so it is reported
+    /// with none, and the next tick reports the newer copy after it.
     private func reread(_ count: Int, attempt: Int) {
         reread = nil
         guard pasteboard.changeCount == count else {
@@ -166,10 +192,10 @@ final class ClipboardWatcher {
             return
         }
         guard !Self.isConcealed(pasteboard) else { return }
-        let text = pasteboard.string(forType: .string)
-        if let text, !text.isEmpty { onChange?(ClipboardChange(changeCount: count, text: text)); return }
+        let text = Self.text(of: pasteboard), image = Self.png(pasteboard)
+        if text != nil || image != nil { onChange?(ClipboardChange(changeCount: count, text: text, image: image)); return }
         guard attempt + 1 < Self.rereadDelays.count else {
-            onChange?(ClipboardChange(changeCount: count, text: text))
+            onChange?(ClipboardChange(changeCount: count, text: nil))
             return
         }
         scheduleReread(count, attempt: attempt + 1)

@@ -250,6 +250,61 @@ final class GizmoClipboardTriggerTests: XCTestCase {
         XCTAssertEqual(received.map(\.text), [nil, "second"], "the copy the poll missed keeps its count; its text is gone")
     }
 
+    /// 2026-09-17: a clipboard history's rows had nowhere to show a copied
+    /// picture. An operation that declares `image` is handed the copy as a
+    /// PNG file under Inputs, gone once the run is over; with retain the
+    /// picture is the run's input artifact, which the next copy's run, the
+    /// one that replaces this run's records, leaves in place.
+    func testACopiedPictureReachesTheScriptAsAnImageAndLastsWhenRetained() async throws {
+        let directory = try root()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        var definition = resident()
+        definition.operations[0].inputs = [.init(name: "text", type: .text, required: false), .init(name: "image", type: .image, required: false, retain: true)]
+        let draft = try platform.packages.stage(definition, files: ["main.py": Data("print('captures')\n".utf8)])
+        _ = try platform.packages.save(draft.id)
+        platform.approvedPackageCapabilities = { _ in ["execution.trusted-local"] }
+        platform.authorizePackage = { _, _ in XCTFail("a background run must not raise a card"); return false }
+        var pictures: [(path: String, bytes: Int)] = []
+        platform.pythonExecutor = { context in
+            if let image = context.inputs["image"], let path = image["path"]?.stringValue {
+                pictures.append((path, (try? Data(contentsOf: URL(fileURLWithPath: path)).count) ?? -1))
+            }
+            let count = (context.state?.value["count"]?.numberValue ?? 0) + 1
+            return .init(outputs: [:], state: .object(["count": .number(count)]))
+        }
+        let pasteboard = NSPasteboard(name: .init("gizmate-clipboard-picture-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let watcher = ClipboardWatcher(pasteboard: pasteboard, interval: 0.05)
+        let trigger = GizmoClipboardTrigger(platform: platform, watcher: watcher) { _ in true }
+        trigger.refresh()
+
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4,
+                                      hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let png = bitmap.representation(using: .png, properties: [:])!
+        pasteboard.clearContents()
+        pasteboard.setData(png, forType: .png)
+        let instance = GizmoPlatform.installedInstanceID(gizmoID: "user.copied")
+        try await waitUntil { (try? platform.states.state(instanceID: instance).value["count"]) == .number(1) }
+        XCTAssertEqual(pictures.count, 1)
+        XCTAssertEqual(pictures.first?.bytes, png.count, "the script read the copied PNG whole")
+        XCTAssertTrue(pictures.first?.path.hasPrefix(platform.artifacts.directory.path) ?? false, "retained: the script is given the artifact's copy")
+        let retained = platform.artifacts.artifacts.filter { $0.producer.outputName == "input.image" }
+        XCTAssertEqual(retained.count, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: platform.inputsRoot.appendingPathComponent("clipboard").path)
+                       && !((try? FileManager.default.contentsOfDirectory(atPath: platform.inputsRoot.appendingPathComponent("clipboard").path)) ?? []).isEmpty,
+                       "the temp file under Inputs/clipboard is gone once the run is over")
+
+        // The next copy's run replaces this run's records; the retained
+        // picture is an input artifact, and stays.
+        pasteboard.clearContents()
+        pasteboard.setString("a second copy", forType: .string)
+        try await waitUntil { (try? platform.states.state(instanceID: instance).value["count"]) == .number(2) }
+        XCTAssertEqual(pictures.count, 1, "a text copy binds no picture")
+        XCTAssertEqual(platform.artifacts.artifacts.filter { $0.producer.outputName == "input.image" }.map(\.id), retained.map(\.id))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(pictures.first?.path)), "the retained copy survives the replacement")
+    }
+
     /// The guide says what a missed copy looks like to the gizmo.
     func testTheGuideSaysAMissedCopyRunsWithItsCountAndNoText() {
         let guide = GizmoComponentCatalog.authoringGuide

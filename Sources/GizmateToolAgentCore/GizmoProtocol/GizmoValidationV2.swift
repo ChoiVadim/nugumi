@@ -221,7 +221,8 @@ extension GizmoOperationV2 {
             }
             if let delivery = port.delivery {
                 // calendar adds the event a record describes, reveal shows a
-                // file or a path in Finder; every other delivery carries text.
+                // file or a path in Finder, clipboard takes a picture too;
+                // every other delivery carries text.
                 let accepted: [GizmoDataTypeV2]
                 let takes: String
                 switch delivery {
@@ -231,6 +232,9 @@ extension GizmoOperationV2 {
                 case .reveal:
                     accepted = [.file, .image, .audio, .video, .text]
                     takes = "one file, image, audio or video value, or one text holding the path of a file or folder"
+                case .clipboard:
+                    accepted = [.text, .markdown, .image]
+                    takes = "one text, markdown or image value"
                 default:
                     accepted = [.text, .markdown]
                     takes = "one text or markdown value"

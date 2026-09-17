@@ -409,7 +409,7 @@ final class GizmoGuideContractTests: XCTestCase {
             "execution.trusted-local is implied by runtime python", "input.<acquisition> by an input's acquisition list", "network.http) is informational",
             "screenshotText = a screen area read by OCR, as text", "A run over MCP is headless: nothing that needs the person or their screen is acquired and no result window or panel opens; locale and power, which ask nobody, are read as on the Mac",
             "onMount runs when the app is shown", "onRefresh every refreshIntervalSeconds (1…86400)", "only an app can be placed on an edge",
-            "onClipboardChange runs once per change of the clipboard while the app is installed and placed on the ring or an edge, shown or not, with the capabilities already approved for it; its operation's inputs named text (the copied text) and changeCount (a number) are filled when declared",
+            "onClipboardChange runs once per change of the clipboard while the app is installed and placed on the ring or an edge, shown or not, with the capabilities already approved for it; its operation's inputs named text (the copied text), changeCount (a number) and image (the copied picture as a PNG file that lasts the run; retain true keeps it, and its artifact's path is what the state may hold) are filled when declared",
             "config.timeoutSeconds is the one python config key: the seconds before the script is stopped, default 120, from 5 to at most 900",
             // tester1 round 11 N1: no instruction can supply today's weekday.
             // Round 13 N1: told it, a model still counted to "on Monday" wrong.

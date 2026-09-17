@@ -9,13 +9,17 @@ enum GizmoImageInputs {
         let input: ImageInput
     }
 
+    /// The most a picture may weigh to be sent to a model or read off the
+    /// clipboard: 32 MiB, past which nothing here is looking at it anyway.
+    static let maximumBytes = 32 * 1024 * 1024
+
     static func collect(inputs: [String: GizmoValueV2], ports: [GizmoPortV2], roots: [URL]) throws -> [Attachment] {
         var attachments: [Attachment] = []
         func visit(_ value: GizmoValueV2, type: GizmoDataTypeV2, name: String) throws {
             switch type {
             case .image:
                 let image = try value.decode(GizmoFileValueV2.self)
-                let file = try GizmoDisk.regularFile(URL(fileURLWithPath: image.path), within: roots, maximumBytes: 32 * 1024 * 1024)
+                let file = try GizmoDisk.regularFile(URL(fileURLWithPath: image.path), within: roots, maximumBytes: maximumBytes)
                 guard let picture = ChatImage(contentsOf: file) else { throw GizmoPlatformError.incompatibleInput(name) }
                 attachments.append(Attachment(name: image.name ?? name, input: picture.input))
             case .collection:

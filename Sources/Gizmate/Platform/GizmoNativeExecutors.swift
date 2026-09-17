@@ -160,6 +160,9 @@ enum GizmoNativeExecutors {
     /// managers use, so clipboard history tools skip it and Gizmate's own
     /// residents do too (tester1 round 12 N4).
     static func copy(_ context: GizmoExecutionContext, to pasteboard: NSPasteboard = .general) throws -> GizmoExecutionResult {
+        if let image = context.inputs["text"], let path = image["path"]?.stringValue {
+            return try copyImage(image, at: path, context: context, to: pasteboard)
+        }
         let text = try deliveryText(context)
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
@@ -169,6 +172,30 @@ enum GizmoNativeExecutors {
             receipt["concealed"] = .bool(true)
         }
         return delivered(text, context: context, receipt: receipt)
+    }
+
+    /// A picture goes on the clipboard as PNG and TIFF, the two every Mac app
+    /// pastes; a file that is not an image is refused by name.
+    private static func copyImage(_ image: GizmoValueV2, at path: String, context: GizmoExecutionContext, to pasteboard: NSPasteboard) throws -> GizmoExecutionResult {
+        let file = try GizmoDisk.regularFile(URL(fileURLWithPath: path), within: context.scope.fileRoots, maximumBytes: GizmoImageInputs.maximumBytes)
+        let data = try Data(contentsOf: file)
+        guard let bitmap = NSBitmapImageRep(data: data), let tiff = bitmap.tiffRepresentation else {
+            throw GizmoPlatformError.execution("input \"text\": \"\(path)\" is not an image: what it holds is none of \(GizmoImageInputs.formatNames). Pass text or an image value.")
+        }
+        let isPNG = data.starts(with: [0x89, 0x50, 0x4E, 0x47])
+        guard let png = isPNG ? data : bitmap.representation(using: .png, properties: [:]) else {
+            throw GizmoPlatformError.execution("input \"text\": \"\(path)\" could not be encoded as PNG for the clipboard.")
+        }
+        pasteboard.clearContents()
+        pasteboard.setData(png, forType: .png)
+        pasteboard.setData(tiff, forType: .tiff)
+        var receipt: [String: GizmoValueV2] = ["bytes": .number(Double(png.count))]
+        if context.sensitive {
+            pasteboard.setData(Data(), forType: ClipboardWatcher.concealedTypes[0])
+            receipt["concealed"] = .bool(true)
+        }
+        return .init(outputs: Dictionary(uniqueKeysWithValues: context.operation.outputs.map { ($0.name, image) }),
+                     logs: "Copied a \(bitmap.pixelsWide)×\(bitmap.pixelsHigh) image to the clipboard.", receipt: receipt)
     }
 
     static func captureExtract(_ context: GizmoExecutionContext) async throws -> GizmoExecutionResult {

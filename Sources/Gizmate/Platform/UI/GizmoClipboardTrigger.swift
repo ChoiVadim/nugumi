@@ -15,11 +15,11 @@ import GizmateToolAgentCore
 /// run index — with `mayRequestPermission: false`: a run nobody is watching
 /// must never raise a consent card, so the gizmo has to have been approved
 /// once already, by a run from its edge or by a harness's call. The run is
-/// given the copy it is for: the operation's inputs named `text` and
-/// `changeCount`, if it declares them, carry the text and change count seen
-/// at the moment of the change, and copies that arrive during a run queue,
-/// one run each, in order (tester1 round 5, N2: a run that read the
-/// pasteboard when it ran lost the copy before it).
+/// given the copy it is for: the operation's inputs named `text`,
+/// `changeCount` and `image`, if it declares them, carry the text, change
+/// count and picture seen at the moment of the change, and copies that
+/// arrive during a run queue, one run each, in order (tester1 round 5, N2: a
+/// run that read the pasteboard when it ran lost the copy before it).
 @MainActor
 final class GizmoClipboardTrigger {
     /// A copier faster than the runs can never queue more than this; the
@@ -81,25 +81,47 @@ final class GizmoClipboardTrigger {
               var queue = pending[id], !queue.isEmpty else { return }
         let change = queue.removeFirst()
         pending[id] = queue
-        model.run(operationID, bound: Self.inputs(for: change, operation: operation), mayRequestPermission: false, lifecycle: true)
+        let bound = Self.inputs(for: change, operation: operation, imageDirectory: imageDirectory)
+        model.run(operationID, bound: bound, mayRequestPermission: false, lifecycle: true)
         Task { @MainActor [weak self, weak model] in
             await model?.waitForIdle()
+            // The picture lasted the run: a retained input is in the artifact
+            // store by now, and one not retained is not kept, as no input is.
+            if let path = bound["image"]?.value?["path"]?.stringValue { try? FileManager.default.removeItem(atPath: path) }
             guard let self, let model, self.models[id] === model else { return }
             self.drain(id)
         }
     }
 
-    /// What the operation asked to be told, by the two names the guide
-    /// gives: the copied text (absent when the pasteboard holds no text) and
-    /// the change count.
+    /// Where a copied picture is written for its run: under `Inputs`, which
+    /// every surface run may read, so the platform keeps the path as it is
+    /// rather than copying it once more.
+    private var imageDirectory: URL { platform.inputsRoot.appendingPathComponent("clipboard", isDirectory: true) }
+
+    /// What the operation asked to be told, by the three names the guide
+    /// gives: the copied text (absent when the pasteboard holds no text),
+    /// the change count, and the copied picture (absent when it holds none).
     /// The operation inputs a clipboard change fills when declared; the
     /// surface draws no field for them (`GizmoSurfaceModel.uncoveredInputs`).
-    static let filledInputs: Set<String> = ["text", "changeCount"]
+    static let filledInputs: Set<String> = ["text", "changeCount", "image"]
 
-    static func inputs(for change: ClipboardChange, operation: GizmoOperationV2) -> [String: GizmoInputBindingV2] {
+    /// `imageDirectory` is where the picture is written as a PNG file for
+    /// an operation that declares `image`; nil binds no picture.
+    static func inputs(for change: ClipboardChange, operation: GizmoOperationV2, imageDirectory: URL? = nil) -> [String: GizmoInputBindingV2] {
         var bound: [String: GizmoInputBindingV2] = [:]
         if operation.inputs.contains(where: { $0.name == "text" }), let text = change.text { bound["text"] = .inline(.string(text)) }
         if operation.inputs.contains(where: { $0.name == "changeCount" }) { bound["changeCount"] = .inline(.number(Double(change.changeCount))) }
+        if operation.inputs.contains(where: { $0.name == "image" }), let image = change.image, let directory = imageDirectory,
+           let file = try? Self.write(image, changeCount: change.changeCount, in: directory) {
+            bound["image"] = .inline(.object(["path": .string(file.path), "mediaType": .string("image/png"),
+                                              "name": .string("clipboard-\(change.changeCount).png"), "byteCount": .number(Double(image.count))]))
+        }
         return bound
+    }
+
+    private static func write(_ png: Data, changeCount: Int, in directory: URL) throws -> URL {
+        let file = try GizmoDisk.ensure(directory).appendingPathComponent("\(changeCount)-\(UUID().uuidString).png")
+        try png.write(to: file, options: .atomic)
+        return file
     }
 }

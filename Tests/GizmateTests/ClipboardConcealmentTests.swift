@@ -87,6 +87,44 @@ final class ClipboardConcealmentTests: XCTestCase {
         XCTAssertNil(plain.receipt["concealed"])
     }
 
+    /// 2026-09-17: a clipboard history's Copy had no way to put a picture
+    /// back. delivery.clipboard takes an image value too, put on the
+    /// pasteboard as PNG and TIFF, and an image output may carry the delivery.
+    func testAClipboardDeliveryOfAnImagePutsPNGAndTIFFOnThePasteboard() throws {
+        let pasteboard = board()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("gizmate-copy-image-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 3, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4,
+                                      hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let file = directory.appendingPathComponent("picture.png")
+        try bitmap.representation(using: .png, properties: [:])!.write(to: file)
+
+        let manifest = GizmoManifestV2(id: "user.picture", revision: "1", name: "Picture", origin: .user, operations: [
+            .init(id: "run", inputs: [.init(name: "text", type: .image)], execution: .init(runtime: .native, capability: "delivery.clipboard"), capabilities: ["delivery.clipboard"]),
+        ])
+        let image: GizmoValueV2 = .object(["path": .string(file.path), "mediaType": .string("image/png")])
+        let context = GizmoExecutionContext(package: .init(manifest: manifest, directory: directory), operation: manifest.operations[0],
+                                            runID: "r", inputs: ["text": image], workspace: directory, scope: .init(fileRoots: [directory]), state: nil)
+        let result = try GizmoNativeExecutors.copy(context, to: pasteboard)
+        XCTAssertNotNil(pasteboard.data(forType: .png))
+        XCTAssertNotNil(pasteboard.data(forType: .tiff))
+        XCTAssertNil(pasteboard.string(forType: .string), "a picture, not its path as text")
+        XCTAssertEqual(result.logs, "Copied a 3×2 image to the clipboard.")
+
+        // Staging takes the types: a native text input of type image, and
+        // an image output carrying the delivery.
+        let root = directory.appendingPathComponent("platform", isDirectory: true)
+        let platform = GizmoPlatform(root: root)
+        XCTAssertNoThrow(try platform.packages.stage(manifest, files: [:]))
+        var python = GizmoManifestV2(id: "user.picture-out", revision: "1", name: "Picture out", origin: .user, operations: [
+            .init(id: "run", outputs: [.init(name: "picture", type: .image, required: false, delivery: .clipboard)], execution: .init(runtime: .python, entry: "main.py")),
+        ])
+        XCTAssertNoThrow(try platform.packages.stage(python, files: ["main.py": Data("print(1)".utf8)]))
+        python.operations[0].outputs[0].type = .file
+        XCTAssertThrowsError(try platform.packages.stage(python, files: ["main.py": Data("print(1)".utf8)]), "a file is not a picture")
+    }
+
     func testTheGuideSaysSo() {
         let guide = GizmoComponentCatalog.authoringGuide
         XCTAssertTrue(guide.contains("a copy marked concealed or transient (org.nspasteboard.ConcealedType, as a password manager marks its copies and a sensitive output's clipboard delivery does) is no change at all"))

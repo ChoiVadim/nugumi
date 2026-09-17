@@ -18,21 +18,37 @@ final class ClipboardWatcherTests: XCTestCase {
         var changeCount = 0
         var types: [NSPasteboard.PasteboardType]? = nil
         private var text: String?
+        private var image: Data?
         private var readsBeforeText = 0
         private(set) var reads = 0
 
-        func copy(_ text: String?, textAfterReads: Int) {
+        func copy(_ text: String?, image: Data? = nil, textAfterReads: Int) {
             changeCount += 1
             self.text = text
+            self.image = image
             readsBeforeText = textAfterReads
             reads = 0
         }
 
+        /// One read per poll: the text and the picture land together, as
+        /// a copier that clears and then writes its items does.
         func string(forType dataType: NSPasteboard.PasteboardType) -> String? {
             reads += 1
             return reads > readsBeforeText ? text : nil
         }
+
+        func data(forType dataType: NSPasteboard.PasteboardType) -> Data? {
+            guard dataType == .png, reads > readsBeforeText else { return nil }
+            return image
+        }
     }
+
+    /// A one-pixel PNG, what a copier that supplies .png puts there.
+    private static let pixel: Data = {
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1, pixelsHigh: 1, bitsPerSample: 8, samplesPerPixel: 4,
+                                      hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        return bitmap.representation(using: .png, properties: [:])!
+    }()
 
     private func watching(_ pasteboard: LatePasteboard, interval: TimeInterval = 0.01) -> (ClipboardWatcher, () -> [ClipboardChange]) {
         let watcher = ClipboardWatcher(pasteboard: pasteboard, interval: interval)
@@ -52,6 +68,31 @@ final class ClipboardWatcherTests: XCTestCase {
         XCTAssertEqual(pasteboard.reads, 2, "read once when the count moved, once more after the delay")
         try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertEqual(changes().count, 1, "a change reported with its text is over")
+    }
+
+    /// 2026-09-17: a clipboard history showed nothing for a copied picture.
+    /// A copy holding a picture and no text is reported once, with its PNG.
+    func testACopyOfAPictureAloneIsReportedOnceWithItsPNG() async throws {
+        let pasteboard = LatePasteboard()
+        let (watcher, changes) = watching(pasteboard)
+        defer { watcher.stop() }
+        pasteboard.copy(nil, image: Self.pixel, textAfterReads: 0)
+        try await waitUntil { !changes().isEmpty }
+        XCTAssertEqual(changes(), [.init(changeCount: 1, text: nil, image: Self.pixel)])
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(changes().count, 1, "a change reported with its picture is over")
+    }
+
+    /// A picture that lands after its count moved, as text does, is found
+    /// by the reread and reported once; a copy carrying both reports both.
+    func testAPictureLandingOnTheSecondReadIsReportedOnceBesideItsText() async throws {
+        let pasteboard = LatePasteboard()
+        let (watcher, changes) = watching(pasteboard)
+        defer { watcher.stop() }
+        pasteboard.copy("https://example.com/cat.png", image: Self.pixel, textAfterReads: 1)
+        try await waitUntil { !changes().isEmpty }
+        XCTAssertEqual(changes(), [.init(changeCount: 1, text: "https://example.com/cat.png", image: Self.pixel)])
+        XCTAssertEqual(pasteboard.reads, 2, "read once when the count moved, once more after the delay")
     }
 
     func testACopyReadWithTextAtOnceIsNotReadAgain() async throws {
