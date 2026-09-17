@@ -1,0 +1,56 @@
+import SwiftUI
+
+/// A record as the note card (DESIGN.md §21): the note card's chrome, its
+/// title at the card's 13.5pt semibold with the record's second line at the
+/// trailing end, where a note's tag sits, the record's own views under them
+/// and its actions at the bottom trailing corner, shown while the pointer is
+/// on the card when every one is an icon, as a note's paperclip and bin are;
+/// a labelled button stays. What an app's `list` stacks, 14pt apart with
+/// nothing ruled between, so a list of copies or of saved pages reads as
+/// Notes does. A list of readings (`SurfaceCard`) keeps its rows.
+struct KitRecordCard<Content: View, Actions: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    var hasActions = true
+    var revealsActionsOnHover = true
+    @ViewBuilder var content: () -> Content
+    @ViewBuilder var actions: () -> Actions
+    @State private var hovering = false
+
+    var body: some View {
+        SubCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                if !title.isEmpty || subtitle != nil {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        if !title.isEmpty {
+                            Text(title)
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(FlowTheme.ink)
+                                .lineLimit(3)
+                                .textSelection(.enabled)
+                        }
+                        Spacer(minLength: 0)
+                        if let subtitle {
+                            Text(subtitle)
+                                .font(.system(size: 12))
+                                .foregroundStyle(FlowTheme.inkSecondary)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                content()
+                if hasActions {
+                    // Laid out, not floated: the row keeps its place while it
+                    // fades, and the last line of the content never sits
+                    // under a button.
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        actions()
+                    }
+                    .opacity(revealsActionsOnHover && !hovering ? 0 : 1)
+                }
+            }
+        }
+        .onHover { hovering = $0 }
+    }
+}

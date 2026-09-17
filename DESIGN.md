@@ -1515,11 +1515,17 @@ file had already settled it.
   semibold, upper case, 0.6 kerning, tertiary ink. The tag editor's "New
   tag" was this already; the app renderer's 13pt medium titles over a stack
   or list were a fourth heading size the kit does not have.
-- **Row** (`KitRow`): the row `SurfaceCard` draws for a list of readings
-  (§13): a glyph in a fixed 30pt slot, 13pt semibold title, 12pt tertiary
-  subtitle, the row's own content under them, its controls at the trailing
-  end, 12pt inset, rows ruled apart with a `KitHairline`. The app renderer
-  drew a list row as one 12pt line with a system `Divider`.
+- **Record card** (`KitRecordCard`): what an app's `list` stacks, one per
+  record, 14pt apart with nothing ruled between: the note card's chrome,
+  the title at 13.5pt semibold with the record's second line at the
+  trailing end where a note's tag sits, the record's own views under them,
+  and its actions at the bottom trailing corner, shown while the pointer is
+  on the card when every one is an icon, as a note's paperclip and bin are.
+  Decided 2026-09-17, when a clipboard history drew as hairlined rows with
+  a capsule each beside a Notes that draws the same kind of thing as cards;
+  `KitRow`, the hairlined row it replaced, went with it. A list of readings
+  (§13, `SurfaceCard`) keeps its rows: a reading is one line, a record is
+  not.
 - **Table** (`GizmoDataView`'s table and the per-row variant in
   `GizmoComponentView`): the kit's, drawn as rows of the panel: columns
   share the resident's width equally, headers are section labels, a cell

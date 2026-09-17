@@ -371,15 +371,19 @@ struct GizmoComponentView: View {
         .disabled(view.actions.first.map { !model.canRun($0.operation) } ?? true)
     }
 
+    /// Records as note cards (DESIGN.md §21), 14pt apart and nothing ruled
+    /// between: a clipboard history drew as hairlined rows with a capsule
+    /// each, beside a Notes that draws the same kind of thing as cards.
     @ViewBuilder private var list: some View {
         let values = GizmoSurfaceItem.identify(filteredItems)
+        let actions = GizmoSurfaceActions.perItem(view)
         if values.isEmpty { KitEmptyState(text: emptyText) }
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(values.enumerated()), id: \.element.id) { index, child in
-                if index > 0 { KitHairline() }
-                KitRow(title: rowTitle(child.value), subtitle: rowSubtitle(child.value)) {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(values) { child in
+                KitRecordCard(title: rowTitle(child.value), subtitle: rowSubtitle(child.value),
+                              hasActions: !actions.isEmpty, revealsActionsOnHover: actions.allSatisfy { $0.icon != nil }) {
                     children(child.value)
-                } trailing: {
+                } actions: {
                     itemActions(child.value)
                 }
             }
