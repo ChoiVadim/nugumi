@@ -269,6 +269,35 @@ final class GizmoTombstoneExpiryTests: XCTestCase {
         XCTAssertEqual(GizmoPackageStore(root: directory).drafts.map(\.id), [other.id], "and a relaunch finds none of them")
     }
 
+    /// tester1 rounds 14 and 20, N2: inspect on a gizmo that was only staged
+    /// said "No gizmo … exists", and the agent that staged it staged it again.
+    func testInspectOfAGizmoOnlyStagedNamesItsDraftsAndTheCallsForThem() async throws {
+        let first = try platform.packages.stage(manifest("user.draft"), files: ["notes.txt": Data("a".utf8)])
+        let alone = await refusal("gizmos.inspect", ["gizmoID": .string("user.draft")])
+        XCTAssertEqual(alone, "user.draft is staged and not activated: it is draft \(first.id) (fingerprint \(first.fingerprint), never previewed). "
+            + "gizmos_run with draftID \(first.id) previews it, gizmos_activate with that draftID and fingerprint installs it once its latest preview passes, "
+            + "and gizmos_delete with purge true discards it.")
+
+        // Newest first, whatever order a relaunch lists the drafts in.
+        try FileManager.default.setAttributes([.creationDate: Date(timeIntervalSinceNow: -60)], ofItemAtPath: first.directory.path)
+        try platform.packages.recordPreview(first.id, runID: "RUN-1", succeeded: false)
+        let second = try platform.packages.stage(manifest("user.draft"), files: ["notes.txt": Data("b".utf8)])
+        try platform.packages.recordPreview(second.id, runID: "RUN-2", succeeded: true)
+        let both = await refusal("gizmos.inspect", ["gizmoID": .string("user.draft")])
+        XCTAssertEqual(both, "user.draft is staged and not activated: it has 2 drafts, newest first: "
+            + "\(second.id) (fingerprint \(second.fingerprint), whose last preview passed); \(first.id) (fingerprint \(first.fingerprint), whose last preview failed (run RUN-1)). "
+            + "gizmos_run with a draftID previews that draft, gizmos_activate with its draftID and fingerprint installs it once its latest preview passes, "
+            + "and gizmos_delete with purge true discards them all.")
+
+        // A draft beside an installed revision is inspected as the installed gizmo.
+        try install("user.live")
+        _ = try platform.packages.stage(manifest("user.live", revision: "2"), files: [:])
+        let live = try await host.handle("gizmos.inspect", params: .object(["gizmoID": .string("user.live")]), sessionID: "mcp")
+        XCTAssertEqual(live["activeRevision"], .string("1"))
+        let nothing = await refusal("gizmos.inspect", ["gizmoID": .string("user.nothing")])
+        XCTAssertEqual(nothing, "No gizmo user.nothing exists. gizmos_list names the installed ones.")
+    }
+
     /// Only a delete that changes something takes the revisions, and an
     /// installed gizmo's delete that leaves one out says which it needs.
     func testAnInstalledGizmoStillNeedsBothRevisions() async throws {

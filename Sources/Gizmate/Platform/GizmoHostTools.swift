@@ -131,6 +131,12 @@ final class GizmoHostTools {
                     "next": .string("\(gizmoID) is deleted, and its revisions are kept until \(expires). Call gizmos_restore with one of availableRevisions at workspaceRevision to bring it back before then."),
                 ])
             }
+            // A gizmo only ever staged is a draft, and "No gizmo … exists" sent
+            // the agent that staged it to stage it again (tester1 rounds 14
+            // and 20, N2).
+            if (try? platform.package(gizmoID)) == nil, case let staged = platform.packages.stagedDrafts(for: gizmoID), !staged.isEmpty {
+                throw GizmoPlatformError.execution(Self.stagedOnly(gizmoID, drafts: staged))
+            }
             let snapshot = try platform.package(gizmoID)
             let librarySnapshot = try library.snapshot(id: snapshot.manifest.id)
             let item = try requiredLibraryItem(librarySnapshot)
@@ -764,6 +770,30 @@ extension GizmoHostTools {
         ]
         if let createdAt = artifact.createdAt { value["createdAt"] = .string(createdAt) }
         return .object(value)
+    }
+
+    /// What gizmos_inspect says of an id that has drafts and nothing
+    /// installed: each draft newest first, by when it was staged, with its
+    /// fingerprint and its last preview, and the calls that preview, install
+    /// and discard it.
+    static func stagedOnly(_ gizmoID: String, drafts: [GizmoStagedPackage]) -> String {
+        func staged(_ draft: GizmoStagedPackage) -> Date {
+            (try? draft.directory.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
+        }
+        func described(_ draft: GizmoStagedPackage) -> String {
+            let preview = draft.previewRunID.map { draft.previewSucceeded ? "whose last preview passed" : "whose last preview failed (run \($0))" }
+                ?? "never previewed"
+            return "\(draft.id) (fingerprint \(draft.fingerprint), \(preview))"
+        }
+        let newest = drafts.sorted { staged($0) > staged($1) }
+        guard newest.count > 1 else {
+            let draft = newest[0]
+            return "\(gizmoID) is staged and not activated: it is draft \(described(draft)). gizmos_run with draftID \(draft.id) previews it, "
+                + "gizmos_activate with that draftID and fingerprint installs it once its latest preview passes, and gizmos_delete with purge true discards it."
+        }
+        return "\(gizmoID) is staged and not activated: it has \(newest.count) drafts, newest first: \(newest.map(described).joined(separator: "; ")). "
+            + "gizmos_run with a draftID previews that draft, gizmos_activate with its draftID and fingerprint installs it once its latest preview passes, "
+            + "and gizmos_delete with purge true discards them all."
     }
 
     /// What left the run besides its artifacts. A preview's clipboard,
