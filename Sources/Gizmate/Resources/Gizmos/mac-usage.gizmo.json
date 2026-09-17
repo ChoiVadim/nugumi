@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "id": "bundled.mac-usage-v2",
-  "revision": "1",
+  "revision": "2",
   "name": "Mac Usage",
   "origin": "bundled",
   "experience": "app",
@@ -38,10 +38,14 @@
       "bindings": { "items": { "source": "state", "path": ["rows"] } },
       "config": {
         "titleKey": "name",
-        "subtitleKey": "detail",
         "emptyText": "Measuring this Mac."
       },
       "children": [
+        {
+          "id": "detail",
+          "component": "text",
+          "bindings": { "content": { "source": "item", "path": ["detail"] } }
+        },
         {
           "id": "level",
           "component": "meter",

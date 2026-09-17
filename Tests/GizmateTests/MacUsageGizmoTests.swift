@@ -50,7 +50,7 @@ final class MacUsageGizmoTests: XCTestCase {
         let manifest = try shipped().manifest
         let list = try XCTUnwrap(manifest.views.first { $0.component == "list" })
         let components = list.children.map(\.component)
-        XCTAssertEqual(Set(components), ["meter", "chart"])
+        XCTAssertEqual(Set(components), ["text", "meter", "chart"], "the detail line under the title, then the gauge")
         for child in list.children {
             XCTAssertEqual(child.bindings["content"]?.source, .item, "a gauge draws the row it sits on")
         }

@@ -1626,7 +1626,14 @@ file had already settled it.
   gets a flat line through the middle, which is honest. Two to a hundred
   and twenty points; fewer is not a line and draws nothing, so a series an
   operation fills over time starts as an empty array, and more than that is
-  past what a strip on an edge resolves. The `chart` and `meter` components
+  past what a strip on an edge resolves. The line is a smoothed curve
+  through every sample over a fill that fades to nothing, with a dot at its
+  last point, and the bar is lit towards its end: sixty one-second samples
+  joined by straight segments over a flat grey block read as a mountain
+  range, and a full bar in one flat grey read as a second track
+  (2026-09-17). A reading's detail is a `text` child under the title, not
+  the card's second line: that line sits at the trailing end beside the
+  title, and on a side edge both truncated. The `chart` and `meter` components
   bind `content`, to an array of finite numbers and to a number from 0
   through 1; a percent divides by a hundred in the operation that writes
   it, where its author knows which of the two it has, since no host can
