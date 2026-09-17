@@ -1671,7 +1671,9 @@ one of the panel's residents, not a run card. It no longer draws the
 gizmo's name and summary (the tab has the name), no longer offers a Refresh
 that runs the first operation (for a tap counter that was "Add one"; a
 refresh disc appears only for an app that declares `onRefresh` or
-`onMount`, and runs that), no longer pads itself by 20pt inside a panel that
+`onMount`, and runs that; the spinner and the cancel that replace the disc
+while a run is going are for a run the person asked for, since a resident
+measuring itself every second showed a spinner every second, 2026-09-17), no longer pads itself by 20pt inside a panel that
 already holds it off the glass by `DockGeometry.contentMargin`, and no
 longer shows "Inputs and results", which is a run's plumbing. A `tool`
 gizmo's run card keeps its name, its Run and its results: it is a card in a

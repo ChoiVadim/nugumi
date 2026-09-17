@@ -119,9 +119,11 @@ struct GizmoSurfaceView: View {
 
     /// Floated over the content like Ask's new-chat disc: a lone disc does
     /// not earn a header row (DESIGN.md §11), and it is present only while
-    /// there is something for it to do.
+    /// there is something for it to do. A run the resident started on its
+    /// own (onRefresh on its interval) shows neither the spinner nor the
+    /// cancel: nobody is waiting for it, and one every second is a blink.
     @ViewBuilder private var residentControls: some View {
-        if model.isRunning {
+        if model.isRunningForPerson {
             HStack(spacing: 4) {
                 ProgressView().controlSize(.small)
                 RowIconButton(symbol: "xmark") { model.cancel() }
