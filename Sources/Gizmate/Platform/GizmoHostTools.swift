@@ -133,24 +133,31 @@ final class GizmoHostTools {
             }
             // A gizmo only ever staged is a draft, and "No gizmo … exists" sent
             // the agent that staged it to stage it again (tester1 rounds 14
-            // and 20, N2).
+            // and 20, N2). It answers like any inspect (round 21): the newest
+            // draft's manifest and files, so a later session reads back what
+            // an earlier one staged, with every draft and the calls for them.
             if (try? platform.package(gizmoID)) == nil, case let staged = platform.packages.stagedDrafts(for: gizmoID), !staged.isEmpty {
-                throw GizmoPlatformError.execution(Self.stagedOnly(gizmoID, drafts: staged))
+                let newest = Self.newestFirst(staged)
+                let draft = newest[0]
+                return .object([
+                    "manifest": try .init(encoding: draft.manifest),
+                    "files": try Self.entryFiles(of: .init(manifest: draft.manifest, directory: draft.directory)),
+                    "staged": .bool(true),
+                    "draftID": .string(draft.id),
+                    "fingerprint": .string(draft.fingerprint),
+                    "drafts": .array(newest.map(Self.draftEntry)),
+                    "activeRevision": .null,
+                    "availableRevisions": .array([]),
+                    "workspaceRevision": .number(Double(library.workspace.snapshot().revision)),
+                    "next": .string(Self.stagedOnly(gizmoID, drafts: newest)),
+                ])
             }
             let snapshot = try platform.package(gizmoID)
             let librarySnapshot = try library.snapshot(id: snapshot.manifest.id)
             let item = try requiredLibraryItem(librarySnapshot)
-            var files: [String: GizmoValueV2] = [:]
-            for operation in snapshot.manifest.operations {
-                if let entry = operation.execution.entry {
-                    let url = try snapshot.file(entry)
-                    _ = try GizmoDisk.regularFile(url, within: [snapshot.directory], maximumBytes: 512 * 1024)
-                    files[entry] = .string(try String(contentsOf: url, encoding: .utf8))
-                }
-            }
             return .object([
                 "manifest": try .init(encoding: snapshot.manifest),
-                "files": .object(files),
+                "files": try Self.entryFiles(of: snapshot),
                 "activeRevision": .string(item.activeRevision),
                 "availableRevisions": try .init(encoding: item.availableRevisions),
                 "enabled": .bool(item.enabled),
@@ -785,20 +792,49 @@ extension GizmoHostTools {
         return .object(value)
     }
 
-    /// What gizmos_inspect says of an id that has drafts and nothing
+    /// The package files inspect returns: each operation's entry, read as
+    /// text. The manifest names the entry, so nothing else in the package
+    /// is editable through it.
+    static func entryFiles(of snapshot: GizmoPackageSnapshot) throws -> GizmoValueV2 {
+        var files: [String: GizmoValueV2] = [:]
+        for operation in snapshot.manifest.operations {
+            if let entry = operation.execution.entry {
+                let url = try snapshot.file(entry)
+                _ = try GizmoDisk.regularFile(url, within: [snapshot.directory], maximumBytes: 512 * 1024)
+                files[entry] = .string(try String(contentsOf: url, encoding: .utf8))
+            }
+        }
+        return .object(files)
+    }
+
+    /// Drafts by when they were staged, newest first, whatever order a
+    /// relaunch listed them in.
+    static func newestFirst(_ drafts: [GizmoStagedPackage]) -> [GizmoStagedPackage] {
+        func staged(_ draft: GizmoStagedPackage) -> Date {
+            (try? draft.directory.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
+        }
+        return drafts.sorted { staged($0) > staged($1) }
+    }
+
+    /// One draft in inspect's `drafts`: its id, fingerprint and last preview.
+    static func draftEntry(_ draft: GizmoStagedPackage) -> GizmoValueV2 {
+        var entry: [String: GizmoValueV2] = ["draftID": .string(draft.id), "fingerprint": .string(draft.fingerprint),
+                                             "previewPassed": .bool(draft.previewSucceeded)]
+        if let runID = draft.previewRunID { entry["previewRunID"] = .string(runID) }
+        return .object(entry)
+    }
+
+    /// What gizmos_inspect says next of an id that has drafts and nothing
     /// installed: each draft newest first, by when it was staged, with its
     /// fingerprint and its last preview, and the calls that preview, install
     /// and discard it.
     static func stagedOnly(_ gizmoID: String, drafts: [GizmoStagedPackage]) -> String {
-        func staged(_ draft: GizmoStagedPackage) -> Date {
-            (try? draft.directory.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
-        }
         func described(_ draft: GizmoStagedPackage) -> String {
             let preview = draft.previewRunID.map { draft.previewSucceeded ? "whose last preview passed" : "whose last preview failed (run \($0))" }
                 ?? "never previewed"
             return "\(draft.id) (fingerprint \(draft.fingerprint), \(preview))"
         }
-        let newest = drafts.sorted { staged($0) > staged($1) }
+        let newest = newestFirst(drafts)
         guard newest.count > 1 else {
             let draft = newest[0]
             return "\(gizmoID) is staged and not activated: it is draft \(described(draft)). gizmos_run with draftID \(draft.id) previews it, "

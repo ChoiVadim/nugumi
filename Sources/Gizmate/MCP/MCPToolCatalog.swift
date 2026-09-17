@@ -43,7 +43,7 @@ enum MCPToolCatalog {
         .init(
             method: "gizmos.inspect",
             title: "Inspect a gizmo",
-            description: "Get exact manifest and editable package files by id.",
+            description: "Get exact manifest and editable package files by id, with activeRevision, availableRevisions and the workspace. A gizmo staged and never activated answers with its newest draft (staged true, draftID, fingerprint, and drafts, every draft newest first with its last preview) and activeRevision null; a deleted one with deleted true and the revisions gizmos_restore takes.",
             inputSchema: Schema.object(["gizmoID": Schema.string], required: ["gizmoID"])
         ),
         .init(

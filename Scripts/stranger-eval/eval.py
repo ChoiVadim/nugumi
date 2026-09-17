@@ -777,11 +777,13 @@ def grade_gizmo(mcp, case, result):
         inspected, missing = inspect_installed(mcp, other)
         if inspected is not None:
             result["gradedAs"] = other
-    if inspected is None or inspected.get("deleted") or inspected.get("unavailable"):
+    if inspected is None or inspected.get("deleted") or inspected.get("unavailable") or inspected.get("staged"):
         if "couldNotBuild" in said:
             return COULD_NOT_BUILD, "COULD NOT BUILD: " + said["couldNotBuild"]
         if inspected is not None:
-            missing = inspected.get("unavailable") or "%s is deleted" % built_as
+            # A draft inspects like an installed gizmo, with staged true and
+            # what to call next; it is still not installed.
+            missing = inspected.get("unavailable") or (inspected.get("next") if inspected.get("staged") else None) or "%s is deleted" % built_as
         told = said.get("gizmoID") or said.get("done") or said.get("unparsed") or ""
         return COULD_NOT_BUILD, "nothing is installed as %s (%s)%s" % (
             built_as, missing.split("\n")[0][:160], "; the harness said: " + told if told else "")

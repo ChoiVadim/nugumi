@@ -271,23 +271,43 @@ final class GizmoTombstoneExpiryTests: XCTestCase {
 
     /// tester1 rounds 14 and 20, N2: inspect on a gizmo that was only staged
     /// said "No gizmo … exists", and the agent that staged it staged it again.
-    func testInspectOfAGizmoOnlyStagedNamesItsDraftsAndTheCallsForThem() async throws {
-        let first = try platform.packages.stage(manifest("user.draft"), files: ["notes.txt": Data("a".utf8)])
-        let alone = await refusal("gizmos.inspect", ["gizmoID": .string("user.draft")])
-        XCTAssertEqual(alone, "user.draft is staged and not activated: it is draft \(first.id) (fingerprint \(first.fingerprint), never previewed). "
+    /// Round 21: it then refused with the drafts named and no manifest, so a
+    /// later session still could not read back what was staged. It answers
+    /// like any inspect: the newest draft's manifest and files, its draftID
+    /// and fingerprint, every draft, and the calls for them.
+    func testInspectOfAGizmoOnlyStagedAnswersWithItsNewestDraft() async throws {
+        var python = manifest("user.draft")
+        python.operations[0].execution = .init(runtime: .python, entry: "main.py")
+        let first = try platform.packages.stage(python, files: ["main.py": Data("print('a')".utf8)])
+        let alone = try await host.handle("gizmos.inspect", params: .object(["gizmoID": .string("user.draft")]), sessionID: "mcp")
+        XCTAssertEqual(alone["staged"], .bool(true))
+        XCTAssertEqual(alone["draftID"], .string(first.id))
+        XCTAssertEqual(alone["fingerprint"], .string(first.fingerprint))
+        XCTAssertEqual(alone["manifest"], try .init(encoding: python))
+        XCTAssertEqual(alone["files"], .object(["main.py": .string("print('a')")]))
+        XCTAssertEqual(alone["activeRevision"], .null)
+        XCTAssertEqual(alone["availableRevisions"], .array([]))
+        XCTAssertEqual(alone["drafts"], .array([.object(["draftID": .string(first.id), "fingerprint": .string(first.fingerprint), "previewPassed": .bool(false)])]))
+        XCTAssertEqual(alone["next"], .string("user.draft is staged and not activated: it is draft \(first.id) (fingerprint \(first.fingerprint), never previewed). "
             + "gizmos_run with draftID \(first.id) previews it, gizmos_activate with that draftID and fingerprint installs it once its latest preview passes, "
-            + "and gizmos_delete with purge true discards it.")
+            + "and gizmos_delete with purge true discards it."))
 
         // Newest first, whatever order a relaunch lists the drafts in.
         try FileManager.default.setAttributes([.creationDate: Date(timeIntervalSinceNow: -60)], ofItemAtPath: first.directory.path)
         try platform.packages.recordPreview(first.id, runID: "RUN-1", succeeded: false)
-        let second = try platform.packages.stage(manifest("user.draft"), files: ["notes.txt": Data("b".utf8)])
+        let second = try platform.packages.stage(python, files: ["main.py": Data("print('b')".utf8)])
         try platform.packages.recordPreview(second.id, runID: "RUN-2", succeeded: true)
-        let both = await refusal("gizmos.inspect", ["gizmoID": .string("user.draft")])
-        XCTAssertEqual(both, "user.draft is staged and not activated: it has 2 drafts, newest first: "
+        let both = try await host.handle("gizmos.inspect", params: .object(["gizmoID": .string("user.draft")]), sessionID: "mcp")
+        XCTAssertEqual(both["draftID"], .string(second.id), "the newest draft is the one inspected")
+        XCTAssertEqual(both["files"], .object(["main.py": .string("print('b')")]))
+        XCTAssertEqual(both["drafts"], .array([
+            .object(["draftID": .string(second.id), "fingerprint": .string(second.fingerprint), "previewPassed": .bool(true), "previewRunID": .string("RUN-2")]),
+            .object(["draftID": .string(first.id), "fingerprint": .string(first.fingerprint), "previewPassed": .bool(false), "previewRunID": .string("RUN-1")]),
+        ]))
+        XCTAssertEqual(both["next"], .string("user.draft is staged and not activated: it has 2 drafts, newest first: "
             + "\(second.id) (fingerprint \(second.fingerprint), whose last preview passed); \(first.id) (fingerprint \(first.fingerprint), whose last preview failed (run RUN-1)). "
             + "gizmos_run with a draftID previews that draft, gizmos_activate with its draftID and fingerprint installs it once its latest preview passes, "
-            + "and gizmos_delete with purge true discards them all.")
+            + "and gizmos_delete with purge true discards them all."))
 
         // A draft beside an installed revision is inspected as the installed gizmo.
         try install("user.live")
