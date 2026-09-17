@@ -124,7 +124,7 @@ extension GizmoManifestV2 {
         for action in view.actions {
             try gizmoNonemptyV2(action.event, path: "$.views.\(view.id).actions")
             let actionPath = "$.views.\(view.id).actions.\(action.id)"
-            guard let target = operation(id: action.operation) else { throw GizmoProtocolErrorV2("\(actionPath).operation", "Unknown operation \"\(action.operation)\"; operations: \(operationIDs)") }
+            guard let target = operation(id: action.operation) else { throw GizmoProtocolErrorV2("\(actionPath).operation", unknownOperation(action.operation)) }
             for (name, binding) in action.inputs {
                 guard target.input(named: name) != nil else { throw GizmoProtocolErrorV2("\(actionPath).inputs.\(name)", "Operation \"\(action.operation)\" has no input \"\(name)\"; inputs: \(target.inputs.map(\.name).joined(separator: ", "))") }
                 try validateBinding(binding, path: "\(actionPath).inputs.\(name)")
@@ -135,7 +135,15 @@ extension GizmoManifestV2 {
         for child in view.children { try validateView(child, ids: &ids, count: &count) }
     }
 
-    private var operationIDs: String { operations.map(\.id).joined(separator: ", ") }
+    /// An action or a binding naming an operation this manifest lacks. An
+    /// app with none has no list to show (tester1 round 21: "operations: "
+    /// ended in nothing), so it says what writes such an app's state instead.
+    private func unknownOperation(_ id: String) -> String {
+        guard !operations.isEmpty else {
+            return "Unknown operation \"\(id)\": this app declares no operations, so no action or binding can name one. Its state is written by a control bound to it (in a form, when the form's button is pressed; in a stack or card, as the person edits) and by state_update, and its views show that state; drop the action, or declare the operation it runs"
+        }
+        return "Unknown operation \"\(id)\"; operations: \(operations.map(\.id).joined(separator: ", "))"
+    }
 
     /// `path` is the binding's own location, so the error names the view,
     /// the binding and the thing it could not find (tester1 F26).
@@ -148,7 +156,7 @@ extension GizmoManifestV2 {
             guard binding.value == nil, let operationID = binding.operation, let name = binding.name else {
                 throw GizmoProtocolErrorV2(path, "An \(binding.source.rawValue) binding requires operation and name and no value")
             }
-            guard let target = operation(id: operationID) else { throw GizmoProtocolErrorV2(path, "Unknown operation \"\(operationID)\"; operations: \(operationIDs)") }
+            guard let target = operation(id: operationID) else { throw GizmoProtocolErrorV2(path, unknownOperation(operationID)) }
             let port = binding.source == .input ? target.input(named: name) : target.output(named: name)
             guard let port else {
                 let ports = (binding.source == .input ? target.inputs : target.outputs).map(\.name).joined(separator: ", ")

@@ -495,6 +495,19 @@ final class GizmoHostToolsDiagnosticsTests: XCTestCase {
         let unknownOperationText2 = try await staged(unknownOperation)
         XCTAssertEqual(unknownOperationText2, "$.views.v.bindings.content: Unknown operation \"nope\"; operations: run")
 
+        // tester1 round 21: an action on an app with no operations was refused
+        // with "operations: " and nothing after it.
+        var stateOnly = manifest(state: .init(defaultValue: .object(["word": .string("")])))
+        stateOnly.experience = .app
+        stateOnly.operations = []
+        stateOnly.views = [.init(id: "f", component: "form",
+                                 actions: [.init(id: "save", event: "submit", operation: "setWord")],
+                                 controls: [.init(id: "word", kind: .text, binding: .init(source: .state, path: ["word"]))])]
+        let noOperationsText = try await staged(stateOnly)
+        XCTAssertEqual(noOperationsText, "$.views.f.actions.save.operation: Unknown operation \"setWord\": this app declares no operations, so no action or binding can name one. "
+            + "Its state is written by a control bound to it (in a form, when the form's button is pressed; in a stack or card, as the person edits) and by state_update, "
+            + "and its views show that state; drop the action, or declare the operation it runs")
+
         var unknownPort = manifest()
         unknownPort.views = [.init(id: "v", component: "markdown", bindings: ["content": .init(source: .output, operation: "run", name: "nope")])]
         let unknownPortText3 = try await staged(unknownPort)
