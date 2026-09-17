@@ -180,4 +180,34 @@ final class AskGizmateDrawingTests: XCTestCase {
             .stroke
         )
     }
+
+    /// A screenshot tool keeps its pixels: a PNG capture comes back PNG.
+    func testAnnotatedKeepsThePNGEncoding() {
+        let capture = makeWhiteCapture(pixelSide: 40, screenFrame: CGRect(x: 0, y: 0, width: 40, height: 40))
+        let marked = capture.annotated(with: [[NSPoint(x: 5, y: 5), NSPoint(x: 30, y: 30)]])
+        XCTAssertEqual(marked.image.mediaType, "image/png")
+        XCTAssertEqual(marked.image.data.prefix(4), Data([0x89, 0x50, 0x4E, 0x47]))
+    }
+
+    /// `drawnScreenshot`: the frozen display cut to the area the person
+    /// dragged. The screen frame sits at an offset origin at scale 2, the
+    /// focus is off-centre and the stroke is on one side of its middle, so
+    /// a flipped or unshifted mapping puts the red pixel somewhere else.
+    func testCroppedToFocusMapsAStrokeAsymmetrically() {
+        let capture = makeWhiteCapture(pixelSide: 160, screenFrame: CGRect(x: 100, y: 200, width: 80, height: 80))
+        let focus = CGRect(x: 110, y: 205, width: 40, height: 30)
+        // A horizontal stroke 5pt above the focus's bottom edge (y = 210).
+        let marked = capture.annotated(with: [[NSPoint(x: 115, y: 210), NSPoint(x: 140, y: 210)]]).cropped(to: focus)
+        let bitmap = decode(marked.image)
+        XCTAssertEqual(bitmap.pixelsWide, 80)
+        XCTAssertEqual(bitmap.pixelsHigh, 60)
+        XCTAssertEqual(marked.screenFrame, focus)
+        // In pixels (top-left origin): x 10..40 from the focus's left, and
+        // 5pt above the bottom is row 60 - 10 = 50 from the top.
+        XCTAssertGreaterThan(bitmap.colorAt(x: 40, y: 50)!.redComponent, 0.7, "the stroke")
+        XCTAssertLessThan(bitmap.colorAt(x: 40, y: 50)!.greenComponent, 0.5, "red, not white")
+        XCTAssertGreaterThan(bitmap.colorAt(x: 40, y: 10)!.greenComponent, 0.85, "its y-mirror is untouched white")
+        XCTAssertGreaterThan(bitmap.colorAt(x: 70, y: 50)!.greenComponent, 0.85, "past the stroke's end is white")
+        XCTAssertEqual(marked.image.mediaType, "image/png")
+    }
 }

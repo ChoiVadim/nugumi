@@ -49,8 +49,10 @@ final class GizmoPresentationContractTests: XCTestCase {
                        "operation \"run\": delivery.speak needs input \"text\" (text or markdown)")
         XCTAssertEqual(message(manifest("delivery.speak", inputs: [.init(name: "text", type: .text)], outputs: [.init(name: "whatever", type: .image)])),
                        "operation \"run\": delivery.speak writes outputs text; \"whatever\" is not one of them")
-        XCTAssertEqual(message(manifest("delivery.clipboard", inputs: [.init(name: "text", type: .text)], outputs: [.init(name: "text", type: .image)])),
-                       "operation \"run\": output \"text\" of delivery.clipboard is text or markdown, not image")
+        // The clipboard takes a picture too (2026-09-17, a clipboard history's copy again); a file is not one.
+        XCTAssertNil(message(manifest("delivery.clipboard", inputs: [.init(name: "text", type: .image)], outputs: [.init(name: "text", type: .image)])))
+        XCTAssertEqual(message(manifest("delivery.clipboard", inputs: [.init(name: "text", type: .text)], outputs: [.init(name: "text", type: .file)])),
+                       "operation \"run\": output \"text\" of delivery.clipboard is text, markdown or image, not file")
         XCTAssertNil(message(manifest("capture.extract", inputs: [.init(name: "image", type: .image, acquisition: ["screenshot"])],
                                       outputs: [.init(name: "text", type: .text), .init(name: "annotations", type: .annotations)])))
         XCTAssertEqual(message(manifest("capture.extract", inputs: [.init(name: "image", type: .image)], outputs: [.init(name: "boxes", type: .annotations)])),
@@ -66,7 +68,7 @@ final class GizmoPresentationContractTests: XCTestCase {
         telepathy.operations[0].execution = .init(runtime: .prompt, instruction: "Clean the URL.")
         telepathy.operations[0].capabilities = []
         XCTAssertEqual(message(telepathy),
-                       "input \"url\" of operation \"run\" asks for acquisition \"telepathy\", which does not exist. The acquisitions are selection, clipboard, ask, dictation, finderSelection, files, screenshot, screenshotText, drawnScreen, frontWindow, locale, power; capabilities_list describes each. Call gizmos_stage again.")
+                       "input \"url\" of operation \"run\" asks for acquisition \"telepathy\", which does not exist. The acquisitions are selection, clipboard, ask, dictation, finderSelection, files, screenshot, screenshotText, screen, drawnScreen, drawnScreenshot, frontWindow, locale, power; capabilities_list describes each. Call gizmos_stage again.")
         XCTAssertNil(message(manifest("legacy.execute", inputs: [.init(name: "source", type: .text)], outputs: [.init(name: "result", type: .text)])),
                      "the compatibility executor has no contract to hold to")
     }

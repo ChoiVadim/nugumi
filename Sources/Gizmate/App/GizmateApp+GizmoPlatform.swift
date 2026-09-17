@@ -87,7 +87,7 @@ extension GizmateApp {
         for capability in ["calendar.events", "calendar.createEvent"] {
             platform.unavailability[capability] = { EventKitCalendarSource.unavailableReason }
         }
-        for acquisition in ["screenshot", "screenshotText", "drawnScreen"] {
+        for acquisition in ["screenshot", "screenshotText", "screen", "drawnScreen", "drawnScreenshot"] {
             platform.unavailability[acquisition] = { ScreenshotCapture.unavailableReason }
         }
         platform.unavailability["dictation"] = { Self.microphoneUnavailableReason }
@@ -318,7 +318,8 @@ extension GizmateApp {
             case "execution.trusted-local": return "Run local code with your Mac user's file and network access. This is trusted code, not a sandbox."
             case "input.selection": return "Read the text selected in the current application."
             case "input.finderSelection": return "Read which files are selected in Finder."
-            case "input.screenshot", "input.screenshotText", "input.drawnScreen": return "Let you capture part of your screen."
+            case "input.screenshot", "input.screenshotText", "input.drawnScreen", "input.drawnScreenshot": return "Let you capture part of your screen."
+            case "input.screen": return "Capture your whole screen as an image."
             case "input.dictation": return "Use the microphone while you dictate the input."
             case "input.frontWindow": return "Read the front application's name, its window title and, in a browser, the page address and text."
             case "input.locale": return "Read your Mac's language, region, time zone and units settings."
@@ -389,9 +390,14 @@ extension GizmateApp {
             let shot = try await captureToolScreenshot(readingText: textOnly)
             return .init(value: textOnly ? .string(shot.text) : GizmoPresentation.fileValue(shot.imageURL).1,
                          fileRoots: textOnly ? [] : [shot.imageURL])
-        case "drawnScreen":
-            guard let capture = try await captureDrawnScreen() else { throw CancellationError() }
-            let shot = try Self.writeDrawnScreenFile(capture)
+        case "drawnScreen", "drawnScreenshot":
+            guard let capture = try await captureDrawnScreen(areaFirst: port.acquisition.first == "drawnScreenshot") else { throw CancellationError() }
+            let shot = try Self.writeCaptureFile(capture, prefix: "drawn")
+            gizmoCaptureProvenance.remember(image: capture.image.data, screenFrame: capture.screenFrame)
+            return .init(value: GizmoPresentation.fileValue(shot.imageURL).1, fileRoots: [shot.imageURL])
+        case "screen":
+            let capture = try await captureWholeScreen()
+            let shot = try Self.writeCaptureFile(capture, prefix: "screen")
             gizmoCaptureProvenance.remember(image: capture.image.data, screenFrame: capture.screenFrame)
             return .init(value: GizmoPresentation.fileValue(shot.imageURL).1, fileRoots: [shot.imageURL])
         case LocaleAcquisition.acquisition:

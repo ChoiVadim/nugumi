@@ -87,7 +87,8 @@ extension AskGizmateScreenCapture {
         let scaleY = CGFloat(height) / screenFrame.height
         context.setStrokeColor(CGColor(srgbRed: 1.0, green: 0.23, blue: 0.19, alpha: 1))
         // 4 pt on screen scaled to image pixels, floored so marks stay
-        // visible on screenshots downscaled to the 2048 px vision edge.
+        // visible on a capture downscaled to the 2048 px vision edge; at
+        // native pixels the scale is the display's backing factor.
         context.setLineWidth(max(3, 4 * scaleX))
         context.setLineCap(.round)
         context.setLineJoin(.round)
@@ -108,24 +109,50 @@ extension AskGizmateScreenCapture {
             context.strokePath()
         }
 
-        guard let composited = context.makeImage() else { return self }
-        let bitmap = NSBitmapImageRep(cgImage: composited)
-        let jpegProps: [NSBitmapImageRep.PropertyKey: Any] = [.compressionFactor: 0.85]
-        guard let jpeg = bitmap.representation(using: .jpeg, properties: jpegProps)
-        else { return self }
+        guard let composited = context.makeImage(), let image = encoded(composited) else { return self }
+        return AskGizmateScreenCapture(image: image, imagePixelSize: imagePixelSize, screenFrame: screenFrame, visibleFrame: visibleFrame)
+    }
 
-        return AskGizmateScreenCapture(
-            image: ImageInput(data: jpeg, mediaType: "image/jpeg"),
-            imagePixelSize: imagePixelSize,
-            screenFrame: screenFrame,
-            visibleFrame: visibleFrame
-        )
+    /// The capture cut down to `focus`, an area in AppKit global points (the
+    /// one a person dragged before drawing, `drawnScreenshot`). Pixels are
+    /// top-left origin where `screenFrame` is bottom-left, so the crop's y is
+    /// measured from the frame's top: the one flip in this file. The result's
+    /// frames are the focus, so provenance and `.annotate` keep mapping.
+    /// Best-effort like `annotated`: a focus outside the frame returns `self`.
+    func cropped(to focus: CGRect) -> AskGizmateScreenCapture {
+        let area = focus.intersection(screenFrame)
+        guard !area.isNull, area.width >= 1, area.height >= 1, screenFrame.width > 0, screenFrame.height > 0,
+              let cgImage = NSBitmapImageRep(data: image.data)?.cgImage else { return self }
+        let scaleX = CGFloat(cgImage.width) / screenFrame.width
+        let scaleY = CGFloat(cgImage.height) / screenFrame.height
+        let pixels = CGRect(x: ((area.minX - screenFrame.minX) * scaleX).rounded(),
+                            y: ((screenFrame.maxY - area.maxY) * scaleY).rounded(),
+                            width: (area.width * scaleX).rounded(), height: (area.height * scaleY).rounded())
+        guard let cut = cgImage.cropping(to: pixels), let image = encoded(cut) else { return self }
+        return AskGizmateScreenCapture(image: image, imagePixelSize: CGSize(width: cut.width, height: cut.height),
+                                       screenFrame: area, visibleFrame: area)
+    }
+
+    /// Re-encoded the way this capture came: PNG stays PNG (a screenshot
+    /// tool keeps its pixels), JPEG stays JPEG at Ask's quality.
+    private func encoded(_ cgImage: CGImage) -> ImageInput? {
+        let bitmap = NSBitmapImageRep(cgImage: cgImage)
+        if image.mediaType == "image/png" {
+            return bitmap.representation(using: .png, properties: [:]).map { ImageInput(data: $0, mediaType: "image/png") }
+        }
+        return bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.85]).map { ImageInput(data: $0, mediaType: "image/jpeg") }
     }
 }
 
 enum ScreenshotCapture {
     @MainActor
-    static func captureActiveScreen(containing point: NSPoint = NSEvent.mouseLocation) async throws -> AskGizmateScreenCapture {
+    /// `forVision` is what Ask wants: the display fitted to the 2048px edge
+    /// cloud vision models tile at and JPEG, small on the wire. False is the
+    /// display at its native pixels as PNG: what a gizmo's `screen` and
+    /// `drawnScreen` acquisitions hand a script, where a screenshot tool
+    /// keeps every pixel (a prompt gizmo's copy is fitted again when it is
+    /// attached, by `ChatImage`). A native PNG of a 5K display is 5 to 20 MB.
+    static func captureActiveScreen(containing point: NSPoint = NSEvent.mouseLocation, forVision: Bool = true) async throws -> AskGizmateScreenCapture {
         guard CGPreflightScreenCaptureAccess() else {
             throw ScreenshotTranslationError.screenRecordingPermissionDenied
         }
@@ -153,11 +180,11 @@ enum ScreenshotCapture {
             // 5 MB cloud-backend limit. Cloud vision models (OpenAI 4o/4.1,
             // etc.) fit images to 2048² before tiling, so downscaling here
             // is lossless w.r.t. the model and JPEG keeps payload small.
-            let cgImage = ScreenshotCapture.downscaledForVision(captured)
+            let cgImage = forVision ? ScreenshotCapture.downscaledForVision(captured) : captured
             let bitmap = NSBitmapImageRep(cgImage: cgImage)
             let jpegProps: [NSBitmapImageRep.PropertyKey: Any] = [.compressionFactor: 0.85]
             let encoded: (data: Data, mediaType: String)
-            if let jpeg = bitmap.representation(using: .jpeg, properties: jpegProps) {
+            if forVision, let jpeg = bitmap.representation(using: .jpeg, properties: jpegProps) {
                 encoded = (jpeg, "image/jpeg")
             } else if let png = bitmap.representation(using: .png, properties: [:]) {
                 encoded = (png, "image/png")

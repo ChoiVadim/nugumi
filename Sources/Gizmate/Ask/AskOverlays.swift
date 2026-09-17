@@ -353,6 +353,22 @@ final class AskDrawingOverlayController {
         private(set) var strokeDates: [Date] = []
         private var activeStroke: [NSPoint] = []
 
+        /// What the next drag does. A gizmo's `drawnScreenshot` starts in
+        /// `.area`: the first drag rubber-bands the area the capture is cut
+        /// to, the outside dimmed and a hairline on it, and the phase turns
+        /// to `.pen` once an area of at least 4×4pt is let go; a smaller
+        /// drag is a click and stays. `.pen` is the marking canvas Ask and
+        /// `drawnScreen` always were.
+        enum Phase { case area, pen }
+        var phase: Phase = .pen {
+            didSet { needsDisplay = true }
+        }
+        /// The dragged area in canvas points, once there is one.
+        private(set) var focus: NSRect?
+        private var areaAnchor: NSPoint?
+        /// The hint the pen phase shows once the area is dragged.
+        var penHint: String?
+
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
         // Cursor rects only apply to the key window and this panel is never
@@ -373,15 +389,29 @@ final class AskDrawingOverlayController {
         }
 
         override func mouseDown(with event: NSEvent) {
-            activeStroke = [convert(event.locationInWindow, from: nil)]
+            let point = convert(event.locationInWindow, from: nil)
+            if phase == .area { areaAnchor = point; focus = nil; return }
+            activeStroke = [point]
         }
 
         override func mouseDragged(with event: NSEvent) {
-            activeStroke.append(convert(event.locationInWindow, from: nil))
+            let point = convert(event.locationInWindow, from: nil)
+            if phase == .area {
+                if let anchor = areaAnchor { focus = Self.rect(from: anchor, to: point, within: bounds) }
+                needsDisplay = true
+                return
+            }
+            activeStroke.append(point)
             needsDisplay = true
         }
 
         override func mouseUp(with event: NSEvent) {
+            if phase == .area {
+                areaAnchor = nil
+                if let focus, focus.width >= 4, focus.height >= 4 { phase = .pen; hint = penHint } else { focus = nil }
+                needsDisplay = true
+                return
+            }
             // A plain click (no drag) draws nothing — stray clicks stay
             // harmless and never leave a dot on the screenshot.
             if activeStroke.count > 1 {
@@ -390,6 +420,11 @@ final class AskDrawingOverlayController {
             }
             activeStroke = []
             needsDisplay = true
+        }
+
+        private static func rect(from anchor: NSPoint, to point: NSPoint, within bounds: NSRect) -> NSRect {
+            NSRect(x: min(anchor.x, point.x), y: min(anchor.y, point.y),
+                   width: abs(point.x - anchor.x), height: abs(point.y - anchor.y)).intersection(bounds)
         }
 
         func removeLastStroke() {
@@ -401,6 +436,23 @@ final class AskDrawingOverlayController {
         }
 
         override func draw(_ dirtyRect: NSRect) {
+            if let focus {
+                // The outside dimmed as a band on each side, the area itself
+                // left clear so the live screen shows through, and a hairline
+                // on it. Never captured: the panel's sharingType is none, and
+                // the capture was taken before the panel showed.
+                NSColor.black.withAlphaComponent(0.4).setFill()
+                for band in [NSRect(x: 0, y: 0, width: bounds.width, height: focus.minY),
+                             NSRect(x: 0, y: focus.maxY, width: bounds.width, height: bounds.maxY - focus.maxY),
+                             NSRect(x: 0, y: focus.minY, width: focus.minX, height: focus.height),
+                             NSRect(x: focus.maxX, y: focus.minY, width: bounds.maxX - focus.maxX, height: focus.height)] {
+                    band.fill()
+                }
+                NSColor.white.setStroke()
+                let border = NSBezierPath(rect: focus.insetBy(dx: -0.5, dy: -0.5))
+                border.lineWidth = 1
+                border.stroke()
+            }
             NSColor.systemRed.setStroke()
             for stroke in strokes + [activeStroke] where stroke.count > 1 {
                 let path = NSBezierPath()
@@ -462,15 +514,26 @@ final class AskDrawingOverlayController {
         }
     }
 
+    /// The area the person dragged first, in the same global points, or nil
+    /// while none is; what `AskGizmateScreenCapture.cropped(to:)` takes.
+    var focus: NSRect? {
+        canvas.focus.map { $0.offsetBy(dx: screenFrame.minX, dy: screenFrame.minY) }
+    }
+
+
     /// `onFinish` turns the canvas from Ask's silent companion into something
     /// that can end a gizmo's input on its own: `true` for Return, `false` for
     /// Esc. Ask leaves it nil — its pill is what submits, and a Return monitor
     /// here would take the key out of its prompt field.
-    init(screenFrame: NSRect, hint: String? = nil, onFinish: ((Bool) -> Void)? = nil) {
+    /// `areaFirst` opens in the area phase: the first drag picks the area
+    /// (its hint "Drag an area"), the pen comes after it with `hint`.
+    init(screenFrame: NSRect, hint: String? = nil, areaFirst: Bool = false, onFinish: ((Bool) -> Void)? = nil) {
         self.screenFrame = screenFrame
         self.onFinish = onFinish
         canvas = StrokeCanvasView(frame: NSRect(origin: .zero, size: screenFrame.size))
-        canvas.hint = hint
+        canvas.phase = areaFirst ? .area : .pen
+        canvas.penHint = hint
+        canvas.hint = areaFirst ? "Drag an area" : hint
         panel = OverlayPanel(
             contentRect: screenFrame,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -531,6 +594,9 @@ final class AskDrawingOverlayController {
             guard let self, let onFinish = self.onFinish else { return event }
             switch Int(event.keyCode) {
             case kVK_Return, kVK_ANSI_KeypadEnter:
+                // Nothing to finish with before an area is dragged; the key
+                // is still consumed, so it never reaches the app behind.
+                if self.canvas.phase == .area { return nil }
                 onFinish(true)
                 return nil
             case kVK_Escape:

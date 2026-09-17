@@ -58,6 +58,18 @@
       "built": { "experience": "tool", "acquisition": ["screenshot", "screenshotText", "drawnScreen"], "delivery": ["clipboard"], "placement": "ring" }
     },
     {
+      "id": "eval.screen-to-clipboard",
+      "from": "2026-09-17, a Shottr-like tool asked for in the main pane",
+      "request": "Screenshot my whole screen and put it on my clipboard.",
+      "built": { "experience": "tool", "acquisition": ["screen"], "delivery": ["clipboard"], "placement": "ring" }
+    },
+    {
+      "id": "eval.mark-up-area",
+      "from": "2026-09-17, a Shottr-like tool asked for in the main pane",
+      "request": "Let me pick an area of my screen, draw on it, and copy the picture.",
+      "built": { "experience": "tool", "acquisition": ["drawnScreenshot"], "delivery": ["clipboard"], "placement": "ring" }
+    },
+    {
       "id": "eval.copied-today",
       "from": "docs/qa/reports/2026-09-16-tester1-round5.md, request 7",
       "request": "Keep a running list of everything I copy today, on the right edge.",

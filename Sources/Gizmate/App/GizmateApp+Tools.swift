@@ -91,7 +91,7 @@ extension GizmateApp {
                 guard let capture = try await self.captureDrawnScreen() else { return }
                 // Scripts and native actions have only ever taken a path; the
                 // image itself rides along for the kinds with a model in them.
-                let shot = try Self.writeDrawnScreenFile(capture)
+                let shot = try Self.writeCaptureFile(capture, prefix: "drawn")
                 self.dispatch(
                     tool,
                     selection: shot.imageURL.path,
