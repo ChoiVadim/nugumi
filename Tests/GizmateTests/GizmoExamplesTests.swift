@@ -143,6 +143,28 @@ final class GizmoExamplesTests: XCTestCase {
         XCTAssertEqual(approved, GizmoPlatform.requestedCapabilities(clipboard.manifest))
         XCTAssertTrue(approved.contains("execution.trusted-local"))
     }
+
+    /// An approval follows the bytes on disk, so it outlives a field the
+    /// manifest model gains. `secrets` changed how every manifest
+    /// re-encodes, and the Clipboard approved before it failed every copy.
+    @MainActor func testAnApprovalOutlivesAFieldTheManifestModelGains() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let bundled = try XCTUnwrap(GizmoExamples.packages().first { $0.manifest.id == "bundled.clipboard-v2" })
+        let package = try GizmoDisk.ensure(directory.appendingPathComponent("package"))
+        for (path, data) in bundled.files { try data.write(to: package.appendingPathComponent(path)) }
+        // manifest.json as a build before `secrets` wrote it.
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: GizmoDisk.encode(bundled.manifest)) as? [String: Any])
+        object["secrets"] = nil
+        let stored = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .prettyPrinted])
+        try stored.write(to: package.appendingPathComponent("manifest.json"))
+        let files = try GizmoPackageStore.fingerprint(package)
+        XCTAssertNotEqual(stored, try GizmoDisk.encode(bundled.manifest), "the fixture must re-encode differently from what is stored")
+        let approvedByOlderBuild = directory.appendingPathComponent("Permissions/" + GizmoDisk.key(String(decoding: stored, as: UTF8.self) + "\n" + files) + ".json")
+
+        let snapshot = GizmoPackageSnapshot(manifest: bundled.manifest, directory: package)
+        XCTAssertEqual(try GizmoPackagePermission.file(snapshot, root: directory), approvedByOlderBuild)
+    }
     private func temporaryDirectory() throws -> URL {
         try GizmoDisk.ensure(FileManager.default.temporaryDirectory.appendingPathComponent("gizmo-examples-" + UUID().uuidString))
     }
