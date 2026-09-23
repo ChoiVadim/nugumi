@@ -857,6 +857,17 @@ def slot(workspace, path, index):
     return slots[index] if index < len(slots) else {"kind": "empty"}
 
 
+def ring_slots_of(workspace, item):
+    """Every ring slot holding this gizmo or folder, as (path, index)."""
+    found = [([], index) for index, held in enumerate(workspace["ring"]["slots"])
+             if held.get("kind") == item["kind"] and held.get("id") == item["id"]]
+    for path in folder_paths(workspace).values():
+        folder = next(folder for folder in workspace["ring"]["folders"] if folder["id"] == path[-1])
+        found += [(path, index) for index, held in enumerate(folder["slots"])
+                  if held.get("kind") == item["kind"] and held.get("id") == item["id"]]
+    return found
+
+
 def folder_paths(workspace):
     """Every folder a person can reach, by id, with its path from the root."""
     folders = {folder["id"]: folder for folder in workspace["ring"]["folders"]}
@@ -894,18 +905,25 @@ def put_back(mcp, baseline, installed_before, deleted_by_harness=()):
             continue
         workspace = mcp.call("workspace_inspect")
         gizmos, folders = ring_reach(workspace)
-        if item["kind"] == "gizmo" and (item["id"] not in installed or item["id"] in gizmos
-                                        or item["id"] in sum((workspace["edges"][edge] for edge in ("top", "left", "right")), [])):
+        current = slot(workspace, path, index)
+        if current is not None and current.get("kind") == item["kind"] and current.get("id") == item["id"]:
+            continue
+        if item["kind"] == "gizmo" and item["id"] not in installed:
             continue
         if item["kind"] == "folder" and (item["id"] in folders
                                          or item["id"] not in {folder["id"] for folder in workspace["ring"]["folders"]}):
             continue
         where = "/".join(path + [str(index)])
-        current = slot(workspace, path, index)
         if current is None or current.get("kind") != "empty":
             not_restored.append("%s (ring %s now holds %s)" % (item["id"], where, (current or {}).get("id", "no folder")))
             continue
-        apply_one(mcp, [{"op": "setRingSlot", "path": path, "index": index, "item": item}])
+        # A gizmo a harness moved elsewhere on the ring (into another folder,
+        # another slot) leaves there as it comes home: being reachable is not
+        # being where the person put it. An edge is a separate place and is
+        # put back below; a gizmo can live on both.
+        moved = [{"op": "setRingSlot", "path": elsewhere, "index": at, "item": {"kind": "empty"}}
+                 for elsewhere, at in ring_slots_of(workspace, item) if (elsewhere, at) != (path, index)]
+        apply_one(mcp, moved + [{"op": "setRingSlot", "path": path, "index": index, "item": item}])
         restored.append("%s to ring %s" % (item["id"], where))
 
     for edge in ("top", "left", "right"):
@@ -940,6 +958,13 @@ def cleanup(mcp, baseline=None, installed_before=None, deleted_by_harness=()):
         if not folder["id"].startswith("eval-"):
             continue
         holds = [item["id"] for item in folder["slots"] if item.get("kind") != "empty"]
+        if holds and baseline is not None:
+            # A harness filed the person's gizmos into its folder; they leave
+            # it, and put_back returns each to the slot it had.
+            apply_one(mcp, [{"op": "setRingSlot", "path": path, "index": index, "item": {"kind": "empty"}}
+                            for path in [folder_paths(workspace).get(folder["id"], [folder["id"]])]
+                            for index, item in enumerate(folder["slots"]) if item.get("kind") != "empty"])
+            holds = []
         if holds:
             kept.append({"folder": folder["id"], "holds": holds})
         else:
@@ -1030,7 +1055,10 @@ def main(argv):
                 continue
             try:
                 mcp, result = run_case(mcp, case, index, len(cases))
-                if result.get("disconnected") and result["verdict"] != BUILT:
+                # A server gone before the first call leaves no failed call to
+                # read it from, only the harness saying so.
+                never_connected = not (result.get("calls") or {}).get("total") and DISCONNECTED.search(result.get("reply") or "")
+                if (result.get("disconnected") or never_connected) and result["verdict"] != BUILT:
                     # Another pane restarted Gizmate under the harness. That
                     # grades nobody, so the case gets one clean run.
                     say("the MCP connection dropped under %s (Gizmate restarted?); running it again" % case["id"])
