@@ -318,6 +318,14 @@ final class GizmoHostTools {
                 guard let text = value.stringValue else { throw GizmoPlatformError.execution("Package files must be UTF-8 text.") }
                 files[name] = Data(text.utf8)
             }
+            // An SF Symbol name has dots too ("doc.on.clipboard"), so only a
+            // picture's own extension marks a file Gizmate cannot take.
+            if let icon = manifest.icon, ["png", "jpg", "jpeg", "pdf", "icns"].contains((icon as NSString).pathExtension.lowercased()) {
+                throw GizmoPlatformError.execution("icon \"\(icon)\" is a file Gizmate cannot draw: a package file is text, so an icon file is an .svg. Stage the mark as icon.svg, or use an SF Symbol name.")
+            }
+            if let icon = manifest.icon, GizmoIconFile.isFile(icon), files[icon] == nil {
+                throw GizmoPlatformError.execution("icon names \"\(icon)\", which is not among the package files (\(files.keys.sorted().joined(separator: ", "))). Add the .svg to files, or use an SF Symbol name.")
+            }
             try GizmoScriptScan.validate(manifest, files: files)
             let draft = try platform.packages.stage(manifest, files: files)
             grant.drafts.insert(draft.id)

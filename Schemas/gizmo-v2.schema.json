@@ -195,7 +195,8 @@
           "default": ""
         },
         "icon": {
-          "type": "string"
+          "type": "string",
+          "description": "An SF Symbol name shown on the ring slot and the edge tab, or the relative path of an .svg among the package files (a service's own mark), drawn on the edge tab in its own colours."
         },
         "origin": {
           "$ref": "#/$defs/GizmoOriginV2"

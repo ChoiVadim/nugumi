@@ -177,7 +177,7 @@ enum DockCatalog {
 
     private static func nativeItem(manifest: GizmoManifestV2, host: any SettingsHost) -> DockItem {
         DockItem(id: placementID(for: manifest), title: manifest.name,
-                 icon: .symbol(manifest.icon ?? "sparkles")) { [weak host] in
+                 icon: .gizmo(manifest.icon, packageDirectory: (try? host.gizmoPlatformService?.package(manifest.id))?.directory)) { [weak host] in
             guard let platform = host?.gizmoPlatformService, let ui = host?.gizmoUIContext else { return NSView() }
             return hosted(AnyView(GizmoSurfaceView(platform: platform, manifest: manifest, ui: ui)))
         }

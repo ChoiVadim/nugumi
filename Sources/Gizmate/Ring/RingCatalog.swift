@@ -13,6 +13,34 @@ enum RingIconKind: Equatable {
     /// height for the menu bar. Same artwork, same treatment, tinted like every
     /// other icon here.
     case brand
+    /// A picture a gizmo package ships as its icon (a brand's logo as SVG),
+    /// drawn in its own colours rather than tinted: an Instagram tab that is
+    /// the Instagram mark, asked for on 2026-09-23.
+    case file(URL)
+
+    /// Whether the glyph takes the tint of where it sits. Only a package's
+    /// own picture keeps its colours.
+    var isTemplate: Bool {
+        if case .file = self { return false }
+        return true
+    }
+
+    /// A manifest's icon: the relative path of a picture in its package when
+    /// it names one that is there, an SF Symbol otherwise.
+    static func gizmo(_ icon: String?, packageDirectory: URL?) -> RingIconKind {
+        guard let icon, GizmoIconFile.isFile(icon), let directory = packageDirectory,
+              let url = try? GizmoDisk.packageFile(icon, under: directory),
+              FileManager.default.fileExists(atPath: url.path) else { return .symbol(icon ?? "sparkles") }
+        return .file(url)
+    }
+}
+
+/// What makes a manifest's icon a file rather than an SF Symbol name.
+enum GizmoIconFile {
+    static let extensions = ["svg"]
+    static func isFile(_ icon: String) -> Bool {
+        extensions.contains((icon as NSString).pathExtension.lowercased())
+    }
 }
 
 /// Stable identity of every built-in ring action.
@@ -162,6 +190,10 @@ extension RingIconKind {
                 ) ?? NSImage()
         case .brand:
             return BrandMark.templateImage(height: pointSize) ?? NSImage()
+        case .file(let url):
+            let image = NSImage(contentsOf: url) ?? NSImage()
+            image.size = NSSize(width: pointSize, height: pointSize)
+            return image
         }
     }
 }

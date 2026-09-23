@@ -86,7 +86,7 @@ private struct DockTab: View {
     var body: some View {
         Button(action: onPick) {
             Image(nsImage: item.icon.image(pointSize: 15))
-                .renderingMode(.template)
+                .renderingMode(item.icon.isTemplate ? .template : .original)
                 .foregroundStyle(tint)
             // Side tabs fill whatever width the strip currently has — the
             // panel resizes with the pointer's closeness, and a fixed width
