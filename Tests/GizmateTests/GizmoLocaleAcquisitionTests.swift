@@ -107,7 +107,7 @@ final class GizmoLocaleAcquisitionTests: XCTestCase {
         }
         XCTAssertThrowsError(try GizmoComponentCatalog.validate(weather(.init(onRefresh: "setCity", refreshIntervalSeconds: 60),
                                                                         city: .init(name: "city", type: .text, required: false, acquisition: ["ask"])))) { error in
-            XCTAssertTrue(error.localizedDescription.contains("lifecycle onRefresh runs \"setCity\": \(tail) every refresh."), "required: false still asks: \(error.localizedDescription)")
+            XCTAssertTrue(error.localizedDescription.contains("lifecycle onRefresh runs \"setCity\": \(tail) every time the panel opens when there is no onMount, and every refreshIntervalSeconds while shown."), "required: false still asks: \(error.localizedDescription)")
         }
         XCTAssertThrowsError(try GizmoComponentCatalog.validate(weather(.init(onInterval: "setCity", intervalSeconds: 60),
                                                                         city: .init(name: "city", type: .image, acquisition: ["screenshot"])))) { error in

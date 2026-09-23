@@ -1508,8 +1508,8 @@ file had already settled it.
 - **Header row**: chips at the leading end, `ResetDiscButton` discs at the
   trailing end, `KitHairline` under it, as Notes and the hub draw it. It
   earns its height by the chips it carries (§11); a lone disc does not, so
-  Ask floats its one disc over the transcript instead, and an app with only
-  a refresh to offer does the same. A resident never draws its own name:
+  Ask floats its one disc over the transcript instead. A resident has no
+  refresh disc at all (below). A resident never draws its own name:
   the name is its tab.
 - **Section label** (`KitSectionLabel`): the Micro level (§3), 11pt
   semibold, upper case, 0.6 kerning, tertiary ink. The tag editor's "New
@@ -1669,10 +1669,13 @@ file had already settled it.
 What the app renderer stops doing, all for the same reason: a resident is
 one of the panel's residents, not a run card. It no longer draws the
 gizmo's name and summary (the tab has the name), no longer offers a Refresh
-that runs the first operation (for a tap counter that was "Add one"; a
-refresh disc appears only for an app that declares `onRefresh` or
-`onMount`, and runs that; the spinner and the cancel that replace the disc
-while a run is going are for a run the person asked for, since a resident
+that runs the first operation (for a tap counter that was "Add one"), and
+no longer offers a refresh disc at all (2026-09-23: a person never asks a
+resident to be current, it is current; it runs `onMount`, else `onRefresh`,
+each time its panel opens and `onRefresh` on its interval while shown, and a
+refresh button or action in a gizmo's own views is the same mistake; the
+spinner and the cancel it draws while a run is going are for a run the
+person asked for, since a resident
 measuring itself every second showed a spinner every second, 2026-09-17), no longer pads itself by 20pt inside a panel that
 already holds it off the glass by `DockGeometry.contentMargin`, and no
 longer shows "Inputs and results", which is a run's plumbing. A `tool`

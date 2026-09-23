@@ -25,11 +25,11 @@ struct GizmoSurfaceView: View {
 
     private var isResident: Bool { model.manifest.experience == .app }
 
-    /// What a resident's refresh disc runs, if it declares anything. One
-    /// with neither has nothing to refresh: its buttons are its controls, and
-    /// a disc that ran the first operation instead was "Add one" on a tap
-    /// counter.
-    private var refreshOperation: String? { model.manifest.lifecycle?.onRefresh ?? model.manifest.lifecycle?.onMount }
+    /// What runs when the panel opens. There is no refresh disc: a person
+    /// never asks a resident to be current, it is current (decided
+    /// 2026-09-23), so an app that declares only onRefresh runs it here too
+    /// rather than waiting for a tap nobody should have to make.
+    private var openOperation: String? { model.manifest.lifecycle?.onMount ?? model.manifest.lifecycle?.onRefresh }
 
     var body: some View {
         // `OverlayScrollHost`, not a SwiftUI `ScrollView`: in the dock's
@@ -47,7 +47,7 @@ struct GizmoSurfaceView: View {
         .foregroundStyle(FlowTheme.ink)
         .background(GizmoOwningWindowReader(owner: model.permissionOwner).frame(width: 0, height: 0))
         .task {
-            if let operation = model.manifest.lifecycle?.onMount, operation != initialRun?.operationID { model.run(operation, mayRequestPermission: false) }
+            if let operation = openOperation, operation != initialRun?.operationID { model.run(operation, mayRequestPermission: false) }
             if let interval = model.manifest.lifecycle?.refreshIntervalSeconds, let operation = model.manifest.lifecycle?.onRefresh {
                 while !Task.isCancelled {
                     do { try await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000)) } catch { break }
@@ -117,20 +117,16 @@ struct GizmoSurfaceView: View {
         }
     }
 
-    /// Floated over the content like Ask's new-chat disc: a lone disc does
-    /// not earn a header row (DESIGN.md §11), and it is present only while
-    /// there is something for it to do. A run the resident started on its
-    /// own (onRefresh on its interval) shows neither the spinner nor the
-    /// cancel: nobody is waiting for it, and one every second is a blink.
+    /// Floated over the content, and only while a run the person started is
+    /// going. A run the resident started on its own (on open, on its
+    /// interval) shows neither the spinner nor the cancel: nobody is waiting
+    /// for it, and one every second is a blink.
     @ViewBuilder private var residentControls: some View {
         if model.isRunningForPerson {
             HStack(spacing: 4) {
                 ProgressView().controlSize(.small)
                 RowIconButton(symbol: "xmark") { model.cancel() }
             }
-        } else if let operation = refreshOperation {
-            ResetDiscButton(symbol: "arrow.clockwise", label: "", accessibilityTitle: "Refresh") { model.run(operation) }
-                .disabled(!model.canRun(operation))
         }
     }
 }

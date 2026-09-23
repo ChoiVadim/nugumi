@@ -171,6 +171,15 @@ ones it settles:
   asked for; until somebody does, a background gizmo the person should hear
   about declares an output with `delivery.notification` rather than assuming
   somebody is watching.
+- **A resident is current on its own; nobody presses refresh.** Decided
+  2026-09-23, when the Instagram and Notion gizmos a stranger's agent built
+  each came with a refresh disc. The disc was the kit's, drawn for any app
+  declaring `onMount` or `onRefresh`, and it asked the person to do the
+  app's job. It is gone: an app runs `onMount` (else `onRefresh`) each time
+  its panel opens, `onRefresh` every `refreshIntervalSeconds` while shown,
+  and `onInterval` while placed if it must stay current hidden. The guide
+  says never to add a refresh button or action either, since one in the
+  gizmo's own views is the same mistake by another name.
 - **Three kinds of made thing, one model.** `ToolKind` is `prompt` (a system
   prompt over text), `native` (a parameterized macOS action from a closed
   catalog) and `python` (a PEP 723 script through `uv`). A fourth, `agent`,
