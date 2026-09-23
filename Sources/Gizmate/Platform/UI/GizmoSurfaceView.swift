@@ -285,6 +285,11 @@ struct GizmoComponentView: View {
     let view: GizmoViewV2
     let ui: GizmoUIContext
     var item: GizmoValueV2? = nil
+    /// Where the row lives in state, when this view draws a record of a list
+    /// bound to state and the record has an id: a control bound to the row
+    /// ({source: item, path: [title]}) writes there, so a card is edited in
+    /// place (2026-09-23, a Notion page edited in its card).
+    var rowPath: [String]? = nil
     @Environment(\.gizmoSurfaceWidth) private var surfaceWidth
     /// How many records of a list, grid or gallery are drawn. Nothing lazy
     /// may sit inside `OverlayScrollHost` (DESIGN.md §8), so every record is
@@ -357,15 +362,15 @@ struct GizmoComponentView: View {
     @ViewBuilder private var group: some View {
         if GizmoSurfaceModel.autosaves(view) {
             Color.clear.frame(width: 0, height: 0)
-                .onChange(of: model.heldStateEdits) { _ in model.scheduleAutosave(view, item: item) }
-                .onDisappear { model.saveNow(view, item: item) }
+                .onChange(of: model.heldStateEdits) { _ in model.scheduleAutosave(view, item: item, rowPath: rowPath) }
+                .onDisappear { model.saveNow(view, item: item, rowPath: rowPath) }
         }
         if let subtitle = bound("subtitle")?.stringValue { Text(subtitle).font(.system(size: 12)).foregroundStyle(FlowTheme.inkSecondary) }
         ForEach(view.controls, id: \.id) { control in
-            GizmoControlView(model: model, control: control, item: item, holdsStateEdits: isForm)
+            GizmoControlView(model: model, control: GizmoSurfaceModel.control(control, inRow: rowPath), item: item, holdsStateEdits: isForm)
         }
         if let content = bound("content") { Text(content.platformText).font(.system(size: 13)).textSelection(.enabled) }
-        children(item)
+        children(item, rowPath: rowPath)
     }
 
     private var isForm: Bool { KitComponent(rawValue: view.component) == .form }
@@ -410,7 +415,7 @@ struct GizmoComponentView: View {
                               hasActions: !actions.isEmpty, revealsActionsOnHover: actions.allSatisfy { $0.icon != nil },
                               onTap: tap.map { action in { model.run(action: action, item: child.value) } },
                               drag: dragProvider(for: child.value)) {
-                    children(child.value)
+                    children(child.value, rowPath: rowPath(of: child.value))
                 } actions: {
                     itemActions(child.value)
                 }
@@ -448,7 +453,7 @@ struct GizmoComponentView: View {
         let tap = GizmoSurfaceActions.onItemTap(view)
         KitEagerGrid(Array(values.prefix(shown)), width: surfaceWidth) { child in
             KitGridCell(title: rowTitle(child.value), subtitle: rowSubtitle(child.value)) {
-                children(child.value)
+                children(child.value, rowPath: rowPath(of: child.value))
                 itemActions(child.value)
             }
             .contentShape(Rectangle())
@@ -573,8 +578,13 @@ struct GizmoComponentView: View {
         let query = bound("query")?.stringValue ?? ""
         return query.isEmpty ? items : items.filter { $0.platformText.localizedCaseInsensitiveContains(query) }
     }
-    private func children(_ item: GizmoValueV2?) -> some View {
-        ForEach(view.children, id: \.id) { child in AnyView(GizmoComponentView(model: model, view: child, ui: ui, item: item)) }
+    private func children(_ item: GizmoValueV2?, rowPath: [String]? = nil) -> some View {
+        ForEach(view.children, id: \.id) { child in AnyView(GizmoComponentView(model: model, view: child, ui: ui, item: item, rowPath: rowPath)) }
+    }
+    /// A record's place in state: the list's items key, then the record's id.
+    private func rowPath(of row: GizmoValueV2) -> [String]? {
+        guard let items = view.bindings["items"], items.source == .state, let id = row["id"]?.stringValue else { return nil }
+        return items.path + [id]
     }
     @ViewBuilder private func data(_ type: GizmoDataTypeV2, key: String = "content") -> some View {
         // An image inside a row is a thumbnail; a panel's own is the preview (DESIGN.md §21).
@@ -598,13 +608,13 @@ struct GizmoComponentView: View {
             HStack(spacing: 10) {
                 ForEach(actions, id: \.id) { action in
                     actionControl(action) {
-                        if isForm { model.submit(view, action: action, item: item) } else { model.run(action: action, item: item) }
+                        if isForm { model.submit(view, action: action, item: item, rowPath: rowPath) } else { model.run(action: action, item: item) }
                     }
                     .disabled(!model.canRun(action.operation))
                 }
             }
         } else if isForm, GizmoSurfaceModel.formNeedsSaveButton(view) {
-            SecondaryButton(title: GizmoSurfaceActions.title(of: nil, in: view)) { model.submit(view, action: nil, item: item) }
+            SecondaryButton(title: GizmoSurfaceActions.title(of: nil, in: view)) { model.submit(view, action: nil, item: item, rowPath: rowPath) }
                 .disabled(!model.holdsStateEdits(in: view, item: item) || !model.canRun())
         }
     }

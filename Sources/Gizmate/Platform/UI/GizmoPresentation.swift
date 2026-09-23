@@ -341,8 +341,8 @@ final class GizmoSurfaceModel: ObservableObject {
         heldStateEdits[editorKey(binding: binding, item: item)]?.value ?? value(binding, item: item)
     }
 
-    func holdsStateEdits(in view: GizmoViewV2, item: GizmoValueV2? = nil) -> Bool {
-        view.controls.contains { heldStateEdits[editorKey($0, item: item)] != nil }
+    func holdsStateEdits(in view: GizmoViewV2, item: GizmoValueV2? = nil, rowPath: [String]? = nil) -> Bool {
+        view.controls.contains { heldStateEdits[editorKey(Self.control($0, inRow: rowPath), item: item)] != nil }
     }
 
     /// A form of state-bound controls with no action still has something to
@@ -353,9 +353,19 @@ final class GizmoSurfaceModel: ObservableObject {
 
     /// The form's button: writes what its controls held, in the order the
     /// form lists them, then runs its action's operation if it has one.
-    func submit(_ view: GizmoViewV2, action: GizmoActionV2?, item: GizmoValueV2? = nil) {
+    /// A control bound to a row, as the row's own place in state: every
+    /// edit, hold and autosave then runs as for any state-bound control.
+    static func control(_ control: GizmoControlV2, inRow rowPath: [String]?) -> GizmoControlV2 {
+        guard let rowPath, let binding = control.binding, binding.source == .item else { return control }
+        var rowControl = control
+        rowControl.binding = .init(source: .state, path: rowPath + binding.path)
+        return rowControl
+    }
+
+    func submit(_ view: GizmoViewV2, action: GizmoActionV2?, item: GizmoValueV2? = nil, rowPath: [String]? = nil) {
+        let controls = view.controls.map { Self.control($0, inRow: rowPath) }
         do {
-            for control in view.controls {
+            for control in controls {
                 let key = editorKey(control, item: item)
                 guard let held = heldStateEdits[key] else { continue }
                 try apply(held.binding, to: held.value)
@@ -366,7 +376,9 @@ final class GizmoSurfaceModel: ObservableObject {
             self.error = error.localizedDescription
             return
         }
-        if let action { run(action: action, item: item) }
+        // The row as it now is, so the action reads what was just written.
+        let row = rowPath.flatMap { value(.init(source: .state, path: $0)) } ?? item
+        if let action { run(action: action, item: row) }
     }
 
     /// A form with `config.autosave` has no button: what it holds is
@@ -391,27 +403,27 @@ final class GizmoSurfaceModel: ObservableObject {
         KitComponent(rawValue: view.component) == .form && view.config["autosave"]?.boolValue == true
     }
 
-    func scheduleAutosave(_ view: GizmoViewV2, item: GizmoValueV2? = nil, after delay: TimeInterval = autosaveDelay) {
-        guard holdsStateEdits(in: view, item: item) else { return }
-        let key = view.id + "\u{1F}" + (item?.platformText ?? "")
+    func scheduleAutosave(_ view: GizmoViewV2, item: GizmoValueV2? = nil, rowPath: [String]? = nil, after delay: TimeInterval = autosaveDelay) {
+        guard holdsStateEdits(in: view, item: item, rowPath: rowPath) else { return }
+        let key = view.id + "\u{1F}" + (rowPath?.joined(separator: "/") ?? item?.platformText ?? "")
         autosaveTasks[key]?.cancel()
-        pendingAutosaves[key] = { [weak self] in self?.saveNow(view, item: item) }
+        pendingAutosaves[key] = { [weak self] in self?.saveNow(view, item: item, rowPath: rowPath) }
         autosaveTasks[key] = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             guard !Task.isCancelled, let self else { return }
             self.autosaveTasks[key] = nil
-            self.saveNow(view, item: item)
+            self.saveNow(view, item: item, rowPath: rowPath)
         }
     }
 
     /// Submits what an autosaving form holds, now, if it holds anything.
-    func saveNow(_ view: GizmoViewV2, item: GizmoValueV2? = nil) {
-        let key = view.id + "\u{1F}" + (item?.platformText ?? "")
+    func saveNow(_ view: GizmoViewV2, item: GizmoValueV2? = nil, rowPath: [String]? = nil) {
+        let key = view.id + "\u{1F}" + (rowPath?.joined(separator: "/") ?? item?.platformText ?? "")
         autosaveTasks[key]?.cancel()
         autosaveTasks[key] = nil
         pendingAutosaves[key] = nil
-        guard holdsStateEdits(in: view, item: item) else { return }
-        submit(view, action: GizmoSurfaceActions.global(view).first, item: item)
+        guard holdsStateEdits(in: view, item: item, rowPath: rowPath) else { return }
+        submit(view, action: GizmoSurfaceActions.global(view).first, item: item, rowPath: rowPath)
     }
 
     func editorText(_ control: GizmoControlV2, item: GizmoValueV2? = nil) -> String {
