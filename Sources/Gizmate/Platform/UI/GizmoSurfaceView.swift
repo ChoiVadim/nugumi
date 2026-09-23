@@ -346,6 +346,11 @@ struct GizmoComponentView: View {
     }
 
     @ViewBuilder private var group: some View {
+        if GizmoSurfaceModel.autosaves(view) {
+            Color.clear.frame(width: 0, height: 0)
+                .onChange(of: model.heldStateEdits) { _ in model.scheduleAutosave(view, item: item) }
+                .onDisappear { model.saveNow(view, item: item) }
+        }
         if let subtitle = bound("subtitle")?.stringValue { Text(subtitle).font(.system(size: 12)).foregroundStyle(FlowTheme.inkSecondary) }
         ForEach(view.controls, id: \.id) { control in
             GizmoControlView(model: model, control: control, item: item, holdsStateEdits: isForm)
@@ -576,7 +581,10 @@ struct GizmoComponentView: View {
     /// button for the same reason. Forms submit explicitly.
     @ViewBuilder private var actionButtons: some View {
         let actions = GizmoSurfaceActions.global(view)
-        if !actions.isEmpty {
+        if GizmoSurfaceModel.autosaves(view) {
+            // Saves on its own; a button would be a second way to do it.
+            EmptyView()
+        } else if !actions.isEmpty {
             HStack(spacing: 10) {
                 ForEach(actions, id: \.id) { action in
                     actionControl(action) {

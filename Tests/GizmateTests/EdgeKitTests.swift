@@ -69,6 +69,7 @@ final class EdgeKitTests: XCTestCase {
             ("model", [.prompt]), ("model", [.prompt]), ("model", [.prompt]), ("model", [.prompt]),
             ("timeoutSeconds", [.python]), ("background", [.python]), ("timeoutSeconds", [.python]),
             ("undated", [.native("reminders.list")]), ("app", [.native("system.open")]),
+            ("autosave", [.view("form")]),
             ("placeholder", [.control]), ("typedJSON", [.control]),
             ("label", [.view("button"), .view("form")]),
             ("titleKey", [.view("list"), .view("grid")]), ("subtitleKey", [.view("list"), .view("grid")]),

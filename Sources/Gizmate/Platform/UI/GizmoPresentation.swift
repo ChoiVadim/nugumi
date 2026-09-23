@@ -369,6 +369,38 @@ final class GizmoSurfaceModel: ObservableObject {
         if let action { run(action: action, item: item) }
     }
 
+    /// A form with `config.autosave` has no button: what it holds is
+    /// submitted a moment after the person stops typing, and at once when
+    /// the form goes away (Back, or the panel closing), the way a note saves
+    /// (2026-09-23, a Notion page edited in place). Keyed per form and row.
+    static let autosaveDelay: TimeInterval = 1
+    private var autosaveTasks: [String: Task<Void, Never>] = [:]
+
+    static func autosaves(_ view: GizmoViewV2) -> Bool {
+        KitComponent(rawValue: view.component) == .form && view.config["autosave"]?.boolValue == true
+    }
+
+    func scheduleAutosave(_ view: GizmoViewV2, item: GizmoValueV2? = nil, after delay: TimeInterval = autosaveDelay) {
+        guard holdsStateEdits(in: view, item: item) else { return }
+        let key = view.id + "\u{1F}" + (item?.platformText ?? "")
+        autosaveTasks[key]?.cancel()
+        autosaveTasks[key] = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.autosaveTasks[key] = nil
+            self.saveNow(view, item: item)
+        }
+    }
+
+    /// Submits what an autosaving form holds, now, if it holds anything.
+    func saveNow(_ view: GizmoViewV2, item: GizmoValueV2? = nil) {
+        let key = view.id + "\u{1F}" + (item?.platformText ?? "")
+        autosaveTasks[key]?.cancel()
+        autosaveTasks[key] = nil
+        guard holdsStateEdits(in: view, item: item) else { return }
+        submit(view, action: GizmoSurfaceActions.global(view).first, item: item)
+    }
+
     func editorText(_ control: GizmoControlV2, item: GizmoValueV2? = nil) -> String {
         if let editor = editors[editorKey(control, item: item)],
            editor.error != nil || value(editor.binding, item: item) == editor.acceptedValue { return editor.text }
