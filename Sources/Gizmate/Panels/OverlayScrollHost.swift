@@ -5,6 +5,14 @@ import SwiftUI
 /// bottom-origin unless it says otherwise, which parks the content below the
 /// viewport and shows an empty panel with a live scroller — the same reason
 /// `Snippets.swift` has its own `FlippedDocumentView`.
+private final class VerticalClipView: NSClipView {
+    override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
+        var rect = super.constrainBoundsRect(proposedBounds)
+        rect.origin.x = 0
+        return rect
+    }
+}
+
 private final class FlippedScrollDocument: NSView {
     override var isFlipped: Bool { true }
 }
@@ -30,6 +38,9 @@ struct OverlayScrollHost<Content: View>: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = OverlayScrollView()
+        // Vertical only: a panel never scrolls sideways, even when something
+        // inside asks for more width than it has (DESIGN.md §8).
+        scroll.contentView = VerticalClipView()
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = false

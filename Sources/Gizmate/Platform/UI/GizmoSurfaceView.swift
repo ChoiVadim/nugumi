@@ -40,7 +40,11 @@ struct GizmoSurfaceView: View {
         // reader placed out here, where the container is already resolved.
         GeometryReader { proxy in
             OverlayScrollHost {
+                // Exactly the panel's width, never more: a long link or title
+                // wraps rather than widening the page into a sideways scroll
+                // (2026-09-23, the Notion resident).
                 content.environment(\.gizmoSurfaceWidth, max(proxy.size.width - 4, 0))
+                    .frame(width: max(proxy.size.width, 0), alignment: .leading)
             }
         }
         .foregroundStyle(FlowTheme.ink)
@@ -310,8 +314,10 @@ struct GizmoComponentView: View {
         // A value view bound to nothing draws nothing at all, not an empty
         // group: inside a card each empty group still took the stack's
         // spacing, and a text child on a picture's card is bound to nothing.
-        case .text?: if bound("content") != nil { labelled { data(.text) } }
-        case .markdown?: if bound("content") != nil { labelled { data(.markdown) } }
+        // An empty string is nothing too: a status line holding "" drew an
+        // empty row and its spacing at the top of the panel.
+        case .text?: if hasText { labelled { data(.text) } }
+        case .markdown?: if hasText { labelled { data(.markdown) } }
         case .table?: labelled { table }
         case .image?: if bound("content") != nil { labelled { data(.image) } }
         case .file?: if bound("content") != nil { labelled { data(.file) } }
@@ -557,6 +563,7 @@ struct GizmoComponentView: View {
         }
     }
 
+    private var hasText: Bool { bound("content").map { $0 != .null && $0.stringValue?.isEmpty != true } ?? false }
     private func bound(_ key: String) -> GizmoValueV2? { view.bindings[key].flatMap { model.value($0, item: item) } }
     private var filteredItems: [GizmoValueV2] {
         let items = bound("items")?.arrayValue ?? []

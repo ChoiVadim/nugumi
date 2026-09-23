@@ -297,6 +297,13 @@ that holds a track open while nothing is scrolling is the loudest thing in a
 small panel, and macOS's "Show scroll bars: Always" turns that on for a large
 share of users regardless of what looks right.
 
+**Vertical only. Nothing ever scrolls sideways.** `OverlayScrollHost` pins its
+clip view's x to zero, and a gizmo's panel lays its content out at exactly
+the panel's width, so a long link or title wraps instead of widening the
+page. A Notion resident's cards scrolled sideways and cut off their left
+edge on 2026-09-23; content wider than its panel is a layout bug, never a
+scroll.
+
 | Context                                 | How                                                                                   |
 | --------------------------------------- | ------------------------------------------------------------------------------------- |
 | SwiftUI `ScrollView`, main window       | `.background(ScrollerConfigurator())` inside the content                              |
