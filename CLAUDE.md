@@ -180,6 +180,13 @@ ones it settles:
   and `onInterval` while placed if it must stay current hidden. The guide
   says never to add a refresh button or action either, since one in the
   gizmo's own views is the same mistake by another name.
+- **An edge tab is its icon, nothing else.** Decided 2026-09-23: the
+  `badge` a resident could bind to show a state value under its tab (a
+  count, a temperature) is gone from the model, the kit and the guide, with
+  the trigger that ran `onMount` at placement to fill it. The person read
+  "15" under the Instagram tab as noise. A revision on disk that still binds
+  it loads without it (`x-retired` in the schema, `retiredKeys` in the
+  generated model), and `gizmos_stage` refuses a new one by name.
 - **Three kinds of made thing, one model.** `ToolKind` is `prompt` (a system
   prompt over text), `native` (a parameterized macOS action from a closed
   catalog) and `python` (a PEP 723 script through `uv`). A fourth, `agent`,
@@ -555,7 +562,7 @@ alert left open on the Mac holds the main queue, and every MCP call with it).
 `Scripts/stranger-eval/cases.json` holds the requests, `eval.<slug>`, worded the
 way a person types them (tester1's rounds 5, 6, 8, 10, 12 and 15), and what
 "built" means for each: the experience, and the runtime, acquisition, delivery,
-capability, lifecycle, model slot, component, badge or sensitive output the
+capability, lifecycle, model slot, component or sensitive output the
 request implies, and the ring or the edge it names.
 Its `built` key documents that vocabulary. A run builds each case under its own
 id, `eval.<slug>.<run id>`: a deleted gizmo keeps its revisions and stays

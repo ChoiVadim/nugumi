@@ -262,6 +262,12 @@ final class GizmoHostTools {
                             "guide": .string(MCPInstructions.guidePointer)])
         case "gizmos.stage":
             guard let payload = params["manifest"] else { throw GizmoPlatformError.execution("Supply manifest and files.") }
+            // A revision on disk may still carry a removed field and is read
+            // without it; a new manifest is told, rather than staging a field
+            // that does nothing.
+            if let retired = payload.objectValue?.keys.first(where: GizmoManifestV2.retiredKeys.contains) {
+                throw GizmoPlatformError.execution("$.\(retired): Gizmate no longer has \(retired). An edge tab shows only its icon, and what the app has to say is in its panel. Remove the key and call gizmos_stage again.")
+            }
             let manifest: GizmoManifestV2
             do { manifest = try payload.decode(GizmoManifestV2.self) } catch let error as DecodingError {
                 throw GizmoPlatformError.execution(GizmoDecodingDiagnostic.message(error, definition: "GizmoManifestV2")
@@ -316,13 +322,11 @@ final class GizmoHostTools {
             let draft = try platform.packages.stage(manifest, files: files)
             grant.drafts.insert(draft.id)
             try save(grant, sessionID: sessionID)
-            var reply: [String: GizmoValueV2] = ["draftID": .string(draft.id), "manifest": try .init(encoding: draft.manifest),
+            let reply: [String: GizmoValueV2] = ["draftID": .string(draft.id), "manifest": try .init(encoding: draft.manifest),
                                                  "fingerprint": .string(draft.fingerprint),
                                                  "validation": .object(["schema": .bool(true), "components": .bool(true), "executed": .bool(false)]),
                                                  "next": .string(GizmoRenderCheck.applies(manifest) ? GizmoRenderCheck.stagedNext
                                                      : "Preview with gizmos_run (gizmoID and draftID). Then gizmos_activate with this fingerprint, plus expectedActiveRevision from gizmos_inspect if the gizmo already exists; then workspace_apply to place it.")]
-            let warnings = GizmoComponentCatalog.warnings(manifest)
-            if !warnings.isEmpty { reply["warnings"] = .array(warnings.map(GizmoValueV2.string)) }
             return .object(reply)
         case "gizmos.activate":
             let expected = params["expectedActiveRevision"]?.stringValue

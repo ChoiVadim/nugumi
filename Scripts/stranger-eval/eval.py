@@ -366,7 +366,6 @@ def observe(manifest, workspace, enabled):
             "sensitive": [port["name"] for port in operation.get("outputs", []) if port.get("sensitive")],
         } for operation in manifest.get("operations", [])],
         "lifecycle": manifest.get("lifecycle"),
-        "badge": manifest.get("badge"),
         "components": sorted({view.get("component") for view in views}),
         "events": sorted({action.get("event") for view in views for action in view.get("actions", [])}),
         "controls": sorted({control.get("kind") for view in views for control in view.get("controls", [])}),
@@ -451,8 +450,6 @@ def differences(want, seen):
     if want.get("component") and not set(want["component"]) & set(seen["components"]):
         found.append("its views are %s; the request needs %s" % (
             either(seen["components"]) if seen["components"] else "none", either(want["component"])))
-    if want.get("badge") and not seen["badge"]:
-        found.append("it binds no badge; the request needs a value on its edge tab")
     if want.get("persistence") and seen["persistence"] != want["persistence"]:
         found.append("its state is %s; the request needs %s state" % (
             seen["persistence"] or "not declared", want["persistence"]))

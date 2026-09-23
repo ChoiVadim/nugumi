@@ -21,8 +21,7 @@ final class GizmoStateOnlyAppTests: XCTestCase {
                         .init(id: "set", component: "form", controls: [.init(id: "word", kind: .text, label: "Word", binding: word)], config: ["label": .string("Set word")]),
                         .init(id: "show", component: "text", bindings: ["content": word]),
                      ],
-                     state: .init(defaultValue: .object(["word": .string("")])),
-                     badge: word)
+                     state: .init(defaultValue: .object(["word": .string("")])))
     }
 
     private func host(in directory: URL) -> GizmoHostTools {
@@ -74,7 +73,6 @@ final class GizmoStateOnlyAppTests: XCTestCase {
                 .object(["id": .string("set"), "component": .string("form"), "controls": .object(["word": .string("serendipity")])]),
                 .object(["id": .string("show"), "component": .string("text"), "shows": .object(["content": .string("serendipity")])]),
             ]),
-            "badge": .string("serendipity"),
         ]))
         XCTAssertEqual(preview["preview"]?.stringValue, GizmoRenderCheck.previewNote(draft: true))
         let draft = try XCTUnwrap(host.platform.packages.drafts.first { $0.id == draftID.stringValue })
@@ -93,7 +91,7 @@ final class GizmoStateOnlyAppTests: XCTestCase {
         let installed = try await host.handle("gizmos.run", params: .object(["gizmoID": .string(manifest.id)]), sessionID: "mcp")
         XCTAssertNil(installed["run"])
         XCTAssertEqual(installed["state"]?["value"], .object(["word": .string("")]))
-        XCTAssertEqual(installed["rendered"]?["badge"], .string(""))
+        XCTAssertNil(installed["rendered"]?["badge"])
         XCTAssertEqual(installed["preview"]?.stringValue, GizmoRenderCheck.previewNote(draft: false))
     }
 
@@ -123,7 +121,6 @@ final class GizmoStateOnlyAppTests: XCTestCase {
         XCTAssertNoThrow(try GizmoComponentCatalog.validate(schema))
         var nested = wordOfTheDay()
         nested.state = .init(defaultValue: .object(["today": .object(["word": .string("")])]))
-        nested.badge = .init(source: .state, path: ["today", "word"])
         nested.views = [.init(id: "show", component: "text", bindings: ["content": .init(source: .state, path: ["today", "word"])])]
         XCTAssertNoThrow(try GizmoComponentCatalog.validate(nested))
         var tool = wrongKey
@@ -146,7 +143,7 @@ final class GizmoStateOnlyAppTests: XCTestCase {
     }
 
     func testTheGuideAndTheSchemaSayAnAppMayDeclareNoOperation() {
-        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("An app may declare no operation at all: one whose views show its state and whose form writes it (a word of the day typed into a text control bound to state.word, shown by a text view and a badge bound to the same key) is state alone, staged with operations [], changed by the person's Save or an agent's state_update, and gizmos_run renders it instead of running anything: its reply is what the views and the badge show from the state, with no run, and for a draft that render is the passing preview gizmos_activate needs; a tool needs at least one operation, the first being what the Ring and a shortcut run."), GizmoComponentCatalog.authoringGuide)
+        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("An app may declare no operation at all: one whose views show its state and whose form writes it (a word of the day typed into a text control bound to state.word, shown by a text view bound to the same key) is state alone, staged with operations [], changed by the person's Save or an agent's state_update, and gizmos_run renders it instead of running anything: its reply is what the views show from the state, with no run, and for a draft that render is the passing preview gizmos_activate needs; a tool needs at least one operation, the first being what the Ring and a shortcut run."), GizmoComponentCatalog.authoringGuide)
         XCTAssertTrue(MCPToolCatalog.tools.first { $0.method == "gizmos.run" }?.description.contains("An app that declares no operation is rendered instead of run") ?? false)
         XCTAssertTrue(MCPInstructions.text.contains("An app that declares no operation is rendered instead"), MCPInstructions.text)
         XCTAssertTrue(GizmoWireSchemaV2.json.contains("An app whose views show its state and whose form writes it may declare none"), GizmoWireSchemaV2.json)

@@ -5,8 +5,8 @@ import GizmateToolAgentCore
 /// Such an app is state alone: its views show its state and its form writes
 /// it, so gizmos_run had nothing to run and refused, while gizmos_activate
 /// asked for a passing preview first, and each error pointed at the other.
-/// Its preview is a render: every binding it draws, on a view, a control or
-/// the badge, names a key the state's default shape declares (one that names
+/// Its preview is a render: every binding it draws, on a view or a
+/// control, names a key the state's default shape declares (one that names
 /// an operation names one the app does not have), and the reply is what the
 /// views show from the draft's state, with no run. That render is the
 /// preview activation accepts. Staging runs the same check, so the refusal
@@ -38,7 +38,6 @@ enum GizmoRenderCheck {
             }
         }
         visit(manifest.views)
-        if let badge = manifest.badge { found.append(.init(subject: "badge binds", binding: badge)) }
         return found
     }
 
@@ -68,7 +67,7 @@ enum GizmoRenderCheck {
         }
     }
 
-    /// What the views and the badge show from `state`: each view in order
+    /// What the views show from `state`: each view in order
     /// with its bindings and controls resolved, the reply of a preview.
     static func render(_ manifest: GizmoManifestV2, state: GizmoStateSnapshot?) -> GizmoValueV2 {
         func resolve(_ binding: GizmoViewBindingV2) -> GizmoValueV2 {
@@ -87,8 +86,7 @@ enum GizmoRenderCheck {
             if !view.children.isEmpty { entry["children"] = .array(view.children.map(rendered)) }
             return .object(entry)
         }
-        var result: [String: GizmoValueV2] = ["views": .array(manifest.views.map(rendered))]
-        if let badge = manifest.badge { result["badge"] = resolve(badge) }
+        let result: [String: GizmoValueV2] = ["views": .array(manifest.views.map(rendered))]
         return .object(result)
     }
 

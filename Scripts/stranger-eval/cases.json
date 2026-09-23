@@ -12,7 +12,6 @@
     "control": "A view, at any depth, has a control of one of these kinds.",
     "component": "A view, at any depth, is one of these components.",
     "persistence": "The app declares state with this persistence (persistent when it names none).",
-    "badge": "true: the app binds badge, a state value its edge tab shows.",
     "speakRate": "A native delivery.speak operation reads at one of these speeds: slow, normal or fast, as config.rate names it or as its number falls under, at or over 0.5.",
     "modelSlot": "A prompt operation runs on one of these Settings › Models slots: fast, standard or deep, as execution.config.model names it (fast when it names none). An operation of another runtime passes.",
     "inputDefault": "For each input name, that input's defaultValue is one of these values: window.place's region, system.appearance's mode.",
@@ -940,7 +939,6 @@
           "onRefresh",
           "onInterval"
         ],
-        "badge": true,
         "placement": "top"
       }
     },

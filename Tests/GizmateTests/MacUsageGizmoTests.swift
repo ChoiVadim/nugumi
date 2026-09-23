@@ -70,6 +70,5 @@ final class MacUsageGizmoTests: XCTestCase {
         XCTAssertEqual(lifecycle.onMount, "measure", "the first reading comes with the panel, not a second later")
         XCTAssertEqual(lifecycle.refreshIntervalSeconds, 1)
         XCTAssertNil(lifecycle.onInterval, "nothing measures this Mac while nobody is looking")
-        XCTAssertNil(manifest.badge, "a badge with nothing running behind it would freeze at its first reading")
     }
 }

@@ -13,10 +13,6 @@ enum DockGeometry {
     /// How close to a side edge the pointer must come before that dock reveals.
     static let revealThickness: CGFloat = 4
     static let tabSize: CGFloat = 34
-    /// The gutter either side of a badge wider than the tab (DESIGN.md §21):
-    /// a tab grows across the strip to hold its badge, and the strip with it.
-    /// Two points, so a reading like 16°C, 29pt wide, still fits the plain tab.
-    static let badgeInset: CGFloat = 2
     /// A side tab is taller than it is wide, so it reads as something to pull
     /// out of the bezel rather than a button that happens to be there.
     static let sideTabHeight: CGFloat = tabSize * 1.5
@@ -141,12 +137,6 @@ enum DockGeometry {
         let distance = abs(pointerX - bezelX)
         guard distance < proximityRange else { return 0 }
         return 1 - distance / proximityRange
-    }
-
-    /// How much of the strip's breadth one tab takes: its own size, or its
-    /// badge with a gutter either side when the badge is wider.
-    static func tabBreadth(badgeWidth: CGFloat?) -> CGFloat {
-        max(tabSize, (badgeWidth ?? 0) + 2 * badgeInset)
     }
 
     /// Thickness of a strip at a given closeness, for tabs `tabBreadth`

@@ -85,11 +85,6 @@ final class EdgeDockController {
     private var state: DockState = .hidden
     private var pointerLeftTimer: Timer?
     private var dismissMonitors: [Any] = []
-    /// A tab grows across the strip to hold its badge (DESIGN.md §21), so
-    /// a badge that changes width while the dock shows re-lays the strip
-    /// or the rail out: the state store every resident writes, watched
-    /// while the dock is up, and the rail's width when a panel is open.
-    private var badgeObservation: AnyCancellable?
     private var railBreadth: NSLayoutConstraint?
     /// The closeness the strip was last sized for, so a badge change keeps
     /// the strip at the pointer's reach rather than snapping it fully out.
@@ -269,38 +264,6 @@ final class EdgeDockController {
         )
         guard abs(frame.width - panel.frame.width) > 0.5 else { return }
         panel.setFrame(frame, display: true)
-    }
-
-    /// Re-lays the dock out for its tabs' badges as they are now: the strip's
-    /// window, or the rail beside an open resident. Nothing moves when no
-    /// badge changed width.
-    private func relayoutForBadges() {
-        guard let screen = activeScreen else { return }
-        let items = dockItems()
-        switch state {
-        case .hidden:
-            return
-        case .strip:
-            let frame = DockGeometry.stripFrame(edge, tabBreadths: items.map(\.tabBreadth), proximity: stripProximity, on: screen)
-            guard frame != panel.frame else { return }
-            panel.setFrame(frame, display: true)
-        case .expanded:
-            let breadth = Self.railBreadth(edge: edge, items: items)
-            guard let railBreadth, railBreadth.constant != breadth else { return }
-            railBreadth.constant = breadth
-        }
-    }
-
-    /// Watches the store the residents write, for as long as the dock is
-    /// up; one store serves every gizmo, so the first badge's is enough.
-    private func observeBadges(of items: [DockItem]) {
-        badgeObservation = nil
-        guard let states = items.compactMap({ $0.badge?.states }).first else { return }
-        // objectWillChange fires before the write lands; the next turn of the
-        // main queue reads the badge after it.
-        badgeObservation = states.objectWillChange
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.relayoutForBadges() }
     }
 
     /// How thick the rail beside an open resident is: the top rail hangs
@@ -537,7 +500,6 @@ final class EdgeDockController {
             pointerLeftTimer = nil
             fadeOut()
             removeDismissMonitors()
-            badgeObservation = nil
             railBreadth = nil
             state = .hidden
             activeScreen = nil
@@ -558,7 +520,6 @@ final class EdgeDockController {
                 animateFrame: wasVisible
             )
             state = .strip
-            observeBadges(of: items)
             installDismissMonitors()
 
         case .expanded(let itemID):
@@ -599,7 +560,6 @@ final class EdgeDockController {
                 animateFrame: morph
             )
             state = .expanded(itemID: item.id)
-            observeBadges(of: items)
             installDismissMonitors()
         }
     }

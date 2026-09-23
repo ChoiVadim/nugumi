@@ -1590,32 +1590,13 @@ file had already settled it.
 - **Tab strip** (`DockTabStrip`) and **drag handle** (`DockDragHandle`)
   are the dock's, not a resident's; one drawing each, and no resident draws
   its own.
-- **Tab badge** (`DockTabBadge`, inside `DockTab`): the one value a tab
-  shows while its panel is closed, under the 15pt icon in the Micro level
-  (11pt semibold, monospaced digits) and the tab's own tint, up to twelve
-  characters and an ellipsis past them. The tab grows across the strip to
-  hold it, a 2pt gutter either side (`DockGeometry.tabBreadth`), and the
-  strip and the panel rail grow with their widest tab: a side strip is as
-  thick as its widest badge, a top tab as wide, and both re-lay out when a
-  badge changes width while the dock shows. It was five characters, the
-  most the 34pt tab held, until a word of the day on the right edge read
-  "ephem" (tester1 round 18, request 4): twelve is a word, a time or a
-  reading, and staging warns when a badge's default is longer. A resident
-  earns one by binding `badge` in its manifest to a state key, and the
-  strip reads that key live, so a weather resident's tab says 16° and a
-  counter's its count without anyone opening it; bound to the key a timer
-  view counts down to, the tab shows the time left, `m:ss` or `h:mm:ss`,
-  redrawn each second (round 18, request 5). The value is there from the
-  moment the tab appears: a resident with a badge runs its `onMount` once
-  when placed and once when Gizmate starts, shown or not, or its
-  `onInterval` when it declares no `onMount` (`GizmoMountTrigger`), since
-  a battery tab that read nothing for its first minute (round 18, D5) was
-  a tab that showed the wrong thing. Nothing else reaches the
-  tab: a resident still draws no name, and the peek strip and the panel
-  rail draw the badge through the one `DockTab`. Joined the kit when a
-  weather resident on the top edge showed a tab called Weather until
-  opened (tester1 round 15, request 3), the first request where "a tab
-  shows its name, never a value" cost the person the thing they asked for.
+- **Tab** (`DockTab`): its icon and nothing else. Until 2026-09-23 a
+  resident could bind `badge` to a state key and the tab showed that value
+  under the icon (tester1 rounds 15 and 18); the person found a count on a
+  tab noise rather than news, and it went, with the width it made the strip
+  grow by and the trigger that ran `onMount` at placement to fill it. What
+  a resident has to say is in its panel. A revision on disk that still
+  binds it loads without it (`GizmoManifestV2.retiredKeys`).
 - **Meter and chart** (`KitMeter`, `KitChart`): how full something is, as a
   bar whose track is drawn even at zero, so an empty one reads as a
   measurement that happens to be zero rather than a row that failed to

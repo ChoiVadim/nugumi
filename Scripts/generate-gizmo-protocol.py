@@ -63,10 +63,19 @@ def generate(schema):
             params += [f'        {key}: {swift_type(prop)}' + ("?" if optional else "") + default]
         swift += [",\n".join(params), "    ) {"]
         swift += [f"        self.{key} = {key}" for key in props]
-        swift += ["    }", "", "    private enum CodingKeys: String, CodingKey, CaseIterable {",
+        # A retired key is one a removed field left on disk: a revision is
+        # immutable, so reading it must not fail, and it is read as nothing.
+        # Staging refuses it by name (retiredKeys), so nothing new carries it.
+        retired = definition.get("x-retired", [])
+        allowed = "Set(CodingKeys.allCases.map(\\.rawValue))" + (f".union(Self.retiredKeys)" if retired else "")
+        swift += ["    }", ""]
+        if retired:
+            swift += ["    /// Fields this type no longer has, still found in revisions on disk.",
+                      "    public static let retiredKeys: Set<String> = [" + ", ".join(f'"{k}"' for k in retired) + "]", ""]
+        swift += ["    private enum CodingKeys: String, CodingKey, CaseIterable {",
                   "        case " + ", ".join(props), "    }", "",
                   "    public init(from decoder: Decoder) throws {",
-                  "        try GizmoProtocolDecodingV2.rejectUnknownKeys(decoder, allowed: Set(CodingKeys.allCases.map(\\.rawValue)))",
+                  f"        try GizmoProtocolDecodingV2.rejectUnknownKeys(decoder, allowed: {allowed})",
                   "        let container = try decoder.container(keyedBy: CodingKeys.self)"]
         for key, prop in props.items():
             expression = f"try container.decode({swift_type(prop)}.self, forKey: .{key})"

@@ -25,88 +25,11 @@ struct DockItem {
     /// allows, and two rows of cards on a 580pt edge would be a shelf with
     /// its bottom half missing.
     var preferredTopHeight: ((_ contentWidth: CGFloat) -> CGFloat)? = nil
-    /// The one value the tab shows under its icon while the panel is closed,
-    /// read live from the app's state. Only a gizmo whose manifest binds
-    /// `badge` has one; the shipped residents show none.
-    var badge: DockBadge? = nil
     let makeView: () -> NSView
 
-    /// Across the strip: the tab's own 34pt, or its badge with a gutter
-    /// either side when the badge is wider, read off state now.
-    var tabBreadth: CGFloat {
-        DockGeometry.tabBreadth(badgeWidth: badge?.read().map(GizmoTabBadge.width(of:)))
-    }
-}
-
-/// A tab's value, read from an app's state each time the tab draws, and the
-/// store the tab observes so it redraws when that state changes.
-struct DockBadge {
-    let states: GizmoStateStore
-    let read: () -> String?
-    /// Bound to the key a timer view counts down to, the badge is the time
-    /// left, and redraws each second rather than only with state.
-    var countsDown = false
-}
-
-/// What an edge tab shows of a state value (DESIGN.md §21): a string as
-/// written, a number short, up to twelve characters and then an ellipsis,
-/// the tab growing to hold it. tester1 round 15, request 3: a weather
-/// resident on the top edge showed a tab called Weather until it was
-/// opened, and the person wanted the temperature. Round 18, request 4: a
-/// word of the day on the right edge showed its first five characters,
-/// the most a 34pt tab held, so "ephemeral" read "ephem".
-enum GizmoTabBadge {
-    static let maximumCharacters = 12
-    static let ellipsis = "…"
-
-    static func text(from value: GizmoValueV2?) -> String? {
-        face(of: value).map { $0.count > maximumCharacters ? String($0.prefix(maximumCharacters)) + ellipsis : $0 }
-    }
-
-    /// The whole value as a tab would word it, before the cut: what the
-    /// staging warning measures.
-    static func face(of value: GizmoValueV2?) -> String? {
-        guard let value else { return nil }
-        let text: String
-        if let string = value.stringValue { text = string.trimmingCharacters(in: .whitespacesAndNewlines) }
-        else if let number = value.numberValue, number.isFinite { text = short(number) }
-        else if let flag = value.boolValue { text = flag ? "on" : "off" }
-        else { return nil }
-        return text.isEmpty ? nil : text
-    }
-
-    /// The time left to an instant, as a tab shows a countdown: m:ss, or
-    /// h:mm:ss from an hour, whole seconds rounded up so it reads 0:00 at
-    /// the end and not a second early.
-    static func countdown(to instant: Double, at now: Double = Date().timeIntervalSince1970) -> String {
-        let seconds = Int(KitTimer.remaining(at: now, until: instant).rounded(.up))
-        let hours = seconds / 3600, minutes = seconds / 60 % 60, rest = seconds % 60
-        return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
-    }
-
-    /// The badge's face on the tab: the Micro level, 11pt semibold with
-    /// monospaced digits (§3).
-    static let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
-
-    /// How wide `text` draws in that face, so the tab and the strip can
-    /// make room for it.
-    static func width(of text: String) -> CGFloat {
-        ceil((text as NSString).size(withAttributes: [.font: font]).width)
-    }
-
-    /// 12 stays 12, 12.34 is 12.3, 12345 stays, 123456 is 123k, 1.2M above.
-    private static func short(_ number: Double) -> String {
-        let magnitude = abs(number)
-        if magnitude >= 1_000_000 { return trimmed(number / 1_000_000, 1) + "M" }
-        if magnitude >= 100_000 { return trimmed(number / 1_000, 0) + "k" }
-        if number == number.rounded() { return String(Int(number)) }
-        return trimmed(number, 1)
-    }
-
-    private static func trimmed(_ number: Double, _ decimals: Int) -> String {
-        let text = String(format: "%.\(decimals)f", number)
-        return decimals == 0 ? text : text.replacingOccurrences(of: #"\.?0+$"#, with: "", options: .regularExpression)
-    }
+    /// Across the strip: every tab is the same size, its icon and nothing
+    /// else (an edge tab showed a value under it until 2026-09-23).
+    var tabBreadth: CGFloat { DockGeometry.tabSize }
 }
 
 /// Everything dockable: the shipped actions, then every usable gizmo.
@@ -254,28 +177,10 @@ enum DockCatalog {
 
     private static func nativeItem(manifest: GizmoManifestV2, host: any SettingsHost) -> DockItem {
         DockItem(id: placementID(for: manifest), title: manifest.name,
-                 icon: .symbol(manifest.icon ?? "sparkles"),
-                 badge: badge(for: manifest, platform: host.gizmoPlatformService)) { [weak host] in
+                 icon: .symbol(manifest.icon ?? "sparkles")) { [weak host] in
             guard let platform = host?.gizmoPlatformService, let ui = host?.gizmoUIContext else { return NSView() }
             return hosted(AnyView(GizmoSurfaceView(platform: platform, manifest: manifest, ui: ui)))
         }
-    }
-
-    /// The tab's value: the manifest's badge binding read off the installed
-    /// instance's state, the same instance the edge shows and state_read
-    /// answers with. Bound to the key a timer view counts down to, it is
-    /// the time left (DESIGN.md §21).
-    static func badge(for manifest: GizmoManifestV2, platform: GizmoPlatform?) -> DockBadge? {
-        guard let binding = manifest.badge, let platform else { return nil }
-        let instanceID = GizmoPlatform.installedInstanceID(gizmoID: manifest.id)
-        let states = platform.states
-        let countsDown = GizmoComponentCatalog.countdownBinding(manifest)?.path == binding.path
-        return DockBadge(states: states, read: {
-            guard let state = try? states.state(instanceID: instanceID, definition: manifest.state) else { return nil }
-            let value = GizmoValuePath.read(state.value, path: binding.path)
-            if countsDown, let instant = KitTimer.instant(from: value) { return GizmoTabBadge.countdown(to: instant) }
-            return GizmoTabBadge.text(from: value)
-        }, countsDown: countsDown)
     }
 
     static func all(host: any SettingsHost) -> [DockItem] {

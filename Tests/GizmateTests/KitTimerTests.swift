@@ -64,7 +64,7 @@ final class KitTimerTests: XCTestCase {
         XCTAssertTrue(timer.summary.contains("no run per tick"), timer.summary)
         XCTAssertTrue(timer.summary.contains("or down to until, the state key holding the instant a countdown ends, as seconds since 1970 or an ISO 8601 date"), timer.summary)
         XCTAssertTrue(timer.summary.contains("lifecycle onTimerEnd runs its operation once at that instant, shown or not"), timer.summary)
-        XCTAssertTrue(timer.summary.contains("Bind badge to the key until binds and the edge tab counts down too (m:ss)"), timer.summary)
+        XCTAssertFalse(timer.summary.contains("badge"), timer.summary)
         XCTAssertTrue(GizmoComponentCatalog.kitRule.contains("timer for time counted on the screen from an instant in state, up from startedAt or down to until, with no run per tick"))
         XCTAssertEqual(KitComponent(rawValue: "timer"), .timer)
         // A stopwatch app stages: two state keys, three buttons, one readout.

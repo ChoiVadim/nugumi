@@ -118,21 +118,6 @@ extension GizmoManifestV2 {
         var count = 0
         for view in views { try validateView(view, ids: &ids, count: &count) }
         if experience == .app, views.isEmpty { throw GizmoProtocolErrorV2("$.views", "An app requires at least one view") }
-        if let badge {
-            // The one value an edge tab shows; a tab is an app's, and the
-            // value is state's, kept current as the app writes it.
-            guard experience == .app else { throw GizmoProtocolErrorV2("$.badge", "A badge is shown on an edge tab, and only an app has one: a tool goes on the ring and shows a result when run") }
-            guard badge.source == .state, !badge.path.isEmpty else { throw GizmoProtocolErrorV2("$.badge", "A badge is bound to state: {source: state, path: [key]}, the key whose value the tab shows") }
-            try validateBinding(badge, path: "$.badge")
-            // A tab draws a string or a number, and the default is known here:
-            // a badge bound to a key holding an object or a list staged and
-            // showed nothing (tester1 round 16 N10), and a boolean staged too
-            // (round 17 N10).
-            if let state, let value = gizmoValueAtPathV2(state.defaultValue, path: badge.path),
-               value.objectValue != nil || value.arrayValue != nil || value.boolValue != nil {
-                throw GizmoProtocolErrorV2("$.badge", "A badge shows a short string or a number, and state key \(badge.path.joined(separator: ".")) defaults to \(value.kindName); bind badge to a key whose value is text or a number (null while there is none)")
-            }
-        }
     }
 
     private func validateView(_ view: GizmoViewV2, ids: inout Set<String>, count: inout Int) throws {

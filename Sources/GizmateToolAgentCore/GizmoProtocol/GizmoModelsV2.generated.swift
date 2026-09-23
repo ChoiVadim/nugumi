@@ -116,7 +116,6 @@ public struct GizmoManifestV2: Codable, Equatable, Sendable {
     public var views: [GizmoViewV2]
     public var lifecycle: GizmoLifecycleV2?
     public var state: GizmoStateDefinitionV2?
-    public var badge: GizmoViewBindingV2?
     public var capabilities: [String]
     public var secrets: [String]
 
@@ -133,7 +132,6 @@ public struct GizmoManifestV2: Codable, Equatable, Sendable {
         views: [GizmoViewV2] = [],
         lifecycle: GizmoLifecycleV2? = nil,
         state: GizmoStateDefinitionV2? = nil,
-        badge: GizmoViewBindingV2? = nil,
         capabilities: [String] = [],
         secrets: [String] = []
     ) {
@@ -149,17 +147,19 @@ public struct GizmoManifestV2: Codable, Equatable, Sendable {
         self.views = views
         self.lifecycle = lifecycle
         self.state = state
-        self.badge = badge
         self.capabilities = capabilities
         self.secrets = secrets
     }
 
+    /// Fields this type no longer has, still found in revisions on disk.
+    public static let retiredKeys: Set<String> = ["badge"]
+
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case schemaVersion, id, revision, name, summary, icon, origin, experience, operations, views, lifecycle, state, badge, capabilities, secrets
+        case schemaVersion, id, revision, name, summary, icon, origin, experience, operations, views, lifecycle, state, capabilities, secrets
     }
 
     public init(from decoder: Decoder) throws {
-        try GizmoProtocolDecodingV2.rejectUnknownKeys(decoder, allowed: Set(CodingKeys.allCases.map(\.rawValue)))
+        try GizmoProtocolDecodingV2.rejectUnknownKeys(decoder, allowed: Set(CodingKeys.allCases.map(\.rawValue)).union(Self.retiredKeys))
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
         self.id = try container.decode(String.self, forKey: .id)
@@ -173,7 +173,6 @@ public struct GizmoManifestV2: Codable, Equatable, Sendable {
         self.views = container.contains(.views) ? try container.decode([GizmoViewV2].self, forKey: .views) : []
         self.lifecycle = container.contains(.lifecycle) ? try container.decode(GizmoLifecycleV2.self, forKey: .lifecycle) : nil
         self.state = container.contains(.state) ? try container.decode(GizmoStateDefinitionV2.self, forKey: .state) : nil
-        self.badge = container.contains(.badge) ? try container.decode(GizmoViewBindingV2.self, forKey: .badge) : nil
         self.capabilities = container.contains(.capabilities) ? try container.decode([String].self, forKey: .capabilities) : []
         self.secrets = container.contains(.secrets) ? try container.decode([String].self, forKey: .secrets) : []
     }
