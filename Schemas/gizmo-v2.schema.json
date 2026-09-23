@@ -439,6 +439,14 @@
             "$ref": "#/$defs/GizmoValueV2"
           },
           "default": {}
+        },
+        "when": {
+          "$ref": "#/$defs/GizmoViewBindingV2",
+          "description": "The view is drawn only while this binding holds something: not null, not false, not an empty string, list or object. Bound to state ({source: state, path: [thread]}), a detail view appears once an action has written thread, and with a view whose unless is the same key it replaces that view in the same panel: a list of chats gives way to one chat, and a Back button whose operation writes thread to null brings the list back. Inside a list's children it may bind the row ({source: item, path: [...]})."
+        },
+        "unless": {
+          "$ref": "#/$defs/GizmoViewBindingV2",
+          "description": "The view is drawn only while this binding holds nothing (null, false, or an empty string, list or object): the opposite of when, for the view another view replaces."
         }
       },
       "required": [

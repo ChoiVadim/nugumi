@@ -305,7 +305,14 @@ struct GizmoComponentView: View {
 
     private var title: String? { bound("title")?.stringValue }
 
+    /// `when` and `unless` decide whether the view is here at all: a chat
+    /// replaces the list of chats in the same panel by binding the key the
+    /// list's row action writes.
     var body: some View {
+        if view.isShown(resolving: { model.value($0, item: item) }) { component }
+    }
+
+    @ViewBuilder private var component: some View {
         switch KitComponent(rawValue: view.component) {
         case .button?: button
         case .card?: card

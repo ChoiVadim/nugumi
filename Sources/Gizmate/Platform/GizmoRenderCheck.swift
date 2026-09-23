@@ -29,6 +29,9 @@ enum GizmoRenderCheck {
                 for (name, binding) in view.bindings.sorted(by: { $0.key < $1.key }) {
                     found.append(.init(subject: "view \"\(view.id)\" (\(view.component)) binds \(name)", binding: binding))
                 }
+                for (key, binding) in [("when", view.when), ("unless", view.unless)] {
+                    if let binding { found.append(.init(subject: "view \"\(view.id)\" (\(view.component)) is drawn \(key)", binding: binding)) }
+                }
                 for control in view.controls {
                     if let binding = control.binding {
                         found.append(.init(subject: "control \"\(control.id)\" of view \"\(view.id)\" writes", binding: binding))
@@ -79,6 +82,7 @@ enum GizmoRenderCheck {
         }
         func rendered(_ view: GizmoViewV2) -> GizmoValueV2 {
             var entry: [String: GizmoValueV2] = ["id": .string(view.id), "component": .string(view.component)]
+            if !view.isShown(resolving: resolve) { entry["hidden"] = .bool(true) }
             if !view.bindings.isEmpty { entry["shows"] = .object(view.bindings.mapValues(resolve)) }
             if !view.controls.isEmpty {
                 entry["controls"] = .object(Dictionary(uniqueKeysWithValues: view.controls.map { ($0.id, $0.binding.map(resolve) ?? .null) }))

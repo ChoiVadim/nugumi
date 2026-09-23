@@ -130,6 +130,13 @@ extension GizmoManifestV2 {
             try gizmoNonemptyV2(name, path: "$.views.\(view.id).bindings")
             try validateBinding(binding, path: "$.views.\(view.id).bindings.\(name)")
         }
+        for (key, binding) in [("when", view.when), ("unless", view.unless)] {
+            guard let binding else { continue }
+            guard binding.source == .state || binding.source == .item, !binding.path.isEmpty else {
+                throw GizmoProtocolErrorV2("$.views.\(view.id).\(key)", "\(key) binds a state key or a field of the row: {source: state, path: [key]} or {source: item, path: [field]}, whose value decides whether the view is drawn")
+            }
+            try validateBinding(binding, path: "$.views.\(view.id).\(key)")
+        }
         try gizmoUniqueV2(view.controls.map(\.id), path: "$.views.\(view.id).controls")
         for control in view.controls {
             if let binding = control.binding { try validateBinding(binding, path: "$.views.\(view.id).controls.\(control.id).binding") }
@@ -203,7 +210,10 @@ extension GizmoManifestV2 {
     private func validateStatePath(_ path: [String], at location: String) throws {
         try gizmoBindingPathV2(path)
         guard let state else { throw GizmoProtocolErrorV2(location, "State binding requires a state definition") }
-        guard path.isEmpty || gizmoValueHasPathV2(state.defaultValue, path: path) || (state.schema.map { gizmoSchemaHasPathV2($0, path: path) } ?? false) else {
+        // A key whose default is null is a record not there yet (the chat a
+        // row opens), and a view drawn when it holds binds its fields.
+        let underNull = (1..<max(path.count, 1)).contains { gizmoValueAtPathV2(state.defaultValue, path: Array(path.prefix($0))) == .null }
+        guard path.isEmpty || underNull || gizmoValueHasPathV2(state.defaultValue, path: path) || (state.schema.map { gizmoSchemaHasPathV2($0, path: path) } ?? false) else {
             throw GizmoProtocolErrorV2(location, "State path [\(path.joined(separator: ", "))] is not declared in the schema or default")
         }
     }

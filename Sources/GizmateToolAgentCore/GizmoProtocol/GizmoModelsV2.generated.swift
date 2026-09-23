@@ -326,6 +326,8 @@ public struct GizmoViewV2: Codable, Equatable, Sendable {
     public var controls: [GizmoControlV2]
     public var children: [GizmoViewV2]
     public var config: [String: GizmoValueV2]
+    public var when: GizmoViewBindingV2?
+    public var unless: GizmoViewBindingV2?
 
     public init(
         id: String,
@@ -334,7 +336,9 @@ public struct GizmoViewV2: Codable, Equatable, Sendable {
         actions: [GizmoActionV2] = [],
         controls: [GizmoControlV2] = [],
         children: [GizmoViewV2] = [],
-        config: [String: GizmoValueV2] = [:]
+        config: [String: GizmoValueV2] = [:],
+        when: GizmoViewBindingV2? = nil,
+        unless: GizmoViewBindingV2? = nil
     ) {
         self.id = id
         self.component = component
@@ -343,10 +347,12 @@ public struct GizmoViewV2: Codable, Equatable, Sendable {
         self.controls = controls
         self.children = children
         self.config = config
+        self.when = when
+        self.unless = unless
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, component, bindings, actions, controls, children, config
+        case id, component, bindings, actions, controls, children, config, when, unless
     }
 
     public init(from decoder: Decoder) throws {
@@ -359,6 +365,8 @@ public struct GizmoViewV2: Codable, Equatable, Sendable {
         self.controls = container.contains(.controls) ? try container.decode([GizmoControlV2].self, forKey: .controls) : []
         self.children = container.contains(.children) ? try container.decode([GizmoViewV2].self, forKey: .children) : []
         self.config = container.contains(.config) ? try container.decode([String: GizmoValueV2].self, forKey: .config) : [:]
+        self.when = container.contains(.when) ? try container.decode(GizmoViewBindingV2.self, forKey: .when) : nil
+        self.unless = container.contains(.unless) ? try container.decode(GizmoViewBindingV2.self, forKey: .unless) : nil
     }
 }
 
