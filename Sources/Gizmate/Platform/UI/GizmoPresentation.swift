@@ -166,11 +166,6 @@ final class GizmoSurfaceModel: ObservableObject {
     @Published private(set) var state: GizmoStateSnapshot?
     @Published private(set) var operationRuns: [String: GizmoRunV2] = [:]
     @Published private(set) var isRunning = false
-    /// A run the person asked for, as against one the lifecycle started: the
-    /// spinner and the cancel are for these. A resident measuring itself
-    /// every second showed a spinner every second (2026-09-17).
-    @Published private(set) var isRunningForPerson = false
-    private var personTasks: Set<UUID> = []
     @Published var error: String?
     @Published var inputBindings: [String: GizmoInputBindingV2] = [:]
     private var allowedFiles: [URL] = []
@@ -489,11 +484,9 @@ final class GizmoSurfaceModel: ObservableObject {
         latestRequests[operation.id] = requestID
         error = nil
         isRunning = true
-        if !lifecycle { personTasks.insert(taskID); isRunningForPerson = true }
         let task = Task { @MainActor [self] in
             defer {
                 runningTasks[taskID] = nil; isRunning = !runningTasks.isEmpty
-                personTasks.remove(taskID); isRunningForPerson = !personTasks.isEmpty
             }
             do {
                 // File values read from immutable results are explicitly

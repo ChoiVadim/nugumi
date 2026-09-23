@@ -1654,10 +1654,12 @@ that runs the first operation (for a tap counter that was "Add one"), and
 no longer offers a refresh disc at all (2026-09-23: a person never asks a
 resident to be current, it is current; it runs `onMount`, else `onRefresh`,
 each time its panel opens and `onRefresh` on its interval while shown, and a
-refresh button or action in a gizmo's own views is the same mistake; the
-spinner and the cancel it draws while a run is going are for a run the
-person asked for, since a resident
-measuring itself every second showed a spinner every second, 2026-09-17), no longer pads itself by 20pt inside a panel that
+refresh button or action in a gizmo's own views is the same mistake), no
+longer floats a spinner and a cancel over itself while a run is going (a
+resident measuring itself every second showed a spinner every second on
+2026-09-17, and on 2026-09-23 the pair went entirely: a panel closes the
+way every panel does, and what a run changes shows up when it lands), no
+longer pads itself by 20pt inside a panel that
 already holds it off the glass by `DockGeometry.contentMargin`, and no
 longer shows "Inputs and results", which is a run's plumbing. A `tool`
 gizmo's run card keeps its name, its Run and its results: it is a card in a

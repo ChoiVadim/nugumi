@@ -43,7 +43,6 @@ struct GizmoSurfaceView: View {
                 content.environment(\.gizmoSurfaceWidth, max(proxy.size.width - 4, 0))
             }
         }
-        .overlay(alignment: .topTrailing) { if isResident { residentControls } }
         .foregroundStyle(FlowTheme.ink)
         .background(GizmoOwningWindowReader(owner: model.permissionOwner).frame(width: 0, height: 0))
         .task {
@@ -107,25 +106,13 @@ struct GizmoSurfaceView: View {
                 }
             }
             Spacer()
+            // No cancel: the card closes like any window, and a run the
+            // person is waiting on is shown by the spinner alone (2026-09-23).
             if model.isRunning {
                 ProgressView().controlSize(.small)
-                RowIconButton(symbol: "xmark") { model.cancel() }
             } else {
                 SecondaryButton(title: "Run") { model.run() }
                     .disabled(!model.canRun())
-            }
-        }
-    }
-
-    /// Floated over the content, and only while a run the person started is
-    /// going. A run the resident started on its own (on open, on its
-    /// interval) shows neither the spinner nor the cancel: nobody is waiting
-    /// for it, and one every second is a blink.
-    @ViewBuilder private var residentControls: some View {
-        if model.isRunningForPerson {
-            HStack(spacing: 4) {
-                ProgressView().controlSize(.small)
-                RowIconButton(symbol: "xmark") { model.cancel() }
             }
         }
     }

@@ -2,14 +2,12 @@ import XCTest
 import GizmateToolAgentCore
 @testable import Gizmate
 
-/// The spinner and the cancel floated over a resident are for a run the
-/// person asked for. A resident measuring itself every second through
-/// onRefresh showed a spinner every second (2026-09-17), so a lifecycle run
-/// keeps `isRunning` (the interval skips a tick while one is going) and
-/// leaves `isRunningForPerson` off.
+/// A resident draws no spinner and no cancel at all (2026-09-23): it is
+/// current on its own, and it closes like any panel. `isRunning` stays, so
+/// the interval skips a tick while a run is going.
 @MainActor
 final class GizmoResidentRunIndicatorTests: XCTestCase {
-    func testALifecycleRunShowsNoSpinnerAndAPersonsRunDoes() async throws {
+    func testALifecycleRunKeepsIsRunningSoTheIntervalSkipsATick() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("gizmate-indicator-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -32,16 +30,9 @@ final class GizmoResidentRunIndicatorTests: XCTestCase {
 
         model.run("measure", mayRequestPermission: false, lifecycle: true)
         XCTAssertTrue(model.isRunning, "the interval skips a tick while a measurement is going")
-        XCTAssertFalse(model.isRunningForPerson, "nobody asked for this run, so nothing spins")
         gate.continuation.yield()
         await model.waitForIdle()
         XCTAssertFalse(model.isRunning)
 
-        model.run("measure", mayRequestPermission: false)
-        XCTAssertTrue(model.isRunningForPerson, "the person pressed the disc, so the spinner and the cancel show")
-        gate.continuation.yield()
-        await model.waitForIdle()
-        XCTAssertFalse(model.isRunningForPerson, "and go when it ends")
-        XCTAssertFalse(model.isRunning)
     }
 }
