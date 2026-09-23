@@ -175,9 +175,20 @@ final class GizmoHostTools {
         case "gizmos.secret":
             let gizmoID = try string("gizmoID", in: params)
             let name = try string("name", in: params)
-            let snapshot = try platform.package(gizmoID)
-            guard snapshot.manifest.secrets.contains(name) else {
-                let declared = snapshot.manifest.secrets
+            // A gizmo only ever staged takes its key too: activation needs a
+            // passing preview, and a python preview whose secret has no value
+            // fails before the script starts, so refusing a draft here made
+            // every new keyed gizmo impossible to install.
+            let manifest: GizmoManifestV2
+            if let installed = try? platform.package(gizmoID) {
+                manifest = installed.manifest
+            } else if let draft = Self.newestFirst(platform.packages.stagedDrafts(for: gizmoID)).first {
+                manifest = draft.manifest
+            } else {
+                manifest = try platform.package(gizmoID).manifest
+            }
+            guard manifest.secrets.contains(name) else {
+                let declared = manifest.secrets
                 throw GizmoPlatformError.execution("\(gizmoID) declares no secret named \"\(name)\"; it declares \(declared.isEmpty ? "none" : declared.joined(separator: ", ")). A secret is handed to a script only when the manifest names it, so add it to the manifest's secrets and stage that revision first.")
             }
             let value = params["value"] ?? .null
@@ -191,7 +202,7 @@ final class GizmoHostTools {
             }
             return .object([
                 "gizmoID": .string(gizmoID),
-                "secrets": Self.secretsEntry(snapshot.manifest, store: platform.secrets),
+                "secrets": Self.secretsEntry(manifest, store: platform.secrets),
             ])
         // A background run outlives the call that started it, so there has to
         // be a way to ask after it. With no runID it is the recent ones,

@@ -119,6 +119,41 @@ final class GizmoSecretTests: XCTestCase {
         XCTAssertEqual(handed, ["NOTION_TOKEN": "real-token"])
     }
 
+    /// Activation needs a passing preview and a preview needs the key, so a
+    /// gizmo only ever staged has to take one through the call an agent has
+    /// (tester2 2026-09-23: a Notion gizmo answered "No gizmo exists" and
+    /// could never be installed). The test above set the store directly,
+    /// which is why the host method's refusal went unseen.
+    func testADraftTakesItsSecretThroughTheHostSoItsPreviewCanPass() async throws {
+        let directory = try temporary()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        let host = GizmoHostTools(platform: platform)
+        let definition = manifest()
+        let draft = try platform.packages.stage(definition, files: ["main.py": Data("print('x')".utf8)])
+        XCTAssertNil(try? platform.package(definition.id), "the fixture must be staged and not installed")
+
+        let set = try await host.handle("gizmos.secret", params: .object([
+            "gizmoID": .string(definition.id), "name": .string("NOTION_TOKEN"), "value": .string("draft-token"),
+        ]), sessionID: "mcp")
+        XCTAssertEqual(set["secrets"], .array([.object(["name": .string("NOTION_TOKEN"), "set": .bool(true)])]))
+
+        platform.authorize = { _, _ in true }
+        var handed: [String: String] = [:]
+        platform.pythonExecutor = { context in
+            handed = context.secrets
+            return .init(outputs: ["text": .string("ok")])
+        }
+        _ = try await platform.run(gizmoID: definition.id, inputs: [:], draftID: draft.id)
+        XCTAssertEqual(handed, ["NOTION_TOKEN": "draft-token"])
+
+        await XCTAssertThrowsErrorAsync(try await host.handle("gizmos.secret", params: .object([
+            "gizmoID": .string("user.nobody"), "name": .string("NOTION_TOKEN"), "value": .string("x"),
+        ]), sessionID: "mcp")) { error in
+            XCTAssertTrue(error.localizedDescription.contains("user.nobody"), error.localizedDescription)
+        }
+    }
+
     /// Write-only means write-only: no call returns it, and none reports a
     /// length or a prefix either, since both are something to guess from.
     func testNoReplyCarriesTheValue() async throws {
