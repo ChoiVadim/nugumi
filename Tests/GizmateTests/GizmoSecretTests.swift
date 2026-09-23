@@ -154,6 +154,28 @@ final class GizmoSecretTests: XCTestCase {
         }
     }
 
+    /// The same deadlock one revision later: an installed gizmo whose new
+    /// draft declares a secret the installed revision does not (tester1
+    /// 2026-09-23 had to build under a new id to get past it).
+    func testALaterDraftsNewSecretIsAccepted() async throws {
+        let directory = try temporary()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let platform = GizmoPlatform(root: directory)
+        let host = GizmoHostTools(platform: platform)
+        let first = try platform.packages.stage(manifest(secrets: []), files: ["main.py": Data("print('x')".utf8)])
+        _ = try platform.packages.save(first.id)
+        var keyed = manifest(secrets: ["NOTION_TOKEN"])
+        keyed.revision = "2"
+        _ = try platform.packages.stage(keyed, files: ["main.py": Data("print('y')".utf8)])
+        XCTAssertEqual(try platform.package(keyed.id).manifest.secrets, [], "the fixture's installed revision must not declare it")
+
+        let set = try await host.handle("gizmos.secret", params: .object([
+            "gizmoID": .string(keyed.id), "name": .string("NOTION_TOKEN"), "value": .string("later-token"),
+        ]), sessionID: "mcp")
+        XCTAssertEqual(set["secrets"], .array([.object(["name": .string("NOTION_TOKEN"), "set": .bool(true)])]))
+        XCTAssertEqual(platform.secrets.value("NOTION_TOKEN", for: keyed.id), "later-token")
+    }
+
     /// Write-only means write-only: no call returns it, and none reports a
     /// length or a prefix either, since both are something to guess from.
     func testNoReplyCarriesTheValue() async throws {
