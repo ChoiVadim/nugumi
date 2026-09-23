@@ -28,7 +28,8 @@ from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-OUT = os.path.join(ROOT, ".build", "stranger-eval")
+OUT = os.environ.get("EVAL_OUT") or os.path.join(ROOT, ".build", "stranger-eval")
+CASES = os.environ.get("EVAL_CASES") or os.path.join(HERE, "cases.json")
 
 HARNESS = os.environ.get("HARNESS", "claude")
 MODEL = os.environ.get("MODEL") or None
@@ -250,7 +251,7 @@ def preconditions(argv):
         refuse("no gizmo shim at %s. Run swift build (or set GIZMO to one)." % GIZMO)
     if not os.path.exists(socket_path()):
         refuse("Gizmate is not running: no socket at %s. Start it (swift run Gizmate) and run again." % socket_path())
-    with open(os.path.join(HERE, "cases.json")) as handle:
+    with open(CASES) as handle:
         cases = json.load(handle)["cases"]
     selected = [case for case in cases if not argv or any(matches(case, word) for word in argv)]
     if not selected:
