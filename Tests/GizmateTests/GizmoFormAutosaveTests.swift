@@ -36,6 +36,19 @@ final class GizmoFormAutosaveTests: XCTestCase {
         XCTAssertFalse(model.holdsStateEdits(in: form))
     }
 
+    /// Back pressed inside the second after typing ran before the save and
+    /// cleared the page it was going to (tester2, 2026-09-23): any action a
+    /// person starts saves what is waiting first.
+    func testAnActionSavesWhatIsWaitingFirst() throws {
+        let (model, form, directory) = try setup()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        model.edit(form.controls[0], text: "before back", holdsUntilSubmit: true)
+        model.scheduleAutosave(form, after: 60)
+        model.run("back")
+        XCTAssertEqual(model.value(body), .string("before back"))
+        XCTAssertFalse(model.holdsStateEdits(in: form))
+    }
+
     func testLeavingSavesAtOnce() throws {
         let (model, form, directory) = try setup()
         defer { try? FileManager.default.removeItem(at: directory) }

@@ -375,6 +375,17 @@ final class GizmoSurfaceModel: ObservableObject {
     /// (2026-09-23, a Notion page edited in place). Keyed per form and row.
     static let autosaveDelay: TimeInterval = 1
     private var autosaveTasks: [String: Task<Void, Never>] = [:]
+    /// What each waiting autosave would submit, so another action can save
+    /// first: Back pressed within the second after typing cleared the page
+    /// the edit was going to, and the save failed (2026-09-23).
+    private var pendingAutosaves: [String: () -> Void] = [:]
+
+    /// Submits every autosave still waiting, now. Runs before any action.
+    func flushAutosaves() {
+        let pending = pendingAutosaves
+        pendingAutosaves = [:]
+        pending.values.forEach { $0() }
+    }
 
     static func autosaves(_ view: GizmoViewV2) -> Bool {
         KitComponent(rawValue: view.component) == .form && view.config["autosave"]?.boolValue == true
@@ -384,6 +395,7 @@ final class GizmoSurfaceModel: ObservableObject {
         guard holdsStateEdits(in: view, item: item) else { return }
         let key = view.id + "\u{1F}" + (item?.platformText ?? "")
         autosaveTasks[key]?.cancel()
+        pendingAutosaves[key] = { [weak self] in self?.saveNow(view, item: item) }
         autosaveTasks[key] = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             guard !Task.isCancelled, let self else { return }
@@ -397,6 +409,7 @@ final class GizmoSurfaceModel: ObservableObject {
         let key = view.id + "\u{1F}" + (item?.platformText ?? "")
         autosaveTasks[key]?.cancel()
         autosaveTasks[key] = nil
+        pendingAutosaves[key] = nil
         guard holdsStateEdits(in: view, item: item) else { return }
         submit(view, action: GizmoSurfaceActions.global(view).first, item: item)
     }
@@ -501,6 +514,10 @@ final class GizmoSurfaceModel: ObservableObject {
     /// (`GizmoRunScope.lifecycle`).
     func run(_ operationID: String? = nil, action: GizmoActionV2? = nil, item: GizmoValueV2? = nil,
              bound: [String: GizmoInputBindingV2] = [:], mayRequestPermission: Bool = true, lifecycle: Bool = false) {
+        // An edit waiting to autosave goes first, so it lands before the
+        // action changes what it was written against. A lifecycle run does
+        // not flush: it is no one's decision to leave the page.
+        if !lifecycle { flushAutosaves() }
         guard let operation = manifest.operation(id: operationID ?? action?.operation ?? primaryOperation?.id ?? "run") else { return }
         guard canRun(operation.id) else { error = "Correct the highlighted fields before running."; return }
         var inputs: [String: GizmoInputBindingV2] = [:]

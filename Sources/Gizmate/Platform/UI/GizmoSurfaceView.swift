@@ -256,7 +256,10 @@ struct GizmoControlView: View {
                     KitTextField(placeholder: control.config["placeholder"]?.stringValue ?? "", text: Binding(
                         get: { model.editorText(control, item: item) },
                         set: { model.edit(control, text: $0, item: item, holdsUntilSubmit: holdsStateEdits) }
-                    ), axis: control.kind == .textarea ? .vertical : .horizontal, lineLimit: 1...5)
+                    // A textarea grows with its text: a page edited in place
+                    // scrolled inside five lines, a scroll inside the panel's
+                    // own (DESIGN.md §8).
+                    ), axis: control.kind == .textarea ? .vertical : .horizontal, lineLimit: control.kind == .textarea ? 3...10_000 : 1...5)
                     if let error = model.editorError(control, item: item) {
                         ChatProblemText(message: error)
                     }
