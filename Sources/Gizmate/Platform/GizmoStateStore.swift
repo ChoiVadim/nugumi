@@ -137,11 +137,44 @@ final class GizmoStateStore: ObservableObject {
         }
     }
 
+    /// A new revision that changes its state's version is carried forward
+    /// rather than refused. It was refused with "requires a migration", and
+    /// nothing anywhere could run one: an agent that added a chat view to
+    /// the Instagram resident (2026-09-23) left it showing that sentence and
+    /// an empty list. Every key the new default declares keeps the saved
+    /// value when it is the same kind, the rest take the default, and the
+    /// saved snapshot is kept beside it, so nothing the person had is lost.
     private func compatible(_ state: GizmoStateSnapshot, with definition: GizmoStateDefinitionV2?) throws -> GizmoStateSnapshot {
-        if let version = definition?.version, state.version != version {
-            throw GizmoPlatformError.execution("This app's saved data requires a migration before the new version can run.")
+        guard let definition, state.version != definition.version else { return state }
+        var value = Self.carry(state.value, into: definition.defaultValue)
+        if let schema = definition.schema, (try? value.validate(as: .record, schema: schema)) == nil { value = definition.defaultValue }
+        let next = GizmoStateSnapshot(instanceID: state.instanceID, version: definition.version,
+                                     revision: state.revision + 1, value: value, requests: [:])
+        let file = path(state.instanceID)
+        if definition.persistence != .session {
+            try GizmoDisk.write(state, to: file.deletingPathExtension().appendingPathExtension("v\(state.version).json"))
+            try GizmoDisk.write(next, to: file)
         }
-        return state
+        states[state.instanceID] = next
+        return next
+    }
+
+    /// `saved` reshaped to `shape`: an object keeps the keys the shape has,
+    /// each carried when its saved value is the same kind (a null in the
+    /// shape takes anything), and anything else is the shape's own.
+    static func carry(_ saved: GizmoValueV2, into shape: GizmoValueV2) -> GizmoValueV2 {
+        if shape == .null { return saved }
+        if saved == .null { return shape }
+        switch (shape, saved) {
+        case let (.object(fields), .object(old)):
+            return .object(fields.reduce(into: [:]) { result, field in
+                result[field.key] = old[field.key].map { carry($0, into: field.value) } ?? field.value
+            })
+        case (.array, .array), (.string, .string), (.number, .number), (.bool, .bool):
+            return saved
+        default:
+            return shape
+        }
     }
 
     private func path(_ id: String) -> URL { directory.appendingPathComponent(GizmoDisk.key(id) + ".json") }

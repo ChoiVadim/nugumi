@@ -187,6 +187,14 @@ ones it settles:
   "15" under the Instagram tab as noise. A revision on disk that still binds
   it loads without it (`x-retired` in the schema, `retiredKeys` in the
   generated model), and `gizmos_stage` refuses a new one by name.
+- **A new state version carries the old state forward.** Decided
+  2026-09-23: a revision that bumped `state.version` was refused at every
+  run with "requires a migration", and no host method could run one, so
+  an agent's upgrade of the Instagram resident left it empty. Now the saved
+  value is reshaped to the new default (same-kind keys kept, the rest
+  defaulted, dropped keys gone) and the old snapshot is kept beside it as
+  `<key>.v<N>.json`. An agent that wants a different mapping writes it with
+  `state_update` after activating.
 - **Three kinds of made thing, one model.** `ToolKind` is `prompt` (a system
   prompt over text), `native` (a parameterized macOS action from a closed
   catalog) and `python` (a PEP 723 script through `uv`). A fourth, `agent`,

@@ -92,16 +92,30 @@ final class GizmoPlatformIntegrationTests: XCTestCase {
         try GizmoLegacyAdapter.generated(app, store: store).manifest.validate()
     }
 
-    @MainActor func testStateMigrationRequiresExpectedVersionAndKeepsOldDataUntilSuccess() throws {
+    /// A new state version is carried forward, not refused: "requires a
+    /// migration" had no call that could run one, and an Instagram resident
+    /// an agent upgraded showed that sentence and nothing else (2026-09-23).
+    @MainActor func testANewStateVersionCarriesWhatStillFitsAndKeepsTheOld() throws {
         let directory = try GizmoDisk.ensure(FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = GizmoStateStore(directory: directory)
-        let first = GizmoStateDefinitionV2(defaultValue: .object(["name": .string("old")]), version: 1)
+        let first = GizmoStateDefinitionV2(defaultValue: .object(["items": .array([]), "count": .string("")]), version: 1)
         let initial = try store.state(instanceID: "app", definition: first)
-        let next = GizmoStateDefinitionV2(defaultValue: .object(["title": .string("")]), version: 2)
-        XCTAssertThrowsError(try store.state(instanceID: "app", definition: next))
-        XCTAssertEqual(try store.state(instanceID: "app", definition: first), initial)
-        _ = try store.migrate(instanceID: "app", fromVersion: 1, expectedRevision: initial.revision, value: .object(["title": .string("old")]), to: next)
-        XCTAssertEqual(try store.state(instanceID: "app", definition: next).value["title"], .string("old"))
+        let saved = try store.update(instanceID: "app", expectedRevision: initial.revision,
+                                     value: .object(["items": .array([.string("chat")]), "count": .string("15")]), definition: first)
+        let next = GizmoStateDefinitionV2(defaultValue: .object(["items": .array([]), "count": .number(0), "thread": .null]), version: 2)
+
+        let carried = try GizmoStateStore(directory: directory).state(instanceID: "app", definition: next)
+        XCTAssertEqual(carried.version, 2)
+        XCTAssertEqual(carried.revision, saved.revision + 1)
+        XCTAssertEqual(carried.value, .object(["items": .array([.string("chat")]), "count": .number(0), "thread": .null]),
+                       "a key of the same kind is kept, a changed kind takes the default, a new key its default")
+        let backups = try FileManager.default.contentsOfDirectory(atPath: directory.path).filter { $0.hasSuffix(".v1.json") }
+        XCTAssertEqual(backups.count, 1, "the old snapshot is kept beside the new one")
+        XCTAssertEqual(try store.state(instanceID: "app", definition: next).version, 2, "the cached copy moves too")
+
+        XCTAssertEqual(GizmoStateStore.carry(.object(["a": .object(["b": .number(1), "gone": .bool(true)])]),
+                                             into: .object(["a": .object(["b": .number(0), "c": .string("")])])),
+                       .object(["a": .object(["b": .number(1), "c": .string("")])]))
     }
 }
