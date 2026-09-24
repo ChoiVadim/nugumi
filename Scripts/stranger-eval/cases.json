@@ -1123,6 +1123,37 @@
         ],
         "placement": "ring"
       }
+    },
+    {
+      "id": "eval.screen-guide",
+      "from": "hackathon demo request, 2026-09-24",
+      "request": "Build me a Gizmate tool on my ring: when I press it, it looks at my screen, and I ask it how to do something in the app I'm in (like Blender). It shows me step by step where to click.",
+      "built": {
+        "experience": "tool",
+        "acquisition": [
+          "screen",
+          "drawnScreen"
+        ],
+        "placement": "ring",
+        "delivery": [
+          "annotate"
+        ]
+      }
+    },
+    {
+      "id": "eval.video-downloader",
+      "from": "hackathon demo request, 2026-09-24",
+      "request": "i need a tool what will download a video from instagram, tiktok or youtube if i selected a link",
+      "built": {
+        "experience": "tool",
+        "runtime": [
+          "python"
+        ],
+        "acquisition": [
+          "selection"
+        ],
+        "placement": "ring"
+      }
     }
   ]
 }

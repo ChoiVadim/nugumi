@@ -123,6 +123,13 @@ extension GizmateApp {
             ToastHUD.shared.show(text: "\(toolName) — nothing to draw")
             return
         }
+        drawGizmoAnnotations(shapes, screenFrame: screenFrame)
+    }
+
+    /// Draws shapes over the screen they were placed on, replacing whatever
+    /// the last gizmo drew there.
+    @MainActor
+    func drawGizmoAnnotations(_ shapes: [AskGizmateAnnotation], screenFrame: NSRect) {
         if let existing = gizmoAnnotationOverlay, existing.screenFrame == screenFrame {
             existing.show(shapes)
         } else {

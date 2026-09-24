@@ -103,7 +103,12 @@ ones it settles:
   added `screen` (the display under the pointer at native pixels, asking
   nobody, so an interval resident may take it) and `drawnScreenshot` (an
   area the person drags, then draws on, cut to it), and made `drawnScreen`
-  hand a gizmo native PNG rather than Ask's vision JPEG. When a request fails, ask
+  hand a gizmo native PNG rather than Ask's vision JPEG. On 2026-09-24 "it
+  looks at my screen and shows me step by step where to click" was built as
+  text in a panel, since nothing could point: a prompt may now return an
+  `annotations` output (Gizmate tells the model the mark format) and
+  `delivery.annotate` draws it over the screen the run's `screen` or
+  `drawnScreen` input captured, Ask's own overlay. When a request fails, ask
   which enum case or port is missing before touching the guide; the guide
   only explains what the model can already do.
 - **The agent has the person's access, Settings included.** Decided

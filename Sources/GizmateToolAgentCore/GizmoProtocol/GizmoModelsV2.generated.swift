@@ -52,7 +52,7 @@ public enum GizmoArtifactStatusV2: String, Codable, Equatable, Sendable, CaseIte
 }
 
 public enum GizmoDeliveryV2: String, Codable, Equatable, Sendable, CaseIterable {
-    case clipboard, replace, speak, notes, notification, calendar, reveal
+    case clipboard, replace, speak, notes, notification, calendar, reveal, annotate
 }
 
 public enum GizmoWeekdayV2: String, Codable, Equatable, Sendable, CaseIterable {

@@ -257,6 +257,9 @@ extension GizmoOperationV2 {
                 case .reveal:
                     accepted = [.file, .image, .audio, .video, .text]
                     takes = "one file, image, audio or video value, or one text holding the path of a file or folder"
+                case .annotate:
+                    accepted = [.annotations]
+                    takes = "one annotations value, the marks drawn over the screen the run captured"
                 case .clipboard, .replace:
                     accepted = [.text, .markdown, .image]
                     takes = "one text, markdown or image value"

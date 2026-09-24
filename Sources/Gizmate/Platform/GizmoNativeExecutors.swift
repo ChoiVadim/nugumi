@@ -146,6 +146,54 @@ enum GizmoNativeExecutors {
         return .init(outputs: ["file": file], logs: "Showed \(path) in Finder.", receipt: ["path": .string(path)])
     }
 
+    /// `delivery.annotate`: the marks drawn over the screen the image input
+    /// was captured from, the overlay Ask draws. "It shows me step by step
+    /// where to click" could only be built as text in a window: a prompt
+    /// could not return marks, and nothing drew them where the person
+    /// looks (2026-09-24). The screen is found from the image's own bytes,
+    /// since a picture from anywhere else has no place on this screen.
+    static func annotate(_ context: GizmoExecutionContext, screenFrame: (Data) -> CGRect?,
+                         draw: ([AskGizmateAnnotation], CGRect) -> Void) throws -> GizmoExecutionResult {
+        guard let marks = context.inputs["marks"] else { throw GizmoPlatformError.missingInput("marks") }
+        guard let image = context.inputs["image"], let path = image["path"]?.stringValue else {
+            throw GizmoPlatformError.execution("delivery annotate draws over the screen an image input captured, and this operation has no image input acquired from screen, drawnScreen or drawnScreenshot.")
+        }
+        let file = try GizmoDisk.regularFile(URL(fileURLWithPath: path), within: context.scope.fileRoots)
+        guard let frame = screenFrame(try Data(contentsOf: file, options: .mappedIfSafe)) else {
+            return .init(outputs: ["marks": marks], undelivered: "image \"\(path)\" was not captured from this Mac's screen in this session, so there is no place on the screen to draw its marks.")
+        }
+        let shapes = ((try? marks.decode([GizmoAnnotationV2].self)) ?? []).compactMap(askShape).filter(\.isValid)
+        guard !shapes.isEmpty else {
+            return .init(outputs: ["marks": marks], undelivered: "no drawable marks: each is an ellipse or rectangle with geometry x, y, width, height, an arrow with fromX, fromY, toX, toY, or a label with x, y and a label, every coordinate a fraction from 0 to 1 of the image.")
+        }
+        draw(shapes, frame)
+        return .init(outputs: ["marks": marks], logs: "Drew \(shapes.count) mark\(shapes.count == 1 ? "" : "s") on the screen.",
+                     receipt: ["marks": .number(Double(shapes.count))])
+    }
+
+    /// One V2 mark as the shape Ask's overlay draws: a rectangle or an
+    /// ellipse by its top-left corner and size, as the annotations view
+    /// reads them, becomes Ask's centre and size.
+    static func askShape(_ mark: GizmoAnnotationV2) -> AskGizmateAnnotation? {
+        let g = mark.geometry
+        let color = mark.data?["color"]?.stringValue
+        switch mark.kind {
+        case "ellipse", "rectangle":
+            guard let x = g["x"]?.numberValue, let y = g["y"]?.numberValue,
+                  let w = g["width"]?.numberValue, let h = g["height"]?.numberValue else { return nil }
+            return .init(type: mark.kind == "ellipse" ? .ellipse : .rect, cx: x + w / 2, cy: y + h / 2, w: w, h: h,
+                         fromX: nil, fromY: nil, toX: nil, toY: nil, x: nil, y: nil, text: nil, color: color)
+        case "arrow":
+            return .init(type: .arrow, cx: nil, cy: nil, w: nil, h: nil,
+                         fromX: g["fromX"]?.numberValue, fromY: g["fromY"]?.numberValue,
+                         toX: g["toX"]?.numberValue, toY: g["toY"]?.numberValue, x: nil, y: nil, text: nil, color: color)
+        case "label":
+            return .init(type: .label, cx: nil, cy: nil, w: nil, h: nil, fromX: nil, fromY: nil, toX: nil, toY: nil,
+                         x: g["x"]?.numberValue, y: g["y"]?.numberValue, text: mark.label, color: color)
+        default: return nil
+        }
+    }
+
     /// `delivery.notification`: the gizmo's name is the title and the text
     /// the body; `post` shows it. tester1 round 12, request 5: a reminder
     /// had no way to notify, and a note is silent.

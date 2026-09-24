@@ -559,6 +559,9 @@ final class GizmoPlatform: ObservableObject {
                     executor = legacyExecutor
                 } else if let capability = operation.execution.capability, Self.skipsDelivery(capability, scope: runScope) {
                     executor = { context in
+                        if let marks = context.inputs["marks"] {
+                            return .init(outputs: ["marks": marks], logs: Self.receipt(capability, output: nil, result: nil, scope: runScope).reason ?? "")
+                        }
                         var skipped = GizmoNativeExecutors.delivered(try GizmoNativeExecutors.deliveryText(context), context: context)
                         skipped.logs = Self.receipt(capability, output: nil, result: nil, scope: runScope).reason ?? ""
                         return skipped
@@ -728,9 +731,17 @@ final class GizmoPlatform: ObservableObject {
                     try Task.checkCancellation()
                     // Under the action's own input name: text for the text deliveries, event for calendar.
                     let input = GizmoComponentCatalog.nativeCapabilities[capability]?.inputs.first?.name ?? "text"
-                    let action = GizmoOperationV2(id: operation.id, inputs: [.init(name: input, type: port.type)],
+                    var ports: [GizmoPortV2] = [.init(name: input, type: port.type)]
+                    var inputs = [input: value]
+                    // annotate draws over the screen the run captured, its image input's own.
+                    if delivery == .annotate, let screen = operation.inputs.first(where: { $0.type == .image && !Set($0.acquisition).isDisjoint(with: GizmoComponentCatalog.annotatedScreens) }),
+                       let shot = context.inputs[screen.name] {
+                        ports.append(.init(name: "image", type: .image))
+                        inputs["image"] = shot
+                    }
+                    let action = GizmoOperationV2(id: operation.id, inputs: ports,
                                                   execution: .init(runtime: .native, capability: capability))
-                    let delivered = try await deliver(.init(package: snapshot, operation: action, runID: runID, inputs: [input: value],
+                    let delivered = try await deliver(.init(package: snapshot, operation: action, runID: runID, inputs: inputs,
                                                             workspace: workspace, scope: runScope, state: nil, sensitive: port.sensitive))
                     receipts.append(Self.receipt(capability, output: port.name, result: delivered, scope: runScope))
                 }
@@ -902,8 +913,10 @@ final class GizmoPlatform: ObservableObject {
     /// A run over MCP has no selection of its own to type over, so a replace
     /// is skipped there and the rest of the run stands: otherwise no preview
     /// of a replace gizmo could succeed, and none could be activated.
+    /// annotate is skipped there too: a run over MCP shows nothing on the
+    /// person's screen, and its marks are in the reply.
     static func skipsDelivery(_ capability: String, scope: GizmoRunScope) -> Bool {
-        scope.headless && capability == Self.capability(of: .replace)
+        scope.headless && [Self.capability(of: .replace), Self.capability(of: .annotate)].contains(capability)
     }
 
     /// An output of no text, or only whitespace: nothing to deliver.
@@ -930,8 +943,10 @@ final class GizmoPlatform: ObservableObject {
         }
         guard !skipsDelivery(capability, scope: scope) else {
             let what = output == nil ? "this operation" : "this output"
-            return .init(output: output, delivery: name, delivered: false,
-                         reason: "A run over MCP has no selection to type over. From the Ring or a shortcut \(what) replaces the selection the run started from.")
+            let reason = capability == Self.capability(of: .annotate)
+                ? "A run over MCP shows nothing on the person's screen; the marks are in this reply. From the Ring or a shortcut \(what) draws them over the screen the run captured."
+                : "A run over MCP has no selection to type over. From the Ring or a shortcut \(what) replaces the selection the run started from."
+            return .init(output: output, delivery: name, delivered: false, reason: reason)
         }
         return .init(output: output, delivery: name, delivered: true, detail: result?.receipt ?? [:])
     }

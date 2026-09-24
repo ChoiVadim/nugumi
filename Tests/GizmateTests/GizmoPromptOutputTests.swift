@@ -31,7 +31,7 @@ final class GizmoPromptOutputTests: XCTestCase {
     }
 
     func testStagingRefusesAPromptOutputAModelCannotShapeAndSaysWhatToDo() {
-        for type in [GizmoDataTypeV2.collection, .table, .annotations, .file, .image] {
+        for type in [GizmoDataTypeV2.collection, .table, .file, .image] {
             XCTAssertThrowsError(try GizmoComponentCatalog.validate(dates(type))) { error in
                 let message = error.localizedDescription
                 XCTAssertTrue(message.hasPrefix("output \"dates\" of prompt operation \"extract\" is a \(type.rawValue), and a prompt answers in text"), message)
@@ -41,7 +41,9 @@ final class GizmoPromptOutputTests: XCTestCase {
                 XCTAssertFalse(message.contains("turns it into"), "no single run can turn a prompt's text into it (tester1 round 9 N2)")
             }
         }
-        for type in GizmoComponentCatalog.promptOutputTypes {
+        // Annotations are marks on an image the model sees, so they need an
+        // image input (GizmoAnnotateDeliveryTests); this fixture has none.
+        for type in GizmoComponentCatalog.promptOutputTypes where type != .annotations {
             XCTAssertNoThrow(try GizmoComponentCatalog.validate(dates(type)), type.rawValue)
         }
         // A python operation may return any of them.

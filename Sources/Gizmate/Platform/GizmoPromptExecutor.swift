@@ -330,9 +330,15 @@ enum GizmoPromptExecutor {
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             guard let schema = port.schema, let data = try? encoder.encode(schema) else { return "<object>" }
             return "<object matching the JSON schema \(String(decoding: data, as: UTF8.self))>"
+        case .annotations: return annotationsPlaceholder
         default: return "<\(port.type.rawValue)>"
         }
     }
+
+    /// Marks over the attached image, in the shapes the annotations view and
+    /// delivery annotate draw, with the aiming rules Ask learned: the
+    /// agent's instruction says what to point at, never how to write a mark.
+    static let annotationsPlaceholder = #"<array of at most 12 marks over the attached image, [] when nothing on it should be pointed at. Each is {"id": "1", "kind": "ellipse", "geometry": {"x": <left>, "y": <top>, "width": <w>, "height": <h>}} or kind "rectangle" the same way, {"id": "2", "kind": "arrow", "geometry": {"fromX": …, "fromY": …, "toX": …, "toY": …}} pointing at toX, toY, or {"id": "3", "kind": "label", "geometry": {"x": …, "y": …}, "label": "<five words or fewer>"}; any mark may add "data": {"color": "green"} (green, red, blue, yellow, orange, purple, pink or cyan; green when absent). Every coordinate is a fraction from 0 to 1 of the image, x from its left edge and y from its top edge. Put a shape on the visible bounds of the control itself, centred on its glyph, never on the top-left of its text, which in a list sits inside the row above; skip a mark whose place you are unsure of rather than guess, and number the steps with labels when there are several>"#
 
     /// The reply's outputs, checked against the declared ports the way the
     /// platform checks them after the run, so a bad answer is retried here
