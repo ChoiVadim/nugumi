@@ -14,6 +14,7 @@ import SwiftUI
 /// what every list on this platform looks like — and it is the only one of the
 /// two with room for detail lines, a bar or a graph.
 struct SurfaceCard: View {
+    @Environment(\.usesEdgeSurfaceStyle) private var edgeStyle
     let card: ToolAgentLayoutCardV1
     let row: SurfaceRow
     /// The exact height every cell of a grid takes, so a two-line name can't
@@ -106,7 +107,7 @@ struct SurfaceCard: View {
 
     private var fill: Color {
         if isSelected { return FlowTheme.accentSoft }
-        return height == nil ? .clear : FlowTheme.subtleFill
+        return height == nil ? .clear : (edgeStyle ? EdgeSurfaceStyle.card : FlowTheme.subtleFill)
     }
 
     /// A square cell: icon above, text centred under it. Detail lines, a bar

@@ -1716,3 +1716,27 @@ of screens.
 - **Reopenable.** Help › Permissions opens the same window in review mode:
   it shows status, never closes itself, and Continue closes it. A window
   that only exists on the first run cannot be checked.
+
+## Edges — Liquid Glass update (2026-09-23)
+
+All edges use native Liquid Glass when available, with the existing HUD material
+as the older-macOS fallback. Only the toolbar has a black-to-glass gradient from the bezel inward.
+The content surface is entirely Liquid Glass, with no black gradient overlay. Content and toolbar remain separate surfaces with an 8pt transparent gap.
+Side panels request 440 × 520pt,
+clamped to the display, with 12pt corners. Keep the original tab treatment and
+keep its icons at the same screen coordinates in peek and expanded states.
+The side surface begins at the visible body top of the toolbar (6pt below its flare frame) and extends downward,
+clamped to the visible screen. Let the native glass own its contour and highlights. Side toolbars use the original curved bezel flare with compact sizing, 15pt icons,
+40pt square buttons, 6pt horizontal active-plate clearance and 9pt vertical frame insets (6pt visible clearance after the flare and plate inset), and a light
+active plate with a dark icon. Peek and expanded toolbars share these metrics.
+Docked gizmo results inherit the transparent surface. The top edge has no toolbar: its native glass surface opens directly on hover.
+Side edges keep their toolbar even with one resident, and only the surface
+fades when opening or closing from the toolbar. `GIZMATE_DOCK_DEBUG=right` (or left/top),
+with optional `GIZMATE_DOCK_DEBUG_DWELL=30`, allows visual inspection without
+changing placements.
+
+Edge content uses the standard Apple NSGlassEffectView regular material, with
+no extra blur layer, tint, forced appearance, or outer clipping. A 0.5pt white
+rim at 22% opacity outlines the surface; transparent window margins preserve its shadow. Cards add black
+10%, nested surfaces 16%, and input fields 22%. Category tabs remain unfilled.
+This hierarchy is scoped through usesEdgeSurfaceStyle; settings keep their existing fills.

@@ -10,12 +10,18 @@ enum DockGeometry {
     /// The fake notch drawn on Macs without a camera housing. Roughly the size
     /// of a real one, so the top dock looks deliberate rather than arbitrary.
     static let virtualNotchWidth: CGFloat = 200
-    /// How close to a side edge the pointer must come before that dock reveals.
-    static let revealThickness: CGFloat = 4
+    /// How close to a side edge the pointer must come before that dock
+    /// reveals. The bezel itself, not a band: a click near the edge of a
+    /// window must not pull a strip out. Once shown, the strip stays and
+    /// tracks the pointer across all of `proximityRange`.
+    static let revealThickness: CGFloat = 2
     static let tabSize: CGFloat = 34
-    /// A side tab is taller than it is wide, so it reads as something to pull
-    /// out of the bezel rather than a button that happens to be there.
-    static let sideTabHeight: CGFloat = tabSize * 1.5
+    /// Side buttons are square, with a larger glyph and a tight active plate.
+    static let sideTabHeight: CGFloat = 40
+    static let sideTabWidth: CGFloat = 40
+    static let toolbarInset: CGFloat = 9
+    static let toolbarFlare: CGFloat = 6
+    static let toolbarCornerRadius: CGFloat = 10
     static let tabSpacing: CGFloat = 6
     static let stripPadding: CGFloat = 6
     static let panelCornerRadius: CGFloat = 18
@@ -23,14 +29,18 @@ enum DockGeometry {
     /// How far a side strip peeks out at its thinnest and its widest. It grows
     /// as the pointer closes in, so the tab meets the pointer rather than
     /// sitting at one size waiting to be hit.
-    static let stripMinBreadth: CGFloat = 14
+    /// The peek: a sliver with no artwork, shown while the pointer is near
+    /// but has not reached the bezel, so the edge says something is there.
+    static let stripMinBreadth: CGFloat = 6
+    /// How near a side edge the pointer must come for the peek.
+    static let peekDistance: CGFloat = 40
     static var stripMaxBreadth: CGFloat { tabSize + stripPadding }
     /// Distance from the bezel at which a strip is at its thinnest.
     static let proximityRange: CGFloat = 140
     /// The concave flare where a dock meets the bezel.
     static let inverseCornerRadius: CGFloat = 12
     /// Gap between the notch's bottom edge and a strip hanging below it.
-    static let topStripGap: CGFloat = 0
+    static let topStripGap: CGFloat = 8
 
     // MARK: - Screens
 
@@ -107,12 +117,16 @@ enum DockGeometry {
     ) -> NSRect {
         switch edge {
         case .top:
-            return notchRect(
+            let notch = notchRect(
                 screenFrame: screenFrame,
                 menuBarHeight: menuBarHeight,
                 auxLeft: auxLeft,
                 auxRight: auxRight
             )
+            // The notch itself plus a hair below it: a wider band opened
+            // the shelf for a pointer only passing by the menu bar.
+            return NSRect(x: notch.minX, y: notch.minY - 2,
+                          width: notch.width, height: notch.height + 2)
         case .left, .right:
             // Full height: a side dock answers to how far along X the pointer
             // is and nothing else, so the whole edge is live rather than a band
@@ -145,6 +159,14 @@ enum DockGeometry {
     static func stripBreadth(proximity: CGFloat, tabBreadth: CGFloat = tabSize) -> CGFloat {
         let clamped = min(max(proximity, 0), 1)
         return stripMinBreadth + (tabBreadth + stripPadding - stripMinBreadth) * clamped
+    }
+
+    /// Keep recognizable artwork at every width, scaling uniformly from 7pt
+    /// in the compact strip to 15pt in the full strip.
+    static func stripIconSize(availableWidth: CGFloat) -> CGFloat {
+        let compactWidth: CGFloat = 8
+        let progress = min(max((availableWidth - compactWidth) / (sideTabWidth - compactWidth), 0), 1)
+        return min(max(availableWidth, 0), 7 + 8 * progress)
     }
 
     /// Where a panel starts its slide in: pushed fully past its own bezel, so it
@@ -183,7 +205,7 @@ enum DockGeometry {
     static func stripLength(tabBreadths: [CGFloat], edge: DockEdge) -> CGFloat {
         let count = CGFloat(max(tabBreadths.count, 1))
         let tabs = edge == .top ? max(tabBreadths.reduce(0, +), tabSize) : count * sideTabHeight
-        return tabs + (count - 1) * tabSpacing + inverseCornerRadius * 2
+        return tabs + (count - 1) * tabSpacing + (edge == .top ? inverseCornerRadius : toolbarInset) * 2
     }
 
     /// How much of the long axis one tab takes. Side tabs are the tall ones.
@@ -217,16 +239,29 @@ enum DockGeometry {
         }
     }
 
+    /// Toolbar keeps its own compact radius and padding; only the bezel flares.
+    static func toolbarPath(for edge: DockEdge, in bounds: CGRect) -> CGPath {
+        guard edge != .top else { return panelPath(for: edge, in: bounds) }
+        let path = flaredTopPath(width: bounds.height, height: bounds.width,
+                                innerRadius: toolbarCornerRadius, flareRadius: toolbarFlare)
+        var transform = edge == .right
+            ? CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: bounds.height)
+            : CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: bounds.width, ty: 0)
+        return path.copy(using: &transform) ?? path
+    }
+
     /// A `w`×`h` box whose top edge runs the full width, whose sides pull in by
     /// `inverseCornerRadius` through a concave arc, and whose bottom corners are
     /// rounded the ordinary way.
     ///
     /// Layer coordinates, so y grows upward and `h` is the bezel side.
-    private static func flaredTopPath(width w: CGFloat, height h: CGFloat) -> CGPath {
+    private static func flaredTopPath(width w: CGFloat, height h: CGFloat,
+                                      innerRadius: CGFloat = panelCornerRadius,
+                                      flareRadius: CGFloat = inverseCornerRadius) -> CGPath {
         // Clamped so a small strip degrades into a plausible shape instead of
         // an inside-out one.
-        let r = min(inverseCornerRadius, w / 3, h / 3)
-        let R = min(panelCornerRadius, (w - 2 * r) / 2, h / 2)
+        let r = min(flareRadius, w / 3, h / 3)
+        let R = min(innerRadius, (w - 2 * r) / 2, h / 2)
 
         let path = CGMutablePath()
         path.move(to: CGPoint(x: r, y: R))
@@ -312,7 +347,7 @@ enum DockGeometry {
         auxRight: NSRect?
     ) -> NSRect {
         let length = stripLength(tabBreadths: tabBreadths, edge: edge)
-        let breadth = stripBreadth(proximity: proximity, tabBreadth: edge == .top ? tabSize : tabBreadths.max() ?? tabSize)
+        let breadth = stripBreadth(proximity: proximity, tabBreadth: edge == .top ? tabSize : max(sideTabWidth, tabBreadths.max() ?? tabSize))
         switch edge {
         case .top:
             let notch = notchRect(
@@ -353,6 +388,17 @@ enum DockGeometry {
             auxLeft: screen.auxiliaryTopLeftArea,
             auxRight: screen.auxiliaryTopRightArea
         )
+    }
+
+    /// Keep the side toolbar at its peek position while content extends downward.
+    static func sideExpandedFrame(edge: DockEdge, contentSize: NSSize, tabCount: Int,
+                                  screenFrame: NSRect, visibleFrame: NSRect) -> NSRect {
+        let width = min(contentSize.width, visibleFrame.width)
+        let railTop = screenFrame.midY + stripLength(tabCount: tabCount, edge: edge) / 2
+        let top = min(visibleFrame.maxY, railTop + contentInsets(for: edge).top)
+        let height = min(contentSize.height, max(0, top - visibleFrame.minY))
+        return NSRect(x: edge == .left ? screenFrame.minX : screenFrame.maxX - width,
+                      y: top - height, width: width, height: height)
     }
 
     // MARK: - Expanded

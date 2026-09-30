@@ -17,6 +17,7 @@ import SwiftUI
 /// the pencil say what this message will carry, so they belong to the message,
 /// not to the panel.
 struct AskChatView: View {
+    @Environment(\.usesEdgeSurfaceStyle) private var edgeStyle
     @ObservedObject var conversation: AskConversationStore
 
     @State private var draft = ""
@@ -197,7 +198,7 @@ struct AskChatView: View {
         .padding(10)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(FlowTheme.subtleFill)
+                .fill(edgeStyle ? EdgeSurfaceStyle.field : FlowTheme.subtleFill)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)

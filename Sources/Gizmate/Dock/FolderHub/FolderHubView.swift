@@ -23,6 +23,7 @@ struct FolderHubView: View {
     /// no trail to keep in step with anything.
     @State private var current: URL?
     @State private var rows: [SurfaceRow]
+    @State private var loadGeneration = UUID()
     /// The chip a double-click armed for removal, by path. At most one: arming
     /// a second disarms the first for free, since one string can only hold one.
     @State private var armedChip: String?
@@ -95,10 +96,9 @@ struct FolderHubView: View {
             + 2 * cell + SurfaceGridMetrics.spacing + SurfaceView.scrollerGutter
     }
 
-    /// Seeded synchronously, the same reasoning `SurfaceHostView` gives for
-    /// seeding `rows` from its cache in `init`: a folder listing costs
-    /// milliseconds, so there is no reason to show an empty grid for even one
-    /// frame before the real contents land.
+    /// Seed from the last snapshot without touching disk on the hover path.
+    /// The first visit loads after presentation; repeat visits show cached
+    /// files immediately while a background refresh checks for changes.
     init(store: FolderHubStore) {
         self.store = store
         // The chip the last visit ended on, which is the store's to remember:
@@ -111,7 +111,7 @@ struct FolderHubView: View {
         // wandered: a hub reopens at the top of the folder, not three levels
         // down in it.
         _current = State(initialValue: initial)
-        _rows = State(initialValue: initial.map { FolderHubRows.rows(in: $0, limit: FolderHubRows.defaultLimit) } ?? [])
+        _rows = State(initialValue: initial.map { store.cachedRows(in: $0) } ?? [])
     }
 
     var body: some View {
@@ -185,9 +185,13 @@ struct FolderHubView: View {
             load(folder, keepingSelection: false)
             watch.start(folder) { reload(folder) }
         }
-        .onDisappear { watch.stop() }
+        .onDisappear {
+            watch.stop()
+            loadGeneration = UUID()
+        }
         .onAppear {
             trashKeyMonitor.start(trashSelection)
+            if let current { load(current, keepingSelection: false) }
             // `.onChange(of: current)` only fires on a change, and the folder a
             // hub opens on is set in `init`. Without this the very folder you
             // are looking at is the one nobody is watching.
@@ -494,13 +498,16 @@ struct FolderHubView: View {
     }
 
     private func load(_ folder: URL, keepingSelection: Bool) {
+        let generation = UUID()
+        loadGeneration = generation
+        if !keepingSelection {
+            rows = store.cachedRows(in: folder)
+            selectedFiles = []
+        }
         Task { @MainActor in
-            let fresh = await Task.detached(priority: .userInitiated) {
-                FolderHubRows.rows(in: folder, limit: FolderHubRows.defaultLimit)
-            }.value
-            // The user may have clicked past this folder while the disk was
-            // answering. Only the folder still being shown gets to fill it.
-            guard current?.path == folder.path else { return }
+            guard let fresh = await store.refreshRows(in: folder),
+                  loadGeneration == generation,
+                  current?.path == folder.path else { return }
             rows = fresh
             guard keepingSelection else { return }
             // A file that went away takes its selection with it; the rest keep

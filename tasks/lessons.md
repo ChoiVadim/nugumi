@@ -1,5 +1,7 @@
 # Lessons
 
+- Leave a small 8pt gap between the menu bar/notch and the top edge surface; preserve the content height when adding this external spacing.
+
 - Do not use computer-use Accessibility actions to validate Gizmate's global event tap, Carbon hotkeys, or edge hover monitor. Those actions move a virtual cursor and can change app state without entering the session event stream, so a missing ring/tab is **not observable with computer use**, not a product failure. Post real session-stream input from the shell (`cliclick` for drags/moves/clicks; a CGHID event for unsupported middle-button or key-code events) and reserve computer use or screen capture for observation.
 
 - Before judging Gizmate ring or edge input as unreachable, inspect every display for an app-modal consent card. A modal `Allow <gizmo>?` window can consume all mouse events while leaving the ring and edge surfaces visually absent; record its time, click Allow when the test brief permits it, then repeat the interaction after the modal closes.
@@ -127,3 +129,49 @@
   exact-match replace that fails is the cheap way to find out, a plan built
   on the stale text is the expensive one.
 - A selection in cmux reaches Gizmate one way only: the copy cmux makes on select, taken by the mouse-up read against the mouse-down pasteboard baseline. Its terminal view answers no AX selected-text read Gizmate makes, and a synthetic ⌘C is swallowed as terminal input whenever Edit ▸ Copy validates false, which it does the moment the selected pane is not the first responder (cmux 0.64.22 `AppDelegate.swift` `consumeUnavailableCopyMenuAction`). So a gesture that carries no selection of its own must use what the bar armed (`GizmateApp.gestureSelection`, 2026-09-17), and "couldn't read the selected text" in cmux after a drag is a re-read, not a missing selection.
+
+- Home redesign: keep one headline and the primary action. Avoid stacking eyebrow labels, slogans, section headings, explanatory copy and feature captions; the user finds this visually cluttered.
+- For Home product previews, reuse the real Ring renderer and saved layout instead of inventing a decorative ring. Keep the entire setup block in the left column and the ring in the right column.
+- Keep edge toolbar icons centered identically in collapsed and expanded states. Top-aligning the expanded rail causes a visible jump. Preserve the original toolbar styling unless explicitly changing it, and check both states together.
+- Restoring toolbar styling does not mean merging its container into the surface. Preserve the separate surface and gap; only revert the toolbar appearance and keep its vertical center stable.
+- Edge surface must remain entirely Liquid Glass. The black-to-glass gradient belongs only to the separate toolbar, never to the content panel or a docked result.
+- For the edge toolbar reference, use larger crisp icons, nearly full-width active plates, tighter outer padding and restrained rectangular corners; do not bring back the concave flare or pill silhouette.
+- Toolbar refinement: use moderate 19pt side icons and visible breathing room around the active button. Only desktop-facing toolbar corners are rounded; corners touching the screen edge stay square.
+- Side edge surface starts level with the first toolbar button and extends downward. Anchor the toolbar in screen coordinates to avoid moving it when repositioning content; contain Liquid Glass effects within the rounded surface to avoid rectangular backdrop artifacts.
+- Align the side surface top with the toolbar container top, not the first button or its inner padding.
+- Side toolbar should stay compact: 40pt button slots with 17pt icons. Preserve breathing room and square bezel corners when reducing its overall size.
+- Edge materials deepen inward: clear outer Liquid Glass, darker cards, darkest input fields. Do not stack white fills over a dark outer surface. Scope these tokens to edge content so unrelated settings retain their theme.
+- Clear Liquid Glass alone over bright wallpaper creates excessive contrast and focus-dependent changes. Use an always-active dark frosted base beneath the glass and restrained incremental darkness for nested components; verify both focused and unfocused states.
+- Keep the edge surface narrower (440pt total panel width) and toolbar glyphs at 15pt; preserve toolbar button spacing when reducing only the icons.
+- Latest toolbar preference: restore the original curved bezel transitions while retaining compact sizing and the narrower separate surface.
+- Add bezel curves independently of toolbar body radius and content padding. Do not reuse the larger panel path or increase toolbar insets when the user requests only wall-side curves.
+- A flared toolbar has a visible body inset from its frame. Align surface with the visible body top, and compute button padding after subtracting the flare; keep flare size independent from content insets.
+- Edge Notes tabs and their add button stay unfilled. Use restrained 8pt inner card corners against the 12pt outer surface; avoid rounded pills on every layer.
+
+- Use the actual standard Apple glass material for edge surfaces. Do not suppress its optical effect with a second blur layer, manual tint, forced appearance, or clipping; prior dark-base workaround is superseded.
+
+- For lighter edge components use Apple clear glass without a dark base, and restrained 6/10/14 percent black fills for cards/insets/fields. Keep toolbar styling independent.
+
+- Clear glass was too transparent for this edge surface. Prefer native regular glass with intermediate 10/16/22 percent nested fills; do not equate lighter components with removing the outer material.
+
+- Native glass shadows extend beyond view bounds and can be cut by the transparent NSPanel backing. Reserve drawing margin in the window while keeping visible surface/toolbar geometry unchanged.
+
+- Closing an active edge tool must animate only the content surface. Keep the rail/window fixed during the fade, then resize the transparent host without animation; cancel stale close completions when switching tools.
+
+- Opening or switching a side tool from an already visible toolbar must also animate only the surface. Never send the entire window offscreen or fade its toolbar during this transition. Verify both open and close together.
+
+- Top edge is intentionally different: no toolbar button; hovering the top reveal zone opens its surface directly. Share glass styling without copying side-edge navigation.
+
+- Edge hover throttling must deliver the final pointer position, not discard it. Before delayed dismissal recheck current pointer/trigger containment and pinned state, and cancel stale timers on transitions.
+
+- On built-in notched displays, include a small visible approach band below the camera housing and sample mouse position in common run-loop modes; system menu-bar regions may not deliver mouseMoved events.
+
+- When an edge toolbar narrows with pointer distance, adapt its artwork to the actual available width. Compact rails must show a deliberate marker rather than clip full-size icons or fixed-width badges; check compact, intermediate, and full widths.
+
+- To match an adaptive glass surface, share its native material and reveal it through a transparent gradient endpoint. A fixed color sampled from one screenshot cannot match the surface over other backgrounds.
+
+- Edge approach and retreat must use the same proximity range and initial width. Reject pointer positions outside hidden edges before constructing catalogs, and never revalidate or hash installed packages just to draw toolbar icons.
+
+- Compact edge toolbars must keep their actual icons and scale them uniformly; do not replace them with dots. Preserve the tool identity throughout approach and retreat.
+
+- Peek and expanded toolbar icons must use the same resizable aspect-fit renderer and full-size box. SF Symbol point size is not its intrinsic image bounds; mixing native and normalized rendering makes icons jump on click.

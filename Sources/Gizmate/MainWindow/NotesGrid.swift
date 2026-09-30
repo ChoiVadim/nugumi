@@ -208,6 +208,7 @@ private struct NoteReorderDrop: DropDelegate {
 /// is nothing for a few dozen notes.
 // ponytail: write-per-keystroke; debounce if someone pastes a novel into one.
 private struct NoteCard: View {
+    @Environment(\.usesEdgeSurfaceStyle) private var edgeStyle
     let note: Note
     let tags: [NoteTag]
     let isFocused: Bool
@@ -351,11 +352,11 @@ private struct NoteCard: View {
             alignment: .topLeading
         )
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(FlowTheme.subtleFill)
+            RoundedRectangle(cornerRadius: edgeStyle ? 8 : 14, style: .continuous)
+                .fill(edgeStyle ? EdgeSurfaceStyle.card : FlowTheme.subtleFill)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: edgeStyle ? 8 : 14, style: .continuous)
                 .stroke(FlowTheme.hairline, lineWidth: 1)
         )
     }
@@ -405,11 +406,11 @@ private struct NoteCard: View {
         // below; repainting the whole card on top of that answers "is this
         // clickable" for something that is a page you write on, not a button.
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(FlowTheme.subtleFill)
+            RoundedRectangle(cornerRadius: edgeStyle ? 8 : 14, style: .continuous)
+                .fill(edgeStyle ? EdgeSurfaceStyle.card : FlowTheme.subtleFill)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: edgeStyle ? 8 : 14, style: .continuous)
                 .stroke(FlowTheme.hairline, lineWidth: 1)
         )
         // Floated over the card's bottom-right rather than laid out under the

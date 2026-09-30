@@ -12,6 +12,7 @@ import SwiftUI
 /// rename on a double click; the folder hub arms on a double tap and takes
 /// drops. A chip that owned a `Button` would fight both.
 struct KitChip: View {
+    @Environment(\.usesEdgeSurfaceStyle) private var edgeStyle
     var symbol: String? = nil
     let title: String
     var isSelected = false
@@ -35,7 +36,7 @@ struct KitChip: View {
         .foregroundStyle(Self.ink(isSelected: isSelected, isArmed: isArmed))
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(Capsule().fill(Self.fill(isSelected: isSelected, isArmed: isArmed, hovering: hovering)))
+        .background(Capsule().fill(edgeStyle && !isArmed ? Color.clear : Self.fill(isSelected: isSelected, isArmed: isArmed, hovering: hovering)))
         .contentShape(Capsule())
         .onHover { hovering = $0 }
     }
@@ -55,6 +56,7 @@ struct KitChip: View {
 /// The same capsule holding only a `+`: it sits in the row of things it adds
 /// to, which is what says what it adds. Bare at rest like every chip.
 struct KitAddChip: View {
+    @Environment(\.usesEdgeSurfaceStyle) private var edgeStyle
     let accessibilityTitle: String
     let action: () -> Void
     @State private var hovering = false
@@ -63,10 +65,10 @@ struct KitAddChip: View {
         Button(action: action) {
             Image(systemName: "plus")
                 .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(hovering ? FlowTheme.inkSecondary : FlowTheme.inkTertiary)
+                .foregroundStyle(edgeStyle ? FlowTheme.ink : (hovering ? FlowTheme.inkSecondary : FlowTheme.inkTertiary))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4.5)
-                .background(Capsule().fill(hovering ? FlowTheme.subtleFill : .clear))
+                .background(Capsule().fill(edgeStyle ? Color.clear : (hovering ? FlowTheme.subtleFill : .clear)))
                 .contentShape(Capsule())
         }
         .plainButton()

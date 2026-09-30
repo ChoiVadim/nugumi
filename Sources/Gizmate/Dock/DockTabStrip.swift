@@ -26,6 +26,7 @@ struct DockTabStrip: View {
     /// on that reference. Wrong reference: those are navigation for a whole
     /// app, with nothing before them to stay continuous with.)
     var inPanel: Bool = false
+    var onPull: ((String) -> Void)? = nil
     let onPick: (String) -> Void
 
     private var axis: Axis { edge == .top ? .horizontal : .vertical }
@@ -42,7 +43,8 @@ struct DockTabStrip: View {
                     isActive: item.id == activeID,
                     edge: edge,
                     showsPlate: inPanel,
-                    onPick: { onPick(item.id) }
+                    onPick: { onPick(item.id) },
+                    onPull: { (onPull ?? onPick)(item.id) }
                 )
             }
         }
@@ -57,8 +59,7 @@ struct DockTabStrip: View {
         let p = DockGeometry.stripPadding
         switch edge {
         case .top: return EdgeInsets(top: 0, leading: 0, bottom: p, trailing: 0)
-        case .left: return EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: p)
-        case .right: return EdgeInsets(top: 0, leading: p, bottom: 0, trailing: 0)
+        case .left, .right: return EdgeInsets(top: 0, leading: p / 2, bottom: 0, trailing: p / 2)
         }
     }
 }
@@ -70,6 +71,7 @@ private struct DockTab: View {
     let edge: DockEdge
     let showsPlate: Bool
     let onPick: () -> Void
+    let onPull: () -> Void
 
     @State private var hovering = false
     @State private var pulled = false
@@ -85,12 +87,18 @@ private struct DockTab: View {
 
     var body: some View {
         Button(action: onPick) {
-            Image(nsImage: item.icon.image(pointSize: 15))
-                .renderingMode(item.icon.isTemplate ? .template : .original)
-                .foregroundStyle(tint)
-            // Side tabs fill whatever width the strip currently has — the
-            // panel resizes with the pointer's closeness, and a fixed width
-            // would leave the glass empty beside it. A top tab is its own size.
+            Group {
+                if edge == .top || showsPlate {
+                    artwork(size: 15)
+                } else {
+                    GeometryReader { geometry in
+                        let size = DockGeometry.stripIconSize(availableWidth: geometry.size.width)
+                        artwork(size: size)
+                            .frame(width: geometry.size.width, height: geometry.size.height)
+
+                    }
+                }
+            }
             .frame(
                 minWidth: edge == .top ? DockGeometry.tabSize : nil,
                 maxWidth: edge == .top ? nil : .infinity,
@@ -102,20 +110,28 @@ private struct DockTab: View {
         }
         .plainButton()
         .onHover { hovering = $0 }
-        // Simultaneous rather than instead of the button: a press that never
-        // moves has to stay a press. Firing both — a pull that ends back inside
-        // the tab — costs nothing, because `EdgeDockController.transition`
-        // refuses a state it is already in.
+        // Pulling only opens; clicking the active tab can close the surface.
         .simultaneousGesture(
             DragGesture(minimumDistance: 1)
                 .onChanged { value in
                     guard !pulled, pull(value.translation) > Self.pullToOpen else { return }
                     pulled = true
-                    onPick()
+                    onPull()
                 }
                 .onEnded { _ in pulled = false }
         )
         .help(item.title)
+    }
+
+    private func artwork(size: CGFloat) -> some View {
+        // SF Symbols have intrinsic bounds beyond their configured point size.
+        // Normalize every state through the same box to prevent a click-size jump.
+        Image(nsImage: item.icon.image(pointSize: 15))
+            .resizable()
+            .renderingMode(item.icon.isTemplate ? .template : .original)
+            .scaledToFit()
+            .foregroundStyle(tint)
+            .frame(width: size, height: size)
     }
 
     /// Travel away from the bezel, and only that. A tab dragged along its own
@@ -146,15 +162,15 @@ private struct DockTab: View {
     @ViewBuilder
     private var plate: some View {
         if showsPlate, isActive {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(FlowTheme.accentSoft)
-                .padding(.vertical, (DockGeometry.tabExtent(for: edge) - 30) / 2)
-                .padding(.horizontal, 4)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.white.opacity(0.95))
+                .padding(.vertical, edge == .top ? 2 : 3)
+                .padding(.horizontal, edge == .top ? 4 : 3)
         }
     }
 
     private var tint: Color {
-        if isActive { return FlowTheme.ink }
-        return hovering ? FlowTheme.inkSecondary : FlowTheme.inkTertiary
+        if isActive { return Color(white: 0.10) }
+        return hovering ? FlowTheme.ink : FlowTheme.inkSecondary
     }
 }

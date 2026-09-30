@@ -115,7 +115,7 @@ enum DockCatalog {
             }
         let folderHub = installedIDs.contains(ToolRef.folderHub.storageID) ? [] : [folderHubItem(host: host)]
         let replacements = installed.filter { $0.manifest.experience == .app }
-            .map { nativeItem(manifest: $0.manifest, host: host) }
+            .map { nativeItem(package: $0, host: host) }
         return ringResidents + folderHub + replacements
     }
 
@@ -154,7 +154,7 @@ enum DockCatalog {
             }
         let native = packages
             .filter { $0.manifest.experience == .app && !isBuiltInAlias($0.manifest.id) }
-            .map { nativeItem(manifest: $0.manifest, host: host) }
+            .map { nativeItem(package: $0, host: host) }
         // An unavailable gizmo keeps its tab, and the tab is the reason
         // (tester1 F39): a tab that vanished was a placement lost in silence.
         let unavailable = (host.gizmoPlatformService?.packages.unavailable ?? []).map { stranded in
@@ -175,9 +175,12 @@ enum DockCatalog {
         GizmoPresentation.legacyPlacementRef(id) != nil
     }
 
-    private static func nativeItem(manifest: GizmoManifestV2, host: any SettingsHost) -> DockItem {
-        DockItem(id: placementID(for: manifest), title: manifest.name,
-                 icon: .gizmo(manifest.icon, packageDirectory: (try? host.gizmoPlatformService?.package(manifest.id))?.directory)) { [weak host] in
+    private static func nativeItem(package: GizmoPackageSnapshot, host: any SettingsHost) -> DockItem {
+        let manifest = package.manifest
+        // The catalog already holds the installed snapshot. Resolving it again
+        // fingerprints every package file on each pointer move just to find an icon.
+        return DockItem(id: placementID(for: manifest), title: manifest.name,
+                 icon: .gizmo(manifest.icon, packageDirectory: package.directory)) { [weak host] in
             guard let platform = host?.gizmoPlatformService, let ui = host?.gizmoUIContext else { return NSView() }
             return hosted(AnyView(GizmoSurfaceView(platform: platform, manifest: manifest, ui: ui)))
         }
@@ -221,7 +224,7 @@ enum DockCatalog {
     }
 
     private static func hosted(_ view: AnyView) -> NSView {
-        let hosting = FirstMouseHostingView(rootView: view)
+        let hosting = FirstMouseHostingView(rootView: view.environment(\.usesEdgeSurfaceStyle, true))
         hosting.translatesAutoresizingMaskIntoConstraints = false
         return hosting
     }

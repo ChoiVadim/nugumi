@@ -17,14 +17,17 @@ final class DockHoverMonitor {
 
     private var monitors: [Any] = []
     private var lastFire: TimeInterval = 0
-    /// ~30Hz. Fine enough that a reveal feels immediate, coarse enough that a
+    private var pendingMove: Timer?
+    private var positionPoll: Timer?
+    private var lastPosition: NSPoint?
+    /// ~60Hz. Fine enough that a reveal feels immediate, coarse enough that a
     /// fast diagonal drag isn't hit-testing three rects a hundred times.
-    private let minimumInterval: TimeInterval = 1.0 / 30.0
+    private let minimumInterval: TimeInterval = 1.0 / 60.0
 
-    private init() {}
+    init() {}
 
     func start() {
-        guard monitors.isEmpty else { return }
+        guard monitors.isEmpty, positionPoll == nil else { return }
         // Global sees other apps; local sees our own windows. Global monitors
         // do not fire while Gizmate is frontmost, so both are needed.
         if let global = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved], handler: {
@@ -40,19 +43,52 @@ final class DockHoverMonitor {
         }) {
             monitors.append(local)
         }
+        // System-owned menu-bar/notch regions do not reliably deliver mouse
+        // events to either monitor. Sample position too, without a catcher window.
+        let poll = Timer(timeInterval: minimumInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, NSEvent.mouseLocation != self.lastPosition else { return }
+                self.fire()
+            }
+        }
+        positionPoll = poll
+        RunLoop.main.add(poll, forMode: .common)
     }
 
     func stop() {
+        pendingMove?.invalidate()
+        pendingMove = nil
+        positionPoll?.invalidate()
+        positionPoll = nil
+        lastPosition = nil
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
     }
 
-    private func fire() {
+    func fire() {
         let now = ProcessInfo.processInfo.systemUptime
-        guard now - lastFire >= minimumInterval else { return }
+        let remaining = minimumInterval - (now - lastFire)
+        if remaining > 0 {
+            // Coalesce a fast burst, but never drop its last position: the
+            // cursor may stop inside the narrow reveal zone.
+            guard pendingMove == nil else { return }
+            let timer = Timer(timeInterval: remaining, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.pendingMove = nil
+                    self?.fire()
+                }
+            }
+            pendingMove = timer
+            RunLoop.main.add(timer, forMode: .common)
+            return
+        }
+        pendingMove?.invalidate()
+        pendingMove = nil
         lastFire = now
         // Screen coordinates, not window coordinates — the docks reason about
         // `NSScreen.frame`.
-        onMove?(NSEvent.mouseLocation)
+        let point = NSEvent.mouseLocation
+        lastPosition = point
+        onMove?(point)
     }
 }

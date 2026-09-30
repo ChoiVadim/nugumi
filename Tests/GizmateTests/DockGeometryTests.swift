@@ -16,6 +16,20 @@ final class DockGeometryTests: XCTestCase {
     /// An external display: no housing, 24pt menu bar.
     private let plainFrame = NSRect(x: 0, y: 0, width: 2560, height: 1440)
 
+    func testCompactStripKeepsIconsVisibleAndWithinAvailableWidth() {
+        XCTAssertEqual(DockGeometry.stripIconSize(availableWidth: 8), 7)
+        XCTAssertEqual(DockGeometry.stripIconSize(availableWidth: 24), 11)
+        XCTAssertEqual(DockGeometry.stripIconSize(availableWidth: 40), 15)
+        var previous: CGFloat = 0
+        for width in 0...80 {
+            let size = DockGeometry.stripIconSize(availableWidth: CGFloat(width))
+            XCTAssertLessThanOrEqual(size, CGFloat(width))
+            XCTAssertLessThanOrEqual(size, 15)
+            XCTAssertGreaterThanOrEqual(size, previous)
+            previous = size
+        }
+    }
+
     // MARK: - Notch
 
     func testNotchRectSitsBetweenTheAuxiliaryAreas() {
@@ -74,7 +88,7 @@ final class DockGeometryTests: XCTestCase {
 
     // MARK: - Reveal zones
 
-    func testTopRevealZoneIsTheNotch() {
+    func testTopRevealZoneIsTheHousingNotABandAroundIt() {
         let zone = DockGeometry.revealZone(
             for: .top,
             screenFrame: notchedFrame,
@@ -83,12 +97,11 @@ final class DockGeometryTests: XCTestCase {
             auxRight: notchedAuxRight
         )
 
-        XCTAssertEqual(zone, DockGeometry.notchRect(
-            screenFrame: notchedFrame,
-            menuBarHeight: 74,
-            auxLeft: notchedAuxLeft,
-            auxRight: notchedAuxRight
-        ))
+        XCTAssertTrue(zone.contains(NSPoint(x: 756, y: 950)), "inside the housing")
+        XCTAssertFalse(zone.contains(NSPoint(x: 756, y: 902)), "passing below it")
+        XCTAssertFalse(zone.contains(NSPoint(x: 650, y: 910)), "passing beside it")
+        XCTAssertEqual(zone.maxY, notchedFrame.maxY)
+        XCTAssertFalse(zone.contains(NSPoint(x: 400, y: 950)), "Unrelated menu-bar items must not trigger it")
     }
 
     func testSideRevealZonesHugTheEdgeAndRunItsFullHeight() {
@@ -108,6 +121,26 @@ final class DockGeometryTests: XCTestCase {
         XCTAssertEqual(left.height, plainFrame.height)
         XCTAssertEqual(left.minY, plainFrame.minY)
         XCTAssertEqual(right.height, plainFrame.height)
+    }
+
+    /// Only the bezel opens a side strip, so a click near a window's edge
+    /// does not pull one out; the proximity band only sizes a shown strip.
+    func testSideRevealIsTheBezelAndGrowthIsTheBand() {
+        for edge: DockEdge in [.left, .right] {
+            let zone = DockGeometry.revealZone(for: edge, screenFrame: plainFrame,
+                                               menuBarHeight: 24, auxLeft: nil, auxRight: nil)
+            let atBezel = edge == .left ? plainFrame.minX + 1 : plainFrame.maxX - 1
+            XCTAssertTrue(zone.contains(NSPoint(x: atBezel, y: plainFrame.midY)))
+            for distance: CGFloat in [35, 70, 139] {
+                let x = edge == .left ? plainFrame.minX + distance : plainFrame.maxX - distance
+                XCTAssertFalse(zone.contains(NSPoint(x: x, y: plainFrame.midY)))
+                let proximity = DockGeometry.proximity(pointerX: x, edge: edge, screenFrame: plainFrame)
+                XCTAssertEqual(proximity, 1 - distance / DockGeometry.proximityRange, accuracy: 0.001)
+                XCTAssertGreaterThan(DockGeometry.stripBreadth(proximity: proximity), DockGeometry.stripMinBreadth)
+            }
+            let outside = edge == .left ? plainFrame.minX + 141 : plainFrame.maxX - 141
+            XCTAssertFalse(zone.contains(NSPoint(x: outside, y: plainFrame.midY)))
+        }
     }
 
     // MARK: - Which screen
@@ -209,8 +242,23 @@ final class DockGeometryTests: XCTestCase {
         XCTAssertEqual(top.minY, 1208)
     }
 
-    func testSideTabsAreTallerThanTheyAreWide() {
-        XCTAssertEqual(DockGeometry.tabExtent(for: .right), DockGeometry.tabSize * 1.5)
+    func testSideSurfaceMovesDownWithoutMovingToolbar() {
+        let screen = NSRect(x: 0, y: 0, width: 1728, height: 1117)
+        let visible = NSRect(x: 0, y: 30, width: 1728, height: 1060)
+        for edge in [DockEdge.left, .right] {
+            let frame = DockGeometry.sideExpandedFrame(edge: edge,
+                contentSize: NSSize(width: 520, height: 520), tabCount: 3,
+                screenFrame: screen, visibleFrame: visible)
+            let railTop = frame.maxY - DockGeometry.contentInsets(for: edge).top
+            XCTAssertEqual(railTop - DockGeometry.stripLength(tabCount: 3, edge: edge) / 2, screen.midY)
+            XCTAssertGreaterThanOrEqual(frame.minY, visible.minY)
+            XCTAssertLessThanOrEqual(frame.maxY, visible.maxY)
+            XCTAssertEqual(frame.height, 520)
+        }
+    }
+
+    func testSideTabsAreSquareAndTopKeepsItsSize() {
+        XCTAssertEqual(DockGeometry.tabExtent(for: .right), DockGeometry.sideTabWidth)
         XCTAssertEqual(DockGeometry.tabExtent(for: .top), DockGeometry.tabSize)
     }
 
@@ -250,7 +298,7 @@ final class DockGeometryTests: XCTestCase {
 
         XCTAssertGreaterThan(strip.width, strip.height)
         XCTAssertEqual(strip.midX, notch.midX, accuracy: 0.01)
-        XCTAssertEqual(strip.maxY, notch.minY, accuracy: 0.01, "hangs below the notch, not over it")
+        XCTAssertEqual(strip.maxY, notch.minY - DockGeometry.topStripGap, accuracy: 0.01, "preserves the gap below the notch")
     }
 
     // MARK: - Shape
@@ -295,7 +343,7 @@ final class DockGeometryTests: XCTestCase {
         )
         XCTAssertEqual(
             DockGeometry.stripLength(tabCount: 1, edge: .right),
-            DockGeometry.sideTabHeight + DockGeometry.inverseCornerRadius * 2
+            DockGeometry.sideTabHeight + DockGeometry.toolbarInset * 2
         )
     }
 

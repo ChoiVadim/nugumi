@@ -22,6 +22,52 @@ final class EdgeDockPanelTests: XCTestCase {
         XCTAssertFalse(plain.worksWhenModal, "the fixture discriminates: AppKit's default is no")
     }
 
+    func testShadowRoomPreservesVisibleDockGeometryAcrossResizes() {
+        let root = DockContentView(frame: NSRect(x: 0, y: 0, width: 568, height: 648))
+        let host = NSView()
+        root.addSubview(host)
+        root.shadowMargin = 64
+        XCTAssertEqual(host.frame, NSRect(x: 64, y: 64, width: 440, height: 520))
+        root.setFrameSize(NSSize(width: 600, height: 700))
+        XCTAssertEqual(host.frame, NSRect(x: 64, y: 64, width: 472, height: 572))
+        root.shadowMargin = 0
+        XCTAssertEqual(host.frame, root.bounds)
+    }
+
+    func testRepeatedTabClickClosesSurfaceAndDifferentTabSwitches() {
+        let opened = EdgeDockController.stateAfterTabClick("notes", in: .strip)
+        XCTAssertEqual(opened, .expanded(itemID: "notes"))
+        let closed = EdgeDockController.stateAfterTabClick("notes", in: opened)
+        XCTAssertEqual(closed, .strip)
+        XCTAssertEqual(EdgeDockController.stateAfterTabClick("notes", in: closed), opened)
+        XCTAssertEqual(EdgeDockController.stateAfterTabClick("clipboard", in: opened),
+                       .expanded(itemID: "clipboard"))
+    }
+
+    func testHoverDeliversLastMoveInThrottledBurst() async throws {
+        let monitor = DockHoverMonitor()
+        var delivered = 0
+        monitor.onMove = { _ in delivered += 1 }
+        monitor.fire()
+        monitor.fire()
+        monitor.fire()
+        XCTAssertEqual(delivered, 1)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(delivered, 2, "A cursor stopping at the edge must still be detected")
+        monitor.stop()
+    }
+
+    func testStoppingHoverCancelsPendingMove() async throws {
+        let monitor = DockHoverMonitor()
+        var delivered = 0
+        monitor.onMove = { _ in delivered += 1 }
+        monitor.fire()
+        monitor.fire()
+        monitor.stop()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(delivered, 1)
+    }
+
     func testOnlyAnExpandedDockWaitsOnAModal() {
         XCTAssertFalse(EdgeDockController.waitsForModal(in: .hidden))
         XCTAssertFalse(EdgeDockController.waitsForModal(in: .strip), "a peek has asked nothing")

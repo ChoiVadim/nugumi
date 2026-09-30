@@ -27,7 +27,7 @@ extension GizmateApp {
         // A dock holds every resident off the glass by its own margin, so the
         // view carries no inset of its own (DESIGN.md §21); a window of its
         // own has nobody to do that, so the inset is applied here and only here.
-        let hosted = NSHostingView(rootView: surface.padding(resultHost == nil ? 20 : 0).background(Color(white: 0.11)).preferredColorScheme(.dark))
+        let hosted = NSHostingView(rootView: surface.environment(\.usesEdgeSurfaceStyle, resultHost != nil).padding(resultHost == nil ? 20 : 0).background(resultHost == nil ? Color(white: 0.11) : Color.clear).preferredColorScheme(.dark))
         hosted.sizingOptions = []
         if let resultHost {
             gizmoPanels[manifest.id]?.close()

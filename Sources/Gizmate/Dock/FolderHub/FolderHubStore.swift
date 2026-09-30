@@ -17,6 +17,35 @@ final class FolderHubStore: ObservableObject {
     static let lastShownKey = "com.gizmate.app.folderHub.lastShown.v1"
 
     private let defaults: UserDefaults
+    private let rowLoader: @Sendable (URL) async -> [SurfaceRow]
+    private var rowSnapshots: [String: [SurfaceRow]] = [:]
+    private var rowRequests: [String: UUID] = [:]
+    private var snapshotOrder: [String] = []
+
+    /// Read-only snapshots keep a hover from waiting for the filesystem. The
+    /// visible view refreshes after appearing; hidden hubs do no polling.
+    func cachedRows(in folder: URL) -> [SurfaceRow] {
+        rowSnapshots[folder.path] ?? []
+    }
+
+    /// A watch event can overtake an earlier refresh. Only the newest request
+    /// for this folder may update its snapshot or the view awaiting it.
+    func refreshRows(in folder: URL) async -> [SurfaceRow]? {
+        let request = UUID()
+        rowRequests[folder.path] = request
+        let fresh = await rowLoader(folder)
+        guard rowRequests[folder.path] == request else { return nil }
+        rowRequests.removeValue(forKey: folder.path)
+        rowSnapshots[folder.path] = fresh
+        snapshotOrder.removeAll { $0 == folder.path }
+        snapshotOrder.append(folder.path)
+        // Browsing descendants must not retain every directory ever visited.
+        // Twelve recent listings are at most 960 lightweight rows.
+        while snapshotOrder.count > 12 {
+            rowSnapshots.removeValue(forKey: snapshotOrder.removeFirst())
+        }
+        return fresh
+    }
 
     /// The chip the hub last showed, so the next open lands where the last one
     /// left off rather than on the first folder every time. Resolved through
@@ -32,8 +61,16 @@ final class FolderHubStore: ObservableObject {
 
     /// Injectable so tests run against a scratch suite rather than the user's
     /// real folder list — the pattern `DockStore` already uses.
-    init(defaults: UserDefaults = .standard) {
+    init(
+        defaults: UserDefaults = .standard,
+        rowLoader: @escaping @Sendable (URL) async -> [SurfaceRow] = { folder in
+            await Task.detached(priority: .userInitiated) {
+                FolderHubRows.rows(in: folder, limit: FolderHubRows.defaultLimit)
+            }.value
+        }
+    ) {
         self.defaults = defaults
+        self.rowLoader = rowLoader
         folders = Self.load(from: defaults)
     }
 
@@ -54,6 +91,14 @@ final class FolderHubStore: ObservableObject {
     /// "remove" feel like it silently failed.
     func remove(_ url: URL) {
         folders.removeAll { $0.path == url.path }
+        // Invalidate pending answers too, so removing a folder cannot refill
+        // its snapshot after it has gone away.
+        let knownPaths = Set(rowRequests.keys).union(rowSnapshots.keys)
+        for path in knownPaths where path == url.path || path.hasPrefix(url.path + "/") {
+            rowRequests.removeValue(forKey: path)
+            rowSnapshots.removeValue(forKey: path)
+            snapshotOrder.removeAll { $0 == path }
+        }
         save()
     }
 

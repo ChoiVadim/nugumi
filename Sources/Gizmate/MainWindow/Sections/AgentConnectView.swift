@@ -1,77 +1,135 @@
 import AppKit
 import SwiftUI
 
-/// Body of Home, a hero on one centre axis: the hook, the sub-hook close
-/// under it, then after a larger gap the card block — caption, the line to
-/// paste, and whether an agent is here. Nothing else: the whole job of the
-/// screen is to be pasted from once (DESIGN.md §20).
+/// A quiet hero and the agent setup command.
 struct AgentConnectView: View {
     @EnvironmentObject var bridge: GizmateSettingsBridge
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Two lines by decision, one sentence each. Left to the width, the
-            // break landed mid-sentence ("…Gizmate / keeps it.") at the default
-            // window, which reads as a headline that did not fit (DESIGN.md §20).
-            Text("Your agent builds it.\nGizmate keeps it.")
-                .font(FlowTheme.serif(38))
-                .foregroundStyle(FlowTheme.ink)
-                .multilineTextAlignment(.center)
-            // One line, always: a narrow window shrinks it a little rather
-            // than wrapping two words onto a second line under the hook.
-            Text("A ring under your cursor and your screen edges, filled by your agent.")
-                .font(.system(size: 15))
-                .foregroundStyle(FlowTheme.inkSecondary)
-                .multilineTextAlignment(.center)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .padding(.top, 10)
-            VStack(spacing: 14) {
-                Text("Give this to your agent")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(FlowTheme.ink)
-                if let line = bridge.agentConnectLine {
-                    AgentLineBox(line: line)
-                } else {
-                    Text("The gizmo command is not built. Run swift build, then relaunch.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(FlowTheme.inkTertiary)
+        GeometryReader { geometry in
+            ScrollView {
+                HStack(spacing: 28) {
+                    VStack(alignment: .leading, spacing: 28) {
+                        headline
+                        VStack(alignment: .leading, spacing: 18) {
+                            if let line = bridge.agentConnectLine {
+                                AgentLineBox(line: line)
+                            } else {
+                                Label("The gizmo command is not built. Run swift build, then relaunch.", systemImage: "exclamationmark.circle")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(FlowTheme.inkSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            if let server = bridge.agentServer {
+                                AgentStatusLine(server: server)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    HomeRingPreview(layoutStore: bridge.ringLayout, toolsStore: bridge.tools)
+                        .frame(width: min(320, max(240, (geometry.size.width - 92) * 0.36)), height: 320)
                 }
-                if let server = bridge.agentServer {
-                    AgentStatusLine(server: server)
-                }
+                .frame(maxWidth: 1000)
+                .padding(32)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: geometry.size.height)
             }
-            .padding(.top, 44)
+            .background(Color.black.opacity(0.24))
         }
-        .frame(maxWidth: 560)
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+    }
+
+    private var headline: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Little tools.")
+                    .foregroundStyle(FlowTheme.ink)
+                Text("Endless possibilities.")
+                    .foregroundStyle(FlowTheme.inkSecondary)
+            }
+            .font(FlowTheme.serif(38))
+            .tracking(-1.2)
+            .fixedSize(horizontal: false, vertical: true)
+
+        }
+    }
+
+
+}
+
+/// Uses the same renderer and saved slots as Ring, without editing controls.
+private struct HomeRingPreview: View {
+    @ObservedObject var layoutStore: RingLayoutStore
+    @ObservedObject var toolsStore: ToolsStore
+    @EnvironmentObject var bridge: GizmateSettingsBridge
+
+    var body: some View {
+        RingDiagram(
+            layout: layoutStore.layout,
+            tools: bridge.placementTools,
+            folders: layoutStore.folders,
+            onPick: { _ in },
+            onEditFolder: { _ in },
+            onClear: { _ in },
+            canMove: { _, _ in false },
+            onMove: { _, _ in },
+            isPreview: true
+        )
     }
 }
 
 private struct AgentLineBox: View {
     let line: String
     @State private var copied = false
+    @State private var resetCopyTask: Task<Void, Never>?
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 14) {
+            Image(systemName: "terminal")
+                .font(.system(size: 16))
+                .foregroundStyle(FlowTheme.inkTertiary)
             Text(line)
-                .font(.system(size: 14, design: .monospaced))
-                .foregroundStyle(Color.white)
+                .font(.system(size: 13, design: .monospaced))
+                .foregroundStyle(FlowTheme.ink)
                 .textSelection(.enabled)
-                .lineLimit(1)
-                .truncationMode(.middle)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            SecondaryButton(title: copied ? "Copied" : "Copy", minWidth: 76) {
+            Button {
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(line, forType: .string)
-                copied = true
+                copied = NSPasteboard.general.setString(line, forType: .string)
+                resetCopyTask?.cancel()
+                resetCopyTask = Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(2))
+                    guard !Task.isCancelled else { return }
+                    copied = false
+                }
+            } label: {
+                Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(width: 78, height: 34)
+                    .contentShape(RoundedRectangle(cornerRadius: 8))
             }
+            .buttonStyle(HomeCopyButtonStyle())
+            .accessibilityLabel(copied ? "Copied setup command" : "Copy setup command")
+            .help("Copy the setup prompt to paste into your agent")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.55)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(FlowTheme.hairline, lineWidth: 1))
+        .padding(12)
+        .background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 11))
+        .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(FlowTheme.hairline))
+        .onDisappear { resetCopyTask?.cancel(); copied = false }
+    }
+}
+
+private struct HomeCopyButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(Color(white: 0.12))
+            .background(.white.opacity(configuration.isPressed ? 0.7 : hovered ? 1 : 0.9), in: RoundedRectangle(cornerRadius: 8))
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: configuration.isPressed)
+            .onHover { hovered = $0 }
     }
 }
 
@@ -79,12 +137,15 @@ private struct AgentStatusLine: View {
     @ObservedObject var server: MCPServer
 
     var body: some View {
-        HStack(spacing: 7) {
-            Circle().fill(connected ? FlowTheme.accent : FlowTheme.inkTertiary).frame(width: 7, height: 7)
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Image(systemName: connected ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 10))
+                .foregroundStyle(FlowTheme.inkSecondary)
             Text(text)
-                .font(.system(size: 12))
+                .font(.system(size: 11))
                 .foregroundStyle(FlowTheme.inkSecondary)
                 .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

@@ -32,6 +32,7 @@ struct KitTextField: View {
 /// The field's slab on its own, for a control that is a field to look at
 /// but not to type in: a file drop zone that names what was chosen.
 struct KitFieldChrome: ViewModifier {
+    @Environment(\.usesEdgeSurfaceStyle) private var edgeStyle
     var isFocused = false
 
     func body(content: Content) -> some View {
@@ -40,7 +41,7 @@ struct KitFieldChrome: ViewModifier {
             .padding(.horizontal, 12)
             .background(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(Color.white.opacity(0.05))
+                    .fill(edgeStyle ? EdgeSurfaceStyle.field : Color.white.opacity(0.05))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)

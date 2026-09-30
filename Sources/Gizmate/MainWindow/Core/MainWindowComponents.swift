@@ -129,6 +129,7 @@ struct DetailContainer<Content: View>: View {
 
 /// A bordered sub-panel inside a page.
 struct SubCard<Content: View>: View {
+    @Environment(\.usesEdgeSurfaceStyle) private var edgeStyle
     var padding: CGFloat = 20
     var fillHeight: Bool = false
     @ViewBuilder var content: () -> Content
@@ -137,11 +138,11 @@ struct SubCard<Content: View>: View {
             .padding(padding)
             .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
             .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(FlowTheme.subtleFill)
+                RoundedRectangle(cornerRadius: edgeStyle ? 8 : 14, style: .continuous)
+                    .fill(edgeStyle ? EdgeSurfaceStyle.card : FlowTheme.subtleFill)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: edgeStyle ? 8 : 14, style: .continuous)
                     .stroke(FlowTheme.hairline, lineWidth: 1)
             )
     }

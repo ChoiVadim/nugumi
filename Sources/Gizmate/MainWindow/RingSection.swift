@@ -97,6 +97,8 @@ struct RingDiagram: View {
     /// landing the store would refuse.
     let canMove: (RingSlotAddress, RingSlotAddress) -> Bool
     let onMove: (RingSlotAddress, RingSlotAddress) -> Void
+    /// Compact, non-interactive root ring for Home. Editor behavior stays unchanged.
+    var isPreview: Bool = false
 
     /// Folders whose orbit is currently fanned out, outermost last. Hovering a
     /// folder opens it and keeps it open — the same sticky behaviour the live
@@ -131,6 +133,7 @@ struct RingDiagram: View {
     /// so the ring itself appeared to move whenever a folder was hovered.
     /// This way it only changes when a folder is added or removed.
     private var outermostRadius: CGFloat {
+        if isPreview { return RadialMenuLayoutPolicy.ringRadius }
         switch reachableDepth(in: layout, at: 0) {
         case 0: return RadialMenuLayoutPolicy.ringRadius
         case 1: return RadialMenuLayoutPolicy.outerRingRadius
@@ -154,8 +157,8 @@ struct RingDiagram: View {
     private var naturalSize: CGSize {
         let reach = outermostRadius * Self.scale + disc / 2
         return CGSize(
-            width: (reach + Self.sideLabelRoom) * 2,
-            height: (reach + Self.stackedLabelRoom) * 2
+            width: (reach + (isPreview ? 8 : Self.sideLabelRoom)) * 2,
+            height: (reach + (isPreview ? 8 : Self.stackedLabelRoom)) * 2
         )
     }
 
@@ -176,6 +179,8 @@ struct RingDiagram: View {
                 .scaleEffect(fit)
                 .frame(width: geo.size.width, height: geo.size.height)
         }
+        .allowsHitTesting(!isPreview)
+        .accessibilityHidden(isPreview)
     }
 
     /// `fit` is how far the whole diagram has been scaled down to sit in the
@@ -322,7 +327,7 @@ struct RingDiagram: View {
             // Two rings of bubbles at once overlap into noise. Only the
             // innermost ring that is still the deepest one — or the orbit you
             // just opened — gets to name its buttons.
-            showsLabel: placed.address.path.count == openFolders.count,
+            showsLabel: !isPreview && placed.address.path.count == openFolders.count,
             // A folder's disc renames it — its contents are edited in the orbit
             // that hovering already opened, so the picker would have nothing to
             // offer here.

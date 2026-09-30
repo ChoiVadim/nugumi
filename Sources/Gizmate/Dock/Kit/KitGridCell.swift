@@ -6,6 +6,7 @@ import SwiftUI
 /// square cell spends its budget on the preview; the name always reserves
 /// two lines so every cell in a row is the same height whatever it wraps to.
 struct KitGridCell<Content: View>: View {
+    @Environment(\.usesEdgeSurfaceStyle) private var edgeStyle
     let title: String
     var subtitle: String? = nil
     @ViewBuilder var content: () -> Content
@@ -30,6 +31,6 @@ struct KitGridCell<Content: View>: View {
         }
         .padding(8)
         .frame(maxWidth: .infinity)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(FlowTheme.subtleFill))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(edgeStyle ? EdgeSurfaceStyle.inset : FlowTheme.subtleFill))
     }
 }

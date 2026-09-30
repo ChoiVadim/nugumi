@@ -135,6 +135,8 @@ final class ClampedCornerEffectView: NSVisualEffectView {
 final class GlassHostView: NSView {
     let contentView = NSView()
     private let material = ClampedCornerEffectView()
+    private var liquidMaterial: NSView?
+    private var transparentBacking = false
 
     /// `cornerPath` replaces the plain radius with a shape — the edge docks use
     /// it for the concave flare where the panel meets the bezel. nil keeps the
@@ -144,12 +146,45 @@ final class GlassHostView: NSView {
         cornerRadius: CGFloat,
         tintColor: NSColor?,
         style: GlassHostStyle,
-        cornerPath: ((CGRect) -> CGPath)? = nil
+        cornerPath: ((CGRect) -> CGPath)? = nil,
+        liquidGlass: Bool = false,
+        transparent: Bool = false,
+        materialAppearance: NSAppearance? = nil
     ) {
         super.init(frame: frame)
         wantsLayer = true
         contentView.frame = bounds
         contentView.autoresizingMask = [.width, .height]
+
+        if transparent {
+            transparentBacking = true
+            addSubview(contentView)
+            return
+        }
+        // Match the ring's runtime lookup so older SDKs can still compile.
+        if liquidGlass,
+           let type = NSClassFromString("NSGlassEffectView") as? NSView.Type {
+            let glass = type.init(frame: bounds)
+            if glass.responds(to: NSSelectorFromString("setContentView:")),
+               glass.responds(to: NSSelectorFromString("setCornerRadius:")) {
+                glass.appearance = materialAppearance
+                glass.setValue(cornerRadius, forKey: "cornerRadius")
+                // Apple's regular material keeps content readable over bright backgrounds.
+                if glass.responds(to: NSSelectorFromString("setStyle:")) {
+                    glass.setValue(0, forKey: "style")
+                }
+                glass.setValue(contentView, forKey: "contentView")
+                // A restrained rim keeps the glass contour legible without
+                // clipping Apple's material or its out-of-bounds shadow.
+                glass.wantsLayer = true
+                glass.layer?.cornerRadius = cornerRadius
+                glass.layer?.borderWidth = 0.5
+                glass.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
+                addSubview(glass)
+                liquidMaterial = glass
+                return
+            }
+        }
 
         // Keep this compatible with the current public macOS SDK used by CI/release builds.
         // Referencing NSGlassEffectView directly breaks compilation on Xcode versions whose
@@ -157,6 +192,7 @@ final class GlassHostView: NSView {
         material.desiredCornerRadius = cornerRadius
         material.frame = bounds
         material.autoresizingMask = [.width, .height]
+        material.appearance = materialAppearance
         material.material = .hudWindow
         material.blendingMode = .behindWindow
         material.state = .active
@@ -179,8 +215,16 @@ final class GlassHostView: NSView {
     // (the floating button's glass visibly shrank). Pinning to bounds on every
     // resize is self-healing — any later resize restores exact geometry.
     override func resizeSubviews(withOldSize oldSize: NSSize) {
-        material.frame = bounds
-        contentView.frame = material.bounds
+        if let liquidMaterial {
+            liquidMaterial.frame = bounds
+            contentView.frame = liquidMaterial.bounds
+
+        } else if transparentBacking {
+            contentView.frame = bounds
+        } else {
+            material.frame = bounds
+            contentView.frame = material.bounds
+        }
     }
 }
 

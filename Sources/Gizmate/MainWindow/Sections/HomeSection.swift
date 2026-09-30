@@ -33,8 +33,7 @@ struct HomeSectionContent: View {
     var shortcutDefaults: UserDefaults = .standard
 
     var body: some View {
-        // A hero, not a page: three things centred in the card, not a header
-        // over an empty scroll.
+        // Home owns its responsive introduction and agent connection surface.
         DetailCard {
             AgentConnectView()
         }

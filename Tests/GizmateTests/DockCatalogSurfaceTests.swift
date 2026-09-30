@@ -61,6 +61,33 @@ final class DockCatalogSurfaceTests: XCTestCase {
             ToolRef.generated(GizmoPresentation.toolID(manifest.id)).storageID))
     }
 
+    func testCatalogUsesInstalledIconSnapshotWithoutRevalidatingPackageFiles() throws {
+        let host = StubSettingsHost()
+        let svg = #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>"#
+        for id in [ToolRef.builtIn(.ask).storageID, "user.catalog-icon"] {
+            let manifest = GizmoManifestV2(id: id, revision: "1", name: "Catalog icon",
+                icon: "icon.svg", origin: .user, experience: .app,
+                operations: [.init(id: "run", execution: .init(runtime: .prompt, instruction: "Run"))],
+                views: [.init(id: "main", component: "text")])
+            let draft = try host.platform.packages.stage(manifest, files: [
+                "icon.svg": Data(svg.utf8), "readme.txt": Data("Original".utf8),
+            ])
+            _ = try host.platform.packages.save(draft.id)
+            let package = try host.platform.package(id)
+            let placementID = GizmoPresentation.placementRef(id).storageID
+            let expectedIcon = RingIconKind.file(package.directory.appendingPathComponent("icon.svg"))
+            XCTAssertEqual(DockCatalog.item(id: placementID, host: host)?.icon, expectedIcon)
+
+            // Rendering a tab must not scan unrelated package contents. The
+            // explicit package access used for execution still enforces integrity.
+            try Data("Modified".utf8).write(to: package.directory.appendingPathComponent("readme.txt"))
+            XCTAssertEqual(DockCatalog.item(id: placementID, host: host)?.icon, expectedIcon)
+            XCTAssertThrowsError(try host.platform.package(id)) { error in
+                XCTAssertEqual(error as? GizmoPlatformError, .immutableRevision)
+            }
+        }
+    }
+
     /// The path an MCP placement takes into a dock: `workspace_apply` writes
     /// the versioned workspace, the app projects it into `DockStore`, and
     /// `EdgeDockController.dockItems()` resolves each id there through this
