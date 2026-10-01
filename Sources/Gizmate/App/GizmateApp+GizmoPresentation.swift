@@ -319,8 +319,19 @@ extension GizmateApp {
                     scope.capabilities.formUnion(["legacy.execute", "input.selection"])
                 }
                 let operationID = manifest.operations.first?.id ?? "run"
-                let run = try await self.gizmoPlatform.run(gizmoID: manifest.id, operationID: operationID,
+                var run = try await self.gizmoPlatform.run(gizmoID: manifest.id, operationID: operationID,
                     inputs: inputs, scope: scope, revision: manifest.revision)
+                // A background operation answers queued, so the Ring watches it
+                // here: the held toast carries the fraction the script writes,
+                // and a failure reaches the person instead of only the run log.
+                while [.queued, .awaitingInput, .running].contains(run.status) {
+                    let fraction = self.gizmoPlatform.progress(of: run.id)?["fraction"]?.numberValue
+                    ToastHUD.shared.show(text: manifest.name + "…" + (fraction.map { " \(Int($0 * 100))%" } ?? ""), held: true)
+                    try await Task.sleep(nanoseconds: 500_000_000)
+                    run = self.gizmoPlatform.runs.runs.first { $0.id == run.id } ?? run
+                }
+                if run.status == .cancelled { return }
+                if run.status == .failed { throw GizmoPlatformError.execution(run.error ?? "\(manifest.name) failed.") }
                 guard self.gizmoForegroundTokens[key] == token else { return }
                 if try !self.deliverLegacyGizmo(
                     run: run,

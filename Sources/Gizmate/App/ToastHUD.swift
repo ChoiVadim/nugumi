@@ -56,7 +56,9 @@ final class ToastHUD {
         label.frame.origin = NSPoint(x: padding.width, y: padding.height)
         (panel.contentView?.layer)?.cornerRadius = size.height / 2
 
-        panel.alphaValue = 0
+        // A held toast is shown again as its text changes (a run's percent),
+        // so only one not already up fades in.
+        if !panel.isVisible { panel.alphaValue = 0 }
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15
