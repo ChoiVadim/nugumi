@@ -368,6 +368,10 @@ final class AskDrawingOverlayController {
         private var areaAnchor: NSPoint?
         /// The hint the pen phase shows once the area is dragged.
         var penHint: String?
+        /// A picture the pen draws on instead of the live screen
+        /// (`image.markup`): the screen dimmed, the picture in `frame`, in
+        /// canvas points.
+        var backdrop: (image: NSImage, frame: NSRect)?
 
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -436,6 +440,11 @@ final class AskDrawingOverlayController {
         }
 
         override func draw(_ dirtyRect: NSRect) {
+            if let backdrop {
+                NSColor.black.withAlphaComponent(0.55).setFill()
+                bounds.fill()
+                backdrop.image.draw(in: backdrop.frame)
+            }
             if let focus {
                 // The outside dimmed as a band on each side, the area itself
                 // left clear so the live screen shows through, and a hairline
@@ -527,10 +536,14 @@ final class AskDrawingOverlayController {
     /// here would take the key out of its prompt field.
     /// `areaFirst` opens in the area phase: the first drag picks the area
     /// (its hint "Drag an area"), the pen comes after it with `hint`.
-    init(screenFrame: NSRect, hint: String? = nil, areaFirst: Bool = false, onFinish: ((Bool) -> Void)? = nil) {
+    /// `backdrop` is a picture drawn under the pen at a frame in global
+    /// points, for marking up a file rather than the screen.
+    init(screenFrame: NSRect, hint: String? = nil, areaFirst: Bool = false, backdrop: (image: NSImage, frame: NSRect)? = nil,
+         onFinish: ((Bool) -> Void)? = nil) {
         self.screenFrame = screenFrame
         self.onFinish = onFinish
         canvas = StrokeCanvasView(frame: NSRect(origin: .zero, size: screenFrame.size))
+        canvas.backdrop = backdrop.map { ($0.image, $0.frame.offsetBy(dx: -screenFrame.minX, dy: -screenFrame.minY)) }
         canvas.phase = areaFirst ? .area : .pen
         canvas.penHint = hint
         canvas.hint = areaFirst ? "Drag an area" : hint

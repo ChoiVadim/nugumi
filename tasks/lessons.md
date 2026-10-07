@@ -175,3 +175,5 @@
 - Compact edge toolbars must keep their actual icons and scale them uniformly; do not replace them with dots. Preserve the tool identity throughout approach and retreat.
 
 - Peek and expanded toolbar icons must use the same resizable aspect-fit renderer and full-size box. SF Symbol point size is not its intrinsic image bounds; mixing native and normalized rendering makes icons jump on click.
+
+- When a request cannot be built on the current model, do not stop to offer a plan or ask permission to grow it: grow the model (a catalog capability, an acquisition, a port) in the same turn, prove it with a test and a stranger-eval case, then build the request. "We cannot do that yet" is a task, not an answer.

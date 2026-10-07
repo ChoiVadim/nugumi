@@ -152,6 +152,10 @@ extension GizmateApp {
             return try GizmoNativeExecutors.notify(context) { title, body in Self.postGizmoNotification(title: title, body: body) }
         }
         platform.nativeExecutors["delivery.reveal"] = { context in try GizmoNativeExecutors.reveal(context) }
+        platform.nativeExecutors[GizmoNativeExecutors.markupCapability] = { [weak self] context in
+            guard let self else { throw CancellationError() }
+            return try await GizmoNativeExecutors.markup(context) { try await self.markUpImage(at: $0) }
+        }
         platform.nativeExecutors["delivery.annotate"] = { [weak self] context in
             guard let self else { throw CancellationError() }
             return try GizmoNativeExecutors.annotate(context, screenFrame: { self.gizmoCaptureProvenance.screenFrame(for: $0) },

@@ -23,16 +23,61 @@ extension GizmateApp {
     func captureDrawnScreen(areaFirst: Bool = false) async throws -> AskGizmateScreenCapture? {
         let capture = try await captureWholeScreen()
 
-        let drawn = await withCheckedContinuation { (cont: CheckedContinuation<(strokes: [[NSPoint]], focus: NSRect?)?, Never>) in
+        let drawn = await drawOnOverlay(screenFrame: capture.screenFrame,
+                                        hint: areaFirst ? "Mark it, then press ⏎" : "Mark what you mean, then press ⏎",
+                                        areaFirst: areaFirst)
+        guard let drawn else { return nil }
+        guard !drawn.strokes.isEmpty || drawn.focus != nil else { return capture }
+        // Compositing decodes and re-encodes the image; keep it off the main
+        // actor exactly as Ask does.
+        return await Task.detached(priority: .userInitiated) {
+            let marked = drawn.strokes.isEmpty ? capture : capture.annotated(with: drawn.strokes)
+            return drawn.focus.map { marked.cropped(to: $0) } ?? marked
+        }.value
+    }
+
+    /// `image.markup`: the picture at `url` shown over the display under the
+    /// pointer, at most its own size, and the same red pen; Return gives
+    /// back the picture with the strokes in it, Esc or no stroke gives nil.
+    /// The picture's frame is the capture's frame, so `annotated(with:)`
+    /// maps the strokes onto its pixels exactly as it does onto a screen.
+    @MainActor
+    func markUpImage(at url: URL) async throws -> Data? {
+        let data = try Data(contentsOf: url)
+        guard let bitmap = NSBitmapImageRep(data: data), let picture = NSImage(data: data),
+              bitmap.pixelsWide > 0, bitmap.pixelsHigh > 0 else {
+            throw GizmoPlatformError.execution("\(url.lastPathComponent) is not a picture this Mac can draw on.")
+        }
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }) ?? NSScreen.main else {
+            throw GizmoPlatformError.execution("There is no display to draw on.")
+        }
+        let room = screen.visibleFrame.insetBy(dx: 48, dy: 48)
+        // A screenshot of this display comes back at the size it was taken.
+        let natural = CGSize(width: CGFloat(bitmap.pixelsWide) / screen.backingScaleFactor,
+                             height: CGFloat(bitmap.pixelsHigh) / screen.backingScaleFactor)
+        let scale = min(1, room.width / natural.width, room.height / natural.height)
+        let size = CGSize(width: natural.width * scale, height: natural.height * scale)
+        let frame = CGRect(x: room.midX - size.width / 2, y: room.midY - size.height / 2, width: size.width, height: size.height)
+        let isPNG = data.starts(with: [0x89, 0x50, 0x4E, 0x47])
+        let source = AskGizmateScreenCapture(image: ImageInput(data: data, mediaType: isPNG ? "image/png" : "image/jpeg"),
+                                             imagePixelSize: CGSize(width: bitmap.pixelsWide, height: bitmap.pixelsHigh),
+                                             screenFrame: frame, visibleFrame: frame)
+        guard let drawn = await drawOnOverlay(screenFrame: screen.frame, hint: "Draw on it, then press ⏎", backdrop: (picture, frame)),
+              !drawn.strokes.isEmpty else { return nil }
+        return await Task.detached(priority: .userInitiated) { source.annotated(with: drawn.strokes).image.data }.value
+    }
+
+    /// The red pen over `screenFrame` until Return (the strokes and the
+    /// dragged area, in global points) or Esc (nil).
+    @MainActor
+    private func drawOnOverlay(screenFrame: NSRect, hint: String, areaFirst: Bool = false,
+                               backdrop: (image: NSImage, frame: NSRect)? = nil) async -> (strokes: [[NSPoint]], focus: NSRect?)? {
+        await withCheckedContinuation { (cont: CheckedContinuation<(strokes: [[NSPoint]], focus: NSRect?)?, Never>) in
             var resumed = false
             // Closed before the replacement is built: the new canvas takes key
             // focus in its own init, and a stale one's teardown relinquishes it.
             gizmoDrawingOverlay?.close()
-            let overlay = AskDrawingOverlayController(
-                screenFrame: capture.screenFrame,
-                hint: areaFirst ? "Mark it, then press ⏎" : "Mark what you mean, then press ⏎",
-                areaFirst: areaFirst
-            ) { [weak self] submitted in
+            let overlay = AskDrawingOverlayController(screenFrame: screenFrame, hint: hint, areaFirst: areaFirst, backdrop: backdrop) { [weak self] submitted in
                 guard !resumed else { return }
                 resumed = true
                 // Read the strokes and the area before closing: `close()`
@@ -44,14 +89,6 @@ extension GizmateApp {
             }
             gizmoDrawingOverlay = overlay
         }
-        guard let drawn else { return nil }
-        guard !drawn.strokes.isEmpty || drawn.focus != nil else { return capture }
-        // Compositing decodes and re-encodes the image; keep it off the main
-        // actor exactly as Ask does.
-        return await Task.detached(priority: .userInitiated) {
-            let marked = drawn.strokes.isEmpty ? capture : capture.annotated(with: drawn.strokes)
-            return drawn.focus.map { marked.cropped(to: $0) } ?? marked
-        }.value
     }
 
     /// The display under the pointer at its native pixels, Gizmate's own

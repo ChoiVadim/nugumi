@@ -507,6 +507,16 @@ final class GizmoSurfaceModel: ObservableObject {
         }
     }
 
+    /// Every file value's path in a record, however deep: what a card shows.
+    static func filePaths(in value: GizmoValueV2) -> [String] {
+        switch value {
+        case .object(let fields):
+            return (fields["path"]?.stringValue.map { [$0] } ?? []) + fields.values.flatMap(filePaths)
+        case .array(let items): return items.flatMap(filePaths)
+        default: return []
+        }
+    }
+
     func chooseFiles(_ urls: [URL], operation: String, port: GizmoPortV2) {
         allowedFiles += urls
         let values = urls.map { GizmoPresentation.fileValue($0).1 }
@@ -556,6 +566,10 @@ final class GizmoSurfaceModel: ObservableObject {
                 // artifact: a shown run's record names its input files inline,
                 // and a row's action binds a retained artifact's path.
                 var fileRoots = allowedFiles + [platform.inputsRoot, platform.artifacts.directory]
+                // A press on a card may read the files the card shows: the
+                // resident's state named them, written by its own script or
+                // an agent, each already holding the person's file access.
+                if let item { fileRoots += Self.filePaths(in: item).map { URL(fileURLWithPath: $0) } }
                 for run in operationRuns.values {
                     fileRoots += run.outputs.values.compactMap { try? platform.artifacts.managedDirectory($0) }
                     // A folder a finished run took is kept as itself, not

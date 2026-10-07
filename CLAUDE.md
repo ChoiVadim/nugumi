@@ -108,7 +108,13 @@ ones it settles:
   text in a panel, since nothing could point: a prompt may now return an
   `annotations` output (Gizmate tells the model the mark format) and
   `delivery.annotate` draws it over the screen the run's `screen` or
-  `drawnScreen` input captured, Ask's own overlay. When a request fails, ask
+  `drawnScreen` input captured, Ask's own overlay. On 2026-10-07 "my
+  screenshots in a grid, press one and draw on it in red" had no pen for a
+  picture that already exists: `image.markup` shows the image input over
+  the screen with the same red pen and saves the drawing beside the
+  person's file as "<name> marked", never over it, and a press on a
+  resident's card may now pass on the files that card's own record names.
+  When a request fails, ask
   which enum case or port is missing before touching the guide; the guide
   only explains what the model can already do.
 - **The agent has the person's access, Settings included.** Decided
@@ -263,12 +269,12 @@ of this kind. Nothing about them is a run.
 
 The sidebar has one place per question a person actually has, and one door:
 
-| Section      | The question it answers                      |
-| ------------ | -------------------------------------------- |
-| **Home**     | The one line to give your agent              |
-| **Ring**     | What is under my cursor                      |
-| **Edges**    | What is on my screen borders                 |
-| **Settings** | How is Gizmate set up, and what has it done  |
+| Section      | The question it answers                     |
+| ------------ | ------------------------------------------- |
+| **Home**     | The one line to give your agent             |
+| **Ring**     | What is under my cursor                     |
+| **Edges**    | What is on my screen borders                |
+| **Settings** | How is Gizmate set up, and what has it done |
 
 Settings is not a place: pressing it swaps the sidebar for every settings page
 (General, Models, Providers, Shortcuts; Style, Languages, About you,
@@ -720,7 +726,7 @@ History has to stay something you can roll back to at any commit, so:
   change. No "wip", no "fixes", no half-built state.
 - A worktree branch lands by `git rebase main` inside the worktree, then
   `git merge --ff-only <task>` on `main`, then `git worktree remove
-  .worktrees/<task>` and `git branch -d <task>`, in that order and in the same
+.worktrees/<task>` and `git branch -d <task>`, in that order and in the same
   sitting. No merge commits: a merge commit is two histories to read when
   rolling back. A branch left behind is a worktree someone finds a month
   later with a diff nobody remembers.

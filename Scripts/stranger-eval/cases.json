@@ -1154,6 +1154,22 @@
         ],
         "placement": "ring"
       }
+    },
+    {
+      "id": "eval.screenshot-grid-draw",
+      "from": "Vadim, 2026-10-07",
+      "request": "i need edge app куда будут сохраняться все скриншоты в сетке 3x3 наверно плюс я могу нажать на скриншот и откроеться возможность нарисовать на нем чтото красным маркером",
+      "built": {
+        "experience": "app",
+        "capability": [
+          "image.markup"
+        ],
+        "component": [
+          "grid",
+          "gallery"
+        ],
+        "placement": "edge"
+      }
     }
   ]
 }
