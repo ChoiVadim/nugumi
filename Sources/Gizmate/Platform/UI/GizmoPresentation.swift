@@ -385,7 +385,7 @@ final class GizmoSurfaceModel: ObservableObject {
     /// submitted a moment after the person stops typing, and at once when
     /// the form goes away (Back, or the panel closing), the way a note saves
     /// (2026-09-23, a Notion page edited in place). Keyed per form and row.
-    static let autosaveDelay: TimeInterval = 1
+    nonisolated static let autosaveDelay: TimeInterval = 1
     private var autosaveTasks: [String: Task<Void, Never>] = [:]
     /// What each waiting autosave would submit, so another action can save
     /// first: Back pressed within the second after typing cleared the page
