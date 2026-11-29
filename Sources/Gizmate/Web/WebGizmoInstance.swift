@@ -1,0 +1,293 @@
+import AppKit
+import WebKit
+
+/// One loaded page of a web gizmo: the live page of an edge or background
+/// gizmo, a ring press, or the preview a save of a ring gizmo renders.
+@MainActor
+final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+    enum Mode: String {
+        /// Edge or background: real, loaded once and kept.
+        case live
+        /// A ring press: real, gone when it closes.
+        case run
+        /// A save of a ring gizmo: inputs are samples, nothing reaches the person's apps.
+        case preview
+    }
+
+    var gizmo: WebGizmo
+    let mode: Mode
+    let webView: WKWebView
+    /// What a ring press captured: the selection and the app it came from.
+    var selection = ""
+    var source: NSRunningApplication?
+    var hearsClipboard = false { didSet { WebGizmos.shared.subscriptionsChanged() } }
+    var onClose: (() -> Void)?
+    /// Bridge calls waiting on the person (a screen area, the capsule).
+    var interacting = 0
+    /// Bridge calls in flight, and when the last one started or ended: the
+    /// snapshot waits for a page that has stopped asking (an llm answer).
+    var pendingCalls = 0 { didSet { lastActivity = Date() } }
+    private var lastActivity = Date()
+
+    private var storage: [String: String]
+    private var panel: WebGizmoPanel?
+    private var parking: NSWindow?
+    private var clickMonitor: Any?
+    private var closed = false
+    private lazy var bridge = WebGizmoBridge(instance: self)
+
+    init(gizmo: WebGizmo, mode: Mode, storage: [String: String]) {
+        self.gizmo = gizmo
+        self.mode = mode
+        self.storage = storage
+        let config = WKWebViewConfiguration()
+        // A gizmo is the person's own code, from their own disk: it reads any
+        // file (a screenshot, a download) and fetches any site, like their shell.
+        config.preferences.setValue(true, forKey: "allowFileAccessFromFileURLs")
+        config.setValue(true, forKey: "allowUniversalAccessFromFileURLs")
+        config.preferences.setValue(true, forKey: "developerExtrasEnabled")
+        // A hidden resident still keeps its timers: a pomodoro on a closed edge.
+        config.preferences.inactiveSchedulingPolicy = .none
+        webView = WKWebView(frame: NSRect(origin: .zero, size: gizmo.size), configuration: config)
+        super.init()
+        webView.setValue(false, forKey: "drawsBackground")
+        webView.navigationDelegate = self
+        config.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: "gizmate")
+        config.userContentController.add(self, name: "gizmateLog")
+        config.userContentController.add(self, name: "gizmateStore")
+    }
+
+    func load() {
+        let controller = webView.configuration.userContentController
+        controller.removeAllUserScripts()
+        controller.addUserScript(WKUserScript(source: WebGizmoAssets.bridgeScript(gizmo: gizmo, mode: mode, storage: storage),
+                                              injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        if mode != .live { log("[\(mode.rawValue)] loading index.html") }
+        webView.loadFileURL(gizmo.folder.appending(path: "index.html"), allowingReadAccessTo: URL(fileURLWithPath: "/"))
+    }
+
+    // MARK: - Where the page is shown
+
+    /// An edge tab opened. The same web view every time, so the page keeps its state.
+    func viewForDock() -> NSView {
+        parking?.orderOut(nil)
+        parking = nil
+        emit("show", [:])
+        return webView
+    }
+
+    func showPanel(near point: NSPoint) {
+        let panel = WebGizmoPanel(content: webView, size: gizmo.size)
+        let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? .zero
+        var origin = NSPoint(x: point.x + 12, y: point.y - gizmo.size.height - 12)
+        origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - gizmo.size.width - 8)
+        origin.y = min(max(origin.y, visible.minY + 8), visible.maxY - gizmo.size.height - 8)
+        panel.setFrameOrigin(origin)
+        panel.onCancel = { [weak self] in self?.close() }
+        panel.makeKeyAndOrderFront(nil)
+        self.panel = panel
+        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor in
+                // A click that picks a screen area belongs to the gizmo asking for it.
+                guard let self, self.interacting == 0 else { return }
+                self.close()
+            }
+        }
+    }
+
+    /// Hidden but rendered, so timers run and a snapshot has pixels.
+    func park() {
+        guard webView.window == nil || webView.window === parking else { return }
+        let window = parking ?? NSWindow(contentRect: NSRect(x: -30000, y: -30000, width: gizmo.size.width, height: gizmo.size.height),
+                                         styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        window.ignoresMouseEvents = true
+        webView.frame = NSRect(origin: .zero, size: gizmo.size)
+        window.contentView = webView
+        window.setFrameOrigin(NSPoint(x: -30000, y: -30000))
+        window.orderFrontRegardless()
+        parking = window
+    }
+
+    func resize(_ size: NSSize) {
+        guard let panel else { return }
+        let top = panel.frame.maxY
+        panel.setContentSize(size)
+        panel.setFrameOrigin(NSPoint(x: panel.frame.minX, y: top - panel.frame.height))
+    }
+
+    func hidePanel() {
+        panel?.orderOut(nil)
+    }
+
+    func close() {
+        guard !closed else { return }
+        if mode == .preview { log("[preview] close() called; a real run's window would close here"); return }
+        closed = true
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        clickMonitor = nil
+        panel?.close()
+        parking?.close()
+        webView.stopLoading()
+        webView.configuration.userContentController.removeAllScriptMessageHandlers()
+        if hearsClipboard { hearsClipboard = false }
+        onClose?()
+    }
+
+    // MARK: - Page to app
+
+    func emit(_ event: String, _ data: [String: Any]) {
+        webView.callAsyncJavaScript("window.gizmate && window.gizmate._emit(event, data)",
+                                    arguments: ["event": event, "data": data], in: nil, in: .page, completionHandler: nil)
+    }
+
+    nonisolated func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        MainActor.assumeIsolated {
+            guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.isFileURL == true else { return }
+            if message.name == "gizmateStore", let json = message.body as? String,
+               let values = try? JSONDecoder().decode([String: String].self, from: Data(json.utf8)) {
+                storage = values
+                if mode != .preview { WebGizmos.shared.saveStorage(gizmo, values) }
+            } else if let body = message.body as? [String: Any] {
+                log("\(body["level"] as? String ?? "log"): \(body["text"] as? String ?? "")")
+            }
+        }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        MainActor.assumeIsolated {
+            log("page loaded")
+            lastActivity = Date()
+            snapshotWhenSettled(since: Date())
+            if mode == .preview {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
+                    guard let self else { return }
+                    self.closed = true
+                    self.parking?.close()
+                    self.onClose?()
+                }
+            } else if mode == .run, !gizmo.window {
+                // A hidden press that never calls close() must not live forever.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 600) { [weak self] in self?.close() }
+            }
+        }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        MainActor.assumeIsolated { log("error: navigation failed: \(error.localizedDescription)") }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        MainActor.assumeIsolated { log("error: index.html did not load: \(error.localizedDescription)") }
+    }
+
+    /// The bridge only ever serves this gizmo's own files: a link to the web
+    /// opens in the browser instead of replacing the gizmo with a site.
+    nonisolated func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                             decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+        MainActor.assumeIsolated {
+            guard let url = action.request.url, action.targetFrame?.isMainFrame != false else { return decisionHandler(.allow) }
+            if url.isFileURL || url.scheme == "about" { return decisionHandler(.allow) }
+            if action.navigationType == .linkActivated { NSWorkspace.shared.open(url) }
+            decisionHandler(.cancel)
+        }
+    }
+
+    // MARK: - What the agent reads back
+
+    func log(_ line: String) {
+        Self.writeLog(gizmo.log, fresh: false, line)
+    }
+
+    static func writeLog(_ url: URL, fresh: Bool, _ line: String) {
+        let stamp = Date().formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
+        let data = Data("[\(stamp)] \(line)\n".utf8)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // ponytail: capped by truncation at 1 MB; rotate if anyone reads old runs.
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+        if fresh || size > 1_000_000 || !FileManager.default.fileExists(atPath: url.path) {
+            try? data.write(to: url)
+        } else if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(data)
+            try? handle.close()
+        }
+    }
+
+    /// Once no bridge call has been in flight for a second, or after 30 s.
+    private func snapshotWhenSettled(since loaded: Date) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self else { return }
+            let settled = self.pendingCalls == 0 && Date().timeIntervalSince(self.lastActivity) >= 1
+            if settled || Date().timeIntervalSince(loaded) > 30 { self.snapshot() } else { self.snapshotWhenSettled(since: loaded) }
+        }
+    }
+
+    /// `.gizmate/preview.png`: what the page drew, on the dark surface it sits on.
+    private func snapshot() {
+        guard !closed || mode == .preview else { return }
+        if webView.window == nil { park() }
+        let url = gizmo.folder.appending(path: ".gizmate/preview.png")
+        webView.takeSnapshot(with: nil) { [weak self] image, error in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                guard let image else { return self.log("snapshot failed: \(error?.localizedDescription ?? "no image")") }
+                let size = image.size
+                let composed = NSImage(size: size, flipped: false) { rect in
+                    NSColor(white: 0.13, alpha: 1).setFill()
+                    rect.fill()
+                    image.draw(in: rect)
+                    return true
+                }
+                guard let tiff = composed.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
+                try? png.write(to: url)
+                self.log("wrote .gizmate/preview.png (\(Int(size.width))×\(Int(size.height)))")
+            }
+        }
+    }
+}
+
+/// A ring press's window, at the pointer, on the same dark glass as the edges.
+final class WebGizmoPanel: NSPanel {
+    var onCancel: (() -> Void)?
+
+    init(content: NSView, size: NSSize) {
+        super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
+                   backing: .buffered, defer: false)
+        isFloatingPanel = true
+        level = .statusBar
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        appearance = NSAppearance(named: .darkAqua)
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        let glass = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
+        glass.material = .hudWindow
+        glass.blendingMode = .behindWindow
+        glass.state = .active
+        glass.wantsLayer = true
+        glass.layer?.cornerRadius = 14
+        glass.layer?.cornerCurve = .continuous
+        glass.layer?.masksToBounds = true
+        glass.autoresizingMask = [.width, .height]
+        content.frame = glass.bounds
+        content.autoresizingMask = [.width, .height]
+        glass.addSubview(content)
+        contentView = glass
+    }
+
+    override var canBecomeKey: Bool { true }
+
+    override func cancelOperation(_ sender: Any?) { onCancel?() }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // keyCode, not characters: ⌘W must work on a Russian or Korean layout.
+        if event.modifierFlags.contains(.command), event.keyCode == 13 { onCancel?(); return true }
+        return super.performKeyEquivalent(with: event)
+    }
+}

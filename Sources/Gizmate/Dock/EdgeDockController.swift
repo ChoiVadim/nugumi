@@ -216,7 +216,7 @@ final class EdgeDockController {
 
     /// Placement changed. An edge with nothing left on it must not reveal.
     func rebuild() {
-        guard store.items(on: edge).isEmpty else { return }
+        guard store.items(on: edge).isEmpty, WebGizmos.shared.dockItems(on: edge).isEmpty else { return }
         transition(to: .hidden)
     }
 
@@ -484,9 +484,10 @@ final class EdgeDockController {
     private func dockItems() -> [DockItem] {
         guard let host else { return [] }
         let ids = store.items(on: edge)
-        guard !ids.isEmpty else { return [] }
+        let web = WebGizmos.shared.dockItems(on: edge)
+        guard !ids.isEmpty else { return web }
         let catalog = DockCatalog.all(host: host)
-        return ids.compactMap { id in catalog.first { $0.id == id } }
+        return ids.compactMap { id in catalog.first { $0.id == id } } + web
     }
 
     /// Opens this dock straight onto one of its residents and hands it the

@@ -472,6 +472,7 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         setupGlobalHotKeys()
         syncAppClassifierOverrides()
         startDocks()
+        WebGizmos.shared.start(app: self)
         watchLegacyWorkspaceStores()
         setupBootstrap()
         // Refresh the API-key providers' + Claude Code model catalogs and the

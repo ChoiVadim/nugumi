@@ -281,6 +281,7 @@ final class FloatingTranslateButtonController {
         if let onTool {
             handlers.tool = { tool in onTool(tool, text) }
         }
+        handlers.web = { gizmo in WebGizmos.shared.press(gizmo, armedText: text) }
         let slots = RingBuilder.slots(
             configuration: RingConfigurationProvider.current(selectedText),
             handlers: handlers,

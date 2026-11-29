@@ -21,6 +21,8 @@ struct RingActionHandlers {
     /// option rather than a plain closure.
     var summarize: RingSummarizeOption?
     var tool: ((GizmateTool) -> Void)?
+    /// PROTOTYPE: a web gizmo's press (`WebGizmos`).
+    var web: ((WebGizmo) -> Void)?
 }
 
 /// Turns a saved layout into the positioned slots the radial menu renders. The
@@ -39,13 +41,33 @@ enum RingBuilder {
         handlers: RingActionHandlers,
         dismiss: @escaping () -> Void
     ) -> [RingItem?] {
-        items(
+        withWebGizmos(items(
             in: configuration.layout,
             depth: 0,
             configuration: configuration,
             handlers: handlers,
             dismiss: dismiss
-        )
+        ), handlers: handlers, dismiss: dismiss)
+    }
+
+    /// PROTOTYPE: web gizmos take the ring's empty slots in name order; when
+    /// there are more than empty slots, the last one fans out the rest.
+    @MainActor
+    private static func withWebGizmos(_ slots: [RingItem?], handlers: RingActionHandlers, dismiss: @escaping () -> Void) -> [RingItem?] {
+        guard let run = handlers.web else { return slots }
+        let items = WebGizmos.shared.ringGizmos.map { gizmo in
+            RingItem(label: gizmo.name, image: gizmo.icon.image()) { dismiss(); run(gizmo) }
+        }
+        let empty = slots.indices.filter { slots[$0] == nil }
+        guard !items.isEmpty, !empty.isEmpty else { return slots }
+        var out = slots
+        let direct = items.count <= empty.count ? items.count : empty.count - 1
+        for (slot, item) in zip(empty, items.prefix(direct)) { out[slot] = item }
+        if direct < items.count, let last = empty.last {
+            out[last] = RingItem(label: "Gizmos", image: RingIconKind.symbol("square.grid.2x2").image(), handler: {},
+                                 subItems: Array(items.dropFirst(direct)), subLayout: .fan)
+        }
+        return out
     }
 
     /// One entry per slot of `ring`. `depth` counts how many folders deep this
