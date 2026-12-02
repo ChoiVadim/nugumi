@@ -30,5 +30,17 @@
     -->
     <key>com.apple.security.automation.apple-events</key>
     <true/>
+    <!--
+        The rest of what gizmos reach through window.gizmate: the camera
+        (getUserMedia in a gizmo page), Calendar and Reminders, and Contacts.
+        Hardened runtime blocks each without its entitlement, silently, as it
+        did the microphone in 0.11.0; the Info.plist usage string is the other half.
+    -->
+    <key>com.apple.security.device.camera</key>
+    <true/>
+    <key>com.apple.security.personal-information.calendars</key>
+    <true/>
+    <key>com.apple.security.personal-information.addressbook</key>
+    <true/>
 </dict>
 </plist>

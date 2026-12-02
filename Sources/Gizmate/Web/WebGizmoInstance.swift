@@ -5,7 +5,7 @@ import WebKit
 /// One loaded page of a web gizmo: the live page of an edge or background
 /// gizmo, a ring press, or the preview a save of a ring gizmo renders.
 @MainActor
-final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHandler, WKUIDelegate {
     enum Mode: String {
         /// Edge or background: real, loaded once and kept.
         case live
@@ -45,6 +45,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     /// Programs it spawned, and its keep-awake assertions: both end when it closes.
     var processes: [String: (process: Process, input: Pipe)] = [:]
     var assertions = Set<IOPMAssertionID>()
+    var statusItem: GizmoStatusItem?
     var hearsClipboard: Bool { events.contains("clipboard") }
     var onClose: (() -> Void)?
     /// Bridge calls waiting on the person (a screen area, the capsule).
@@ -82,6 +83,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         super.init()
         webView.setValue(false, forKey: "drawsBackground")
         webView.navigationDelegate = self
+        webView.uiDelegate = self
         config.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: "gizmate")
         config.userContentController.add(self, name: "gizmateLog")
         config.userContentController.add(self, name: "gizmateStore")
@@ -207,6 +209,8 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         processes = [:]
         assertions.forEach { IOPMAssertionRelease($0) }
         assertions = []
+        statusItem?.remove()
+        statusItem = nil
         folderWatches.values.forEach { $0.stop() }
         folderWatches = [:]
         onClose?()
@@ -269,6 +273,13 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
             if action.navigationType == .linkActivated { NSWorkspace.shared.open(url) }
             decisionHandler(.cancel)
         }
+    }
+
+    /// The camera and the microphone for `getUserMedia`: the gizmo is the
+    /// person's own page, so Gizmate's own permission is the only question.
+    nonisolated func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo,
+                             type: WKMediaCaptureType, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
+        MainActor.assumeIsolated { decisionHandler(frame.request.url?.isFileURL == true ? .grant : .deny) }
     }
 
     // MARK: - What the agent reads back
