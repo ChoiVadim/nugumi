@@ -24,6 +24,8 @@
 	<string>14.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Gizmate sets the volume of one app at a time when you ask a tool to, by passing that app's sound through at the level you chose.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Gizmate reads your calendar so a gizmo can show your next events.</string>
 	<key>NSCameraUsageDescription</key>

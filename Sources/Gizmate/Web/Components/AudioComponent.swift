@@ -1,3 +1,4 @@
+import AppKit
 import AudioToolbox
 import CoreAudio
 import Foundation
@@ -15,6 +16,8 @@ enum AudioComponent: WebGizmoComponent {
           setVolume: (value, options = {}) => post('audio.setVolume', { value, ...options }),
           setMuted: (muted, options = {}) => post('audio.setMuted', { muted, ...options }),
           muteMicrophones: (muted = true) => post('audio.muteMicrophones', { muted }),
+          apps: () => post('audio.apps'),
+          setAppVolume: (app, volume) => post('audio.setAppVolume', { app: String(app), volume }),
           on: (fn) => sub('audio', fn),
         },
     """
@@ -27,6 +30,8 @@ enum AudioComponent: WebGizmoComponent {
     audio.setVolume(0–1, {uid?, kind?}?); audio.setMuted(bool, {uid?, kind?}?)
     audio.muteMicrophones(bool?): Promise<{muted, devices, unconfirmed: [name]}>   // every input: mute switch and level 0; false puts levels back
     audio.on((event) => void)                     // {type: 'devices' | 'defaultOutput' | 'defaultInput'} when devices come, go or change
+    audio.apps(): Promise<{pid, name, bundleID, playing, volume}[]>   // apps that use sound, the ones playing first
+    audio.setAppVolume(app, 0–2)                  // one app's own volume: bundle ID or pid; 1 as it is, 0 silent, 2 twice as loud (macOS 14.4+)
     """
 
     private static var listening = false
@@ -59,6 +64,17 @@ enum AudioComponent: WebGizmoComponent {
             let muted = call.bool("muted") ?? true
             guard call.acts("\(muted ? "mute" : "unmute") \(device.name)") else { return true }
             guard device.setMuted(muted, input: input) else { throw WebGizmo.Problem("audio.setMuted: \(device.name) has no mute switch") }
+            return true
+        case "apps":
+            return AudioMixer.apps()
+        case "setAppVolume":
+            let id = call.string("app")
+            let app = Int32(id).flatMap { NSRunningApplication(processIdentifier: $0) }
+                ?? NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == id }
+            guard let app else { throw WebGizmo.Problem("audio.setAppVolume: \(id) is not running") }
+            let volume = Float(min(2, max(0, call.number("volume") ?? 1)))
+            guard call.acts("set \(app.localizedName ?? id) to \(Int(volume * 100))%") else { return true }
+            try await AudioMixer.setVolume(volume, pid: app.processIdentifier)
             return true
         case "muteMicrophones":
             let muted = call.bool("muted") ?? true
@@ -100,7 +116,10 @@ enum AudioComponent: WebGizmoComponent {
         for (selector, type) in events {
             var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
             AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main) { _, _ in
-                MainActor.assumeIsolated { WebGizmos.shared.broadcast("audio", ["type": type]) }
+                MainActor.assumeIsolated {
+                    if type == "defaultOutput" { AudioMixer.outputChanged() }
+                    WebGizmos.shared.broadcast("audio", ["type": type])
+                }
             }
         }
     }

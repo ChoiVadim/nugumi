@@ -46,6 +46,8 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     var processes: [String: (process: Process, input: Pipe)] = [:]
     var assertions = Set<IOPMAssertionID>()
     var statusItem: GizmoStatusItem?
+    /// A screen recording it started (`ScreenRecorder`); stopped, and its file kept, when it closes.
+    var recorder: AnyObject?
     var hearsClipboard: Bool { events.contains("clipboard") }
     var onClose: (() -> Void)?
     /// Bridge calls waiting on the person (a screen area, the capsule).
@@ -211,6 +213,8 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         assertions = []
         statusItem?.remove()
         statusItem = nil
+        if #available(macOS 15.0, *), let recording = recorder as? ScreenRecorder { Task { _ = try? await recording.stop() } }
+        recorder = nil
         folderWatches.values.forEach { $0.stop() }
         folderWatches = [:]
         onClose?()
