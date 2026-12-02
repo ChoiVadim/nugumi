@@ -2,6 +2,39 @@
 
 This file is loaded as project context by Claude Code. It contains operational instructions that apply to every session working on Gizmate, not user-facing documentation.
 
+## On branch `web-gizmo-prototype`: a gizmo is web code (decided 2026-12-02)
+
+Vadim's call, on the way to a rewrite in a new repo: every tool, the shipped
+ones included, is one format, a folder `~/Gizmos/<id>/` with `gizmo.json`
+(name, icon, place: ring/left/right/top/background or a list, options, apps)
+and `index.html`, run in a WKWebView with `window.gizmate` as the Mac. The V2
+manifest, its closed catalog and its kit are what this replaces: a request no
+longer fails for a missing enum case, because the page composes what it needs.
+
+- **The app's strength is its components, not its manifests.** Selection,
+  capture and drawing, annotate, markup, OCR, the model slots (`llm`, streaming),
+  Settings as prompt pieces (`context`), chat and page reading behind the
+  one-time cloud consent, notes, dictation, Live's realtime session, Quick Look,
+  drag in and out, Finder's file rules and menu: each is a `gizmate.*` call
+  (`Sources/Gizmate/Web/`). A capability a request lacks is a new call there.
+- **Prompts live in the gizmos.** Explain, Reply, Rewrite, Gen Z, Summarize,
+  Ask and Live carry their prompts verbatim in their own index.html, to be
+  edited; Settings reaches them through `gizmate.context()`.
+- **The shipped tools are the agent's examples.** They live in
+  `Sources/Gizmate/WebGizmos/`, are seeded into `~/Gizmos` once (a deleted one
+  is not re-seeded) and the README written to `~/Gizmos/README.md` points an
+  agent at them by pattern. `~/Gizmos/layout.json` arranges the ring and the
+  edges; `"*"` in a ring folder is where an unplaced ring gizmo lands.
+- **The agent checks its own work through files.** Every save reloads the
+  gizmo and writes `.gizmate/log.txt` (every call, private values by shape
+  only) and `.gizmate/preview.png`; a ring-only gizmo previews with stubbed side
+  effects. `Scripts/web-gizmo-eval.py` runs stranger-eval requests with only the
+  README and the shipped gizmos to learn from.
+- With every shipped tool ported, the ring and the edges show web gizmos alone
+  by default; `defaults write com.gizmate.app com.gizmate.app.webGizmosOnly -bool NO`
+  brings the old ones back for comparison. The Ring and Edges settings pages
+  still edit the old stores and do not yet write layout.json.
+
 ## What Gizmate is
 
 **Gizmate is where the things your agent makes for you live.** You already
