@@ -8,9 +8,11 @@ enum WebGizmoAssets {
     /// `gizmo` skill both harnesses load when asked to build or change one.
     /// Gizmate owns all of them but CLAUDE.md, which is the person's (and their
     /// agent's) to add to, so it is written once.
+    @MainActor
     static func writeAgentFiles(into root: URL) {
         let fm = FileManager.default
         let readme = Self.readme.replacingOccurrences(of: "__BUNDLED__", with: WebGizmoLibrary.bundled?.path ?? "(not in this build)")
+            .replacingOccurrences(of: "__COMPONENT_DOCS__", with: WebComponentRegistry.docs)
         try? readme.write(to: root.appending(path: "README.md"), atomically: true, encoding: .utf8)
         try? agents.write(to: root.appending(path: "AGENTS.md"), atomically: true, encoding: .utf8)
         let claude = root.appending(path: "CLAUDE.md")
@@ -93,6 +95,7 @@ enum WebGizmoAssets {
             .replacingOccurrences(of: "__GIZMO__", with: json(info))
             .replacingOccurrences(of: "__STORAGE__", with: json(storage))
             .replacingOccurrences(of: "__CSS__", with: json(css))
+            .replacingOccurrences(of: "__COMPONENTS__", with: WebComponentRegistry.js)
     }
 
     private static func json(_ value: Any) -> String {
@@ -140,6 +143,7 @@ enum WebGizmoAssets {
       catch (e) { say('warn', 'localStorage: ' + e) }
 
       const listeners = {};
+      const sub = (event, fn) => { (listeners[event] ||= []).push(fn); post('subscribe', { event }) };
 
       // Markdown a model writes, as HTML: headings, emphasis, code, lists, quotes, links.
       const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -259,7 +263,8 @@ enum WebGizmoAssets {
         fileURL: (path) => 'file://' + String(path).split('/').map(encodeURIComponent).join('/'),
         close: () => post('close'),
         resize: (width, height) => post('resize', { width, height }),
-        on: (event, fn) => { (listeners[event] ||= []).push(fn); if (['clipboard', 'notes', 'drop'].includes(event)) post('subscribe', { event }) },
+        on: (event, fn) => sub(event, fn),
+    __COMPONENTS__
         _emit: (event, payload) => { for (const fn of listeners[event] || []) { try { fn(payload) } catch (e) { say('error', fmt(e)) } } },
       };
 
@@ -574,6 +579,8 @@ enum WebGizmoAssets {
     symbols(query?, limit?): Promise<string[]>    // SF Symbol names, for an icon picker
     live.start({language?, source?: 'microphone' | 'system'}?); live.pause(); live.resume(); live.stop()
     live.setSource(source); live.setLanguage(id)  // events on 'live': {status, rows: [{source, translation}], translation, seconds, message?}
+
+    __COMPONENT_DOCS__
 
     // The gizmo itself
     on('press', ({selection, option, app}) => void)   // a resident's ring button or shortcut

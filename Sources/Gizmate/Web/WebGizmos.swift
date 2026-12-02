@@ -33,6 +33,7 @@ final class WebGizmos: ObservableObject {
         WebGizmoAssets.writeAgentFiles(into: root)
         clipboard.onChange = { [weak self] change in self?.clipboardChanged(change) }
         watchNotes(app.notesStore)
+        SystemEventsHub.shared.start()
         watch()
         loadLayout()
         let ids = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
@@ -147,6 +148,11 @@ final class WebGizmos: ObservableObject {
         storages[gizmo.id] = values
         try? FileManager.default.createDirectory(at: gizmo.storage.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONEncoder().encode(values).write(to: gizmo.storage, options: .atomic)
+    }
+
+    /// An event every page that asked for it hears (`gizmate.on(event)`).
+    func broadcast(_ event: String, _ payload: [String: Any]) {
+        for instance in allInstances where instance.events.contains(event) { instance.emit(event, payload) }
     }
 
     // MARK: - Clipboard events

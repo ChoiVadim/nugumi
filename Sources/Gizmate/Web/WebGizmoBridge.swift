@@ -60,6 +60,9 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             return try await body()
         }
 
+        if let (component, name) = WebComponentRegistry.component(for: method) {
+            return try await component.call(WebGizmoCall(name: name, args: a, instance: instance, app: app))
+        }
         if method.hasPrefix("notes."), let result = try notesCall(method, a, store: app.notesStore, preview: preview) {
             if preview, result as? String == "preview" { instance.log("[preview] not performed: \(method)") }
             return result

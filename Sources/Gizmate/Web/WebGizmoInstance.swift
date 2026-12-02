@@ -1,4 +1,5 @@
 import AppKit
+import IOKit.pwr_mgt
 import WebKit
 
 /// One loaded page of a web gizmo: the live page of an edge or background
@@ -41,6 +42,9 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     /// The file menu while it is open: its items target it, and AppKit keeps targets weakly.
     var fileMenu: FileActionMenu?
     var live: WebLiveSession?
+    /// Programs it spawned, and its keep-awake assertions: both end when it closes.
+    var processes: [String: (process: Process, input: Pipe)] = [:]
+    var assertions = Set<IOPMAssertionID>()
     var hearsClipboard: Bool { events.contains("clipboard") }
     var onClose: (() -> Void)?
     /// Bridge calls waiting on the person (a screen area, the capsule).
@@ -199,6 +203,10 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         if !events.isEmpty { events = [] }
         live?.stop()
         live = nil
+        processes.values.forEach { $0.process.terminate() }
+        processes = [:]
+        assertions.forEach { IOPMAssertionRelease($0) }
+        assertions = []
         folderWatches.values.forEach { $0.stop() }
         folderWatches = [:]
         onClose?()
