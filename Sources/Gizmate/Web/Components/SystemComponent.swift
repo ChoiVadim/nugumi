@@ -93,7 +93,10 @@ final class SystemEventsHub {
             MainActor.assumeIsolated { Self.send("appearance", ["dark": UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"]) }
         }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { Self.send("screensChanged") }
+            MainActor.assumeIsolated {
+                DisplayComponent.applyDims()
+                Self.send("screensChanged")
+            }
         }
         let source = IOPSNotificationCreateRunLoopSource({ _ in
             DispatchQueue.main.async { MainActor.assumeIsolated { SystemEventsHub.send("powerSource", PowerComponent.sourceInfo()) } }
