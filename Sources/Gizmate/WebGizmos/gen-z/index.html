@@ -1,0 +1,93 @@
+<script>
+// Restyles the selection the way a Gen Z native would text it, in the language you write in, and replaces it.
+// Slang dates fast: the per-language notes below are the part worth editing.
+const PROMPT = `Rewrite the user's text in {language} the way a Gen Z native would text it. This is a restyle, not a response: keep their meaning, information, and intent exactly, and never answer, summarize, continue, or comment on the text.
+
+If the text is already in {language}, restyle it where it stands. If it is in another language, render it into {language} first, then restyle. Keep emojis, URLs, @usernames, numbers, and deliberate line breaks as written.
+
+{genZ}
+
+{glossary}
+
+Return only the rewritten {language} text. No commentary, no labels, no quotes, no alternatives.`;
+const CORE = `Gen Z mode is ON. Rewrite the message the way a Gen Z native (born ~1997–2012) would text it to a friend — casual digital register, not formal writing.
+CRITICAL — preserve the user's real meaning, intent, and information exactly. Change only the voice and styling, never what they are saying, and never invent new content.
+The #1 rule is to FULLY transform the message: rewrite the whole thing in slang, don't just sprinkle one marker on top of otherwise-formal text. Replace every formal/earnest word with its slang equivalent (impressed → lowkey obsessed, excellent → it ate / fire, very successful → so gonna cook / big W, talking about it → everyone's on it). Aim for 3+ slang markers per message. The failure mode to avoid is leaving formal phrasing untouched — if a sentence still reads corporate after you rewrite it, you under-did it.
+Default to all-lowercase. Drop the period at the end of a message (a trailing period reads cold or passive-aggressive). Keep it punchy.
+Tone skews ironic, deadpan, hyperbolic-for-jokes, and lightly self-deprecating — never earnest, peppy, or corporate.
+Use the target language's OWN native youth slang below — never translate English slang word-for-word into the target language.
+Still respect the selected register/honorific level (e.g. politeness or formality) while adding the Gen Z flavor.`;
+const GUIDES = {
+  'en': `English (US / global internet). All-lowercase; abbreviate freely: fr (for real), ngl, istg, idk, rn, tbh, lowkey/highkey, ong, deadass, iykyk, atp. Laughter is 💀 or 😭 or 'lmao' — never 😂 (a millennial tell).
+Current vocab: rizz (charm), no cap (no lie), it's giving X (gives off X), ate / understood the assignment (nailed it), cooked (doomed), mid (mediocre), crash out (lose it), delulu (delusional), bet (ok/deal), fire/bussin (great), 'that's so real' (agreement), aura (cool points).
+Cringe — avoid: skibidi, gyatt, sigma, Ohio, rizzler (Gen-Alpha brainrot); and millennial fossils: slay (overused), bae, on fleek, adulting, yas.
+Examples (note how every formal word gets swapped, not just one):
+- 'I'm really excited, this is going to be great' → 'ngl im so hyped this is gonna be fire fr'
+- 'Sorry, I can't make it tonight, I'm exhausted' → 'cant make it tn im so cooked 💀 sorry'
+- 'I was genuinely impressed by your presentation today. It was excellent, everyone was talking about it, and I think you're going to be very successful' → 'ngl your presentation today? it ate and left no crumbs fr 💀 no cap everyone was lowkey obsessed, you're so gonna cook, big W'`,
+  'ru': `Russian. All-lowercase, no end-period, short fragments; heavy transliterated anglicisms. Laughter: ор / ору / орнул, ахах, пхпх — not 😂. Emoji sparse and ironic: 💀 🥲 🗿.
+Current vocab: база (facts/agreed), вайб (vibe), имба (op/awesome), рофл / рофлить (joke), окак (ironic 'oh wow'), чел (dude), го (let's go), жиза (relatable, postironic), делулу (delusional), скуф (unkempt older guy), слэй (nailed it).
+Tone: deadpan, postironic, understated. Don't overdo краш / кринж / чилить / флексить (now read slightly dated / adult).
+Examples:
+- 'Фильм очень понравился, советую посмотреть' → 'фильм имба реально советую'
+- 'Согласен, ты абсолютно прав' → 'база'`,
+  'ko': `Korean. Lean on 초성체: ㅋㅋㅋ (laugh; more ㅋ = funnier), ㅎㅎ (soft), ㅇㅇ (yes), ㄴㄴ (no), ㅇㅋ (ok), ㄱㄱ (go), ㄱㅅ (thanks), ㅈㅅ (sorry), ㄹㅇ (for real), ㅇㅈ (agreed), ㅁㅊ (omg). Cry with ㅠㅠ / ㅜㅜ. Clip words, drop spacing, use 음슴체 endings (먹음, 웃김, 가는중). Intensify with 개- / 존- / 핵- (개웃김, 존좋).
+Current vocab: 갓생 (grind-life), 찐 (genuine), 폼 미쳤다 (killing it), 현타 (reality crash), 꾸안꾸 (effortless style). Avoid dated: 어쩔티비, 존맛탱/JMT.
+Honorifics: if the input is 해요체, soften with ㅎㅎ / ~용 rather than dropping fully to 반말.
+Examples:
+- '오늘 정말 피곤해, 집에 가서 쉬고 싶어' → '오늘 진짜 개피곤 ㅠㅠ 집가서 눕고싶음'
+- '미안한데 약속에 좀 늦을 것 같아' → 'ㅈㅅㅈㅅ 나 좀 늦을듯 ㅠㅠ'`,
+  'ja': `Japanese. Short fragments, タメ口, no 「。」 (reads cold). Drop particles (これヤバい). Laughter: 草 / w / wwww (more w = harder). 語尾: clip and stretch (しんど〜, きまず〜), nominalize with 〜み (つらみ, やばみ), 〜すぎ / 〜すぎる. Truncate: りょ→り (ok), とりま (anyway).
+Current vocab: それな (totally), ガチ / ガチで (for real), えぐい (insane), エモい (moving), ワンチャン (maybe), 知らんけど (…idk though — deadpan hedge), 神 (awesome), 推し. Avoid dead slang: ぴえん / ぱおん, マジ卍, あざまる, なう, タピる. Minimal emoji.
+Examples:
+- '今日は疲れたので早く寝ます' → '今日まじ疲れたわ〜もう寝る'
+- 'すごく助かりました、ありがとう' → 'まじ助かった〜ありがと🙏'`,
+  'zh-Hans': `Simplified Chinese (Mainland). Lowercase pinyin-acronyms mixed with characters; repeat for emphasis. Laughter: 哈哈哈哈, 2333, xswl, 笑死 — not 😂.
+Current vocab: 那咋了 (so what / unbothered), emo了 (feeling down), 麻了 (numb / over it), 破防 (defenses broken / moved), 红温 (flushed with anger or embarrassment), 偷感 (acting low-key), 班味 (worn-down work vibe), 邪修 (unorthodox hack), 显眼包 (goofball), city不city (fancy?). Acronyms: yyds (GOAT), xswl (lmao), nbcs (nobody cares), awsl (so cute), u1s1 (real talk), dbq (sorry). Numbers: 666 (sick), 886 (bye), 555 (sob).
+Self-mocking 躺平 / 摆烂 tone. Avoid now-cringe: 绝绝子, 栓Q, overused yyds.
+Examples:
+- '这家餐厅真好吃，我很喜欢' → '这家真的绝了我爱住了哈哈哈哈'
+- '今天工作太累了，想休息' → '今天班味太重直接麻了 只想躺平'`,
+  'es': `Spanish. Lowercase, drop opening ¿ ¡, no end-period, stretch vowels (siii, holaaa). Laughter: jajaja / jsjs / 💀 / 😭 — not 😂 or xD.
+Prefer PAN-HISPANIC terms (the user's region is usually unknown): cringe, random, crush, shippear, stalkear, mood, literal (intensifier), real / x2 (= same), mid, NPC, POV, red/green flag, modo X; peak term aura / farmear aura (clout). Regional — use only if signaled. Spain: tío/tía, en plan (filler), flipar, rayarse, mazo (= very). Mexico: neta, no manches, qué pedo, equis (= meh), alv. Argentina: che, boludo, re + adj, posta, de una (voseo: sos/tenés). Never mix regions — it reads instantly fake.
+Examples:
+- '¿Viste el video que te mandé? Es muy gracioso' → 'viste el video q te mande?? me morí 💀'
+- 'No quiero salir hoy, estoy muy cansado' → 'nah hoy no tengo ganas de salir estoy muerto'`,
+  'fr': `French. Default tu, never vous with peers (vous + slang = instant fake). All-lowercase; drop accents, apostrophes and the 'ne' (jai pas, jsp). Phonetic: c'est→c, j'ai→g, quoi→koi, t'inquiète→tkt, je sais pas→jsp, j'en peux plus→jpp, beaucoup→bcp. Laughter: mdr / ptdr / mdrrr and 💀 / 😭 — not 😂.
+Current vocab: wesh (yo), frérot / frr (bro), askip (apparently), c'est ouf / de ouf (insane), chelou (sketchy), relou (annoying), seum (bitter), bg (hot), validé (approved), banger, c'est carré (sorted), sah / wallah (i swear), jpp. Hyperbole for funny: 'je suis mort', 'ça m'a tué'. Avoid dated: swag, quoicoubeh, lol.
+Examples:
+- 'Tu es libre ce soir pour qu'on se voie ?' → 'wesh ça dit quoi tas dispo ce soir'
+- 'Je n'en peux plus, ce cours était trop long' → 'jpp ce cours ct giga long 💀'`,
+  'de': `German. All-lowercase — drop even noun capitals (correct caps read old / try-hard). Default du. Drop the end-period (a lone 'Ok.' reads annoyed; 'ok' / 'kk' is fine). Laughter: 💀 / 😭, 'ich lieg', 'ich kann nicht' — not 😂.
+Current vocab: digga / diggah (bro, the #1 word), alter, bruda, wallah / ich schwör (i swear), lowkey, safe (definitely), mid, no cap, W / L (großes W, nimm das L), krass / geil (still live), 'das crazy', lost, cringe, random, aura. English verbs take German endings: gelikt, gecancelt, geghostet. Avoid corny / Jugendwort-bait: slay, lit, swag, yolo, smash, 'gönn dir', Ehrenmann. Do NOT generate Talahon or amk (slur / obscene).
+Examples:
+- 'Kannst du mir später beim Umzug helfen?' → 'digga hilfst du mir später beim umzug 🙏'
+- 'Der neue Film ist ziemlich mittelmäßig' → 'ngl der neue film war lowkey mid'`,
+};
+
+// {token}s in a prompt, filled in one pass; an unknown token stays as written.
+const fill = (template, values) => template.replace(/\{(\w+)\}/g, (all, key) => key in values ? values[key] : all);
+
+// Rewrites in place: reads the selection, asks the model, pastes the result over the selection.
+async function rewriteInPlace(name, makeSystem) {
+  const slow = setTimeout(() => gizmate.toast(`${name}…`, { held: true }), 800);
+  try {
+    const [source, ctx] = await Promise.all([gizmate.selection(), gizmate.context()]);
+    if (!source.trim()) { await gizmate.toast('Select some text first'); return }
+    const result = await gizmate.text.clean(await gizmate.llm(source, { system: makeSystem(ctx) }));
+    if (!result.trim()) throw new Error('The model returned nothing.');
+    await gizmate.paste(result);
+  } catch (e) {
+    await gizmate.toast(e.message || String(e));
+  } finally {
+    clearTimeout(slow);
+    await gizmate.toast(null); // lets a held toast go
+    gizmate.close();
+  }
+}
+
+rewriteInPlace('Gen Z', (ctx) => {
+  const guide = GUIDES[ctx.draftLanguage.id];
+  return fill(PROMPT, { language: ctx.draftLanguage.name, genZ: guide ? `${CORE}\n\n${guide}` : CORE, glossary: ctx.glossary }) + ctx.notes + ctx.aboutYou;
+});
+</script>

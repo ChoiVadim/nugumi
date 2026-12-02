@@ -1,0 +1,1 @@
+{"name": "Summarize chat", "icon": "frontApp", "place": "ring", "apps": ["com.kakao.KakaoTalkMac", "ru.keepcoder.Telegram"], "options": ["Today", "Week", "Month"], "size": [400, 220]}

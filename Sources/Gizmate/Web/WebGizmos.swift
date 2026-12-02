@@ -1,62 +1,6 @@
 import AppKit
 import CoreServices
 
-/// PROTOTYPE (2026-11-29): a gizmo is a folder of ordinary web code an agent
-/// writes, not a manifest Gizmate interprets. `~/Gizmos/<id>/gizmo.json`
-/// says where it lives; `index.html` is the whole tool, and `window.gizmate`
-/// (WebGizmoBridge) is the Mac. Saving a file reloads it. Nothing here touches
-/// the V2 package store, the workspace or DockStore, so deleting `Web/` and
-/// the three call sites that name `WebGizmos` removes the prototype.
-struct WebGizmo: Equatable {
-    enum Place: String { case ring, left, right, top, background }
-
-    let id: String
-    let folder: URL
-    let name: String
-    let icon: RingIconKind
-    let place: Place
-    /// Ring only: false runs the page hidden, for a tool that only acts.
-    let window: Bool
-    let size: NSSize
-
-    var edge: DockEdge? { DockEdge(rawValue: place.rawValue) }
-    var log: URL { folder.appending(path: ".gizmate/log.txt") }
-    var storage: URL { folder.appending(path: ".gizmate/storage.json") }
-
-    private struct Manifest: Decodable {
-        var name: String
-        var icon: String?
-        var place: String
-        var window: Bool?
-        var size: [Double]?
-    }
-
-    static func load(id: String, folder: URL) throws -> WebGizmo {
-        let file = folder.appending(path: "gizmo.json")
-        guard let data = try? Data(contentsOf: file) else { throw Problem("gizmo.json is missing") }
-        let raw: Manifest
-        do { raw = try JSONDecoder().decode(Manifest.self, from: data) } catch { throw Problem("gizmo.json: \(error)") }
-        guard let place = Place(rawValue: raw.place) else {
-            throw Problem("gizmo.json: place must be one of ring, left, right, top, background (got \"\(raw.place)\")")
-        }
-        guard FileManager.default.fileExists(atPath: folder.appending(path: "index.html").path) else { throw Problem("index.html is missing") }
-        let icon: RingIconKind
-        if let name = raw.icon, ["svg", "png"].contains((name as NSString).pathExtension.lowercased()),
-           FileManager.default.fileExists(atPath: folder.appending(path: name).path) {
-            icon = .file(folder.appending(path: name))
-        } else if let name = raw.icon, NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil {
-            icon = .symbol(name)
-        } else {
-            icon = .symbol("sparkles")
-        }
-        let defaultSize: NSSize = place == .top ? NSSize(width: 640, height: 320) : NSSize(width: 360, height: place == .ring ? 280 : 560)
-        let size = raw.size.flatMap { $0.count == 2 ? NSSize(width: max(160, $0[0]), height: max(80, $0[1])) : nil } ?? defaultSize
-        return WebGizmo(id: id, folder: folder, name: raw.name, icon: icon, place: place, window: raw.window ?? true, size: size)
-    }
-
-    struct Problem: LocalizedError { let errorDescription: String?; init(_ s: String) { errorDescription = s } }
-}
-
 @MainActor
 final class WebGizmos {
     static let shared = WebGizmos()
@@ -72,49 +16,101 @@ final class WebGizmos {
     private var pending: Set<String> = []
     private var settle: DispatchWorkItem?
     private var storages: [String: [String: String]] = [:]
+    private var options: [String: [String]] = [:]
     private let clipboard = ClipboardWatcher()
+    private(set) var layout = WebGizmoLayout()
+
+    /// The old ring layout, dock store and V2 gizmos stay out of sight: the
+    /// ring and the edges hold web gizmos alone.
+    var replacesOldTools: Bool {
+        UserDefaults.standard.object(forKey: "com.gizmate.app.webGizmosOnly") as? Bool ?? false
+    }
 
     func start(app: GizmateApp) {
         self.app = app
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        WebGizmoLibrary.seed(into: root)
         try? WebGizmoAssets.readme.write(to: root.appending(path: "README.md"), atomically: true, encoding: .utf8)
         clipboard.onChange = { [weak self] change in self?.clipboardChanged(change) }
         watch()
+        loadLayout()
         let ids = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
-        ids.filter { !$0.hasPrefix(".") }.forEach(reload)
+        ids.filter { !$0.hasPrefix(".") && !$0.contains(".") }.forEach(reload)
     }
 
     // MARK: - Where they live
 
     func dockItems(on edge: DockEdge) -> [DockItem] {
-        gizmos.values.filter { $0.edge == edge }.sorted { $0.name < $1.name }.compactMap { gizmo in
+        let named = layout.ids(on: edge)
+        let mine = gizmos.values.filter { gizmo in
+            named.contains(gizmo.id) || (gizmo.edge == edge && !layout.names(gizmo.id, onAnEdgeOtherThan: edge))
+        }
+        let ordered = mine.sorted { a, b in
+            let (i, j) = (named.firstIndex(of: a.id) ?? .max, named.firstIndex(of: b.id) ?? .max)
+            return i != j ? i < j : a.name < b.name
+        }
+        return ordered.compactMap { gizmo in
             guard let instance = live[gizmo.id] else { return nil }
-            return DockItem(id: "web.\(gizmo.id)", title: gizmo.name, icon: gizmo.icon) { instance.viewForDock() }
+            return DockItem(id: Self.dockID(gizmo.id), title: gizmo.name, icon: gizmo.icon) { instance.viewForDock() }
         }
     }
 
-    var ringGizmos: [WebGizmo] {
-        gizmos.values.filter { $0.place == .ring }.sorted { $0.name < $1.name }
+    static func dockID(_ id: String) -> String { "web.\(id)" }
+
+    /// Ring gizmos for the app the person is in now.
+    func ringGizmos(frontBundleID: String?) -> [WebGizmo] {
+        gizmos.values.filter { $0.onRing && ($0.apps.isEmpty || $0.apps.contains(frontBundleID ?? "")) }
+            .sorted { $0.name < $1.name }
+    }
+
+    func ringOptions(_ gizmo: WebGizmo) -> [String] {
+        options[gizmo.id] ?? gizmo.options
+    }
+
+    func setOptions(_ gizmo: WebGizmo, _ values: [String]) {
+        options[gizmo.id] = values
+        try? FileManager.default.createDirectory(at: gizmo.optionsFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONEncoder().encode(values).write(to: gizmo.optionsFile, options: .atomic)
     }
 
     // MARK: - Running
 
-    /// A ring press. The selection is read before anything of ours is on
-    /// screen, so the read goes to the app the person was in.
-    func press(_ gizmo: WebGizmo, armedText: String) {
+    /// A ring press or a shortcut. The selection is read before anything of
+    /// ours is on screen, so the read goes to the app the person was in. A
+    /// resident hears it as a `press` event on the page it already has; any
+    /// other gizmo gets a fresh page.
+    func press(_ gizmo: WebGizmo, option: String? = nil, armedText: String = "") {
         guard let app else { return }
         let front = NSWorkspace.shared.frontmostApplication
         let source = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
         let armed = armedText.isEmpty ? (app.translateButtonController?.selectedText ?? "") : armedText
         Task { @MainActor in
             let selection = armed.isEmpty ? await self.readSelectionNow() : armed
+            if gizmo.resident, let instance = self.live[gizmo.id] {
+                instance.source = source
+                instance.selection = selection
+                instance.log("press\(option.map { " (\($0))" } ?? "")")
+                instance.emit("press", ["selection": selection, "option": option ?? NSNull(),
+                                        "app": ["name": source?.localizedName ?? "", "bundleID": source?.bundleIdentifier ?? ""]])
+                return
+            }
             let instance = WebGizmoInstance(gizmo: gizmo, mode: .run, storage: self.storage(gizmo))
             instance.selection = selection
             instance.source = source
+            instance.option = option
             self.keep(instance)
             instance.load()
             if gizmo.window { instance.showPanel(near: NSEvent.mouseLocation) } else { instance.park() }
         }
+    }
+
+    /// A resident's edge panel, opened and given the keyboard.
+    @discardableResult
+    func show(_ gizmo: WebGizmo) -> Bool {
+        guard let app else { return false }
+        let edge = DockEdge.allCases.first { dockItems(on: $0).contains { $0.id == Self.dockID(gizmo.id) } }
+        guard let edge, let dock = app.dockControllers.first(where: { $0.edge == edge }) else { return false }
+        return dock.reveal(itemID: Self.dockID(gizmo.id))
     }
 
     func readSelectionNow() async -> String {
@@ -174,7 +170,6 @@ final class WebGizmos {
 
     private func reload(_ id: String) {
         let folder = root.appending(path: id, directoryHint: .isDirectory)
-        let old = gizmos[id]
         let gizmo: WebGizmo
         do {
             guard FileManager.default.fileExists(atPath: folder.path) else { throw WebGizmo.Problem("deleted") }
@@ -189,9 +184,11 @@ final class WebGizmos {
             rebuildDocks(); return
         }
         gizmos[id] = gizmo
-        if gizmo.place == .ring || gizmo.place != old?.place { live.removeValue(forKey: id)?.close() }
-        WebGizmoInstance.writeLog(gizmo.log, fresh: true, "Loaded \(gizmo.name) (place: \(gizmo.place.rawValue))")
-        if gizmo.place == .ring {
+        if !gizmo.resident { live.removeValue(forKey: id)?.close() }
+        options[id] = (try? Data(contentsOf: gizmo.optionsFile)).flatMap { try? JSONDecoder().decode([String].self, from: $0) }
+        let places = WebGizmo.Place.allCases.filter(gizmo.places.contains).map(\.rawValue).joined(separator: ", ")
+        WebGizmoInstance.writeLog(gizmo.log, fresh: true, "Loaded \(gizmo.name) (place: \(places))")
+        if !gizmo.resident {
             let preview = WebGizmoInstance(gizmo: gizmo, mode: .preview, storage: storage(gizmo))
             preview.selection = Self.testInputs(gizmo)["selection"] as? String ?? WebGizmoAssets.sampleSelection
             keep(preview)
@@ -201,6 +198,8 @@ final class WebGizmos {
             let instance = live[id] ?? WebGizmoInstance(gizmo: gizmo, mode: .live, storage: storage(gizmo))
             instance.gizmo = gizmo
             live[id] = instance
+            // Visible while it loads, so a page that works only when seen draws its picture.
+            instance.park()
             instance.load()
         }
         rebuildDocks()
@@ -209,6 +208,15 @@ final class WebGizmos {
     static func testInputs(_ gizmo: WebGizmo) -> [String: Any] {
         (try? Data(contentsOf: gizmo.folder.appending(path: "test.json")))
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+    }
+
+    private func loadLayout() {
+        let file = root.appending(path: "layout.json")
+        guard let data = try? Data(contentsOf: file) else { layout = WebGizmoLayout(); return }
+        do { layout = try JSONDecoder().decode(WebGizmoLayout.self, from: data) } catch {
+            layout = WebGizmoLayout()
+            WebGizmoInstance.writeLog(root.appending(path: ".gizmate/layout-error.txt"), fresh: true, "layout.json: \(error)")
+        }
     }
 
     private func rebuildDocks() {
@@ -239,6 +247,7 @@ final class WebGizmos {
             guard resolved.hasPrefix(prefix) else { continue }
             let parts = resolved.dropFirst(prefix.count).split(separator: "/").map(String.init)
             guard let id = parts.first, !id.hasPrefix("."), id != "README.md" else { continue }
+            if id == "layout.json" { loadLayout(); rebuildDocks(); continue }
             // Our own log, storage and preview must not reload the gizmo that wrote them.
             if parts.count > 1, parts[1] == ".gizmate" { continue }
             pending.insert(id)

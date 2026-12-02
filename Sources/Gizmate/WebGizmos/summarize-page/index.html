@@ -1,0 +1,22 @@
+<script>
+// Summarizes the page open in the browser in front. Shows on the ring only in a browser.
+const PROMPT = (language) => `You are given the text of a web page the user has open, extracted top-to-bottom; the first line is the page title. It may contain stray navigation labels, cookie banners, buttons, or ad text — ignore that boilerplate and summarize the actual content. Write a concise summary in ${language}: a one-line TL;DR, then a short bulleted list of the key points, then any conclusions or next steps the page offers the reader. Preserve names, dates, numbers, and links exactly. Do not invent anything not on the page. Return only the summary — no preamble, no quotes.`;
+const revision = (source, previous, instruction) =>
+  `Original text:\n${source}\n\nYour previous response:\n${previous}\n\nRevision request:\n${instruction}`;
+
+(async () => {
+  const ctx = await gizmate.context();
+  let page;
+  gizmate.ui.answer({
+    label: 'Summary',
+    loading: 'Summarizing',
+    run: async (onText) => {
+      page = await gizmate.readPage();
+      const source = page.title ? `${page.title}\n\n${page.text}` : page.text;
+      return gizmate.llm(source, { system: PROMPT(ctx.language.name) + ctx.aboutYou, onText });
+    },
+    followUp: (instruction, previous, onText) =>
+      gizmate.llm(revision(`${page.title}\n\n${page.text}`, previous, instruction), { system: PROMPT(ctx.language.name) + ctx.aboutYou, onText }),
+  });
+})();
+</script>

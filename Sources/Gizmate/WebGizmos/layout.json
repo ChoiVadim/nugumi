@@ -1,0 +1,15 @@
+{
+  "ring": [
+    "explain",
+    "rewrite",
+    "reply",
+    "ask",
+    { "folder": "Shots", "icon": "camera", "items": ["shot-area", "shot-draw", "shot-marked", "shot-screen"] },
+    "note",
+    "dictate",
+    { "folder": "More", "icon": "ellipsis.circle", "items": ["live", "*"] }
+  ],
+  "left": ["ask"],
+  "right": ["note", "clipboard", "mac-usage"],
+  "top": ["folder-hub"]
+}

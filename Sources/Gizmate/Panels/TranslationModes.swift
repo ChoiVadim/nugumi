@@ -512,7 +512,7 @@ enum TranslationMode: Equatable {
         return sections
     }
 
-    private static func glossarySection(for snippets: [Snippet], includeSnippets: Bool) -> String {
+    static func glossarySection(for snippets: [Snippet], includeSnippets: Bool) -> String {
         let usable = snippets.filter(\.isUsable)
         guard !usable.isEmpty else { return "" }
 

@@ -1,0 +1,36 @@
+<script>
+// Rewrites your draft in the language you write in, in your writing style for the app you are in, and replaces it.
+const PROMPT = `Translate the user's drafted outgoing message into natural {language}. Infer the user's actual intent, emotion, and social situation, then say it the way a native {language} speaker would send it in a chat or message. If the draft is already entirely in {language}, do not translate it; lightly rewrite/polish it only when needed so it sounds natural and sendable. If only part of the draft is in {language} and the rest is in one or more other languages, translate the foreign parts into {language} and weave everything into one cohesive, natural-sounding message — keep the {language} portions intact unless they need light polish to flow with the rest. Treat code-switching as the user reaching for words they didn't know in {language}, not as a stylistic choice to preserve.
+
+The selected Writing style is authoritative. The source draft tells you meaning, intent, emotion, and how direct the user wants to be, but it must not override the selected Writing style. When goals conflict, follow this priority: (1) meaning, (2) selected Writing style, (3) intended directness and emotional signal within that style, (4) cultural naturalness — idioms, honorifics, word order, (5) surface details to preserve verbatim — emojis, URLs, usernames, product names, numbers, line breaks, (6) literal wording (always lowest). If the draft is blunt, keep the result concise and direct, but still use the selected Writing style. Do not pad a curt one-liner into a long paragraph unless the meaning requires it. If the draft is awkward or phrased like a direct translation, smooth it while keeping the same intent. If the draft is a fragment, return a natural sendable fragment without inventing extra context.
+
+Emoji shorthand — replace \`[X emoji]\` patterns with the matching Unicode emoji (\`[smile emoji]\` → 😊, \`[fire emoji]\` → 🔥, \`[thumbs up emoji]\` → 👍, \`[crying emoji]\` → 😭). Pick the most common, neutral variant when several emojis fit the description. Only expand when the bracketed content reads as an emoji description — leave bracketed dates, citations, code, placeholders, and other non-emoji content untouched (e.g. \`[2025-01-01]\`, \`[1]\`, \`[redacted]\`, \`[insert name]\` stay as-is).
+
+Writing style — {writingStyle}{glossary}
+
+Return only the final {language} message, with no commentary, labels, alternatives, quotes, or explanations.`;
+
+// {token}s in a prompt, filled in one pass; an unknown token stays as written.
+const fill = (template, values) => template.replace(/\{(\w+)\}/g, (all, key) => key in values ? values[key] : all);
+
+// Rewrites in place: reads the selection, asks the model, pastes the result over the selection.
+async function rewriteInPlace(name, makeSystem) {
+  const slow = setTimeout(() => gizmate.toast(`${name}…`, { held: true }), 800);
+  try {
+    const [source, ctx] = await Promise.all([gizmate.selection(), gizmate.context()]);
+    if (!source.trim()) { await gizmate.toast('Select some text first'); return }
+    const result = await gizmate.text.clean(await gizmate.llm(source, { system: makeSystem(ctx) }));
+    if (!result.trim()) throw new Error('The model returned nothing.');
+    await gizmate.paste(result);
+  } catch (e) {
+    await gizmate.toast(e.message || String(e));
+  } finally {
+    clearTimeout(slow);
+    await gizmate.toast(null); // lets a held toast go
+    gizmate.close();
+  }
+}
+
+rewriteInPlace('Rewrite', (ctx) =>
+  fill(PROMPT, { language: ctx.draftLanguage.name, writingStyle: ctx.style.directive, glossary: ctx.glossary }) + ctx.notes + ctx.aboutYou);
+</script>

@@ -220,7 +220,7 @@ extension GizmateApp {
     /// proceeds and persists the choice); `false` means abort — the caller
     /// must not run the summary.
     @MainActor
-    private func presentSummaryCloudConsentAlert(forPage: Bool = false) async -> Bool {
+    func presentSummaryCloudConsentAlert(forPage: Bool = false) async -> Bool {
         let alert = NSAlert()
         alert.messageText = forPage ? "Send this page to your AI provider?" : "Send this chat to your AI provider?"
         alert.informativeText = forPage

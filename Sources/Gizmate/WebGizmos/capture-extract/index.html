@@ -1,0 +1,36 @@
+<style>
+  body { padding: 12px; display: flex; flex-direction: column; gap: 10px; height: 100vh; }
+  .shot { position: relative; align-self: center; max-height: 58vh; border-radius: 10px; overflow: hidden; }
+  .shot img { display: block; max-width: 100%; max-height: 58vh; }
+  .box { position: absolute; border: 1.5px solid rgba(110, 200, 255, .9); border-radius: 3px; cursor: pointer; }
+  .box:hover { background: rgba(110, 200, 255, .22); }
+  .head { display: flex; align-items: center; justify-content: space-between; }
+  pre { flex: 1; overflow: auto; margin: 0; user-select: text; -webkit-user-select: text; }
+</style>
+<div class="shot" id="shot"></div>
+<div class="head"><small id="count"></small><button id="copy">Copy text</button></div>
+<pre id="text"></pre>
+<script>
+// Drag an area of the screen; every line of text in it is read on this Mac (nothing is sent anywhere),
+// outlined on the picture, and listed below. Click a box to copy that line.
+(async () => {
+  const shot = await gizmate.screenshot('area');
+  if (!shot || !shot.path) return gizmate.close(); // Esc
+  await gizmate.show();
+  const img = new Image();
+  img.src = gizmate.fileURL(shot.path);
+  document.getElementById('shot').append(img);
+  const result = await gizmate.ocr(shot.path);
+  for (const line of result.lines) {
+    const box = document.createElement('div');
+    box.className = 'box';
+    box.title = line.text;
+    Object.assign(box.style, { left: `${line.x * 100}%`, top: `${line.y * 100}%`, width: `${line.width * 100}%`, height: `${line.height * 100}%` });
+    box.onclick = async () => { await gizmate.clipboard.write(line.text); gizmate.toast('Copied') };
+    document.getElementById('shot').append(box);
+  }
+  document.getElementById('text').textContent = result.text || 'No text found.';
+  document.getElementById('count').textContent = `${result.lines.length} line${result.lines.length === 1 ? '' : 's'}`;
+  document.getElementById('copy').onclick = async () => { await gizmate.clipboard.write(result.text); gizmate.toast('Copied') };
+})();
+</script>

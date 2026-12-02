@@ -1,0 +1,54 @@
+<style>
+  body { display: flex; flex-direction: column; gap: 10px; height: 100vh; }
+  .bar { display: flex; gap: 8px; align-items: center; }
+  .bar input { width: 84px; }
+  .grid { flex: 1; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px; align-content: start; }
+  .cell { background: var(--card); border: 1px solid var(--hairline); border-radius: 10px; padding: 6px; font-size: 11px; color: var(--ink-2); }
+  .cell img { width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 6px; background: rgba(0,0,0,.15); }
+  .cell div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 4px; }
+</style>
+<div class="bar">
+  <button id="pick">Choose images…</button>
+  <span class="secondary">Longest edge</span><input id="size" type="number" min="1" max="12000" value="1200"><span class="secondary">px</span>
+  <span style="flex:1"></span><button id="go" disabled>Resize</button>
+</div>
+<small id="status" class="secondary"></small>
+<div class="grid" id="grid"></div>
+<script>
+// Resizes images together: each one's longest edge to the size you give, as PNG, into a new folder
+// beside the first image ("Resized <date>"), never over the originals.
+// Starts with whatever is selected in Finder.
+let files = [];
+const $ = (id) => document.getElementById(id);
+const name = (p) => p.split('/').pop();
+
+function show(list, note) {
+  $('grid').innerHTML = list.map((p) => `<div class="cell"><img src="${gizmate.fileURL(p)}"><div>${name(p)}</div></div>`).join('');
+  $('status').textContent = note;
+  $('go').disabled = !files.length;
+}
+function choose(paths) {
+  files = paths.filter((p) => /\.(png|jpe?g|heic|gif|tiff?|bmp|webp)$/i.test(p)).slice(0, 100);
+  show(files, files.length ? `${files.length} image${files.length === 1 ? '' : 's'}` : 'Choose some images.');
+}
+
+$('pick').onclick = async () => choose(await gizmate.pickFiles({ multiple: true, message: 'Images to resize', types: ['png', 'jpg', 'jpeg', 'heic', 'gif', 'tiff', 'bmp', 'webp'] }));
+$('go').onclick = async () => {
+  const size = Math.min(12000, Math.max(1, parseInt($('size').value, 10) || 1200));
+  $('go').disabled = true;
+  const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '.');
+  const folder = `${files[0].split('/').slice(0, -1).join('/')}/Resized ${stamp}`;
+  const done = [], failed = [];
+  for (const [i, path] of files.entries()) {
+    $('status').textContent = `Resizing ${i + 1} of ${files.length}…`;
+    const out = `${folder}/${name(path).replace(/\.[^.]+$/, '')}.png`;
+    const run = await gizmate.exec('mkdir -p "$(dirname "$3")" && /usr/bin/sips -s format png -Z "$1" "$2" --out "$3" >/dev/null && test -s "$3"',
+      { args: [size, path, out], timeout: 60 });
+    (run.code === 0 ? done : failed).push(run.code === 0 ? out : name(path));
+  }
+  show(done, `Resized ${done.length} of ${files.length} into “${name(folder)}”${failed.length ? `. Could not read: ${failed.join(', ')}` : ''}`);
+  if (done.length) gizmate.reveal(done[0]);
+};
+
+gizmate.finderSelection().then(choose);
+</script>

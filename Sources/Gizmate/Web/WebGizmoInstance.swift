@@ -20,6 +20,8 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     /// What a ring press captured: the selection and the app it came from.
     var selection = ""
     var source: NSRunningApplication?
+    /// The ring choice a press was made with.
+    var option: String?
     var hearsClipboard = false { didSet { WebGizmos.shared.subscriptionsChanged() } }
     var onClose: (() -> Void)?
     /// Bridge calls waiting on the person (a screen area, the capsule).
@@ -48,6 +50,9 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         config.preferences.setValue(true, forKey: "developerExtrasEnabled")
         // A hidden resident still keeps its timers: a pomodoro on a closed edge.
         config.preferences.inactiveSchedulingPolicy = .none
+        // A page without <meta charset> is read as Latin-1, which turns every "—" in a prompt into "â€”".
+        let encoding = Selector(("_setDefaultTextEncodingName:"))
+        if config.preferences.responds(to: encoding) { config.preferences.perform(encoding, with: "UTF-8") }
         webView = WKWebView(frame: NSRect(origin: .zero, size: gizmo.size), configuration: config)
         super.init()
         webView.setValue(false, forKey: "drawsBackground")
@@ -60,7 +65,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     func load() {
         let controller = webView.configuration.userContentController
         controller.removeAllUserScripts()
-        controller.addUserScript(WKUserScript(source: WebGizmoAssets.bridgeScript(gizmo: gizmo, mode: mode, storage: storage),
+        controller.addUserScript(WKUserScript(source: WebGizmoAssets.bridgeScript(gizmo: gizmo, mode: mode, storage: storage, option: option),
                                               injectionTime: .atDocumentStart, forMainFrameOnly: true))
         if mode != .live { log("[\(mode.rawValue)] loading index.html") }
         webView.loadFileURL(gizmo.folder.appending(path: "index.html"), allowingReadAccessTo: URL(fileURLWithPath: "/"))
@@ -121,6 +126,14 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
 
     func hidePanel() {
         panel?.orderOut(nil)
+    }
+
+    /// A hidden ring press that decides to show itself after all.
+    func showIfHidden() {
+        guard mode == .run, panel == nil else { return }
+        parking?.orderOut(nil)
+        parking = nil
+        showPanel(near: NSEvent.mouseLocation)
     }
 
     func close() {
@@ -245,6 +258,13 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
                 guard let tiff = composed.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
                 try? png.write(to: url)
                 self.log("wrote .gizmate/preview.png (\(Int(size.width))×\(Int(size.height)))")
+                // A resident's page leaves the parking window once it is pictured: a page
+                // nobody can see reports itself hidden, so it can stop work only a viewer needs.
+                if self.mode == .live, let parking = self.parking {
+                    self.webView.removeFromSuperview()
+                    parking.close()
+                    self.parking = nil
+                }
             }
         }
     }

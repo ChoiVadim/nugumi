@@ -1,0 +1,145 @@
+import AppKit
+
+/// A gizmo is a folder of ordinary web code: `~/Gizmos/<id>/gizmo.json` says
+/// where it lives, `index.html` is the tool, and `window.gizmate`
+/// (WebGizmoBridge) is the Mac. The shipped tools are folders of the same
+/// kind (`Sources/Gizmate/WebGizmos/`), seeded once and then the person's.
+struct WebGizmo: Equatable {
+    enum Place: String, CaseIterable { case ring, left, right, top, background }
+
+    let id: String
+    let folder: URL
+    let name: String
+    let icon: RingIconKind
+    /// `"icon": "frontApp"`: the ring button wears the icon of the app the person is in.
+    let iconIsFrontApp: Bool
+    let places: Set<Place>
+    /// A ring press of a gizmo with no edge: false runs the page hidden.
+    let window: Bool
+    let size: NSSize
+    /// A fan of choices around its ring button; the pick is `gizmate.option`.
+    let options: [String]
+    /// Bundle IDs the ring button shows in; empty is everywhere.
+    let apps: [String]
+
+    var edge: DockEdge? {
+        [Place.left, .right, .top].first(where: places.contains).flatMap { DockEdge(rawValue: $0.rawValue) }
+    }
+    /// One page loaded for as long as Gizmate runs; a ring press is an event to it.
+    var resident: Bool { edge != nil || places.contains(.background) }
+    var onRing: Bool { places.contains(.ring) }
+    var log: URL { folder.appending(path: ".gizmate/log.txt") }
+    var storage: URL { folder.appending(path: ".gizmate/storage.json") }
+    var optionsFile: URL { folder.appending(path: ".gizmate/options.json") }
+
+    private struct Manifest: Decodable {
+        var name: String
+        var icon: String?
+        var place: Places
+        var window: Bool?
+        var size: [Double]?
+        var options: [String]?
+        var apps: [String]?
+    }
+
+    /// `"place": "ring"` or `"place": ["ring", "left"]`.
+    private struct Places: Decodable {
+        let values: [String]
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            values = try (try? container.decode([String].self)) ?? [container.decode(String.self)]
+        }
+    }
+
+    static func load(id: String, folder: URL) throws -> WebGizmo {
+        guard let data = try? Data(contentsOf: folder.appending(path: "gizmo.json")) else { throw Problem("gizmo.json is missing") }
+        let raw: Manifest
+        do { raw = try JSONDecoder().decode(Manifest.self, from: data) } catch { throw Problem("gizmo.json: \(error)") }
+        var places = Set<Place>()
+        for value in raw.place.values {
+            guard let place = Place(rawValue: value) else {
+                throw Problem("gizmo.json: place takes ring, left, right, top, background, or a list of them (got \"\(value)\")")
+            }
+            places.insert(place)
+        }
+        guard places.intersection([.left, .right, .top]).count <= 1 else { throw Problem("gizmo.json: a gizmo lives on one edge at most") }
+        guard !places.isEmpty else { throw Problem("gizmo.json: place is empty") }
+        guard FileManager.default.fileExists(atPath: folder.appending(path: "index.html").path) else { throw Problem("index.html is missing") }
+        let icon: RingIconKind
+        if let name = raw.icon, ["svg", "png"].contains((name as NSString).pathExtension.lowercased()),
+           FileManager.default.fileExists(atPath: folder.appending(path: name).path) {
+            icon = .file(folder.appending(path: name))
+        } else if let name = raw.icon, NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil {
+            icon = .symbol(name)
+        } else {
+            icon = .symbol("sparkles")
+        }
+        let edge = places.contains(.top) ? NSSize(width: 640, height: 320) : NSSize(width: 360, height: 560)
+        let ringOnly = places.isDisjoint(with: [.left, .right, .top, .background])
+        let defaultSize = ringOnly ? NSSize(width: 360, height: 280) : edge
+        let size = raw.size.flatMap { $0.count == 2 ? NSSize(width: max(160, $0[0]), height: max(80, $0[1])) : nil } ?? defaultSize
+        return WebGizmo(id: id, folder: folder, name: raw.name, icon: icon, iconIsFrontApp: raw.icon == "frontApp",
+                        places: places, window: raw.window ?? true, size: size, options: raw.options ?? [], apps: raw.apps ?? [])
+    }
+
+    struct Problem: LocalizedError { let errorDescription: String?; init(_ s: String) { errorDescription = s } }
+}
+
+/// `~/Gizmos/layout.json`: the person's arrangement. Ring slots in order
+/// (`null` leaves a gap, an object is a folder), and each edge's tabs in
+/// order. A gizmo it does not name goes where its own `place` says.
+struct WebGizmoLayout: Decodable {
+    enum RingEntry: Decodable {
+        case empty
+        case gizmo(String)
+        case folder(name: String, icon: String, items: [String])
+
+        private struct Folder: Decodable { let folder: String; let icon: String?; let items: [String] }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if container.decodeNil() { self = .empty }
+            else if let id = try? container.decode(String.self) { self = .gizmo(id) }
+            else {
+                let folder = try container.decode(Folder.self)
+                self = .folder(name: folder.folder, icon: folder.icon ?? "folder", items: folder.items)
+            }
+        }
+    }
+
+    var ring: [RingEntry] = []
+    var left: [String] = []
+    var right: [String] = []
+    var top: [String] = []
+
+    private enum CodingKeys: String, CodingKey { case ring, left, right, top }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        ring = try container.decodeIfPresent([RingEntry].self, forKey: .ring) ?? []
+        left = try container.decodeIfPresent([String].self, forKey: .left) ?? []
+        right = try container.decodeIfPresent([String].self, forKey: .right) ?? []
+        top = try container.decodeIfPresent([String].self, forKey: .top) ?? []
+    }
+
+    func ids(on edge: DockEdge) -> [String] {
+        switch edge { case .left: left; case .right: right; case .top: top }
+    }
+
+    func names(_ id: String, onAnEdgeOtherThan edge: DockEdge) -> Bool {
+        DockEdge.allCases.contains { $0 != edge && ids(on: $0).contains(id) }
+    }
+
+    /// Every id the ring names, in a slot or a folder.
+    var ringIDs: Set<String> {
+        Set(ring.flatMap { entry -> [String] in
+            switch entry {
+            case .empty: return []
+            case .gizmo(let id): return [id]
+            case .folder(_, _, let items): return items
+            }
+        })
+    }
+}

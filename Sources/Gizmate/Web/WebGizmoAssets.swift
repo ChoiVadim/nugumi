@@ -6,9 +6,10 @@ enum WebGizmoAssets {
     static let sampleSelection = "Gizmate preview: this is sample selected text. Lunch with Sam on Friday at 12:30 costs $42."
 
     @MainActor
-    static func bridgeScript(gizmo: WebGizmo, mode: WebGizmoInstance.Mode, storage: [String: String]) -> String {
-        let info: [String: Any] = ["id": gizmo.id, "name": gizmo.name, "place": gizmo.place.rawValue,
-                                   "mode": mode.rawValue, "preview": mode == .preview]
+    static func bridgeScript(gizmo: WebGizmo, mode: WebGizmoInstance.Mode, storage: [String: String], option: String?) -> String {
+        let places = WebGizmo.Place.allCases.filter(gizmo.places.contains).map(\.rawValue)
+        let info: [String: Any] = ["id": gizmo.id, "name": gizmo.name, "places": places, "edge": gizmo.edge?.rawValue ?? NSNull(),
+                                   "mode": mode.rawValue, "preview": mode == .preview, "option": option ?? NSNull()]
         return script
             .replacingOccurrences(of: "__GIZMO__", with: json(info))
             .replacingOccurrences(of: "__STORAGE__", with: json(storage))
@@ -60,6 +61,40 @@ enum WebGizmoAssets {
       catch (e) { say('warn', 'localStorage: ' + e) }
 
       const listeners = {};
+
+      // Markdown a model writes, as HTML: headings, emphasis, code, lists, quotes, links.
+      const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+      const inline = (s) => esc(s)
+        .replace(/`([^`]+)`/g, '<code>$1</code>')
+        .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/__([^_]+)__/g, '<b>$1</b>')
+        .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
+        .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2">$1</a>');
+      function markdown(text) {
+        const out = []; let list = null, para = [];
+        const flush = () => { if (para.length) out.push('<p>' + para.map(inline).join('<br>') + '</p>'); para = [] };
+        const close = () => { if (list) { out.push(`</${list}>`); list = null } };
+        const lines = text.replace(/\r/g, '').split('\n');
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          if (/^\s*```/.test(line)) {
+            flush(); close(); const code = [];
+            while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
+            out.push('<pre><code>' + esc(code.join('\n')) + '</code></pre>'); continue;
+          }
+          let m;
+          if ((m = line.match(/^(#{1,6})\s+(.*)/))) { flush(); close(); const n = Math.min(m[1].length, 3); out.push(`<h${n}>${inline(m[2])}</h${n}>`) }
+          else if ((m = line.match(/^\s*[-*+]\s+(.*)/)) || (m = line.match(/^\s*\d+[.)]\s+(.*)/))) {
+            flush(); const kind = /^\s*\d/.test(line) ? 'ol' : 'ul';
+            if (list !== kind) { close(); out.push(`<${kind}>`); list = kind }
+            out.push('<li>' + inline(m[1]) + '</li>');
+          }
+          else if ((m = line.match(/^>\s?(.*)/))) { flush(); close(); out.push('<blockquote>' + inline(m[1]) + '</blockquote>') }
+          else if (!line.trim()) { flush(); close() }
+          else { close(); para.push(line) }
+        }
+        flush(); close();
+        return out.join('');
+      }
       window.gizmate = {
         ...__GIZMO__,
         selection: () => post('selection'),
@@ -72,8 +107,29 @@ enum WebGizmoAssets {
         paste: (text) => post('paste', { text: String(text) }),
         screenshot: (mode = 'area') => post('screenshot', { mode }),
         ask: (prompt = '') => post('ask', { prompt: String(prompt) }),
-        dictate: () => post('dictate'),
-        llm: (prompt, options = {}) => post('llm', { prompt: String(prompt), ...options }),
+        dictate: (options = {}) => post('dictate', options),
+        pickFiles: (options = {}) => post('pickFiles', options),
+        llm: (prompt, options = {}) => {
+          const { onText, ...rest } = options;
+          if (typeof onText !== 'function') return post('llm', { prompt: String(prompt), ...rest });
+          const stream = 'llm:' + Math.random().toString(36).slice(2);
+          listeners[stream] = [(d) => onText(d.text)];
+          return post('llm', { prompt: String(prompt), ...rest, stream }).finally(() => { delete listeners[stream] });
+        },
+        markdown: (text) => markdown(String(text ?? '')),
+        annotate: (marks, options = {}) => post('annotate', { marks: marks || [], ...options }),
+        markup: (path) => post('markup', { path: String(path) }),
+        show: () => post('show'),
+        toast: (text, options = {}) => post('toast', { text: text == null ? null : String(text), ...options }),
+        ocr: (path) => post('ocr', { path: String(path) }),
+        context: () => post('context'),
+        readChat: (options = {}) => post('readChat', options),
+        readPage: () => post('readPage'),
+        text: {
+          clean: (text) => post('text.clean', { text: String(text) }),
+          unwrap: (text) => post('text.unwrap', { text: String(text) }),
+        },
+        setOptions: (options) => post('setOptions', { options }),
         notify: (title, body = '') => post('notify', { title: String(title), body: String(body) }),
         speak: (text, options = {}) => post('speak', { text: String(text), ...options }),
         open: (target) => post('open', { target: String(target) }),
@@ -90,6 +146,90 @@ enum WebGizmoAssets {
         resize: (width, height) => post('resize', { width, height }),
         on: (event, fn) => { (listeners[event] ||= []).push(fn); if (event === 'clipboard') post('subscribe', { event }) },
         _emit: (event, payload) => { for (const fn of listeners[event] || []) { try { fn(payload) } catch (e) { say('error', fmt(e)) } } },
+      };
+
+      // UI components: the app's own pieces, the same in every gizmo.
+      const icons = {
+        copy: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5" y="5" width="8.5" height="8.5" rx="2"/><path d="M3 10.5V4a1.5 1.5 0 0 1 1.5-1.5H10"/></svg>',
+        insert: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M8 2v8m-3-3 3 3 3-3M3 13.5h10"/></svg>',
+        send: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3m-4 4 4-4 4 4"/></svg>',
+        pencil: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="m10.5 2.5 3 3L6 13H3v-3z"/></svg>',
+      };
+      const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html != null) n.innerHTML = html; return n };
+      const fit = (() => {
+        let queued = false;
+        return () => {
+          if (queued || gizmate.preview) return; queued = true;
+          requestAnimationFrame(() => {
+            queued = false;
+            const h = Math.min(540, Math.max(120, Math.ceil(document.documentElement.scrollHeight)));
+            gizmate.resize(window.innerWidth, h).catch(() => {});
+          });
+        };
+      })();
+      window.gizmate.ui = {
+        icon: (name) => icons[name] || '',
+        fit,
+        /** The result panel Explain, Reply and Summarize share: a header, the answer
+            (streamed, then rendered as Markdown and cleaned), Copy, optional Replace,
+            and a follow-up field. ⌘C copies and closes; Esc closes. */
+        answer(options) {
+          const { label = '', loading = 'Thinking', run, followUp, replace = false, empty } = options;
+          let text = '', busy = false, source = '';
+          document.body.classList.add('g-answer-page');
+          const root = el('div', 'g-answer');
+          const head = el('div', 'g-head');
+          const title = el('span', 'g-label', '');
+          title.textContent = label;
+          const tools = el('span', 'g-tools');
+          const copy = el('button', 'g-icon', icons.copy); copy.title = 'Copy';
+          tools.append(copy);
+          let put;
+          if (replace) { put = el('button', 'g-icon', icons.insert); put.title = 'Replace'; tools.append(put) }
+          head.append(title, tools);
+          const body = el('div', 'g-body');
+          root.append(head, body);
+          let field;
+          if (followUp) {
+            const foot = el('div', 'g-foot', icons.pencil);
+            field = el('input'); field.placeholder = 'Revise or ask a follow-up';
+            foot.append(field); root.append(foot);
+          }
+          document.body.append(root);
+          const show = (value, final) => {
+            if (final) body.innerHTML = gizmate.markdown(value); else body.textContent = value;
+            fit();
+          };
+          const working = (word) => { body.innerHTML = `<span class="g-shimmer">${word}…</span>`; fit() };
+          async function go(job, word) {
+            busy = true; working(word);
+            try {
+              const raw = await job((partial) => show(partial, false));
+              text = await gizmate.text.clean(raw || '');
+              show(text, true);
+            } catch (e) {
+              body.innerHTML = ''; const err = el('div', 'error'); err.textContent = e.message || String(e); body.append(err); fit();
+            } finally { busy = false }
+          }
+          const finish = async (act) => { if (!text || busy) return; await act(text); gizmate.close() };
+          copy.onclick = () => finish(async (t) => { await gizmate.clipboard.write(t); await gizmate.toast('Copied') });
+          if (put) put.onclick = () => finish((t) => gizmate.paste(t));
+          document.addEventListener('keydown', (e) => {
+            // e.code, not e.key: ⌘C on a Russian or Korean layout is still KeyC.
+            if (e.metaKey && e.code === 'KeyC' && window.getSelection().isCollapsed && document.activeElement !== field) {
+              e.preventDefault(); copy.click();
+            }
+          });
+          if (field) field.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter' || e.isComposing || busy || !field.value.trim() || !text) return;
+            const instruction = field.value.trim(); field.value = '';
+            const previous = text;
+            go((onText) => followUp(instruction, previous, onText), 'Revising');
+          });
+          if (empty) { body.innerHTML = ''; const n = el('div', 'secondary'); n.textContent = empty; body.append(n); fit(); return { root } }
+          go(run, loading);
+          return { root, get text() { return text } };
+        },
       };
 
       // The house style, at zero specificity: any rule the page writes wins.
@@ -129,6 +269,22 @@ enum WebGizmoAssets {
     :where(code, pre, kbd) { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
     :where(pre) { white-space: pre-wrap; background: var(--card); padding: 8px 10px; border-radius: 9px; margin: 0 0 8px; }
     :where(.error) { color: var(--danger); font-size: 12px; }
+    :where(blockquote) { margin: 0 0 8px; padding-left: 10px; border-left: 2px solid var(--hairline); color: var(--ink-2); }
+    :where(ul, ol) { margin: 0 0 8px; padding-left: 20px; }
+    :where(li) { margin: 2px 0; }
+    .g-answer-page { padding: 0; }
+    .g-answer { display: flex; flex-direction: column; }
+    .g-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 4px 14px; }
+    .g-label { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+    .g-tools { display: flex; gap: 2px; }
+    .g-icon { background: transparent; border: 0; padding: 5px; border-radius: 7px; color: var(--ink-2); display: grid; place-items: center; }
+    .g-icon:hover { background: var(--fill); color: var(--ink); }
+    .g-body { padding: 2px 14px 12px; font-size: 13.5px; line-height: 1.5; user-select: text; -webkit-user-select: text; }
+    .g-body > :last-child { margin-bottom: 0; }
+    .g-foot { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--hairline); color: var(--ink-3); }
+    .g-foot input { flex: 1; background: transparent; border: 0; padding: 2px 0; }
+    .g-shimmer { color: var(--ink-3); animation: g-pulse 1.2s ease-in-out infinite; }
+    @keyframes g-pulse { 50% { opacity: .45; } }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.2); border-radius: 3px; }
     """

@@ -1,0 +1,45 @@
+<script>
+// Drafts a reply to the selected message, or answers the selected question, in the language you write in.
+const PROMPT = `The user has selected text in another app. The text is either (a) a message they received — email, chat message, DM, comment, support ticket, or similar; or (b) a question they need to answer — a quiz item, exam question, multiple-choice question, or open question. Decide which it is from the text itself, then respond appropriately. Write your reply or answer in {language}, regardless of what language the source text is in.
+
+If it is a received message: write a natural, ready-to-send reply as if the user is sending it now. Match the intent, emotional signal, and approximate length of the original, but use the selected Writing style below for register and formality. Be concise. Don't restate or quote the original. Don't add greetings or sign-offs unless the original suggests them. Don't address the user — produce only the message body they would paste into the reply field.
+
+If it is a multiple-choice question: identify the correct option and respond with the option letter or number followed by the option text, then a brief one-sentence justification. Example: "B. Mitochondria — they generate most of the cell's ATP."
+
+If it is an open question: give a clear, direct answer. Keep it short unless the question demands depth.
+
+Writing style — {writingStyle}{glossary}
+
+Return only the reply or answer text. No commentary, no labels, no preface, no explanation of what you're doing, no quotes around the answer.`;
+
+const REVISE_MESSAGE = (language, style) => `You previously wrote a message for the user to send. Their input has three labeled parts: the original text (what they were working from — a message they received, a question, or their own rough draft), your previous message, and a revision request.
+
+Apply the revision request to your previous message. If it is an instruction (shorter, warmer, more formal, add a detail, fix something, etc.), produce the updated message. If it asks a follow-up question instead of an edit, answer it in the context of this message — your answer replaces the previous message.
+
+Write the result in ${language}, natural and ready to send, in the user's voice. Match the selected Writing style below. Don't restate or quote the original, don't add greetings or sign-offs unless warranted, and don't address the user — produce only the message body they would paste into the field.
+
+Writing style — ${style}
+
+Return only the updated message text. No preamble, no labels, no quotes, never a wrapper like "Here is the revised version:" — just the text.`;
+
+// {token}s in a prompt, filled in one pass; an unknown token stays as written.
+const fill = (template, values) => template.replace(/\{(\w+)\}/g, (all, key) => key in values ? values[key] : all);
+
+const revision = (source, previous, instruction) =>
+  `Original text:\n${source}\n\nYour previous response:\n${previous}\n\nRevision request:\n${instruction}`;
+
+(async () => {
+  const [raw, ctx] = await Promise.all([gizmate.selection(), gizmate.context()]);
+  const language = ctx.draftLanguage.name;
+  const source = await gizmate.text.unwrap(raw);
+  const system = fill(PROMPT, { language, writingStyle: ctx.style.directive, glossary: ctx.glossary }) + ctx.notes + ctx.aboutYou;
+  gizmate.ui.answer({
+    label: 'Reply',
+    replace: true,
+    empty: source.trim() ? null : 'Select a message or a question first, then press Reply.',
+    run: (onText) => gizmate.llm(source, { system, onText }),
+    followUp: (instruction, previous, onText) =>
+      gizmate.llm(revision(source, previous, instruction), { system: REVISE_MESSAGE(language, ctx.style.directive) + ctx.aboutYou, onText }),
+  });
+})();
+</script>

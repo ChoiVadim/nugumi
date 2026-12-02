@@ -1,0 +1,24 @@
+<script>
+// The whole screen under the pointer. The picture goes to the clipboard and is kept in ~/Desktop/Screenshots.
+const mode = 'screen';
+
+function stamp(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} at ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}`;
+}
+
+(async () => {
+  try {
+    const shot = await gizmate.screenshot(mode);
+    if (!shot || !shot.path) return; // cancelled
+    await gizmate.exec('dir="$HOME/Desktop/Screenshots"; mkdir -p "$dir" && cp "$1" "$dir/$2"',
+      { args: [shot.path, `Screenshot ${stamp()}.png`] });
+    await gizmate.clipboard.write({ image: shot.path });
+    await gizmate.toast('Copied');
+  } catch (e) {
+    await gizmate.toast(e.message || String(e));
+  } finally {
+    gizmate.close();
+  }
+})();
+</script>

@@ -1,4 +1,6 @@
 import AppKit
+import UniformTypeIdentifiers
+import Vision
 import WebKit
 
 /// `window.gizmate`: what a web gizmo can ask of the Mac. Each method is a
@@ -33,7 +35,8 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
                     self.instance?.log("\(method)(\(Self.brief(args))) → \(shown) [\(Int(Date().timeIntervalSince(started) * 1000)) ms]")
                     replyHandler(result ?? NSNull(), nil)
                 } catch {
-                    let text = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                    let text = (error as? LocalizedError)?.errorDescription
+                        ?? (error as? CustomStringConvertible).map(\.description) ?? error.localizedDescription
                     self.instance?.log("error: \(method)(\(Self.brief(args))) failed: \(text)")
                     replyHandler(nil, text)
                 }
@@ -67,9 +70,7 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             return ToolContext.readFiles().map(\.path)
 
         case "frontApp":
-            let front = NSWorkspace.shared.frontmostApplication
-            let app = instance.source ?? (front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front)
-            guard let app else { return NSNull() }
+            guard let app = Self.frontApp(instance) else { return NSNull() }
             return ["name": app.localizedName ?? "", "bundleID": app.bundleIdentifier ?? "", "pid": Int(app.processIdentifier)]
 
         case "clipboard.read":
@@ -113,20 +114,27 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
         case "screenshot":
             let mode = a["mode"] as? String ?? "area"
             if preview { return ["path": NSNull(), "text": test["screenshotText"] ?? "", "preview": true] }
+            do {
             return try await interactive { () async throws -> Any in
                 switch mode {
                 case "area", "text":
                     let shot = try await app.captureToolScreenshot(readingText: mode == "text")
                     return ["path": shot.imageURL.path, "text": shot.text]
                 case "screen":
-                    let shot = try GizmateApp.writeCaptureFile(try await app.captureWholeScreen(), prefix: "screen")
-                    return ["path": shot.imageURL.path]
+                    let capture = try await app.captureWholeScreen()
+                    // Remembered so annotate can draw over the screen this picture came from.
+                    app.gizmoCaptureProvenance.remember(image: capture.image.data, screenFrame: capture.screenFrame)
+                    return ["path": try GizmateApp.writeCaptureFile(capture, prefix: "screen").imageURL.path]
                 case "draw", "drawArea":
                     guard let capture = try await app.captureDrawnScreen(areaFirst: mode == "drawArea") else { return NSNull() }
+                    app.gizmoCaptureProvenance.remember(image: capture.image.data, screenFrame: capture.screenFrame)
                     return ["path": try GizmateApp.writeCaptureFile(capture, prefix: "drawn").imageURL.path]
                 default:
                     throw WebGizmo.Problem("screenshot: mode is area, text, screen, draw or drawArea")
                 }
+            }
+            } catch where ScreenshotTranslationError.isCancellation(error) || error is CancellationError {
+                return NSNull() // the person pressed Esc
             }
 
         case "ask":
@@ -135,6 +143,12 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             return NSNull()
 
         case "dictate":
+            if string("into") == "app" {
+                // Typing mode: phrases go into the app with the caret as they are heard; a second call stops.
+                guard acts("toggle dictation into the front app") else { return true }
+                app.toggleDictation()
+                return true
+            }
             if preview { return test["dictate"] as? String ?? "sample dictation" }
             if let heard = await interactive({ await app.dictateToolInput() }) { return heard }
             return NSNull()
@@ -143,9 +157,13 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             let scope: ModelUseScope = ["standard": .standard, "deep": .deep][string("model")] ?? .fast
             let images = try (a["images"] as? [String] ?? []).map(Self.visionImage)
             let modelID = app.modelID(for: scope)
+            let stream = a["stream"] as? String
             return try await LLMBackendFactory.backend(for: modelID).complete(
                 systemPrompt: string("system"), userPrompt: string("prompt"), images: images,
-                thinkingLevel: app.thinkingLevel(for: scope), onPartial: { _ in })
+                thinkingLevel: app.thinkingLevel(for: scope), onPartial: { [weak instance] text in
+                    guard let stream else { return }
+                    Task { @MainActor in instance?.emit(stream, ["text": text]) }
+                })
 
         case "notify":
             guard acts("notify \"\(string("title"))\"") else { return true }
@@ -226,6 +244,77 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
                                    height: a["height"] as? Double ?? instance.gizmo.size.height))
             return true
 
+        case "context":
+            return app.webGizmoContext(front: Self.frontApp(instance))
+
+        case "readChat":
+            guard let front = Self.frontApp(instance) else { throw WebGizmo.Problem("readChat: no app in front") }
+            if preview { return ["app": front.localizedName ?? "", "chat": "Preview", "transcript": test["chat"] as? String ?? "Sam: lunch at 12:30?\nYou: sure"] }
+            let range: SummaryTimeRange = ["week": .week, "month": .month][string("range")] ?? .today
+            return try await app.webReadChat(front, since: range.cutoff())
+
+        case "readPage":
+            guard let front = Self.frontApp(instance) else { throw WebGizmo.Problem("readPage: no app in front") }
+            if preview { return ["app": front.localizedName ?? "", "title": "Preview", "text": test["page"] as? String ?? WebGizmoAssets.sampleSelection] }
+            return try await app.webReadPage(front)
+
+        case "text.clean":
+            return TextNormalizer.cleanedTranslation(string("text"))
+
+        case "text.unwrap":
+            return TextNormalizer.cleanedSelection(string("text"))
+
+        case "toast":
+            // A word at the pointer for a tool with no window: "Copied".
+            guard acts("toast \"\(string("text"))\"") else { return true }
+            if a["text"] is String { ToastHUD.shared.show(text: string("text"), held: a["held"] as? Bool ?? false) }
+            else { ToastHUD.shared.release() } // toast(null) lets a held toast go
+            return true
+
+        case "pickFiles":
+            if preview { return test["files"] ?? [] }
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = a["files"] as? Bool ?? true
+            panel.canChooseDirectories = a["folders"] as? Bool ?? false
+            panel.allowsMultipleSelection = a["multiple"] as? Bool ?? false
+            panel.message = a["message"] as? String ?? ""
+            if let prompt = a["prompt"] as? String { panel.prompt = prompt }
+            if let types = a["types"] as? [String] { panel.allowedContentTypes = types.compactMap { UTType(filenameExtension: $0) ?? UTType($0) } }
+            NSApp.activate(ignoringOtherApps: true)
+            let response = await interactive { await panel.begin() }
+            return response == .OK ? panel.urls.map(\.path) : []
+
+        case "ocr":
+            return try await Self.recognizeText(in: Self.url(string("path"), in: instance.gizmo))
+
+        case "show":
+            if instance.mode == .run { instance.showIfHidden(); return true }
+            return WebGizmos.shared.show(instance.gizmo)
+
+        case "setOptions":
+            guard !preview else { return true }
+            WebGizmos.shared.setOptions(instance.gizmo, (a["options"] as? [Any] ?? []).map { "\($0)" })
+            return true
+
+        case "annotate":
+            let marks = a["marks"] as? [[String: Any]] ?? []
+            guard !marks.isEmpty else { app.closeGizmoAnnotations(); return true }
+            guard acts("annotate the screen with \(marks.count) marks") else { return true }
+            guard let frame = app.gizmoCaptureProvenance.screenFrame(for: try Self.bytes(string("screenshot"))) else {
+                throw WebGizmo.Problem("annotate: screenshot must be a path gizmate.screenshot('screen'), ('draw') or ('drawArea') returned in this session")
+            }
+            let shapes = try JSONDecoder().decode([AskGizmateAnnotation].self, from: JSONSerialization.data(withJSONObject: marks))
+                .filter(\.isValid)
+            guard !shapes.isEmpty else { throw WebGizmo.Problem("annotate: no drawable marks (see README for the shape of a mark)") }
+            app.drawGizmoAnnotations(shapes, screenFrame: frame)
+            return shapes.count
+
+        case "markup":
+            if preview { return NSNull() }
+            let url = Self.url(string("path"), in: instance.gizmo)
+            guard let data = try await interactive({ try await app.markUpImage(at: url) }) else { return NSNull() }
+            return ["path": try Self.temporary(data, ext: data.starts(with: [0x89, 0x50]) ? "png" : "jpg")]
+
         case "subscribe":
             if string("event") == "clipboard", !preview { instance.hearsClipboard = true }
             return true
@@ -236,6 +325,12 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     // MARK: - Helpers
+
+    /// The app a press came from, else the one in front now (never Gizmate).
+    static func frontApp(_ instance: WebGizmoInstance) -> NSRunningApplication? {
+        let front = NSWorkspace.shared.frontmostApplication
+        return instance.source ?? (front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front)
+    }
 
     static func url(_ path: String, in gizmo: WebGizmo) -> URL {
         let expanded = (path as NSString).expandingTildeInPath
@@ -267,6 +362,28 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
               let jpeg = NSBitmapImageRep(data: tiff)?.representation(using: .jpeg, properties: [.compressionFactor: 0.8])
         else { return ImageInput(data: data, mediaType: isPNG ? "image/png" : "image/jpeg") }
         return ImageInput(data: jpeg, mediaType: "image/jpeg")
+    }
+
+    /// On-device text recognition: every line with its box, as fractions of
+    /// the picture from its top-left corner.
+    nonisolated static func recognizeText(in url: URL) async throws -> [String: Any] {
+        try await Task.detached(priority: .userInitiated) { () throws -> [String: Any] in
+            guard let image = NSImage(contentsOf: url), let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                throw WebGizmo.Problem("ocr: \(url.lastPathComponent) is not a picture")
+            }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = true
+            request.automaticallyDetectsLanguage = true
+            try VNImageRequestHandler(cgImage: cg).perform([request])
+            let lines: [[String: Any]] = (request.results ?? []).compactMap { line in
+                guard let text = line.topCandidates(1).first?.string else { return nil }
+                let box = line.boundingBox
+                return ["text": text, "x": box.minX, "y": 1 - box.maxY, "width": box.width, "height": box.height]
+            }
+            return ["text": lines.compactMap { $0["text"] as? String }.joined(separator: "\n"), "lines": lines,
+                    "width": cg.width, "height": cg.height]
+        }.value
     }
 
     static func temporary(_ data: Data, ext: String) throws -> String {

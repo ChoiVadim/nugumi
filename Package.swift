@@ -45,7 +45,9 @@ let package = Package(
                 "GizmateToolIPC"
             ],
             resources: [
-                .process("Resources")
+                .process("Resources"),
+                // Folders kept whole: every shipped gizmo has its own index.html.
+                .copy("WebGizmos")
             ]
         ),
         .target(name: "GizmateToolIPC"),
