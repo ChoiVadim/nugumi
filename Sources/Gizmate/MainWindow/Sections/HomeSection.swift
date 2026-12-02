@@ -35,7 +35,7 @@ struct HomeSectionContent: View {
     var body: some View {
         // Home owns its responsive introduction and agent connection surface.
         DetailCard {
-            AgentConnectView()
+            AgentTerminal()
         }
     }
 

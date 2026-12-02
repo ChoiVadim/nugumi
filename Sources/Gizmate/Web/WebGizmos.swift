@@ -33,8 +33,7 @@ final class WebGizmos {
         self.app = app
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         WebGizmoLibrary.seed(into: root)
-        let readme = WebGizmoAssets.readme.replacingOccurrences(of: "__BUNDLED__", with: WebGizmoLibrary.bundled?.path ?? "(not in this build)")
-        try? readme.write(to: root.appending(path: "README.md"), atomically: true, encoding: .utf8)
+        WebGizmoAssets.writeAgentFiles(into: root)
         clipboard.onChange = { [weak self] change in self?.clipboardChanged(change) }
         watchNotes(app.notesStore)
         watch()
@@ -253,8 +252,10 @@ final class WebGizmos {
             let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
             guard resolved.hasPrefix(prefix) else { continue }
             let parts = resolved.dropFirst(prefix.count).split(separator: "/").map(String.init)
-            guard let id = parts.first, !id.hasPrefix("."), id != "README.md" else { continue }
+            guard let id = parts.first, !id.hasPrefix(".") else { continue }
             if id == "layout.json" { loadLayout(); rebuildDocks(); continue }
+            // README.md, AGENTS.md, CLAUDE.md and the like sit beside the gizmos, not in one.
+            if id.contains(".") { continue }
             // Our own log, storage and preview must not reload the gizmo that wrote them.
             if parts.count > 1, parts[1] == ".gizmate" { continue }
             pending.insert(id)

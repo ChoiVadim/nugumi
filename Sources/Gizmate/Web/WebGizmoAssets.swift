@@ -3,6 +3,84 @@ import Foundation
 /// The page-side half of a web gizmo: `window.gizmate`, the console capture,
 /// a localStorage of its own, the house style, and the README an agent reads.
 enum WebGizmoAssets {
+    /// What a coding agent started in `~/Gizmos` reads: AGENTS.md (Codex, and
+    /// Claude Code through CLAUDE.md's import), the README it points to, and the
+    /// `gizmo` skill both harnesses load when asked to build or change one.
+    /// Gizmate owns all of them but CLAUDE.md, which is the person's (and their
+    /// agent's) to add to, so it is written once.
+    static func writeAgentFiles(into root: URL) {
+        let fm = FileManager.default
+        let readme = Self.readme.replacingOccurrences(of: "__BUNDLED__", with: WebGizmoLibrary.bundled?.path ?? "(not in this build)")
+        try? readme.write(to: root.appending(path: "README.md"), atomically: true, encoding: .utf8)
+        try? agents.write(to: root.appending(path: "AGENTS.md"), atomically: true, encoding: .utf8)
+        let claude = root.appending(path: "CLAUDE.md")
+        if !fm.fileExists(atPath: claude.path) {
+            try? "@AGENTS.md\n\n## Notes\n\nAnything worth remembering about this person's tools goes here; Gizmate never rewrites this file.\n"
+                .write(to: claude, atomically: true, encoding: .utf8)
+        }
+        for harness in [".claude", ".agents"] {
+            let folder = root.appending(path: "\(harness)/skills/gizmo")
+            try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? skill.write(to: folder.appending(path: "SKILL.md"), atomically: true, encoding: .utf8)
+        }
+    }
+
+    static let agents = #"""
+    # This folder is Gizmate's
+
+    You are running in ~/Gizmos, the folder of tools Gizmate runs on this Mac.
+    The person opened you from Gizmate to make a tool, or to change one they have.
+
+    - Every folder here is a gizmo: a button on the ring (the menu that opens under
+      the pointer over selected text, or with a shortcut), a tab on a screen edge,
+      or something running in the background. A gizmo is plain web code over
+      `window.gizmate`, which is the Mac: the selection, the screen, the person's
+      models, their notes, files, the clipboard. README.md is the whole API, how a
+      gizmo is placed and how to check it. Read it before building or changing one.
+    - The tools Gizmate ships are gizmos here too: explain, reply, rewrite, gen-z,
+      summarize-page, summarize-chat, capture, capture-extract, the shot-* four,
+      ask, note, clipboard, folder-hub, mac-usage, image-batch, dictate, live.
+      They are the best examples of how things are done here; read the one closest
+      to what you are asked for before writing anything. They belong to the person:
+      "make Explain shorter" means editing explain/index.html.
+    - Saving a file reloads its gizmo. After every save, read <gizmo>/.gizmate/log.txt
+      and look at <gizmo>/.gizmate/preview.png. Fix every error before saying it works.
+    - layout.json is the person's arrangement of the ring and the edges. Change it
+      only when asked to move something. To remove a tool, delete its folder.
+    - Do not edit README.md, AGENTS.md or the skills: Gizmate rewrites them.
+      Anything worth remembering goes in CLAUDE.md.
+    - Gizmate has no chat of its own and nothing here should add one: you are the chat.
+    - When done, say in a sentence or two where the tool lives (the ring, which
+      edge) and how to use it.
+    """#
+
+    static let skill = #"""
+    ---
+    name: gizmo
+    description: Build a new Gizmate tool (a gizmo on the ring, a screen edge or in the background) or change, fix, restyle or check one in ~/Gizmos. Use for any request to make, edit or debug a Mac tool, button, panel or edge widget here.
+    ---
+
+    # Building or changing a gizmo
+
+    1. Find the shipped gizmo closest to the request (README.md lists them by
+       pattern) and read its gizmo.json and index.html. Read README.md for the API.
+    2. For a new tool, make `~/Gizmos/<id>/` (lowercase-with-dashes) with gizmo.json
+       and index.html. For a change, edit the existing folder in place.
+    3. Use `window.gizmate` for anything on the Mac and plain HTML, CSS and
+       JavaScript for everything else. Prompts belong in the gizmo, filled from
+       `gizmate.context()`. Scripts go in the folder and run through `gizmate.exec`;
+       run them in your own shell first.
+    4. Save, wait about two seconds, then read `.gizmate/log.txt` and look at
+       `.gizmate/preview.png`. A ring-only gizmo previews with sample inputs
+       (choose them in test.json) and nothing reaches the person's apps; a resident
+       runs for real. Fix what the log and the picture show and save again.
+    5. Stop when the log has no errors and the picture is what the person asked
+       for. Say where it lives and how to use it.
+
+    If something cannot be done with window.gizmate, say exactly what is missing
+    rather than delivering half of it.
+    """#
+
     static let sampleSelection = "Gizmate preview: this is sample selected text. Lunch with Sam on Friday at 12:30 costs $42."
 
     @MainActor

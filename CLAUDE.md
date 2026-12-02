@@ -30,6 +30,15 @@ longer fails for a missing enum case, because the page composes what it needs.
   only) and `.gizmate/preview.png`; a ring-only gizmo previews with stubbed side
   effects. `Scripts/web-gizmo-eval.py` runs stranger-eval requests with only the
   README and the shipped gizmos to learn from.
+- **Home is the person's own agent, in the folder.** Decided 2026-12-02: Home
+  is a terminal (`MainWindow/Sections/AgentTerminal.swift`, SwiftTerm 1.18) running
+  Claude Code or Codex through the person's login shell in `~/Gizmos`, so their
+  login, models and aliases apply; one session for the app's lifetime. It is
+  still not a chat Gizmate owns: the harness is theirs. What makes it know the
+  tools is the folder: Gizmate writes `AGENTS.md` (Codex, and Claude through
+  `CLAUDE.md`'s `@AGENTS.md`), `README.md` and the `gizmo` skill in
+  `.claude/skills` and `.agents/skills` on every launch; `CLAUDE.md` is written
+  once and is the person's.
 - With every shipped tool ported, the ring and the edges show web gizmos alone
   by default; `defaults write com.gizmate.app com.gizmate.app.webGizmosOnly -bool NO`
   brings the old ones back for comparison. The Ring and Edges settings pages
