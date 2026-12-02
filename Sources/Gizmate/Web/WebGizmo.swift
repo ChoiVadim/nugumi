@@ -117,6 +117,24 @@ struct WebGizmoLayout: Codable, Equatable {
         case gizmo(String)
         case folder(name: String, icon: String, items: [String])
 
+        /// The gizmos this slot names, `"*"` included.
+        var ids: [String] {
+            switch self {
+            case .empty: []
+            case .gizmo(let id): [id]
+            case .folder(_, _, let items): items
+            }
+        }
+
+        /// This slot with `ids` taken out of it: a gizmo lives in one place on the ring.
+        func without(_ ids: [String]) -> RingEntry {
+            switch self {
+            case .gizmo(let id) where ids.contains(id): .empty
+            case .folder(let name, let icon, let items): .folder(name: name, icon: icon, items: items.filter { !ids.contains($0) })
+            default: self
+            }
+        }
+
         private struct Folder: Codable { let folder: String; let icon: String?; let items: [String] }
 
         init(from decoder: Decoder) throws {
@@ -180,13 +198,19 @@ struct WebGizmoLayout: Codable, Equatable {
     }
 
     /// Every id the ring names, in a slot or a folder.
-    var ringIDs: Set<String> {
-        Set(ring.flatMap { entry -> [String] in
-            switch entry {
-            case .empty: return []
-            case .gizmo(let id): return [id]
-            case .folder(_, _, let items): return items
-            }
-        })
+    var ringIDs: Set<String> { Set(ring.flatMap(\.ids)) }
+
+    /// Puts `entry` in ring slot `index`. A gizmo it names leaves any other
+    /// slot, and one no slot names any more is taken off: otherwise
+    /// `"*"` (or a free slot) brings it straight back and the change looks
+    /// like it did nothing.
+    mutating func setRing(_ entry: RingEntry, at index: Int, slotCount: Int) {
+        let before = ringIDs
+        var slots = (0..<slotCount).map { $0 < ring.count ? ring[$0] : .empty }.map { $0.without(entry.ids) }
+        slots[index] = entry
+        ring = slots
+        let after = ringIDs
+        off.removeAll(where: after.contains)
+        off += before.subtracting(after).subtracting(["*"]).subtracting(off).sorted()
     }
 }

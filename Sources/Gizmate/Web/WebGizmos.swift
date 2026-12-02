@@ -62,6 +62,11 @@ final class WebGizmos: ObservableObject {
 
     static func dockID(_ id: String) -> String { "web.\(id)" }
 
+    /// The ids an edge shows now, in order: the layout's and the ones their own `place` puts there.
+    func edgeIDs(_ edge: DockEdge) -> [String] {
+        dockItems(on: edge).map { String($0.id.dropFirst("web.".count)) }
+    }
+
     /// Ring gizmos for the app the person is in now.
     func ringGizmos(frontBundleID: String?) -> [WebGizmo] {
         gizmos.values.filter { $0.onRing && ($0.apps.isEmpty || $0.apps.contains(frontBundleID ?? "")) }

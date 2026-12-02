@@ -68,12 +68,9 @@ struct RingPage: View {
 
     private func set(_ index: Int, _ entry: WebGizmoLayout.RingEntry) {
         var layout = library.layout
-        var ring = slots
-        ring[index] = entry
-        layout.ring = ring
-        // A gizmo placed again is no longer taken off.
-        let placed = layout.ringIDs
-        layout.off.removeAll { placed.contains($0) }
+        // A gizmo leaving the ring is taken off; its edge, written out, keeps it.
+        for edge in DockEdge.allCases { layout.setIDs(library.edgeIDs(edge), on: edge) }
+        layout.setRing(entry, at: index, slotCount: RingLayout.slotCount)
         library.updateLayout(layout)
     }
 }
@@ -147,9 +144,7 @@ struct EdgesPage: View {
         }
     }
 
-    private func edgeIDs(_ edge: DockEdge) -> [String] {
-        library.dockItems(on: edge).map { String($0.id.dropFirst("web.".count)) }
-    }
+    private func edgeIDs(_ edge: DockEdge) -> [String] { library.edgeIDs(edge) }
 
     @ViewBuilder
     private func edgeCard(_ edge: DockEdge) -> some View {
