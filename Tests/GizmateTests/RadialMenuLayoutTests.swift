@@ -191,33 +191,5 @@ final class RadialMenuLayoutTests: XCTestCase {
         }
     }
 
-    func testRingRemoveControlAppearsOnlyForHoveredPopulatedSlot() {
-        XCTAssertFalse(
-            RingSlotControlVisibility.showsClearControl(
-                isEmpty: false,
-                isHovering: false
-            )
-        )
-        XCTAssertTrue(
-            RingSlotControlVisibility.showsClearControl(
-                isEmpty: false,
-                isHovering: true
-            )
-        )
-        XCTAssertFalse(
-            RingSlotControlVisibility.showsClearControl(
-                isEmpty: true,
-                isHovering: true
-            )
-        )
-    }
 
-    func testRingRemoveAccessibilityActionAppearsOnlyForPopulatedSlot() {
-        XCTAssertTrue(
-            RingSlotControlVisibility.showsClearAccessibilityAction(isEmpty: false)
-        )
-        XCTAssertFalse(
-            RingSlotControlVisibility.showsClearAccessibilityAction(isEmpty: true)
-        )
-    }
 }

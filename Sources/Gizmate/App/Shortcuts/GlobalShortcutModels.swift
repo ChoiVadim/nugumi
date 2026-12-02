@@ -47,18 +47,18 @@ enum GlobalShortcutAction: String, CaseIterable {
 
     var menuTitle: String {
         switch self {
-        case .translateSelection: return "Rewrite my text"
-        case .screenshotArea: return "Translate screen area"
+        case .translateSelection: return "Rewrite"
+        case .screenshotArea: return "Capture"
         case .toggleInvisibility: return "Toggle invisibility mode"
-        case .askGizmate: return "Ask Gizmate"
+        case .askGizmate: return "Ask"
         case .toggleWritingLanguage: return "Toggle writing language"
-        case .liveTranslation: return "Live translation captions"
-        case .quickMenu: return "Open quick menu"
-        case .explainSelection: return "Explain selected text"
-        case .replyToSelection: return "Reply to selected text"
-        case .genZSelection: return "Rewrite selected text in Gen Z"
+        case .liveTranslation: return "Live"
+        case .quickMenu: return "Open the ring"
+        case .explainSelection: return "Explain"
+        case .replyToSelection: return "Reply"
+        case .genZSelection: return "Gen Z"
         case .dictate: return "Dictate"
-        case .saveNote: return "Keep selection as a note"
+        case .saveNote: return "Note"
         }
     }
 
@@ -435,4 +435,15 @@ enum ShortcutKeyFormatter {
         UInt32(kVK_DownArrow): String(UnicodeScalar(NSDownArrowFunctionKey)!),
         UInt32(kVK_UpArrow): String(UnicodeScalar(NSUpArrowFunctionKey)!)
     ]
+}
+
+extension GlobalShortcutAction {
+    /// The built-in key a shipped gizmo inherited, by its folder name.
+    static func forGizmo(_ id: String) -> GlobalShortcutAction? {
+        [
+            "explain": .explainSelection, "rewrite": .translateSelection, "reply": .replyToSelection,
+            "gen-z": .genZSelection, "ask": .askGizmate, "capture": .screenshotArea,
+            "dictate": .dictate, "live": .liveTranslation, "note": .saveNote,
+        ][id]
+    }
 }

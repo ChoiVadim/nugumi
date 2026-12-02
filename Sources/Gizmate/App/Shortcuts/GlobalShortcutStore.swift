@@ -39,10 +39,7 @@ enum GlobalShortcutStore {
         guard let data = defaults.data(forKey: legacyKey) else { return }
         defer { defaults.removeObject(forKey: legacyKey) }
 
-        let mode = FloatingButtonDefaultMode.storedMode(
-            rawValue: defaults.string(forKey: "floatingButtonDefaultMode")
-        )
-        let target: GlobalShortcutAction = mode == .smartReply
+        let target: GlobalShortcutAction = defaults.string(forKey: "floatingButtonDefaultMode") == "smartReply"
             ? .replyToSelection
             : .explainSelection
         // Never clobber a binding the user already set on the target itself.

@@ -90,7 +90,6 @@ final class EdgeDockController {
     let edge: DockEdge
 
     private let store: DockStore
-    private weak var host: (any SettingsHost)?
     private let panel: EdgeDockPanel
     private var glass: GlassHostView?
     private var state: DockState = .hidden
@@ -152,10 +151,9 @@ final class EdgeDockController {
         return DockGeometry.menuBarHeight(of: screen)
     }
 
-    init(edge: DockEdge, store: DockStore, host: any SettingsHost) {
+    init(edge: DockEdge, store: DockStore) {
         self.edge = edge
         self.store = store
-        self.host = host
         panel = EdgeDockPanel(
             contentRect: NSRect(x: 0, y: 0, width: 380, height: 520),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -211,7 +209,7 @@ final class EdgeDockController {
     /// still being built, before there is an `.expanded` state for `staysOpen`
     /// to read — and because the tab strip is a peek whatever this says.
     private func isPinned(_ itemID: String) -> Bool {
-        store.dismissal(of: itemID) == .pinned
+        store.dismissal(of: itemID, on: edge) == .pinned
     }
 
     /// Placement changed. An edge with nothing left on it must not reveal.
@@ -230,8 +228,6 @@ final class EdgeDockController {
         // The extra drawing space is not an interactive part of the dock.
         panel.ignoresMouseEvents = shadowMargin > 0
             && !panel.frame.insetBy(dx: shadowMargin, dy: shadowMargin).contains(point)
-        // A result is showing: it owns the edge until it closes itself.
-        guard transientResult == nil else { return }
         // A menu is open somewhere — see `observeMenuTracking`.
         guard !menuIsTracking else { return }
         if state == .hidden {
@@ -363,66 +359,8 @@ final class EdgeDockController {
         return false
     }
 
-    // MARK: - Hosting a result
-
-    /// A result panel routed here instead of floating. It takes the edge over
-    /// while it is up, and the edge's own surface comes back when it closes.
-    private var transientResult: NSView?
-
     /// Whether any menu is on screen right now — see `observeMenuTracking`.
     private var menuIsTracking = false
-
-    /// The seam `TranslationPanelController` uses. Weak on the way in, so a dock
-    /// that goes away cannot keep a result alive.
-    func resultHost() -> ResultSurfaceHost {
-        ResultSurfaceHost(
-            present: { [weak self] view in self?.presentResult(view) },
-            dismiss: { [weak self] in self?.dismissResult() }
-        )
-    }
-
-    private func presentResult(_ view: NSView) {
-        guard let screen = revealScreen() else { return }
-        activeScreen = screen
-        view.autoresizingMask = [.width, .height]
-        // A window still fading out counts as visible: a new result replacing
-        // one that closed a moment ago rides in from wherever the old one got
-        // to, rather than jumping past the bezel to slide in over it.
-        let wasVisible = state != .hidden || panel.isVisible
-        transientResult = view
-        pointerLeftTimer?.invalidate()
-        pointerLeftTimer = nil
-        // A result owns the edge until it closes itself (`pointerMoved` refuses
-        // to touch a dock while one is up), so it always carries a way out —
-        // it is a panel that stays open by definition, whatever the tool that
-        // produced it does the rest of the time.
-        install(view: margined(view), showsDragHandle: true)
-        let size = NSSize(
-            width: edge == .top ? 620 : 440,
-            // 580 is a request, not a promise: DockGeometry.expandedFrame
-            // clamps to the screen's visible height, so a small display gets
-            // as much as it has. Raised from 520 for the side edges because a
-            // five-section surface did not fit and scrolled its last reading
-            // off the bottom; 640 overshot into dead space below the rows.
-            height: edge == .top ? 300 : 520
-        )
-        present(
-            frame: DockGeometry.expandedFrame(edge, contentSize: size, on: screen),
-            animateFrame: wasVisible
-        )
-        state = .expanded(itemID: Self.transientID)
-        installDismissMonitors()
-    }
-
-    private func dismissResult() {
-        guard transientResult != nil else { return }
-        transientResult = nil
-        transition(to: .hidden)
-    }
-
-    /// Not a real item id — nothing in `DockCatalog` answers to it, which is
-    /// what keeps a hosted result out of the tab strip.
-    private static let transientID = "\u{0}result"
 
     // MARK: - Drag to close
 
@@ -482,12 +420,7 @@ final class EdgeDockController {
     // MARK: - States
 
     private func dockItems() -> [DockItem] {
-        guard let host else { return [] }
-        let ids = store.items(on: edge)
-        let web = WebGizmos.shared.dockItems(on: edge)
-        guard !ids.isEmpty, !WebGizmos.shared.replacesOldTools else { return web }
-        let catalog = DockCatalog.all(host: host)
-        return ids.compactMap { id in catalog.first { $0.id == id } } + web
+        WebGizmos.shared.dockItems(on: edge)
     }
 
     /// Opens this dock straight onto one of its residents and hands it the
@@ -649,7 +582,6 @@ final class EdgeDockController {
                 separateSurfaces: true
             )
             let width: CGFloat = edge == .top ? 620 : 440
-            // Same 580-with-screen-clamp as presentResult above.
             var height: CGFloat = edge == .top ? 300 : 520
             if edge == .top, let preferred = item.preferredTopHeight {
                 // The resident is asked at the width its content will get, and
@@ -918,7 +850,6 @@ final class EdgeDockController {
             // the next reveal installs a fresh view, as it always did.
             self.glass?.removeFromSuperview()
             self.glass = nil
-            self.transientResult = nil
         }
     }
 

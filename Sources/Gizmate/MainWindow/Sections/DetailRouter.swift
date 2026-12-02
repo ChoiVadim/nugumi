@@ -6,8 +6,8 @@ struct DetailRouter: View {
     var body: some View {
         switch section {
         case .home: HomeSection()
-        case .ring: RingSection()
-        case .edges: EdgesSection()
+        case .ring: RingPage()
+        case .edges: EdgesPage()
         case .general: GeneralPage()
         case .models: ModelsPage()
         case .providers: ProvidersPage()
@@ -17,7 +17,6 @@ struct DetailRouter: View {
         case .aboutYou: AboutYouPage()
         case .dictionary: DictionaryPage()
         case .snippets: SnippetsPage()
-        case .insights: InsightsSection()
         case .help: HelpSection()
         }
     }

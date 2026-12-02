@@ -1,4 +1,5 @@
 import AppKit
+import UserNotifications
 
 /// The app's own machinery, offered to every gizmo: what the person set up
 /// in Settings, the chat and page readers Summarize was built on, and the
@@ -16,7 +17,7 @@ extension GizmateApp {
             "app": ["name": front?.localizedName ?? "", "bundleID": front?.bundleIdentifier ?? "", "category": category.rawValue],
             "style": ["id": style.rawValue, "directive": style.promptDescription(for: draft.id),
                       "resultsDirective": style.promptDescription(for: results.id)],
-            "glossary": TranslationMode.glossarySection(for: snippetsStore.usableSnippets(), includeSnippets: true),
+            "glossary": Voice.glossarySection(for: snippetsStore.usableSnippets(), includeSnippets: true),
             "aboutYou": UserAboutContext.appending(to: ""),
             "notes": NotesContext.appending(to: ""),
         ]
@@ -27,7 +28,15 @@ extension GizmateApp {
     func webSummaryConsent(page: Bool) async throws {
         let local = (currentBackend is OllamaClient) && !LLMModel.option(id: textModelID).isCloud
         guard !local, !SummaryConsent.accepted else { return }
-        guard await presentSummaryCloudConsentAlert(forPage: page) else { throw CancellationError() }
+        let alert = NSAlert()
+        alert.messageText = page ? "Send this page to your AI provider?" : "Send this chat to your AI provider?"
+        alert.informativeText = page
+            ? "The page contents will be sent to your selected AI provider to generate this summary."
+            : "Chat contents — including messages from other people — will be sent to your selected AI provider to generate this summary."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Continue")
+        alert.addButton(withTitle: "Cancel")
+        guard await alert.run() == .alertFirstButtonReturn else { throw CancellationError() }
         SummaryConsent.accepted = true
     }
 
@@ -61,5 +70,25 @@ extension GizmateApp {
         let text = try await Task.detached(priority: .userInitiated) { try BrowserPageReader.pageText(pid: pid) }.value
         try await webSummaryConsent(page: true)
         return ["app": app.localizedName ?? "", "title": title ?? "", "text": text]
+    }
+
+    /// `gizmate.notify` in the packaged app; asks for permission the first time.
+    nonisolated static func postGizmoNotification(title: String, body: String) {
+        func show() {
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.sound = .default
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "gizmate.gizmo.\(UUID().uuidString)",
+                                                                       content: content, trigger: nil))
+        }
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            switch settings.authorizationStatus {
+            case .authorized, .provisional, .ephemeral: show()
+            case .notDetermined:
+                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in if granted { show() } }
+            default: break
+            }
+        }
     }
 }

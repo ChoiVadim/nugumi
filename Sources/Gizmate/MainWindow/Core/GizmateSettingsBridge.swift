@@ -1,6 +1,5 @@
 import Combine
 import Foundation
-import GizmateToolAgentCore
 import SwiftUI
 
 // MARK: - Bridge (ObservableObject the SwiftUI tree binds to)
@@ -8,13 +7,8 @@ import SwiftUI
 @MainActor
 final class GizmateSettingsBridge: ObservableObject {
     weak var host: (any SettingsHost)?
-    let usageStats: UsageStatsStore
     let snippets: SnippetsStore
     let notes: NotesStore
-    let dock: DockStore
-    let tools: ToolsStore
-    let ringLayout: RingLayoutStore
-    let builtInOverrides: BuiltInOverridesStore
 
     /// Where the window is. One published struct rather than three published
     /// vars: the sidebar level, the current page and the two memories move
@@ -41,17 +35,6 @@ final class GizmateSettingsBridge: ObservableObject {
     /// section view) so the scrim is rendered at the window root and dims the
     /// sidebar too — a panel-scoped overlay can't paint past the detail column.
     @Published var modelPickerScope: ModelUseScope?
-    /// Non-nil while the Ring tab's slot picker or prompt-tool editor is open.
-    /// Same reason as `modelPickerScope`: the scrim belongs at the window root.
-    /// Closed through `closeRingSheet()`, never by assigning `nil` directly.
-    @Published var ringSheet: RingSheet?
-    /// Whether Home's gizmo rail is showing. On the bridge rather than in a
-    /// view because someone who closed it meant it, and `@State` would bring it
-    /// back on the next rebuild of the tree.
-    ///
-    /// Closed to begin with: the chat is
-    /// what Home is for, and a list of everything you own beside it on first
-    /// open is a second thing competing for the same glance.
     @Published private(set) var settings: SettingsSnapshot
     @Published private(set) var bootstrap: BootstrapState
     /// True when a background check has found an update — drives the sidebar
@@ -61,40 +44,15 @@ final class GizmateSettingsBridge: ObservableObject {
     let ollamaModels: [OllamaModelOption]
 
     private var modelListObservers: [NSObjectProtocol] = []
-    private var packageObserver: AnyCancellable?
-
-    /// Includes unfinished legacy entries so their existing slots stay editable.
-    /// Package projections replace matching legacy IDs without writing the tools store.
-    var placementTools: [GizmateTool] {
-        GizmoPlacementCatalog.tools(legacy: tools.tools, projected: host?.placementTools ?? [])
-    }
-
-    func placementManifest(for id: UUID) -> GizmoManifestV2? {
-        host?.gizmoPlatformService?.packages.packages.first {
-            GizmoPresentation.toolID($0.manifest.id) == id
-        }?.manifest
-    }
 
     init(host: any SettingsHost) {
         self.host = host
-        self.usageStats = host.usageStats
         self.snippets = host.snippets
         self.notes = host.notes
-        self.dock = host.dock
-        self.tools = host.tools
-        self.ringLayout = host.ringLayout
-        self.builtInOverrides = host.builtInOverrides
         self.settings = host.makeSettingsSnapshot()
         self.bootstrap = host.bootstrapState
         self.ollamaModels = host.ollamaModels
         self.updateAvailable = host.availableUpdateVersion != nil
-
-        // The legacy tools are observed by each section. Packages have their
-        // own publisher; changes must also reach an already-open Ring or Edges.
-        packageObserver = host.gizmoPlatformService?.packages.$packages
-            .dropFirst()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.refreshFromHost() }
 
         // Re-render the model picker when live discovery updates either catalog.
         for name in [Notification.Name.ollamaModelsUpdated, .codexModelsUpdated, .cloudModelsUpdated] {
@@ -105,14 +63,6 @@ final class GizmateSettingsBridge: ObservableObject {
             }
             modelListObservers.append(token)
         }
-
-        // Another bridge (an agent's) changed settings: show it without a click.
-        let agentToken = NotificationCenter.default.addObserver(
-            forName: .settingsChangedByBridge, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshFromHost() }
-        }
-        modelListObservers.append(agentToken)
 
         let updateToken = NotificationCenter.default.addObserver(
             forName: .updateAvailabilityChanged, object: nil, queue: .main
@@ -142,22 +92,6 @@ final class GizmateSettingsBridge: ObservableObject {
     /// The one way a Ring panel goes away — every panel routes its Save, Cancel,
     /// ✕ and Esc through here.
     ///
-    /// Two things have to happen in this order or the window's SwiftUI content
-    /// goes deaf: every click still reaches the window, AppKit stays healthy,
-    /// and nothing responds until the window is closed and reopened (the same
-    /// failure `MainWindowInputControlTests` guards against for `TextEditor`).
-    ///
-    /// 1. Hand the first responder back to the main window, targeted by class
-    ///    rather than through `NSApp.keyWindow` — a panel or an alert can be key
-    ///    at teardown time, and then the handoff silently no-ops.
-    /// 2. Let the click that asked for the close finish before the views it
-    ///    landed on are removed. Closing straight out of a tap handler is what
-    ///    double-clicking a row in the slot picker was doing.
-    func closeRingSheet() {
-        NSApp.windows.first { $0 is MainWindow }?.makeFirstResponder(nil)
-        DispatchQueue.main.async { [weak self] in self?.ringSheet = nil }
-    }
-
     /// Run a connectivity test for a cloud provider and return the result so the
     /// caller can surface it inline.
     func testCloud(_ provider: CloudProvider) async -> CloudTestResult {
@@ -210,10 +144,6 @@ final class GizmateSettingsBridge: ObservableObject {
         host?.cloudProviderHasCredentials(provider) ?? false
     }
 
-    // Coding agents ------------------------------------------------------------
-
-    var agentServer: MCPServer? { host?.agentServer }
-    var agentConnectLine: String? { host?.agentConnectLine }
     var appVersion: String { host?.appVersionString ?? "" }
     var isAppBundle: Bool { host?.isAppBundle ?? false }
     func installUpdate() { host?.installAvailableUpdate() }

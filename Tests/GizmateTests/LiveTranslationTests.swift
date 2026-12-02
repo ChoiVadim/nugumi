@@ -173,24 +173,4 @@ final class LiveTranslationTests: XCTestCase {
         XCTAssertLessThan(data.count, 5200)
     }
 
-    /// Smoke test for the rebuilt two-column caption panel: constructing it
-    /// activates buildCaptions + buildSummaryColumn (the collapsed summary
-    /// column at width 0 must not produce conflicting/required constraints),
-    /// and rendering must not trap.
-    @MainActor
-    func testCaptionPanelBuildsAndRendersWithoutCrash() {
-        let panel = LiveCaptionPanelController()
-        panel.setSource(.systemAudio)
-        panel.setSource(.microphone)     // single source toggle swaps its glyph
-        panel.setShowSource(true)
-        panel.setPaused(true)            // pause/resume glyph swap
-        panel.setPaused(false)
-        panel.update(status: "Listening → English")
-        var d = LiveDialogue()
-        d.appendOriginal("안녕하세요", ms: 100)
-        d.appendTranslation("Hello", ms: 200)
-        panel.render(d, showSource: true)
-        // Open the summary: exercises side selection + the parked-column layout.
-        panel.showSummary("**TL;DR:** test\n- one\n- two")
-    }
 }

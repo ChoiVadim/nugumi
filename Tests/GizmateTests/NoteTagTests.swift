@@ -74,38 +74,6 @@ final class NoteTagTests: XCTestCase {
         XCTAssertEqual(store.tag(NoteTag.workID)?.ringSymbol, "briefcase")
     }
 
-    /// Clicking the ring's Note button must save without asking — the orbit is
-    /// there for when the user wants to pick, not a toll on every save.
-    @MainActor
-    func testClickingTheNoteButtonFilesUnderTheFallbackTag() {
-        var filed: [NoteTag?] = []
-        let item = saveNoteRingItem(
-            RingSaveNoteOption(tags: NoteTag.defaults) { filed.append($0) },
-            dismiss: {}
-        )
-
-        XCTAssertTrue(item.firesOnClick, "otherwise the click only opens the orbit")
-        item.handler()
-        XCTAssertEqual(filed.map { $0?.id }, [NoteTag.otherID])
-    }
-
-    /// With Other deleted the click still saves — untagged, the same place a
-    /// gizmo-written note lands when nothing chose a tag for it.
-    @MainActor
-    func testClickingWithNoFallbackTagFilesUntagged() {
-        var filed: [NoteTag?] = []
-        let item = saveNoteRingItem(
-            RingSaveNoteOption(tags: NoteTag.defaults.filter { $0.id != NoteTag.otherID }) {
-                filed.append($0)
-            },
-            dismiss: {}
-        )
-
-        item.handler()
-        XCTAssertEqual(filed.count, 1)
-        XCTAssertNil(filed[0])
-    }
-
     /// The one that matters: reorganising folders must never destroy text.
     @MainActor
     func testDeletingATagKeepsItsNotesAndUntagsThem() {

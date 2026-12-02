@@ -68,7 +68,7 @@ final class WebLiveSession {
         generation += 1
         startedAt = Date()
         let session = RealtimeTranslationSession(apiKey: apiKey, languageCode: LiveTranslationLanguage.apiCode(for: language),
-                                                 safetyIdentifier: LiveTranslationController.safetyIdentifier())
+                                                 safetyIdentifier: Self.safetyIdentifier())
         session.onTranslatedDelta = { [weak self] delta, ms in self?.dialogue.appendTranslation(delta, ms: ms); self?.send() }
         session.onSourceDelta = { [weak self] delta, ms in self?.dialogue.appendOriginal(delta, ms: ms); self?.send() }
         session.onServerError = { [weak self] message in self?.update(self?.status ?? "listening", message: message) }
@@ -86,6 +86,15 @@ final class WebLiveSession {
         session.connect()
         update("connecting")
         capture(into: session, generation: generation)
+    }
+
+    /// OpenAI's per-install safety identifier, the same one Live always sent.
+    static func safetyIdentifier() -> String {
+        let key = "liveTranslationSafetyID"
+        if let existing = UserDefaults.standard.string(forKey: key) { return existing }
+        let new = UUID().uuidString
+        UserDefaults.standard.set(new, forKey: key)
+        return new
     }
 
     private func capture(into session: RealtimeTranslationSession, generation: Int) {

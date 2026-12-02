@@ -66,22 +66,17 @@ extension GizmateApp {
         globalHotKeys.append(askGizmateAlias)
         askGizmateAlias.register()
 
-        // Gizmos the user recorded a key for, through the same installer and
-        // into the same three lists — so the teardown above and the recorder's
-        // quiet-everything pass cover them with no code of their own. The
-        // handler captures the id and resolves at press time: a tool edited
-        // since registration runs as it now is, and a deleted one does nothing
-        // until the store change rebuilds us.
-        let bound = ToolShortcutStore.assignments(ids: runnableGizmoTools.map(\.id))
-        let ordered = runnableGizmoTools.sorted { $0.id.uuidString < $1.id.uuidString }
-        for (index, tool) in ordered.enumerated() {
-            guard let shortcut = bound[tool.id] else { continue }
-            let id = tool.id
-            installShortcut(
-                shortcut,
-                hotKeyID: GlobalHotKeyDefinition.toolHotKeyIDBase + UInt32(index),
-                handler: { [weak self] in self?.runToolFromShortcut(id) }
-            )
+        // Gizmos the person gave a key, through the same installer and into the
+        // same lists, so the teardown above covers them. The id resolves at press
+        // time: a gizmo saved since registration runs as it now is.
+        let ids = WebGizmos.shared.gizmos.keys.sorted()
+        let bound = GizmoShortcutStore.assignments(ids: ids)
+        for (index, id) in ids.enumerated() {
+            guard let shortcut = bound[id] else { continue }
+            installShortcut(shortcut, hotKeyID: GlobalHotKeyDefinition.toolHotKeyIDBase + UInt32(index), handler: {
+                guard let gizmo = WebGizmos.shared.gizmos[id] else { return }
+                WebGizmos.shared.press(gizmo)
+            })
         }
     }
 
@@ -125,25 +120,6 @@ extension GizmateApp {
         }
     }
 
-    /// What a gizmo's key does. A resident opens where it lives — DESIGN.md's
-    /// "a shortcut for a resident opens the resident" — and every other gizmo
-    /// gets a headless run: `runTool` with an empty selection reads whatever
-    /// the moment supplies, exactly as the quick menu's ring does.
-    @MainActor
-    func runToolFromShortcut(_ id: UUID) {
-        guard let tool = runnableGizmoTools.first(where: { $0.id == id }) else { return }
-        if tool.output == .surface {
-            let storageID = ToolRef.generated(id).storageID
-            guard let edge = dockStore.edge(of: storageID) else {
-                runRegisteredGizmo(tool, selection: "")
-                return
-            }
-            _ = dockControllers.first { $0.edge == edge }?.reveal(itemID: storageID)
-            return
-        }
-        runTool(tool, selection: "")
-    }
-
     /// The quick-menu shortcut (default Mouse 3): opens the same action ring
     /// the floating button shows, but centered on the cursor and with no
     /// selection required. Items that do need text (Explain / Rewrite) reuse
@@ -154,7 +130,7 @@ extension GizmateApp {
         statusItem.length = 24
         if let button = statusItem.button {
             button.title = ""
-            button.image = makeStatusBarIcon(for: floatingDefaultMode)
+            button.image = makeStatusBarIcon()
             button.imagePosition = .imageOnly
             button.imageScaling = .scaleNone
             button.toolTip = "Gizmate"
@@ -208,81 +184,14 @@ extension GizmateApp {
     /// the current default mode; the mode now reads from the menu itself, which
     /// keeps the status item a single template glyph that tints correctly on a
     /// light and a dark menu bar.
-    private func makeStatusBarIcon(for mode: FloatingButtonDefaultMode) -> NSImage {
+    private func makeStatusBarIcon() -> NSImage {
         // ponytail: 15pt matches the cap height of stock menu bar glyphs (Wi-Fi,
         // battery, input source) in the 22pt bar. 18 read as oversized.
         BrandMark.templateImage(height: 15) ?? NSApp.applicationIconImage
     }
 
     func refreshStatusBarIcon() {
-        statusItem?.button?.image = makeStatusBarIcon(for: floatingDefaultMode)
-    }
-
-    func updateMenuState() {
-        guard let menu = statusItem?.menu else {
-            return
-        }
-
-        let trusted = accessibilityIsTrusted()
-        menu.item(withTag: MenuItemTag.permissionNotice.rawValue)?.isHidden = trusted
-        menu.item(withTag: MenuItemTag.accessibilitySettings.rawValue)?.isHidden = trusted
-        menu.item(withTag: MenuItemTag.permissionSeparator.rawValue)?.isHidden = trusted
-
-        let bootstrapReady = bootstrap.isReady(for: textModelID)
-        menu.item(withTag: MenuItemTag.bootstrapNotice.rawValue)?.isHidden = bootstrapReady
-        menu.item(withTag: MenuItemTag.bootstrapAction.rawValue)?.title = bootstrapReady
-            ? "Setup..."
-            : "Open setup..."
-        menu.item(withTag: MenuItemTag.bootstrapSeparator.rawValue)?.isHidden = bootstrapReady
-        menu.item(withTag: MenuItemTag.checkForUpdates.rawValue)?.isHidden = !isRunningFromAppBundle
-        if let translateSelectionItem = menu.item(withTag: MenuItemTag.translateSelection.rawValue) {
-            translateSelectionItem.title = "Rewrite my text in \(draftTargetLanguage.displayName)..."
-            applyShortcut(for: .translateSelection, to: translateSelectionItem)
-            translateSelectionItem.isEnabled = trusted
-        }
-        if let screenshotItem = menu.item(withTag: MenuItemTag.screenshotArea.rawValue) {
-            let idleTitle: String
-            switch floatingDefaultMode {
-            case .translate:
-                idleTitle = "Translate screen area to \(targetLanguage.displayName)..."
-            case .smartReply:
-                idleTitle = "Reply to screen area in \(draftTargetLanguage.displayName)..."
-            }
-            screenshotItem.title = isScreenshotTranslationRunning
-                ? "Selecting screen area..."
-                : idleTitle
-            applyShortcut(for: .screenshotArea, to: screenshotItem)
-            screenshotItem.isEnabled = !isScreenshotTranslationRunning
-        }
-        if let selectionItem = menu.item(withTag: MenuItemTag.translateOrReplySelection.rawValue) {
-            switch floatingDefaultMode {
-            case .translate:
-                selectionItem.title = "Translate selected text to \(targetLanguage.displayName)..."
-            case .smartReply:
-                selectionItem.title = "Reply to selected text in \(draftTargetLanguage.displayName)..."
-            }
-            // This item still follows the default mode, so it shows the key of
-            // whichever built-in it will actually run rather than a key of its
-            // own — there is no longer a mode-following shortcut to show.
-            applyShortcut(
-                for: floatingDefaultMode == .smartReply ? .replyToSelection : .explainSelection,
-                to: selectionItem
-            )
-            selectionItem.isEnabled = trusted
-        }
-
-        if let invisibilityItem = menu.item(withTag: MenuItemTag.invisibilityMode.rawValue) {
-            invisibilityItem.state = invisibilityModeEnabled ? .on : .off
-            let chord = shortcut(for: .toggleInvisibility)
-            invisibilityItem.keyEquivalent = chord.menuKeyEquivalent
-            invisibilityItem.keyEquivalentModifierMask = chord.keyEquivalentModifierMask
-        }
-    }
-
-    private func applyShortcut(for action: GlobalShortcutAction, to item: NSMenuItem) {
-        let shortcut = shortcut(for: action)
-        item.keyEquivalent = shortcut.menuKeyEquivalent
-        item.keyEquivalentModifierMask = shortcut.keyEquivalentModifierMask
+        statusItem?.button?.image = makeStatusBarIcon()
     }
 
     @objc private func openAccessibilitySettings() {
@@ -340,20 +249,6 @@ extension GizmateApp {
     @MainActor
     func presentEngineSetup() {
         presentMainWindow(section: .providers)
-    }
-
-    @MainActor
-    @objc private func translateScreenshotAreaFromMenu() {
-        startScreenshotTranslation()
-    }
-
-    @MainActor
-    @objc private func translateSelectedTextFromMenu() {
-        startSelectedTextTranslationForReplacement()
-    }
-
-    @objc private func translateOrReplySelectionFromMenu() {
-        startSelectionTranslateOrReply()
     }
 
     @objc func contactSupport() {
@@ -431,9 +326,6 @@ extension GizmateApp {
         return String(cString: buffer)
     }
 
-    /// `forcedMode` pins the branch regardless of the user's default-mode
-    /// setting — the quick-menu ring has explicit Explain and Reply items,
-    /// while the ⌃⌥T shortcut (nil) keeps following `floatingDefaultMode`.
     @MainActor
     func presentShortcutRecorder(for action: GlobalShortcutAction) {
         // Every listener goes quiet while the panel is up. A registered Carbon
@@ -470,18 +362,18 @@ extension GizmateApp {
     /// quiet-everything choreography — the comment above explains why every
     /// listener stops while the panel is up.
     @MainActor
-    func presentShortcutRecorder(forTool id: UUID) {
-        guard let tool = runnableGizmoTools.first(where: { $0.id == id }) else { return }
+    func presentShortcutRecorder(forGizmo id: String) {
+        guard let gizmo = WebGizmos.shared.gizmos[id] else { return }
         globalHotKeys.forEach { $0.unregister() }
         modifierDetectors.forEach { $0.isEnabled = false }
         mouseButtonMonitors.forEach { $0.stop() }
         trackpadTapMonitors.forEach { $0.stop() }
         shortcutRecorderWindowController?.close()
         let controller = ShortcutRecorderWindowController(
-            title: tool.name,
-            currentShortcut: ToolShortcutStore.shortcut(for: id),
+            title: gizmo.name,
+            currentShortcut: GizmoShortcutStore.shortcut(for: id),
             onShortcut: { [weak self] shortcut in
-                let didSet = self?.setToolShortcut(shortcut, for: id) ?? false
+                let didSet = self?.setGizmoShortcut(shortcut, for: id) ?? false
                 self?.mainWindowController?.bridge.refreshFromHost()
                 return didSet
             },
@@ -501,14 +393,14 @@ extension GizmateApp {
     private func isShortcutTaken(
         _ shortcut: GlobalShortcut,
         excludingAction: GlobalShortcutAction? = nil,
-        excludingTool: UUID? = nil
+        excludingGizmo: String? = nil
     ) -> Bool {
         if shortcut == GlobalShortcutAction.askGizmateAlias { return true }
         for action in GlobalShortcutAction.allCases where action != excludingAction {
             if self.shortcut(for: action) == shortcut { return true }
         }
-        let bound = ToolShortcutStore.assignments(ids: runnableGizmoTools.map(\.id))
-        for (id, taken) in bound where id != excludingTool {
+        let bound = GizmoShortcutStore.assignments(ids: Array(WebGizmos.shared.gizmos.keys))
+        for (id, taken) in bound where id != excludingGizmo {
             if taken == shortcut { return true }
         }
         return false
@@ -519,17 +411,14 @@ extension GizmateApp {
         guard !isShortcutTaken(shortcut, excludingAction: action) else { return false }
         GlobalShortcutStore.set(shortcut, for: action)
         setupGlobalHotKeys()
-        updateMenuState()
         return true
     }
 
-    /// The gizmo counterpart of `setKeyboardShortcut`. No menu to update — a
-    /// gizmo's key appears in its own editor and on its Home tile, not in the
-    /// status menu.
+    /// The gizmo counterpart of `setKeyboardShortcut`.
     @MainActor
-    func setToolShortcut(_ shortcut: GlobalShortcut, for id: UUID) -> Bool {
-        guard !isShortcutTaken(shortcut, excludingTool: id) else { return false }
-        ToolShortcutStore.set(shortcut, for: id)
+    func setGizmoShortcut(_ shortcut: GlobalShortcut, for id: String) -> Bool {
+        guard !isShortcutTaken(shortcut, excludingGizmo: id) else { return false }
+        GizmoShortcutStore.set(shortcut, for: id)
         setupGlobalHotKeys()
         return true
     }
@@ -538,7 +427,6 @@ extension GizmateApp {
     @objc func resetKeyboardShortcuts() {
         GlobalShortcutStore.resetToDefaults()
         setupGlobalHotKeys()
-        updateMenuState()
     }
 
     @objc func quit() {

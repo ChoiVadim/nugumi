@@ -12,36 +12,6 @@ import SwiftUI
 import UserNotifications
 import Vision
 
-enum MenuItemTag: Int {
-    case permissionNotice = 100
-    case accessibilitySettings = 101
-    case permissionSeparator = 102
-    case targetLanguage = 103
-    case quit = 104
-    case bootstrapNotice = 105
-    case bootstrapAction = 106
-    case bootstrapSeparator = 107
-    case screenshotArea = 108
-    case translateSelection = 109
-    case draftTargetLanguage = 110
-    case floatingDefaultMode = 111
-    case thinkingLevel = 112
-    case selectedModel = 113
-    case checkForUpdates = 114
-    case selectionDisplayMode = 115
-    case usageStatsSummary = 116
-    case writingStyle = 117
-    case snippets = 119
-    case keyboardShortcuts = 121
-    case translateOrReplySelection = 122
-    case resetSettings = 123
-    case invisibilityMode = 124
-    case contactSupport = 125
-    case permissionsOnboarding = 126
-    case mainWindow = 127
-    case liveTranslation = 128
-}
-
 enum InvisibilityState {
     static let defaultsKey = "invisibilityModeEnabled"
     static let firstRunShownKey = "invisibilityModeFirstRunShown"
@@ -559,33 +529,6 @@ extension ModelUseScope {
             return "Standard: \(level.menuTitle)"
         case .deep:
             return "Deep: \(level.menuTitle)"
-        }
-    }
-}
-
-enum FloatingButtonDefaultMode: String, CaseIterable {
-    case translate
-    case smartReply
-
-    static func storedMode(rawValue: String?) -> FloatingButtonDefaultMode {
-        guard let rawValue else { return .translate }
-        if rawValue == "selection" {
-            return .translate
-        }
-        return FloatingButtonDefaultMode(rawValue: rawValue) ?? .translate
-    }
-
-    var translationMode: TranslationMode {
-        switch self {
-        case .translate: return .selection
-        case .smartReply: return .smartReply
-        }
-    }
-
-    var menuTitle: String {
-        switch self {
-        case .translate: return "Main mode: translate"
-        case .smartReply: return "Main mode: reply"
         }
     }
 }

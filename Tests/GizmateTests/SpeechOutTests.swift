@@ -1,5 +1,4 @@
 import XCTest
-import GizmateToolAgentCore
 @testable import Gizmate
 
 /// tester1 round 8, N7: "read my clipboard aloud, in whatever language it
@@ -48,41 +47,7 @@ final class SpeechOutTests: XCTestCase {
         XCTAssertEqual(reading.receipt.voiceLanguage, "en-US")
     }
 
-    /// tester1 round 18, D2: French got Amélie (fr-CA) with French (France)
-    /// voices installed. A language's default region's voice, unless the
-    /// person's languages name a region for it.
-    func testTheVoiceIsTheLanguagesDefaultRegionUnlessThePersonNamesOne() {
-        XCTAssertEqual(SpeechOut.chooseVoice(forLanguage: "fr", among: voices, preferredLanguages: korea)?.name, "Thomas")
-        XCTAssertEqual(SpeechOut.chooseVoice(forLanguage: "fr", among: voices, preferredLanguages: ["en-CA", "fr-CA"])?.name, "Amélie", "the person's own region")
-        XCTAssertEqual(SpeechOut.chooseVoice(forLanguage: "en", among: voices, preferredLanguages: ["en-GB"])?.language, "en-GB", "over a better voice of another region")
-        XCTAssertEqual(SpeechOut.chooseVoice(forLanguage: "en", among: voices, preferredLanguages: korea)?.identifier, "com.apple.voice.premium.en-US.Zoe", "en-KR names no voice's region")
-        XCTAssertEqual(SpeechOut.chooseVoice(forLanguage: "en-GB", among: voices, preferredLanguages: korea)?.language, "en-GB", "a code with a region is exact")
-        XCTAssertEqual(SpeechOut.chooseVoice(forLanguage: "zh-Hant", among: voices.filter { $0.language != "zh-TW" }, preferredLanguages: korea)?.language, "zh-HK", "the same script before the other")
-        XCTAssertEqual(SpeechOut.likelyRegionCode("fr"), "fr-FR")
-        XCTAssertEqual(SpeechOut.likelyRegionCode("pt"), "pt-BR")
-        XCTAssertEqual(SpeechOut.likelyRegionCode("zh-Hans"), "zh-CN")
-        XCTAssertEqual(SpeechOut.likelyRegionCode("ko"), "ko-KR")
-        let french = SpeechOut.localReading(of: "Bonjour, la réunion commence à trois heures.", rate: .normal, among: voices, defaultVoice: voices[0], preferredLanguages: korea)
-        XCTAssertEqual(french.receipt.detail["voice"], .string("Thomas"))
-        XCTAssertEqual(french.receipt.detail["voiceLanguage"], .string("fr-FR"))
-        XCTAssertEqual(french.receipt.detail["language"], .string("fr"))
-    }
 
-    /// config.language is the gizmo's own word: no detection, and the
-    /// receipt names it.
-    func testAConfiguredLanguageIsReadWithoutDetection() throws {
-        let reading = SpeechOut.localReading(of: "OK", rate: .normal, language: "ko", among: voices, defaultVoice: voices[0], preferredLanguages: korea)
-        XCTAssertEqual(reading.voice?.identifier, "com.apple.voice.enhanced.ko-KR.Yuna")
-        XCTAssertEqual(reading.receipt.language, "ko")
-        XCTAssertEqual(try GizmoSpeechLanguage.code(config: .string("en-GB")), "en-GB")
-        XCTAssertEqual(try GizmoSpeechLanguage.code(config: .string(" zh-Hans ")), "zh-Hans")
-        XCTAssertNil(try GizmoSpeechLanguage.code(config: nil))
-        for bad: GizmoValueV2 in [.string("Korean"), .string(""), .number(3), .bool(true), .string("en_US")] {
-            XCTAssertThrowsError(try GizmoSpeechLanguage.code(config: bad), "\(bad)") { error in
-                XCTAssertTrue(error.localizedDescription.contains("delivery.speak takes language as a BCP 47 code (ko, en-GB, zh-Hans)"), error.localizedDescription)
-            }
-        }
-    }
 
     func testTheLanguageIsReadOffTheText() {
         XCTAssertEqual(SpeechOut.languageCode(of: "안녕하세요, 오늘 회의는 세 시에 시작합니다."), "ko")
@@ -107,53 +72,8 @@ final class SpeechOutTests: XCTestCase {
         XCTAssertNil(SpeechOut.chooseVoice(forLanguage: "sw", among: voices), "no Swahili voice installed: nothing to read it with")
     }
 
-    /// tester1 round 11, N4: a speak delivery's reply said only delivered,
-    /// and an agent that cannot hear the Mac could not tell that Korean got a
-    /// Korean voice or that slow was slow. The receipt names both.
-    func testTheReceiptNamesTheVoiceTheLanguageAndTheRate() throws {
-        let slow = try GizmoSpeechRate(config: .string("slow"))
-        let reading = SpeechOut.localReading(of: "안녕하세요, 오늘 회의는 세 시에 시작합니다.", rate: slow, among: voices, defaultVoice: voices[0])
-        XCTAssertEqual(reading.voice?.identifier, "com.apple.voice.enhanced.ko-KR.Yuna")
-        XCTAssertEqual(reading.receipt.detail, ["engine": .string("macOS"), "voice": .string("Yuna"), "voiceLanguage": .string("ko-KR"),
-                                                "language": .string("ko"), "rate": .number(Double(slow.utteranceRate))])
-    }
 
-    /// tester1 round 19 N3: an Icelandic sentence was read by Samantha,
-    /// en-US, and the reply said delivered, language is, voiceLanguage
-    /// en-US. A text whose language no installed voice speaks is not read,
-    /// never in another language's voice, and the receipt says why and
-    /// where a voice comes from.
-    func testWithNoVoiceForTheLanguageNothingIsReadAndTheReceiptSaysWhy() {
-        let reading = SpeechOut.localReading(of: "สวัสดีครับ วันนี้ประชุมเริ่มบ่ายสามโมง", rate: .normal, among: voices, defaultVoice: voices[0])
-        XCTAssertNil(reading.voice, "no Thai voice installed: nothing is read, not the default voice either")
-        XCTAssertEqual(reading.receipt.language, "th")
-        XCTAssertNil(reading.receipt.voice)
-        XCTAssertNil(reading.receipt.voiceLanguage)
-        XCTAssertEqual(reading.receipt.notRead, SpeechOut.noVoiceReason("th"))
-        let reason = SpeechOut.noVoiceReason("th")
-        XCTAssertTrue(reason.hasPrefix("no voice installed for Thai (th), so the text was not read. "), reason)
-        XCTAssertTrue(reason.contains("System Settings › Accessibility › Spoken Content › System Voice › Manage Voices"), reason)
-        XCTAssertEqual(GizmoDeliveryReceipt.headline(of: reason), "no voice installed for Thai (th), so the text was not read")
-        XCTAssertEqual(reading.receipt.detail, ["engine": .string("macOS"), "language": .string("th"), "rate": .number(0.5)], "no voice to name")
 
-        // A configured language nobody speaks is the same, by its code.
-        let configured = SpeechOut.localReading(of: "Meeting moved to 3pm.", rate: .normal, language: "xx", among: voices, defaultVoice: voices[0])
-        XCTAssertNil(configured.voice)
-        XCTAssertTrue(configured.receipt.notRead?.hasPrefix("no voice installed for xx, so the text was not read.") == true, configured.receipt.notRead ?? "")
-
-        // A text with no language at all is read in the default voice.
-        let number = SpeechOut.localReading(of: "12345", rate: .normal, among: voices, defaultVoice: voices[0])
-        XCTAssertNil(number.receipt.language)
-        XCTAssertNil(number.receipt.notRead)
-        XCTAssertEqual(number.receipt.voice, "Samantha")
-    }
-
-    func testTheGuideAndGizmosRunSayWhatASpeakReceiptHolds() {
-        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("engine, voice, voiceLanguage, language and rate for speak"))
-        XCTAssertTrue(GizmoComponentCatalog.authoringGuide.contains("a text in a language no installed voice speaks is not read at all, never in another language's voice, and the deliveries entry says delivered false with reason no voice installed for that language and where to add one"))
-        let run = MCPToolCatalog.tools.first { $0.method == "gizmos.run" }
-        XCTAssertTrue(run?.description.contains("voice, language and rate for speak") == true, run?.description ?? "")
-    }
 
     func testOpenAIIsOffUntilThePersonTurnsItOn() {
         let key = SpeechOut.usesOpenAIKey

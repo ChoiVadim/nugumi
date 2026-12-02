@@ -227,35 +227,10 @@ enum SummaryConsent {
 }
 
 protocol LLMBackend {
-    func translate(
-        _ text: String,
-        images: [ImageInput],
-        to targetLanguage: TranslationLanguage,
-        mode: TranslationMode,
-        composition: CompositionSettings?,
-        thinkingLevel: ThinkingLevel,
-        onPartial: @escaping (String) -> Void
-    ) async throws -> String
-
-    func ask(
-        history: [AskGizmateTurn],
-        question: String,
-        image: ImageInput?,
-        thinkingLevel: ThinkingLevel,
-        onPartial: @escaping (String) -> Void
-    ) async throws -> AskGizmateResponse
-
-    /// One shot with a caller-supplied system prompt and no Gizmate persona,
-    /// returning the model's text verbatim. `ask` can't serve this: it injects
-    /// `AskGizmatePromptBuilder.systemPrompt` and post-processes through
-    /// `AskGizmateResponse.parse`, both of which would mangle a tool manifest.
-    /// One plain turn, used by the tool builder and by every model call an agent
-    /// tool makes while it runs.
-    ///
-    /// `images` is what lets an agent look at the screen it was handed rather
-    /// than read out the path to it. No default here — a protocol requirement
-    /// cannot carry one — so the concrete backends supply it and the two
-    /// text-only call sites pass an empty array.
+    /// One turn with the caller's own system prompt, returning the model's
+    /// text verbatim; `onPartial` gets the text so far. Every gizmo's `llm`
+    /// call is this. `images` is what lets a model look at a screenshot rather
+    /// than read out the path to it.
     func complete(
         systemPrompt: String,
         userPrompt: String,

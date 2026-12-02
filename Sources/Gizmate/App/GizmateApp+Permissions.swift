@@ -61,7 +61,6 @@ extension GizmateApp {
                     timer.invalidate()
                     self.accessibilityTrustTimer = nil
                     self.trackPermissionGranted(.accessibility)
-                    self.updateMenuState()
                     self.presentPermissionsWindowIfNeeded()
                 }
             }
@@ -93,7 +92,6 @@ extension GizmateApp {
                     timer.invalidate()
                     self.screenRecordingTrustTimer = nil
                     self.trackPermissionGranted(.screenRecording)
-                    self.updateMenuState()
                     self.presentPermissionsWindowIfNeeded()
                 }
             }

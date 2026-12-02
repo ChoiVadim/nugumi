@@ -47,16 +47,6 @@ extension GizmateApp {
             UserDefaults.standard.set(newValue.id, forKey: "writingToggleAlternateID")
         }
     }
-    var floatingDefaultMode: FloatingButtonDefaultMode {
-        get {
-            FloatingButtonDefaultMode.storedMode(
-                rawValue: UserDefaults.standard.string(forKey: "floatingButtonDefaultMode")
-            )
-        }
-        set {
-            UserDefaults.standard.set(newValue.rawValue, forKey: "floatingButtonDefaultMode")
-        }
-    }
     var selectionDisplayMode: SelectionDisplayMode {
         get {
             let raw = UserDefaults.standard.string(forKey: "selectionDisplayMode") ?? SelectionDisplayMode.floatingBar.rawValue

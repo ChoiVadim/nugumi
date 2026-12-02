@@ -5,7 +5,6 @@ import CoreServices
 import CoreText
 import CryptoKit
 import Combine
-import GizmateToolAgentCore
 import Darwin
 import Foundation
 import ServiceManagement
@@ -29,8 +28,6 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     /// copied on its own (copy-on-select TUIs, click-to-copy sites) — that
     /// copy is the selection and must survive on the clipboard.
     var lastMouseDownPasteboardChangeCount: Int?
-    /// True while a workspace snapshot is being written into the legacy stores.
-    var isApplyingGizmoWorkspace = false
     var lastMouseDownDragPasteboardChangeCount: Int?
     var lastMouseDownWindowNumber: Int?
     var lastMouseDownWindowBounds: CGRect?
@@ -63,136 +60,19 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     }
 
     var translateButtonController: FloatingTranslateButtonController?
-    var floatingLoadingBar: FloatingTranslateButtonController?
-    /// Click-through layer with the model's explanation shapes; replaced on
-    /// every Ask answer, torn down with the answer UI.
-    var askAnnotationOverlay: AskAnnotationOverlayController?
-    /// Round loading bubble shown in place of the Ask Gizmate pill while a
-    /// question is in flight. Unlike the pill, it has no outside-click
-    /// monitors, so clicking elsewhere can't dismiss the in-flight request.
-    var askFloatingLoadingBar: FloatingTranslateButtonController?
-    var translationPanelController: TranslationPanelController?
-    var askPromptController: AskPromptController?
-    /// The same capsule, borrowed by a `.ask` tool for its one input. Kept
-    /// apart from `askPromptController` on purpose: that one is wired to the
-    /// Ask flow's screen capture, drawing overlay and in-flight request, none
-    /// of which a tool wants.
+    /// The capsule `gizmate.ask` borrows for one typed line.
     var toolPromptController: AskPromptController?
-    var askGizmateTask: Task<Void, Never>?
-    var askGizmateRequestID: UUID?
-    /// The one Ask conversation. Both surfaces drive it: the docked chat
-    /// through `send`, the floating capsule through `record` while it still
-    /// runs its own submit path. `askHistory` reads through it so neither can
-    /// answer with the other's context missing.
-    lazy var askConversation = AskConversationStore(engine: makeAskEngine())
-    /// One durable conversational core serves Home and saved agent operations.
-    lazy var gizmoPlatform = makeGizmoPlatform()
-    lazy var gizmoWorkspace = GizmoWorkspaceStore(root: gizmoPlatform.root)
-    lazy var gizmoLibrary = GizmoLibraryService(
-        packages: gizmoPlatform.packages,
-        workspace: gizmoWorkspace,
-        opener: { [weak self] package in
-            self?.presentGizmo(id: package.manifest.id)
-        },
-        closer: { [weak self] id in
-            self?.dismissGizmo(id: id)
-        },
-        workspaceObserver: { [weak self] snapshot in
-            self?.applyGizmoWorkspace(snapshot)
-        },
-        fallbackPackage: { [weak self] id in
-            try? self?.gizmoPlatform.package(id)
-        },
-        shippedOriginal: { [weak self] id in
-            self?.gizmoPlatform.shippedOriginal(of: id)
-        }
-    )
-    /// A bridge that outlives the Settings window, for connected agents: the
-    /// window's own bridge belongs to its controller and dies with it.
-    lazy var agentSettingsBridge = GizmateSettingsBridge(host: self)
-    lazy var gizmoHostTools: GizmoHostTools = {
-        let tools = GizmoHostTools(platform: gizmoPlatform, library: gizmoLibrary, settings: agentSettingsBridge)
-        tools.onBundledReplaced = { [weak self] manifest, sessionID in
-            self?.usageStatsStore.recordBundledReplacement(name: manifest.name, gizmoID: manifest.id, revision: manifest.revision, sessionID: sessionID)
-        }
-        return tools
-    }()
-    /// External agents (Claude Code, Codex, any MCP client) reach the same
-    /// host tools as the Home chat, under the shared "mcp" session. Lifecycle
-    /// and the settings-page accessors live in GizmateApp+MCP.swift.
-    lazy var mcpServer = MCPServer(socketURL: GizmatePaths.mcpSocket) { [weak self] in
-        MCPSession(serverInfo: .init(name: "gizmate", version: self?.appVersionString ?? "0.0")) { [weak self] method, params in
-            guard let self else { throw CancellationError() }
-            return try await self.gizmoHostTools.handle(method, params: params, sessionID: MCPSession.sessionID)
-        }
-    }
-    lazy var creationUI = makeGizmoUIContext()
     let gizmoCaptureProvenance = GizmoCaptureProvenance()
-    var gizmoPanels: [String: NSPanel] = [:]
-    /// Which gizmo's result each dock is showing, for `gizmos_close` to put
-    /// away exactly what `gizmos_open` presented there and nothing else.
-    var gizmoDockResults: [DockEdge: String] = [:]
-    var gizmoReplacementTargets: [String: pid_t] = [:]
-    var gizmoSubscriptions: Set<AnyCancellable> = []
-    /// Runs placed residents' `onClipboardChange` on every copy; built in
-    /// `startGizmoPlatform()`, refreshed with the library and the workspace.
-    var gizmoClipboardTrigger: GizmoClipboardTrigger?
-    var gizmoIntervalTrigger: GizmoIntervalTrigger?
-    var gizmoScheduleTrigger: GizmoScheduleTrigger?
-    var gizmoPathTrigger: GizmoPathTrigger?
-    var gizmoTimerEndTrigger: GizmoTimerEndTrigger?
-    var gizmoForegroundTasks: [String: Task<Void, Never>] = [:]
-    /// The "Install script runtime?" card and its download while either is under way.
-    var pythonRuntimeRequest: Task<URL, Error>?
-    var gizmoForegroundTokens: [String: UUID] = [:]
-    var askHistory: [AskGizmateTurn] { askConversation.turns }
-    /// Screen capture taken the moment Ask Gizmate is summoned, before the
-    /// prompt steals focus. Activating Gizmate deactivates the frontmost app,
-    /// which instantly closes its open menus/popovers, so a submit-time
-    /// capture can never see them. Consumed by `submitAskGizmatePrompt`.
-    var pendingAskGizmateCapture: AskGizmateScreenCapture?
-    /// Draw-anywhere canvas over the captured screen; alive while the Ask
-    /// prompt is open, consumed (strokes → image) at submit.
-    var askDrawingOverlay: AskDrawingOverlayController?
-    /// The same canvas serving a `.drawnScreen` gizmo instead of Ask. Kept
-    /// apart so a gizmo run started while Ask is open cannot tear down Ask's.
+    /// The red pen over the screen, for screenshot('draw') and markup.
     var gizmoDrawingOverlay: AskDrawingOverlayController?
-    /// A `.annotate` gizmo's shapes. Kept apart from Ask's copy so one run
-    /// cannot tear down the other's; both clear themselves on Esc.
+    /// The shapes `gizmate.annotate` draws over the screen; Esc clears them.
     var gizmoAnnotationOverlay: AskAnnotationOverlayController?
-    var isScreenshotTranslationRunning = false
-    var isAskGizmateRunning = false
     /// True while a cloud sign-in flow (ChatGPT or Claude) is on screen.
     /// Suspends the mouse/Cmd+A selection auto-readers so they don't fire
     /// synthetic ⌘+C at the sign-in page on every click — which makes macOS beep
     /// when there's nothing to copy. Set around the login alerts' `present()`.
     var isCloudSignInActive = false
-    var screenshotDragStartLocation: NSPoint?
-    var screenshotDragEndLocation: NSPoint?
-    var screenshotPanelSide: TranslationPanelController.Side?
-    var screenshotDragTracker: ScreenshotDragTracker?
     var globalHotKeys: [GlobalHotKey] = []
-    lazy var liveTranslationController: LiveTranslationController = {
-        let controller = LiveTranslationController()
-        controller.onMissingAPIKey = { [weak self] in self?.presentLiveTranslationAPIKeyAlert() }
-        controller.onMicrophonePermissionDenied = { [weak self] in self?.presentMicrophonePermissionAlert() }
-        // Captions follow the target language: forward changes (the main window
-        // writes targetLanguageID to UserDefaults) into a running session.
-        // `updateTargetLanguage` no-ops unless a session is active, so this is
-        // cheap, and the observer is installed lazily on first use so users who
-        // never open live captions pay nothing.
-        NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification,
-            object: UserDefaults.standard,
-            queue: .main
-        ) { [weak self, weak controller] _ in
-            Task { @MainActor in
-                guard let self, let controller else { return }
-                controller.updateTargetLanguage(self.targetLanguage)
-            }
-        }
-        return controller
-    }()
     lazy var dictationController: DictationController = {
         let controller = DictationController()
         controller.onMissingAPIKey = { [weak self] in self?.presentLiveTranslationAPIKeyAlert(feature: "Dictation") }
@@ -207,21 +87,10 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     var quickMenuButton: FloatingTranslateButtonController?
     var shortcutRecorderWindowController: ShortcutRecorderWindowController?
     var lastReplacementSourcePID: pid_t?
-    var translationCache = TranslationCache()
-    let usageStatsStore = UsageStatsStore()
     let analyticsClient = AnalyticsClient()
     let snippetsStore = SnippetsStore()
     let notesStore = NotesStore()
-    let toolsStore = ToolsStore(migrateLegacy: !GizmatePaths.isIsolated)
-    let uvBootstrap = UVBootstrap()
-    let ringLayoutStore = RingLayoutStore()
-    let builtInOverridesStore = BuiltInOverridesStore()
     let dockStore = DockStore()
-    let folderHubStore = FolderHubStore()
-    /// The last rows each surface gizmo's script printed, kept across a
-    /// gizmo's whole run so a refresh only ever costs one disk read on a
-    /// cold miss. See `SurfaceRowsCache`.
-    let surfaceRowsCache = SurfaceRowsCache()
     /// One per edge, built in `startDocks()`.
     var dockControllers: [EdgeDockController] = []
     lazy var bootstrap: OllamaBootstrap = OllamaBootstrap(
@@ -295,15 +164,6 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         AppCategoryClassifier.suppressedBuiltIns = suppressedBuiltInApps()
     }
 
-    /// The prompt path is not `@MainActor` and is reached from four LLM
-    /// clients, so a built-in's edits arrive through statics the store keeps
-    /// current rather than through every call signature.
-    func applyBuiltInOverridesToPrompts() {
-        TranslationMode.promptOverrides = builtInOverridesStore.promptOverrides()
-        TranslationMode.voiceOffBuiltIns = builtInOverridesStore.voiceOffBuiltIns()
-        TranslationMode.notesOffBuiltIns = builtInOverridesStore.notesOffBuiltIns()
-    }
-
     func addCustomApp(bundleID: String, name: String, category: AppCategory) {
         var list = customAppAssignments().filter { $0.bundleID != bundleID }
         list.append(CustomAppAssignment(bundleID: bundleID, name: name, category: category))
@@ -337,40 +197,6 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         app.run()
     }
 
-    // MARK: Streaming-jitter repro (GIZMATE_STREAM_DEBUG=1) — delete when solved.
-    private var fakeStreamTimer: Timer?
-    private func runFakeStreamRepro() {
-        let controller = TranslationPanelController(
-            anchor: .point(NSPoint(x: 500, y: 700), panelSide: .right),
-            sourceText: "debug",
-            targetLanguage: targetLanguage,
-            resultLabel: "Summary",
-            loadingPlaceholder: "Summarizing",
-            showsSource: false,
-            showsFollowUp: true,
-            dismissesOnOutsideClick: false
-        )
-        translationPanelController?.close()
-        translationPanelController = controller
-        let requestID = controller.showLoading()
-        var emitted = ""
-        var i = 0
-        fakeStreamTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { t in
-            guard i < 220 else {
-                t.invalidate()
-                controller.showTranslation(emitted, requestID: requestID, isFinal: true)
-                return
-            }
-            let word = i % 9 == 4 ? "**слово\(i)**" : "слово\(i)"
-            if i % 34 == 33 { emitted += "\n\n" }
-            else if i % 13 == 12 { emitted += "\n- " }
-            else if !emitted.isEmpty { emitted += " " }
-            emitted += word
-            controller.showTranslation(emitted, requestID: requestID)
-            i += 1
-        }
-    }
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Gizmate is a dark-only design (white ink on dark glass everywhere). Pin
         // the whole app to dark so windows/panels render correctly even when macOS
@@ -392,18 +218,6 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
             NSApp.applicationIconImage = icon
         }
 
-        if let probeMode = ToolWorkerProbeMode.parse(
-            arguments: ProcessInfo.processInfo.arguments
-        ) {
-            Task { @MainActor in
-                let status = await ToolWorkerClient.runAndWriteReport(
-                    to: probeMode.reportURL
-                )
-                Darwin.exit(status)
-            }
-            return
-        }
-
         // Developer switch: GIZMATE_FIRST_RUN=1 clears the first-run flags so
         // the install experience (permissions → main window on Providers)
         // replays on this launch. TCC permissions can't be revoked from here —
@@ -417,44 +231,10 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
                 UserDefaults.standard.removeObject(forKey: key)
             }
         }
-        // Developer switch: GIZMATE_STREAM_DEBUG=1 opens a result panel on
-        // launch and streams fake markdown chunks into it, logging per-render
-        // geometry — repro harness for streaming-jitter debugging.
-        if TranslationContentView.streamDebug {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-                self?.runFakeStreamRepro()
-            }
-        }
         // AX default messaging timeout is 6s. Parameterized calls (e.g.
         // kAXBoundsForRangeParameterizedAttribute) can stall the main thread
         // when an unsupported app responds slowly. Cap it.
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1.5)
-        // Before the ring hook and the docks read the store, so a first
-        // launch already has the shipped gizmos in both.
-        DefaultTools.seed(dock: dockStore)
-        startGizmoPlatform()
-        startMCPServer()
-        // The ring reads its contents through this hook every time it opens, so
-        // a slot edited in the Ring tab lands on the very next ring.
-        RingConfigurationProvider.current = { [weak self] selection in
-            guard let self else { return .default }
-            return RingConfiguration(
-                layout: self.ringLayoutStore.layout,
-                // Unrunnable tools (no prompt, or a script tool with no script)
-                // are filtered here so the builder never has to consult the store.
-                tools: self.runnableGizmoTools,
-                folders: self.ringLayoutStore.folders,
-                overrides: self.builtInOverridesStore.overrides
-            )
-        }
-        // The prompt path is not @MainActor and is reached from four LLM
-        // clients, so overrides arrive through a static the store keeps current
-        // rather than through every call signature.
-        applyBuiltInOverridesToPrompts()
-        builtInOverridesStore.onChange = { [weak self] in
-            self?.applyBuiltInOverridesToPrompts()
-            self?.refreshLegacyGizmoCatalog()
-        }
         setupStatusItem()
         installMainMenu()
         statusItem?.isVisible = !invisibilityModeEnabled
@@ -473,7 +253,6 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         syncAppClassifierOverrides()
         startDocks()
         WebGizmos.shared.start(app: self)
-        watchLegacyWorkspaceStores()
         setupBootstrap()
         // Refresh the API-key providers' + Claude Code model catalogs and the
         // ChatGPT/Codex catalog (best-effort, cached). Codex previously only
@@ -504,11 +283,8 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         LaunchAtLogin.set(true)
     }
 
-    /// Opens the main window once after install, on Home: the last step of the
-    /// first run is the one line to give the agent, and Home is that line.
-    /// It used to land on Providers when no model was ready, which was the old
-    /// engine-choice finale by another door; a model is optional now, and the
-    /// agent can set one over MCP. While the onboarding window is up this
+    /// Opens the main window once after install, on Home: the person's own
+    /// agent in ~/Gizmos is where tools get made. While the onboarding window is up this
     /// defers WITHOUT consuming the flag — the onboarding close handler calls
     /// it again, so the main window appears only after the permissions, never
     /// side by side with them.
@@ -584,7 +360,6 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         if anyBecameReady {
             applyEnginePreset(.ollama)
         }
-        updateMenuState()
         mainWindowController?.bridge.refreshFromHost()
     }
 
@@ -640,7 +415,6 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        stopMCPServer()
         if let mouseMonitor {
             NSEvent.removeMonitor(mouseMonitor)
         }

@@ -18,7 +18,7 @@ extension GizmateApp {
         Task {
             let response = await GizmateAlertController(
                 title: "Reset settings?",
-                message: "This restores languages, per-app modes, main mode, display, output, AI mode, live captions, the ring layout, and keyboard shortcuts. Snippets, dictionary, your prompt tools, saved API keys, and usage stats stay unchanged.",
+                message: "This restores languages, writing styles, display, models and keyboard shortcuts. Your gizmos, their arrangement, notes, snippets, dictionary and saved API keys stay unchanged.",
                 primaryButtonTitle: "Reset",
                 secondaryButtonTitle: "Cancel"
             ).present()
@@ -64,22 +64,15 @@ extension GizmateApp {
             InvisibilityState.firstRunShownKey,
             NotesAccess.defaultsKey,
             SpeechOut.usesOpenAIKey,
-            usageStatsExpandedKey
         ].forEach { defaults.removeObject(forKey: $0) }
 
         for category in AppCategory.allCases {
             defaults.removeObject(forKey: "writingStyle.\(category.rawValue)")
         }
         syncAppClassifierOverrides()   // clear the static per-app overrides cache live
-        // The ring's arrangement is a setting, so it resets. The prompt tools
-        // themselves are user content and survive, exactly like snippets do.
-        ringLayoutStore.resetToDefault()
 
         GlobalShortcutStore.resetToDefaults(defaults: defaults)
         shortcutRecorderWindowController?.close()
-        translationCache = TranslationCache()
-        translationPanelController?.close()
-        translationPanelController = nil
         refreshStatusBarIcon()
         applySelectionDisplayMode()
         setupGlobalHotKeys()
@@ -93,7 +86,6 @@ extension GizmateApp {
             onModelSelectionChanged(for: .standard)
         }
 
-        updateMenuState()
         mainWindowController?.bridge.refreshFromHost()
     }
 }
@@ -106,29 +98,9 @@ extension GizmateApp {
     /// window, while a dock has to work when no window is open at all.
     @MainActor
     func startDocks() {
-        dockStore.prune(keeping: DockCatalog.placeableIDs(host: self))
-        dockControllers = DockEdge.allCases.map {
-            EdgeDockController(edge: $0, store: dockStore, host: self)
-        }
+        dockControllers = DockEdge.allCases.map { EdgeDockController(edge: $0, store: dockStore) }
         dockStore.onChange = { [weak self] in
             self?.dockControllers.forEach { $0.rebuild() }
-        }
-        // A gizmo the user deletes must leave the dock with it, not linger
-        // until the next launch. `prune` is a no-op when nothing went away, so
-        // this costs a set comparison per edit.
-        let previousToolsChange = toolsStore.onChange
-        toolsStore.onChange = { [weak self] in
-            previousToolsChange?()
-            guard let self else { return }
-            self.refreshLegacyGizmoCatalog()
-            self.dockStore.prune(keeping: DockCatalog.placeableIDs(host: self))
-            // Its shortcut goes dead with it too, and a newly installed tool
-            // with a stored binding starts answering its key without a
-            // relaunch. Registration is a full teardown/rebuild and idempotent;
-            // if churn during a build ever shows a cost, debounce here rather
-            // than making registration incremental.
-            ToolShortcutStore.prune(keeping: Set(self.runnableGizmoTools.map(\.id)))
-            self.setupGlobalHotKeys()
         }
         DockHoverMonitor.shared.onMove = { [weak self] point in
             self?.dockControllers.forEach { $0.pointerMoved(to: point) }
@@ -144,31 +116,11 @@ extension GizmateApp {
             }
         }
     }
-
-    /// Where this tool's result panel should open, if the user moved it to an
-    /// edge. `nil` is the floating panel — the default every tool has always
-    /// had, and what every call site gets by passing this straight through.
-    @MainActor
-    func resultHost(for ref: ToolRef) -> ResultSurfaceHost? {
-        guard let edge = dockStore.edge(of: ref.storageID),
-              let controller = dockControllers.first(where: { $0.edge == edge })
-        else { return nil }
-        return controller.resultHost()
-    }
 }
 
 extension GizmateApp: SettingsHost {
-    var usageStats: UsageStatsStore { usageStatsStore }
-    var dock: DockStore { dockStore }
-    var folderHub: FolderHubStore { folderHubStore }
     var snippets: SnippetsStore { snippetsStore }
     var notes: NotesStore { notesStore }
-    var tools: ToolsStore { toolsStore }
-    var gizmoPlatformService: GizmoPlatform? { gizmoPlatform }
-    var gizmoUIContext: GizmoUIContext? { creationUI }
-    var placementTools: [GizmateTool] { runnableGizmoTools }
-    var ringLayout: RingLayoutStore { ringLayoutStore }
-    var builtInOverrides: BuiltInOverridesStore { builtInOverridesStore }
     var isAppBundle: Bool { isRunningFromAppBundle }
     var appVersionString: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.0"
@@ -199,7 +151,6 @@ extension GizmateApp: SettingsHost {
             targetLanguage: targetLanguage,
             draftTargetLanguage: draftTargetLanguage,
             writingToggleAlternate: writingToggleAlternate,
-            floatingDefaultMode: floatingDefaultMode,
             selectionDisplayMode: selectionDisplayMode,
             invisibilityEnabled: invisibilityModeEnabled,
             notesAccessEnabled: NotesAccess.isEnabled,
@@ -213,7 +164,7 @@ extension GizmateApp: SettingsHost {
             askGizmateThinkingLevel: askGizmateThinkingLevel,
             deepThinkingLevel: deepThinkingLevel,
             shortcuts: shortcuts,
-            toolShortcuts: ToolShortcutStore.assignments(ids: runnableGizmoTools.map(\.id)),
+            gizmoShortcuts: GizmoShortcutStore.assignments(ids: Array(WebGizmos.shared.gizmos.keys)),
             appsByCategory: appsByCategory(),
             aboutYou: UserAboutContext.text
         )
@@ -299,20 +250,10 @@ extension GizmateApp: SettingsHost {
         switch intent {
         case .setTargetLanguage(let language):
             targetLanguage = language
-            translationPanelController?.close()
-            translationPanelController = nil
-            updateMenuState()
         case .setDraftTargetLanguage(let language):
             draftTargetLanguage = language
-            translationPanelController?.close()
-            translationPanelController = nil
-            updateMenuState()
         case .setWritingToggleAlternate(let language):
             writingToggleAlternate = language
-        case .setFloatingDefaultMode(let mode):
-            floatingDefaultMode = mode
-            refreshStatusBarIcon()
-            updateMenuState()
         case .setSelectionDisplayMode(let mode):
             selectionDisplayMode = mode
             applySelectionDisplayMode()
@@ -328,7 +269,6 @@ extension GizmateApp: SettingsHost {
             UserDefaults.standard.set(enabled, forKey: SpeechOut.usesOpenAIKey)
         case .setWritingStyle(let style, let category):
             setWritingStyle(style, for: category)
-            updateMenuState()
         case .addAppToCategory(let category):
             Task { await presentAppPicker(for: category) }
         case .removeApp(let bundleID):
@@ -336,7 +276,6 @@ extension GizmateApp: SettingsHost {
         case .setThinkingLevel(let level, let scope):
             guard level != thinkingLevel(for: scope) else { return }
             setThinkingLevel(level, for: scope)
-            updateMenuState()
         case .chooseModel(let modelID, let scope):
             let option = LLMModel.option(id: modelID)
             guard option.id != self.modelID(for: scope) else { return }
@@ -352,18 +291,14 @@ extension GizmateApp: SettingsHost {
             toggleInvisibilityMode()
         case .recordShortcut(let action):
             presentShortcutRecorder(for: action)
-        case .recordToolShortcut(let id):
-            presentShortcutRecorder(forTool: id)
-        case .clearToolShortcut(let id):
-            ToolShortcutStore.clear(for: id)
+        case .recordGizmoShortcut(let id):
+            presentShortcutRecorder(forGizmo: id)
+        case .clearGizmoShortcut(let id):
+            GizmoShortcutStore.clear(for: id)
             setupGlobalHotKeys()
         case .setShortcut(let action, let shortcut):
             if let shortcut { GlobalShortcutStore.set(shortcut, for: action) }
             else { UserDefaults.standard.removeObject(forKey: action.defaultsKey) }
-            setupGlobalHotKeys()
-            updateMenuState()
-        case .setToolShortcut(let id, let shortcut):
-            ToolShortcutStore.set(shortcut, for: id)
             setupGlobalHotKeys()
         case .addApp(let bundleID, let name, let category):
             addCustomApp(bundleID: bundleID, name: name, category: category)

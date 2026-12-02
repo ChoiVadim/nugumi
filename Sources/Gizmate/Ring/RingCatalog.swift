@@ -25,22 +25,6 @@ enum RingIconKind: Equatable {
         return true
     }
 
-    /// A manifest's icon: the relative path of a picture in its package when
-    /// it names one that is there, an SF Symbol otherwise.
-    static func gizmo(_ icon: String?, packageDirectory: URL?) -> RingIconKind {
-        guard let icon, GizmoIconFile.isFile(icon), let directory = packageDirectory,
-              let url = try? GizmoDisk.packageFile(icon, under: directory),
-              FileManager.default.fileExists(atPath: url.path) else { return .symbol(icon ?? "sparkles") }
-        return .file(url)
-    }
-}
-
-/// What makes a manifest's icon a file rather than an SF Symbol name.
-enum GizmoIconFile {
-    static let extensions = ["svg"]
-    static func isFile(_ icon: String) -> Bool {
-        extensions.contains((icon as NSString).pathExtension.lowercased())
-    }
 }
 
 /// Stable identity of every built-in ring action.
@@ -124,26 +108,6 @@ enum RingActionID: String, Codable, CaseIterable {
             return "Start live translation."
         case .saveNote:
             return "Keep the selected text as a note."
-        }
-    }
-
-    /// The mode whose prompt this built-in owns, for the three that have an
-    /// editable one.
-    ///
-    /// Summarize is deliberately absent even though it is prompt-driven: one
-    /// button stands in front of two prompts (`.summarizeChat` for a transcript,
-    /// `.summarizePage` for a web page), so a single text field could not
-    /// honestly represent it.
-    ///
-    /// `default` rather than an exhaustive list on purpose — "this action has no
-    /// editable prompt" is the safe answer for anything added later.
-    var promptMode: TranslationMode? {
-        switch self {
-        case .explain: return .selection
-        case .rewrite: return .draftMessage
-        case .genZ:    return .genZ
-        case .reply:   return .smartReply
-        default:       return nil
         }
     }
 

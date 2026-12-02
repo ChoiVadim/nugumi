@@ -19,64 +19,17 @@ final class FloatingTranslateButtonController {
     /// gesture that carries no selection of its own (the quick menu, a
     /// shortcut, an edge) runs a built-in: `GizmateApp.gestureSelection`.
     let selectedText: String
-    private let onTranslate: (String) -> Void
-    private let onRewrite: (String) -> Void
-    /// Rewrite's sibling: same replace-in-place flow, Gen Z's prompt.
-    private let onGenZ: (String) -> Void
-    private let onSmartReply: (String) -> Void
     private let buttonView: FloatingTranslateButtonView
-    private let onAsk: () -> Void
-    private let onScreenshot: () -> Void
-    private let onLive: () -> Void
-    private let onDictate: () -> Void
-    /// Keeps the armed selection as a note under the picked tag. Takes the text
-    /// for the same reason `onTranslate` does — the quick menu passes an empty
-    /// string and the handler re-reads the selection.
-    private let onSaveNote: (String, NoteTag?) -> Void
-    /// The tags the Note button fans out into. Read at ring-open time so a tag
-    /// added in the Notes tab shows up on the very next ring.
-    private let noteTags: () -> [NoteTag]
-    private let summarizeOption: RingSummarizeOption?
-    /// Runs one of the user's prompt tools. Carries the armed selection the
-    /// same way `onTranslate` does — the quick menu passes an empty string and
-    /// its handler re-reads the selection.
-    private let onTool: ((GizmateTool, String) -> Void)?
     private var radialMenu: RadialActionMenuController?
     /// Fired whenever the ring closes for any reason (pick, dismiss, toggle).
     /// The quick menu uses it to fade this button away — for the persistent
     /// selection bar it stays nil and the bar lives on.
     var onMenuClosed: (() -> Void)?
 
-    init(
-        screenPoint: NSPoint,
-        selectedText: String,
-        initialMode: TranslationMode,
-        onTranslate: @escaping (String) -> Void,
-        onRewrite: @escaping (String) -> Void,
-        onSmartReply: @escaping (String) -> Void,
-        onAsk: @escaping () -> Void,
-        onGenZ: @escaping (String) -> Void = { _ in },
-        onScreenshot: @escaping () -> Void = {},
-        onLive: @escaping () -> Void = {},
-        onDictate: @escaping () -> Void = {},
-        onSaveNote: @escaping (String, NoteTag?) -> Void = { _, _ in },
-        noteTags: @escaping () -> [NoteTag] = { [] },
-        summarizeOption: RingSummarizeOption? = nil,
-        onTool: ((GizmateTool, String) -> Void)? = nil
-    ) {
+    /// The button the selection bar and the quick menu share: pressed, it opens
+    /// the ring of gizmos, each press carrying `selectedText`.
+    init(screenPoint: NSPoint, selectedText: String) {
         self.selectedText = selectedText
-        self.onTranslate = onTranslate
-        self.onRewrite = onRewrite
-        self.onGenZ = onGenZ
-        self.onSmartReply = onSmartReply
-        self.onAsk = onAsk
-        self.onScreenshot = onScreenshot
-        self.onLive = onLive
-        self.onDictate = onDictate
-        self.onSaveNote = onSaveNote
-        self.noteTags = noteTags
-        self.summarizeOption = summarizeOption
-        self.onTool = onTool
 
         let buttonSize = AskGizmateFloatingTargetPresentationPolicy.buttonSize
         let shadowPadding = AskGizmateFloatingTargetPresentationPolicy.shadowPadding
@@ -102,7 +55,7 @@ final class FloatingTranslateButtonController {
         panel.ignoresMouseEvents = false
 
         let container = NSView(frame: NSRect(origin: .zero, size: NSSize(width: totalSize, height: totalSize)))
-        buttonView = FloatingTranslateButtonView(initialMode: initialMode)
+        buttonView = FloatingTranslateButtonView()
         buttonView.frame = NSRect(x: shadowPadding, y: shadowPadding, width: buttonSize, height: buttonSize)
         buttonView.wantsLayer = true
         container.addSubview(buttonView)
@@ -247,44 +200,12 @@ final class FloatingTranslateButtonController {
             menuDidClose()
             return
         }
-        // Capture the callbacks and the armed text by value rather than reaching
-        // back through `self`. The ring dismisses BEFORE it fires the picked
-        // action, and for the quick menu that teardown drops the app's only
-        // reference to this controller — so a `[weak self]` handler would find
-        // itself deallocated and silently do nothing.
+        // The armed text by value: the ring dismisses BEFORE it fires the picked
+        // gizmo, and for the quick menu that teardown drops the app's only
+        // reference to this controller.
         let text = selectedText
-        let translate = onTranslate
-        let rewrite = onRewrite
-        let genZ = onGenZ
-        let smartReply = onSmartReply
-        let ask = onAsk
-        let screenshot = onScreenshot
-        let dictate = onDictate
-        let live = onLive
-        let saveNote = onSaveNote
-
-        var handlers = RingActionHandlers()
-        handlers.explain = { translate(text) }
-        handlers.rewrite = { rewrite(text) }
-        handlers.genZ = { genZ(text) }
-        handlers.reply = { smartReply(text) }
-        handlers.ask = ask
-        handlers.capture = screenshot
-        handlers.dictate = dictate
-        handlers.live = live
-        // Carries the armed selection exactly as `explain` does, so the quick
-        // menu's empty string routes through the read-the-selection-now branch.
-        handlers.saveNote = RingSaveNoteOption(tags: noteTags()) { tag in
-            saveNote(text, tag)
-        }
-        handlers.summarize = summarizeOption
-        if let onTool {
-            handlers.tool = { tool in onTool(tool, text) }
-        }
-        handlers.web = { gizmo, option in WebGizmos.shared.press(gizmo, option: option, armedText: text) }
-        let slots = RingBuilder.slots(
-            configuration: RingConfigurationProvider.current(selectedText),
-            handlers: handlers,
+        let slots = WebGizmos.shared.ringSlots(
+            press: { gizmo, option in WebGizmos.shared.press(gizmo, option: option, armedText: text) },
             dismiss: { [weak self] in self?.menuDidClose() }
         )
         let menu = RadialActionMenuController(
@@ -373,7 +294,6 @@ final class FloatingTranslateButtonView: NSView {
     private let actionButton = FirstMouseButton()
     private let progressIndicator = NSProgressIndicator()
     private var glassView: GlassHostView!
-    private var currentMode: TranslationMode
     private var isLoading = false
     private var isMenuOpen = false
     private var isCloseHovered = false
@@ -385,12 +305,11 @@ final class FloatingTranslateButtonView: NSView {
     /// Resting scale for the idle floating button; springs up to 1.0 on hover.
     private static let restScale: CGFloat = 0.84
 
-    init(initialMode: TranslationMode) {
-        self.currentMode = initialMode
+    init() {
         super.init(frame: NSRect(x: 0, y: 0, width: 30, height: 30))
         wantsLayer = true
         buildUI()
-        apply(mode: initialMode)
+        applyModeVisuals()
     }
 
     required init?(coder: NSCoder) {
@@ -534,12 +453,6 @@ final class FloatingTranslateButtonView: NSView {
         glass.contentView.addSubview(progressIndicator)
     }
 
-    func apply(mode: TranslationMode) {
-        currentMode = mode
-        guard !isLoading else { return }
-        applyModeVisuals()
-    }
-
     func setLoading(_ loading: Bool) {
         guard isLoading != loading else { return }
         isLoading = loading
@@ -562,7 +475,7 @@ final class FloatingTranslateButtonView: NSView {
         // Render every glyph as an image (not a title/fixed-point symbol) so the
         // hover frame animation can scale it — `imageScaling` stretches it to the
         // animating button bounds.
-        actionButton.image = Self.glyphImage(for: currentMode)
+        actionButton.image = Self.gizmoGlyphImage()
         actionButton.title = ""
         actionButton.imagePosition = .imageOnly
         actionButton.toolTip = "Choose an action"
@@ -623,23 +536,6 @@ final class FloatingTranslateButtonView: NSView {
             ))
             return true
         }
-    }
-
-    /// A mode's glyph centered in a button-sized canvas with baked-in padding, so
-    /// `imageScaling` shrinks/grows it proportionally as the button frame animates.
-    private static func glyphImage(for mode: TranslationMode) -> NSImage {
-        let name: String
-        switch mode {
-        case .selection, .revise, .reviseMessage, .summarizeChat, .summarizePage, .custom:
-            // The gizmo, not a generic sparkles glyph: the button that
-            // opens the radial menu wears the app's own mark.
-            return gizmoGlyphImage()
-        case .draftMessage, .genZ:
-            name = "text.insert"
-        case .smartReply:
-            name = "bubble.left.fill"
-        }
-        return glyphImage(symbolName: name)
     }
 
     /// The gizmo centered in a button-sized canvas, same baked-in padding

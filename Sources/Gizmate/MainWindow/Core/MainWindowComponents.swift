@@ -129,7 +129,6 @@ struct DetailContainer<Content: View>: View {
 
 /// A bordered sub-panel inside a page.
 struct SubCard<Content: View>: View {
-    @Environment(\.usesEdgeSurfaceStyle) private var edgeStyle
     var padding: CGFloat = 20
     var fillHeight: Bool = false
     @ViewBuilder var content: () -> Content
@@ -138,11 +137,11 @@ struct SubCard<Content: View>: View {
             .padding(padding)
             .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
             .background(
-                RoundedRectangle(cornerRadius: edgeStyle ? 8 : 14, style: .continuous)
-                    .fill(edgeStyle ? EdgeSurfaceStyle.card : FlowTheme.subtleFill)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(FlowTheme.subtleFill)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: edgeStyle ? 8 : 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .stroke(FlowTheme.hairline, lineWidth: 1)
             )
     }
@@ -262,80 +261,3 @@ struct SettingRow<Trailing: View>: View {
     }
 }
 
-/// A GitHub-style activity calendar that fills the available width: weekday
-/// labels down the left, square cells sized to the card, and a Less–More legend.
-struct ActivityHeatmap: View {
-    let weeks: [[UsageStatsDayBucket]]
-
-    private let spacing: CGFloat = 5
-    private let labelWidth: CGFloat = 22
-    @State private var availableWidth: CGFloat = 0
-
-    private var maxRuns: Int { max(1, weeks.flatMap { $0 }.map(\.runCount).max() ?? 1) }
-    private var columns: Int { max(weeks.count, 1) }
-    private var cell: CGFloat {
-        guard availableWidth > 0 else { return 18 }
-        let usable = availableWidth - labelWidth - spacing * CGFloat(columns)
-        return max(14, min(36, usable / CGFloat(columns)))
-    }
-    private var gridHeight: CGFloat { cell * 7 + spacing * 6 }
-    private var weekdayLabels: [String] {
-        let calendar = Calendar.current
-        let symbols = calendar.veryShortStandaloneWeekdaySymbols
-        guard symbols.count == 7 else { return ["S", "M", "T", "W", "T", "F", "S"] }
-        let first = calendar.firstWeekday - 1
-        return (0..<7).map { symbols[(first + $0) % 7] }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            GeometryReader { geo in
-                HStack(alignment: .top, spacing: spacing) {
-                    VStack(spacing: spacing) {
-                        ForEach(0..<7, id: \.self) { row in
-                            Text(weekdayLabels[row])
-                                .font(.system(size: 9))
-                                .foregroundStyle(FlowTheme.inkTertiary)
-                                .frame(width: labelWidth, height: cell, alignment: .leading)
-                        }
-                    }
-                    HStack(spacing: spacing) {
-                        ForEach(weeks.indices, id: \.self) { column in
-                            VStack(spacing: spacing) {
-                                ForEach(weeks[column]) { bucket in
-                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                        .fill(fill(for: bucket))
-                                        .frame(width: cell, height: cell)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                                .stroke(bucket.isToday ? FlowTheme.accent : .clear, lineWidth: 1.5)
-                                        )
-                                }
-                            }
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .onAppear { availableWidth = geo.size.width }
-                .onChange(of: geo.size.width) { _, newValue in availableWidth = newValue }
-            }
-            .frame(height: gridHeight)
-
-            HStack(spacing: 5) {
-                Text("Less").font(.system(size: 10)).foregroundStyle(FlowTheme.inkTertiary)
-                ForEach(Array([0.12, 0.35, 0.58, 0.8, 1.0].enumerated()), id: \.offset) { _, value in
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(FlowTheme.accent.opacity(value))
-                        .frame(width: 11, height: 11)
-                }
-                Text("More").font(.system(size: 10)).foregroundStyle(FlowTheme.inkTertiary)
-            }
-        }
-    }
-
-    private func fill(for bucket: UsageStatsDayBucket) -> Color {
-        guard bucket.runCount > 0 else { return Color.white.opacity(0.06) }
-        let intensity = min(1.0, 0.2 + 0.8 * Double(bucket.runCount) / Double(maxRuns))
-        return FlowTheme.accent.opacity(intensity)
-    }
-}

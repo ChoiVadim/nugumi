@@ -8,11 +8,7 @@ let package = Package(
         .macOS(.v14)
     ],
     products: [
-        .executable(name: "Gizmate", targets: ["Gizmate"]),
-        .executable(name: "GizmateToolWorker", targets: ["GizmateToolWorker"]),
-        // `gizmo`, not `gizmate`: the default filesystem is case-insensitive and
-        // the app binary is `Gizmate` in the same directory.
-        .executable(name: "gizmo", targets: ["GizmoCLI"])
+        .executable(name: "Gizmate", targets: ["Gizmate"])
     ],
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle.git", from: "2.7.0"),
@@ -43,9 +39,7 @@ let package = Package(
             dependencies: [
                 .product(name: "Sparkle", package: "Sparkle"),
                 .product(name: "SwiftTerm", package: "SwiftTerm"),
-                "CSQLCipher",
-                "GizmateToolAgentCore",
-                "GizmateToolIPC"
+                "CSQLCipher"
             ],
             resources: [
                 .process("Resources"),
@@ -53,50 +47,9 @@ let package = Package(
                 .copy("WebGizmos")
             ]
         ),
-        .target(name: "GizmateToolIPC"),
-        .target(name: "GizmateToolAgentCore"),
-        .target(
-            name: "CToolSandbox",
-            path: "Sources/CToolSandbox",
-            publicHeadersPath: "include"
-        ),
-        .target(
-            name: "GizmateToolWorkerCore",
-            dependencies: [
-                "CToolSandbox",
-                "GizmateToolIPC"
-            ]
-        ),
-        .executableTarget(
-            name: "GizmateToolWorker",
-            dependencies: [
-                "GizmateToolIPC",
-                "GizmateToolWorkerCore"
-            ],
-            resources: [.copy("Resources/tool_worker_probe.py")]
-        ),
-        // The stdio shim harnesses spawn for the in-app MCP server. Foundation
-        // only, so a harness session costs one tiny process, not an AppKit one.
-        .executableTarget(name: "GizmoCLI"),
         .testTarget(
             name: "GizmateTests",
             dependencies: ["Gizmate"]
-        ),
-        .testTarget(
-            name: "GizmateToolIPCTests",
-            dependencies: ["GizmateToolIPC"]
-        ),
-        .testTarget(
-            name: "GizmateToolAgentCoreTests",
-            dependencies: ["GizmateToolAgentCore"]
-        ),
-        .testTarget(
-            name: "GizmateToolWorkerCoreTests",
-            dependencies: [
-                "CToolSandbox",
-                "GizmateToolWorkerCore",
-                "GizmateToolIPC"
-            ]
         )
     ],
     swiftLanguageModes: [.v5]

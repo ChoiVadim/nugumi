@@ -106,15 +106,18 @@ struct WebGizmo: Equatable {
 }
 
 /// `~/Gizmos/layout.json`: the person's arrangement. Ring slots in order
-/// (`null` leaves a gap, an object is a folder), and each edge's tabs in
-/// order. A gizmo it does not name goes where its own `place` says.
-struct WebGizmoLayout: Decodable {
-    enum RingEntry: Decodable {
+/// (`null` leaves a gap, an object is a folder, `"*"` in a folder is every
+/// ring gizmo the layout does not name), each edge's tabs in order, and `off`:
+/// gizmos taken off the ring and the edges without being deleted. A gizmo it
+/// does not name goes where its own `place` says. Written by the Ring and
+/// Edges pages and by the person's agent alike.
+struct WebGizmoLayout: Codable, Equatable {
+    enum RingEntry: Codable, Equatable {
         case empty
         case gizmo(String)
         case folder(name: String, icon: String, items: [String])
 
-        private struct Folder: Decodable { let folder: String; let icon: String?; let items: [String] }
+        private struct Folder: Codable { let folder: String; let icon: String?; let items: [String] }
 
         init(from decoder: Decoder) throws {
             let container = try decoder.singleValueContainer()
@@ -125,14 +128,24 @@ struct WebGizmoLayout: Decodable {
                 self = .folder(name: folder.folder, icon: folder.icon ?? "folder", items: folder.items)
             }
         }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.singleValueContainer()
+            switch self {
+            case .empty: try container.encodeNil()
+            case .gizmo(let id): try container.encode(id)
+            case .folder(let name, let icon, let items): try container.encode(Folder(folder: name, icon: icon, items: items))
+            }
+        }
     }
 
     var ring: [RingEntry] = []
     var left: [String] = []
     var right: [String] = []
     var top: [String] = []
+    var off: [String] = []
 
-    private enum CodingKeys: String, CodingKey { case ring, left, right, top }
+    private enum CodingKeys: String, CodingKey { case ring, left, right, top, off }
 
     init() {}
 
@@ -142,10 +155,24 @@ struct WebGizmoLayout: Decodable {
         left = try container.decodeIfPresent([String].self, forKey: .left) ?? []
         right = try container.decodeIfPresent([String].self, forKey: .right) ?? []
         top = try container.decodeIfPresent([String].self, forKey: .top) ?? []
+        off = try container.decodeIfPresent([String].self, forKey: .off) ?? []
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(ring, forKey: .ring)
+        try container.encode(left, forKey: .left)
+        try container.encode(right, forKey: .right)
+        try container.encode(top, forKey: .top)
+        if !off.isEmpty { try container.encode(off, forKey: .off) }
     }
 
     func ids(on edge: DockEdge) -> [String] {
         switch edge { case .left: left; case .right: right; case .top: top }
+    }
+
+    mutating func setIDs(_ ids: [String], on edge: DockEdge) {
+        switch edge { case .left: left = ids; case .right: right = ids; case .top: top = ids }
     }
 
     func names(_ id: String, onAnEdgeOtherThan edge: DockEdge) -> Bool {

@@ -13,100 +13,6 @@ import UserNotifications
 import Vision
 
 extension GizmateApp {
-    @MainActor
-    func startScreenshotTranslation() {
-        guard !isScreenshotTranslationRunning else {
-            return
-        }
-
-        isScreenshotTranslationRunning = true
-        startScreenshotDragTracking()
-        updateMenuState()
-        translateButtonController?.close()
-        translateButtonController = nil
-        translationPanelController?.close()
-        translationPanelController = nil
-
-        Task { [weak self] in
-            do {
-                // Gizmate's own UI must never end up in the OCR shot — the
-                // annotation layer is deliberately screenshot-capturable now,
-                // and its text labels would pollute recognition. sharingType
-                // only affects captures, so nothing visibly changes on screen.
-                let sharingSnapshot = await MainActor.run {
-                    Self.hideAppWindowsFromScreenCapture()
-                }
-                let screenshotURL: URL
-                do {
-                    screenshotURL = try await ScreenshotCapture.captureInteractiveArea()
-                } catch {
-                    await MainActor.run {
-                        Self.restoreAppWindowSharing(sharingSnapshot)
-                    }
-                    throw error
-                }
-                await MainActor.run {
-                    Self.restoreAppWindowSharing(sharingSnapshot)
-                }
-                defer {
-                    try? FileManager.default.removeItem(at: screenshotURL)
-                }
-
-                let recognizedText = try await ImageTextRecognizer.recognizeText(in: screenshotURL)
-                await MainActor.run {
-                    guard let self else { return }
-                    self.isScreenshotTranslationRunning = false
-                    self.updateMenuState()
-
-                    let sourceText = recognizedText.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !TextNormalizer.cleanedSelection(sourceText).isEmpty else {
-                        self.resetScreenshotDragTracking()
-                        self.presentScreenshotTranslationError(ScreenshotTranslationError.noTextRecognized)
-                        return
-                    }
-
-                    let mouseLocation = NSEvent.mouseLocation
-                    let panelSide = self.panelSideForScreenshotEnding(at: mouseLocation)
-                    self.resetScreenshotDragTracking()
-                    let mode = self.floatingDefaultMode.translationMode
-                    let usageKind: UsageStatsEventKind
-                    let language: TranslationLanguage
-                    switch mode {
-                    case .smartReply:
-                        usageKind = .smartReply
-                        language = self.draftTargetLanguage
-                    case .selection, .draftMessage, .genZ, .revise, .reviseMessage,
-                         .summarizeChat, .summarizePage, .custom:
-                        // `.custom` is unreachable here — a prompt tool is never a
-                        // floating-button default mode — but the switch is exhaustive.
-                        usageKind = .screenArea
-                        language = self.targetLanguage
-                    }
-                    self.translate(
-                        sourceText,
-                        near: mouseLocation,
-                        targetLanguage: language,
-                        mode: mode,
-                        useCache: mode == .selection,
-                        usageKind: usageKind,
-                        panelSide: panelSide
-                    )
-                }
-            } catch {
-                await MainActor.run {
-                    guard let self else { return }
-                    self.isScreenshotTranslationRunning = false
-                    self.resetScreenshotDragTracking()
-                    self.updateMenuState()
-                    guard !ScreenshotTranslationError.isCancellation(error) else {
-                        return
-                    }
-                    self.presentScreenshotTranslationError(error)
-                }
-            }
-        }
-    }
-
     /// Relaunch Gizmate reliably without depending on macOS's TCC "Quit &
     /// Reopen" — that path is flaky for LSUIElement agent apps (it quits but
     /// doesn't reopen) and gets confused when more than one copy of
@@ -128,7 +34,7 @@ extension GizmateApp {
     }
 
     @MainActor
-    func presentScreenshotTranslationError(_ error: Error) {
+    func presentCaptureError(_ error: Error) {
         NSApp.activate(ignoringOtherApps: true)
 
         if let screenshotError = error as? ScreenshotTranslationError,
@@ -167,7 +73,7 @@ extension GizmateApp {
 
         Task {
             _ = await GizmateAlertController(
-                title: "Screenshot translation failed",
+                title: "Screen capture failed",
                 message: error.localizedDescription,
                 primaryButtonTitle: "OK"
             ).present()
@@ -176,7 +82,7 @@ extension GizmateApp {
 
     /// Returns at once; the card waits for its OK on its own.
     @MainActor
-    func presentSelectionTranslationError(_ message: String, title: String = "No text selected") {
+    func presentErrorAlert(_ message: String, title: String) {
         NSApp.activate(ignoringOtherApps: true)
         Task {
             _ = await GizmateAlertController(
@@ -221,4 +127,15 @@ extension GizmateApp {
         }
     }
 
+    /// Gizmate's own windows stay out of the person's captures: their labels
+    /// would end up in the picture and in whatever is read out of it.
+    static func hideAppWindowsFromScreenCapture() -> [WindowSharingSnapshot] {
+        let snapshots = NSApp.windows.map { WindowSharingSnapshot(window: $0, sharingType: $0.sharingType) }
+        NSApp.windows.forEach { $0.sharingType = .none }
+        return snapshots
+    }
+
+    static func restoreAppWindowSharing(_ snapshots: [WindowSharingSnapshot]) {
+        snapshots.forEach { $0.window.sharingType = $0.sharingType }
+    }
 }

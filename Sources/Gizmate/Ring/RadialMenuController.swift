@@ -727,3 +727,9 @@ private final class RadialMenuPanel: NSPanel {
     }
 }
 
+
+extension Array {
+    subscript(safe index: Int) -> Element? {
+        indices.contains(index) ? self[index] : nil
+    }
+}

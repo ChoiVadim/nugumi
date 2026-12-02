@@ -56,34 +56,63 @@ struct ShortcutsPage: View {
 
 struct ShortcutsTab: View {
     @EnvironmentObject var bridge: GizmateSettingsBridge
+    @ObservedObject private var library = WebGizmos.shared
 
-    /// App-level hotkeys only. Everything a tool does is bound from that tool's
-    /// own settings, so grouping by `ShortcutGroup` no longer buys anything —
-    /// one card, one group.
-    private var actions: [GlobalShortcutAction] {
+    /// The app's own keys: the ring, the writing language, invisibility.
+    private var appActions: [GlobalShortcutAction] {
         GlobalShortcutAction.allCases.filter { $0.group == .app }
     }
 
+    /// Every gizmo, by name. A shipped one that had a key as a built-in keeps it.
+    private var gizmos: [WebGizmo] { library.gizmos.values.sorted { $0.name < $1.name } }
+
     var body: some View {
+        let _ = library.revision
         SubCard {
             VStack(spacing: 18) {
-                ForEach(Array(actions.enumerated()), id: \.element) { index, action in
+                ForEach(Array(appActions.enumerated()), id: \.element) { index, action in
                     if index > 0 { Divider().background(FlowTheme.hairline) }
-                    shortcutRow(action)
+                    actionRow(action, title: action.menuTitle)
+                }
+            }
+        }
+        SubCard {
+            VStack(spacing: 18) {
+                ForEach(Array(gizmos.enumerated()), id: \.element.id) { index, gizmo in
+                    if index > 0 { Divider().background(FlowTheme.hairline) }
+                    if let action = GlobalShortcutAction.forGizmo(gizmo.id) {
+                        actionRow(action, title: gizmo.name)
+                    } else {
+                        gizmoRow(gizmo)
+                    }
                 }
             }
         }
     }
 
     @ViewBuilder
-    private func shortcutRow(_ action: GlobalShortcutAction) -> some View {
-        SettingRow(action.menuTitle) {
+    private func actionRow(_ action: GlobalShortcutAction, title: String) -> some View {
+        SettingRow(title) {
             HStack(spacing: 8) {
                 KeyCap(text: bridge.settings.shortcut(for: action).displayString)
-                SecondaryButton(title: "Change") {
-                    bridge.perform(.recordShortcut(action))
+                SecondaryButton(title: "Change") { bridge.perform(.recordShortcut(action)) }
+                    .padding(.leading, 4)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func gizmoRow(_ gizmo: WebGizmo) -> some View {
+        SettingRow(gizmo.name) {
+            HStack(spacing: 8) {
+                if let key = bridge.settings.gizmoShortcuts[gizmo.id] {
+                    KeyCap(text: key.displayString)
+                    SecondaryButton(title: "Clear") { bridge.perform(.clearGizmoShortcut(gizmo.id)) }
+                } else {
+                    Text("None").font(.system(size: 12)).foregroundStyle(FlowTheme.inkTertiary)
                 }
-                .padding(.leading, 4)
+                SecondaryButton(title: "Set") { bridge.perform(.recordGizmoShortcut(gizmo.id)) }
+                    .padding(.leading, 4)
             }
         }
     }

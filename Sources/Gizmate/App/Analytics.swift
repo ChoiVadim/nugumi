@@ -268,28 +268,3 @@ final class AnalyticsClient {
     }
 }
 
-extension AnalyticsClient {
-    func trackCompletedUsage(kind: UsageStatsEventKind, targetLanguageID: String, modelID: String) {
-        let event: AnalyticsEventName
-        switch kind {
-        case .selection, .screenArea:
-            event = .translateCompleted
-        case .draftMessage:
-            event = .rewriteCompleted
-        case .smartReply:
-            event = .smartReplyCompleted
-        // None is a completed text action: a replacement is the follow-up to
-        // one, and a gizmo run or a replaced shipped gizmo never comes through here.
-        case .replacement, .gizmoRun, .bundledReplaced:
-            return
-        }
-
-        let properties = [
-            "mode": kind.rawValue,
-            "target_language": targetLanguageID,
-            "model_id": modelID
-        ]
-        track(event, properties: properties)
-        trackFirstUsefulActionIfNeeded(sourceEvent: event, properties: properties)
-    }
-}

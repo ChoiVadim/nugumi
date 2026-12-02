@@ -23,39 +23,17 @@ extension GizmateApp {
                 self.lastMouseDownDragPasteboardChangeCount = NSPasteboard(name: .drag).changeCount
                 self.lastMouseDownWindowNumber = event.windowNumber
                 self.lastMouseDownWindowBounds = Self.windowBounds(forWindowNumber: event.windowNumber)
-                if self.isScreenshotTranslationRunning {
-                    self.screenshotDragStartLocation = mouseLocation
-                    self.screenshotDragEndLocation = nil
-                    return
-                }
                 // This click is already dropping any live selection in the
                 // target app — dismiss the selection UI now instead of after
                 // the mouse-up read (80ms gate + AX + up to 0.5s clipboard
                 // poll). If this same gesture makes a new selection, the
                 // mouse-up pipeline re-shows it.
-                if let controller = self.translationPanelController,
-                   controller.isVisible,
-                   controller.panelFrame.insetBy(dx: -4, dy: -4).contains(mouseLocation) {
-                    return
-                }
                 self.translateButtonController?.close()
                 self.translateButtonController = nil
                 return
             }
 
-            if event.type == .leftMouseDragged {
-                if self.isScreenshotTranslationRunning {
-                    self.updateScreenshotDrag(to: mouseLocation)
-                }
-                return
-            }
-
-            if self.isScreenshotTranslationRunning {
-                if event.type == .leftMouseUp {
-                    self.updateScreenshotDrag(to: mouseLocation)
-                }
-                return
-            }
+            if event.type == .leftMouseDragged { return }
 
             self.handleMouseUp(event)
         }
@@ -117,9 +95,7 @@ extension GizmateApp {
         let anchor = selectAllAnchorPoint(from: selection.selectionRect)
         showTranslateButton(
             for: TextNormalizer.selectedText(selection.text),
-            near: anchor,
-            selectionRect: selection.selectionRect,
-            panelSide: .right
+            near: anchor
         )
     }
 
@@ -196,9 +172,7 @@ extension GizmateApp {
                     // Armed as selected: a gizmo gets it verbatim, and the
                     // shipped prose actions clean it where they run.
                     for: TextNormalizer.selectedText(selection.text),
-                    near: anchor,
-                    selectionRect: selection.selectionRect,
-                    panelSide: .right
+                    near: anchor
                 )
             }
         }
@@ -220,7 +194,6 @@ extension GizmateApp {
             translateButtonController = nil
         }
 
-        updateMenuState()
     }
 
 
@@ -259,11 +232,6 @@ extension GizmateApp {
         }
 
         let mouseLocation = NSEvent.mouseLocation
-        if let controller = translationPanelController,
-           controller.isVisible,
-           controller.panelFrame.insetBy(dx: -4, dy: -4).contains(mouseLocation) {
-            return
-        }
 
         // A stationary double-click does nothing. It selects a word in text
         // but *activates* rows/folders/chats everywhere else, and there is no
@@ -357,64 +325,10 @@ extension GizmateApp {
 
                 self.showTranslateButton(
                     for: TextNormalizer.selectedText(selection.text),
-                    near: mouseLocation,
-                    selectionRect: selection.selectionRect,
-                    panelSide: self.panelSideForSelectionEnding(at: mouseLocation)
+                    near: mouseLocation
                 )
             }
         }
-    }
-
-    func panelSideForSelectionEnding(at mouseLocation: NSPoint) -> TranslationPanelController.Side {
-        panelSideForDrag(from: lastLeftMouseDownLocation, to: mouseLocation)
-    }
-
-    func panelSideForScreenshotEnding(at mouseLocation: NSPoint) -> TranslationPanelController.Side {
-        screenshotPanelSide ?? panelSideForDrag(from: screenshotDragStartLocation, to: mouseLocation)
-    }
-
-    private func panelSideForDrag(from startLocation: NSPoint?, to endLocation: NSPoint) -> TranslationPanelController.Side {
-        guard let startLocation else { return .right }
-
-        let dx = endLocation.x - startLocation.x
-        let dy = endLocation.y - startLocation.y
-        // Need a meaningful horizontal drag — vertical or tiny drags
-        // give no reliable direction signal, so default to .right.
-        guard abs(dx) >= 5, abs(dx) > abs(dy) else { return .right }
-        return dx > 0 ? .right : .left
-    }
-
-    private func updateScreenshotDrag(to mouseLocation: NSPoint) {
-        screenshotDragEndLocation = mouseLocation
-        screenshotPanelSide = panelSideForDrag(from: screenshotDragStartLocation, to: mouseLocation)
-    }
-
-    @MainActor
-    func startScreenshotDragTracking() {
-        resetScreenshotDragTracking()
-        let tracker = ScreenshotDragTracker { [weak self] startLocation, endLocation, panelSide in
-            guard let self else { return }
-            if let startLocation {
-                self.screenshotDragStartLocation = startLocation
-            }
-            if let endLocation {
-                self.screenshotDragEndLocation = endLocation
-            }
-            if let panelSide {
-                self.screenshotPanelSide = panelSide
-            }
-        }
-        screenshotDragTracker = tracker
-        tracker.enable()
-    }
-
-    @MainActor
-    func resetScreenshotDragTracking() {
-        screenshotDragTracker?.disable()
-        screenshotDragTracker = nil
-        screenshotDragStartLocation = nil
-        screenshotDragEndLocation = nil
-        screenshotPanelSide = nil
     }
 
     private func shouldAttemptClipboardSelectionFallback(for event: NSEvent, upLocation: NSPoint) -> Bool {

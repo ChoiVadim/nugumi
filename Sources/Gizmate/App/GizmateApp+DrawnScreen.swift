@@ -46,10 +46,10 @@ extension GizmateApp {
         let data = try Data(contentsOf: url)
         guard let bitmap = NSBitmapImageRep(data: data), let picture = NSImage(data: data),
               bitmap.pixelsWide > 0, bitmap.pixelsHigh > 0 else {
-            throw GizmoPlatformError.execution("\(url.lastPathComponent) is not a picture this Mac can draw on.")
+            throw WebGizmo.Problem("\(url.lastPathComponent) is not a picture this Mac can draw on.")
         }
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }) ?? NSScreen.main else {
-            throw GizmoPlatformError.execution("There is no display to draw on.")
+            throw WebGizmo.Problem("There is no display to draw on.")
         }
         let room = screen.visibleFrame.insetBy(dx: 48, dy: 48)
         // A screenshot of this display comes back at the size it was taken.
@@ -146,21 +146,6 @@ extension GizmateApp {
             .appending(path: "gizmate-\(prefix)-\(UUID().uuidString).\(capture.image.mediaType == "image/png" ? "png" : "jpg")", directoryHint: .notDirectory)
         try capture.image.data.write(to: url)
         return ToolScreenshot(imageURL: url, text: "")
-    }
-
-    /// Renders a `.annotate` gizmo's answer over the screen. Replaces whatever
-    /// the last one drew, and clears when the model returned no usable shapes —
-    /// which for this result mode means the run produced nothing, so say so
-    /// rather than leaving the user staring at an unchanged screen.
-    @MainActor
-    func presentGizmoAnnotations(_ answer: String, screenFrame: NSRect, toolName: String) {
-        let shapes = AskGizmateResponse.parse(answer).annotations.filter(\.isValid)
-        guard !shapes.isEmpty else {
-            closeGizmoAnnotations()
-            ToastHUD.shared.show(text: "\(toolName) — nothing to draw")
-            return
-        }
-        drawGizmoAnnotations(shapes, screenFrame: screenFrame)
     }
 
     /// Draws shapes over the screen they were placed on, replacing whatever

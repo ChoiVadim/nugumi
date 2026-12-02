@@ -3,12 +3,15 @@ import Combine
 import CoreServices
 
 @MainActor
-final class WebGizmos {
+final class WebGizmos: ObservableObject {
     static let shared = WebGizmos()
 
     let root = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Gizmos", directoryHint: .isDirectory)
     weak var app: GizmateApp?
     private(set) var gizmos: [String: WebGizmo] = [:]
+    /// Bumped whenever a gizmo or the layout changes, so the Ring and Edges
+    /// pages redraw on an agent's edit as on their own.
+    @Published private(set) var revision = 0
     /// Edge and background gizmos: one page each, alive while the app runs.
     private var live: [String: WebGizmoInstance] = [:]
     /// Ring presses still open, and the preview a save of a ring gizmo renders.
@@ -22,12 +25,6 @@ final class WebGizmos {
     private(set) var layout = WebGizmoLayout()
     var notesWatch: AnyCancellable?
     var allInstances: [WebGizmoInstance] { Array(live.values) + Array(transient.values) }
-
-    /// The old ring layout, dock store and V2 gizmos stay out of sight: the
-    /// ring and the edges hold web gizmos alone.
-    var replacesOldTools: Bool {
-        UserDefaults.standard.object(forKey: "com.gizmate.app.webGizmosOnly") as? Bool ?? true
-    }
 
     func start(app: GizmateApp) {
         self.app = app
@@ -47,7 +44,8 @@ final class WebGizmos {
     func dockItems(on edge: DockEdge) -> [DockItem] {
         let named = layout.ids(on: edge)
         let mine = gizmos.values.filter { gizmo in
-            named.contains(gizmo.id) || (gizmo.edge == edge && !layout.names(gizmo.id, onAnEdgeOtherThan: edge))
+            named.contains(gizmo.id) || (gizmo.edge == edge && !layout.off.contains(gizmo.id)
+                                         && !layout.names(gizmo.id, onAnEdgeOtherThan: edge))
         }
         let ordered = mine.sorted { a, b in
             let (i, j) = (named.firstIndex(of: a.id) ?? .max, named.firstIndex(of: b.id) ?? .max)
@@ -225,7 +223,17 @@ final class WebGizmos {
         }
     }
 
+    /// Writes `layout.json`; the folder watch applies it, as it does an agent's edit.
+    func updateLayout(_ next: WebGizmoLayout) {
+        layout = next
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        try? encoder.encode(next).write(to: root.appending(path: "layout.json"), options: .atomic)
+        rebuildDocks()
+    }
+
     private func rebuildDocks() {
+        revision += 1
         app?.dockControllers.forEach { $0.rebuild() }
     }
 

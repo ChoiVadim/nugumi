@@ -42,7 +42,7 @@ final class MainWindowNavigationTests: XCTestCase {
             [
                 [.general, .models, .providers, .shortcuts],
                 [.style, .languages, .aboutYou, .dictionary, .snippets],
-                [.insights, .help],
+                [.help],
             ]
         )
         XCTAssertEqual(MainWindowSection.settingsGroups.map(\.title), ["Gizmate", "Voice", nil])

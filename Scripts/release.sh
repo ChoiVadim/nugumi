@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
 # Release helper for Gizmate.
 #
-# Usage: UNIVERSAL=0 bash Scripts/release.sh <version>
+# Usage: bash Scripts/release.sh <version>
 #   version: semver string, e.g. 0.1.0
 #
-# UNIVERSAL=0 is mandatory for now: build-app-bundle.sh refuses a universal build
-# until an x86_64 tool-worker runtime is proven, so the plain form only errors.
-# The resulting DMG is arm64-only.
+# The DMG is universal (arm64 + x86_64); UNIVERSAL=0 builds for this Mac only.
 #
 # What it does:
 #   1. Updates CFBundleShortVersionString and CFBundleVersion in Info.plist.

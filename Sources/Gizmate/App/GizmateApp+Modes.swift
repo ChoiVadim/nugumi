@@ -18,7 +18,6 @@ extension GizmateApp {
         invisibilityModeEnabled = now
         statusItem?.isVisible = !now
         InvisibilityState.applyToAllOpenWindows()
-        updateMenuState()
         if now && !UserDefaults.standard.bool(forKey: InvisibilityState.firstRunShownKey) {
             showInvisibilityFirstRunDialog()
             UserDefaults.standard.set(true, forKey: InvisibilityState.firstRunShownKey)
@@ -44,28 +43,8 @@ extension GizmateApp {
         let next = writingToggleAlternate
         draftTargetLanguage = next
         writingToggleAlternate = previous
-        translationPanelController?.close()
-        translationPanelController = nil
-        updateMenuState()
         mainWindowController?.bridge.refreshFromHost()
         ToastHUD.shared.show(text: "Writing in \(next.displayName)")
-    }
-
-    @MainActor
-    @objc private func toggleLiveTranslationFromMenu() {
-        toggleLiveTranslation()
-    }
-
-    /// Live translation runs exclusively on OpenAI's realtime model, so it is
-    /// gated on an OpenAI API key regardless of which provider the rest of the
-    /// app uses. A missing/empty key surfaces `presentLiveTranslationAPIKeyAlert`
-    /// via the controller's `onMissingAPIKey` hook before any capture starts.
-    @MainActor
-    func toggleLiveTranslation() {
-        liveTranslationController.toggle(
-            apiKey: KeychainStore.apiKey(for: .openAI),
-            targetLanguage: targetLanguage
-        )
     }
 
     /// Dictation shares live translation's OpenAI realtime dependency (and

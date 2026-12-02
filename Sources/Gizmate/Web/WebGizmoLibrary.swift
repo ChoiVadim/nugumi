@@ -36,11 +36,10 @@ extension WebGizmos {
         }
     }
 
-    /// The ring's slots. With the old tools replaced, `layout.json` decides
-    /// them; otherwise web gizmos take the old layout's empty slots. Either
-    /// way a ring gizmo nobody placed fills a gap, and when there is no gap
-    /// left the last one fans out the rest.
-    func ringSlots(over base: [RingItem?], press: @escaping (WebGizmo, String?) -> Void, dismiss: @escaping () -> Void) -> [RingItem?] {
+    /// The ring's slots, as `layout.json` arranges them. A ring gizmo it does
+    /// not name goes in the folder holding "*", else in a gap, and when there
+    /// is no gap left the last one fans out the rest.
+    func ringSlots(press: @escaping (WebGizmo, String?) -> Void, dismiss: @escaping () -> Void) -> [RingItem?] {
         let front = NSWorkspace.shared.frontmostApplication
         let frontApp = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
         let available = ringGizmos(frontBundleID: frontApp?.bundleIdentifier)
@@ -56,11 +55,10 @@ extension WebGizmos {
                             }, subLayout: .fan, firesOnClick: true)
         }
         // "*" in a folder is every ring gizmo the layout does not name: where a new one lands.
-        let unnamed = available.filter { !layout.ringIDs.contains($0.id) }
-        var slots = base
+        let unnamed = available.filter { !layout.ringIDs.contains($0.id) && !layout.off.contains($0.id) }
+        var slots = [RingItem?](repeating: nil, count: RingLayout.slotCount)
         var restPlaced = false
-        if replacesOldTools {
-            slots = Array(repeating: nil, count: RingLayout.slotCount)
+        do {
             for (index, entry) in layout.ring.prefix(RingLayout.slotCount).enumerated() {
                 switch entry {
                 case .empty: break

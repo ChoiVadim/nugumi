@@ -32,11 +32,6 @@ struct MainWindowRootView: View {
                 )
             }
         }
-        .overlay {
-            if let sheet = bridge.ringSheet {
-                RingSheetOverlay(sheet: sheet)
-            }
-        }
     }
 }
 

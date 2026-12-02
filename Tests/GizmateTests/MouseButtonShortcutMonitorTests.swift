@@ -49,14 +49,4 @@ final class MouseButtonShortcutMonitorTests: XCTestCase {
         let monitor = TrackpadTapShortcutMonitor { _ in }
         try assertTapIsReleased(start: monitor.start, stop: monitor.stop)
     }
-
-    func testTheCommandCopyInterceptorReleasesItsTap() throws {
-        let interceptor = CommandCopyInterceptor {}
-        try assertTapIsReleased(start: interceptor.enable, stop: interceptor.disable)
-    }
-
-    func testTheReturnKeyInterceptorReleasesItsTap() throws {
-        let interceptor = ReturnKeyInterceptor(sourcePID: getpid()) {}
-        try assertTapIsReleased(start: interceptor.enable, stop: interceptor.disable)
-    }
 }

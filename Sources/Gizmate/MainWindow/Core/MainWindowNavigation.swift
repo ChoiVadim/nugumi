@@ -49,7 +49,7 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
     // Settings pages — how it sounds.
     case style, languages, aboutYou, dictionary, snippets
     // Settings pages — what happened, and where to get help.
-    case insights, help
+    case help
 
     var id: String { rawValue }
 
@@ -62,7 +62,7 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
     static let settingsGroups: [SettingsGroup] = [
         SettingsGroup(title: "Gizmate", pages: [.general, .models, .providers, .shortcuts]),
         SettingsGroup(title: "Voice", pages: [.style, .languages, .aboutYou, .dictionary, .snippets]),
-        SettingsGroup(title: nil, pages: [.insights, .help]),
+        SettingsGroup(title: nil, pages: [.help]),
     ]
 
     /// Which sidebar shows this section. Anything that is not one of the three
@@ -83,7 +83,6 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
         case .aboutYou: return "About you"
         case .dictionary: return "Dictionary"
         case .snippets: return "Snippets"
-        case .insights: return "Insights"
         case .help: return "Help"
         }
     }
@@ -102,7 +101,6 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
         case .aboutYou: return "person"
         case .dictionary: return "character.book.closed"
         case .snippets: return "text.quote"
-        case .insights: return "chart.bar"
         case .help: return "questionmark.circle"
         }
     }

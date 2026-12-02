@@ -29,7 +29,7 @@ extension GizmateApp {
                 case .cancelled:
                     onSave(false)
                 case .failed(let message):
-                    self.presentSelectionTranslationError(message, title: "ChatGPT sign-in failed")
+                    self.presentErrorAlert(message, title: "ChatGPT sign-in failed")
                     onSave(false)
                 }
             }
@@ -46,7 +46,7 @@ extension GizmateApp {
                 case .cancelled:
                     onSave(false)
                 case .failed(let message):
-                    self.presentSelectionTranslationError(message, title: "Claude sign-in failed")
+                    self.presentErrorAlert(message, title: "Claude sign-in failed")
                     onSave(false)
                 }
             }
@@ -80,7 +80,6 @@ extension GizmateApp {
             }
             bootstrap.refresh()
             healModelSlots()
-            updateMenuState()
             mainWindowController?.bridge.refreshFromHost()
         }
     }
@@ -143,12 +142,10 @@ extension GizmateApp {
             client = OpenAIChatClient(provider: provider, apiKey: apiKey, model: m.apiModelID)
         }
         do {
-            let translated = try await client.translate(
-                "Hello, this is a test sentence.",
+            let translated = try await client.complete(
+                systemPrompt: "Reply with one short sentence.",
+                userPrompt: "Say hello in \(targetLanguage.promptName).",
                 images: [],
-                to: targetLanguage,
-                mode: .selection,
-                composition: nil,
                 thinkingLevel: textThinkingLevel,
                 onPartial: { _ in }
             )
@@ -183,9 +180,7 @@ extension GizmateApp {
             "model_scope": scope.rawValue,
             "source": "user"
         ])
-        translationCache = TranslationCache()
         onModelSelectionChanged(for: scope)
-        updateMenuState()
         mainWindowController?.bridge.refreshFromHost()
     }
 
@@ -216,8 +211,6 @@ extension GizmateApp {
             applied = true
         }
         guard applied else { return }
-        translationCache = TranslationCache()
-        updateMenuState()
         mainWindowController?.bridge.refreshFromHost()
     }
 
@@ -261,7 +254,7 @@ extension GizmateApp {
             case .savedUnverified(let detail):
                 self.bootstrap.refresh()
                 self.applyEnginePreset(.cloud(provider), force: true)
-                self.presentSelectionTranslationError(
+                self.presentErrorAlert(
                     "Couldn't reach \(provider.displayName) to verify the key (\(detail)). Saved it locally.",
                     title: "Key saved without verification"
                 )

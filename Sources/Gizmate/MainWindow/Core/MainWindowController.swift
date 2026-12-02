@@ -87,7 +87,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         // is current — e.g. Ollama uninstalled / its server stopped since launch.
         bridge.host?.refreshBootstrap()
         bridge.refreshFromHost()
-        bridge.usageStats.refresh()
         showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
     }

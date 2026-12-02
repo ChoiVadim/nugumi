@@ -1,7 +1,6 @@
 import AVFoundation
 import Foundation
 import NaturalLanguage
-import GizmateToolAgentCore
 
 /// How fast `delivery.speak` reads: the three words the guide gives, or the
 /// synthesizer's own number. tester1 round 10, request 8: "read the selected
@@ -17,46 +16,10 @@ struct GizmoSpeechRate: Equatable, Sendable {
     static let fast = GizmoSpeechRate(utteranceRate: defaultUtteranceRate * 1.25)
     static let words: [String: GizmoSpeechRate] = ["slow": .slow, "normal": .normal, "fast": .fast]
 
-    /// What the catalog says `config.rate` takes.
-    static let contract = "How fast to read: slow, normal or fast, or a number on the synthesizer's scale, 0 to 1 (0.5 is normal)."
-
     init(utteranceRate: Float) { self.utteranceRate = utteranceRate }
-
-    /// From `execution.config.rate`; nil is normal. Anything else is refused
-    /// with what the key takes, at staging and again at the run.
-    init(config value: GizmoValueV2?) throws {
-        guard let value else { self = .normal; return }
-        if let word = value.stringValue, let rate = Self.words[word] { self = rate; return }
-        if let number = value.numberValue, (0...1).contains(number) { self.init(utteranceRate: Float(number)); return }
-        throw GizmoPlatformError.execution("config.rate is \(value.platformPreview); delivery.speak takes rate slow, normal or fast, or a number from 0 to 1 on the synthesizer's scale (0.5 is normal).")
-    }
 
     /// OpenAI's `speed`: 1 is normal, and its 0.25 to 4 covers the scale above.
     var openAISpeed: Double { Double(utteranceRate / Self.defaultUtteranceRate) }
-}
-
-/// The language `delivery.speak` reads in when the gizmo knows it, as
-/// `config.language`: a BCP 47 code. Without it the language is read off
-/// the text, and a short text the detector is unsure of is read in the
-/// person's own language (tester1 round 18, D1: "OK" was Polish).
-enum GizmoSpeechLanguage {
-    /// What the catalog says `config.language` takes.
-    static let contract = "The language to read in, as a BCP 47 code (ko, en-GB, zh-Hans), when the gizmo knows it; without it the language is read off the text, and a short text the detector is unsure of (OK, a name) is read in the person's own language."
-
-    /// From `execution.config.language`; nil when absent. Anything but a
-    /// language tag is refused with what the key takes, at staging and at
-    /// the run.
-    static func code(config value: GizmoValueV2?) throws -> String? {
-        guard let value else { return nil }
-        if let code = value.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), isTag(code) { return code }
-        throw GizmoPlatformError.execution("config.language is \(value.platformPreview); delivery.speak takes language as a BCP 47 code (ko, en-GB, zh-Hans), or no language to read the text's own.")
-    }
-
-    /// A language subtag of two or three letters, then optional script and
-    /// region subtags: what a voice's language looks like.
-    private static func isTag(_ code: String) -> Bool {
-        code.range(of: #"^[A-Za-z]{2,3}(-[A-Za-z]{4})?(-([A-Za-z]{2}|[0-9]{3}))?$"#, options: .regularExpression) != nil
-    }
 }
 
 /// What a speech is read with, for a run's reply. An agent that cannot hear
@@ -80,13 +43,6 @@ struct SpeechReceipt: Equatable {
     /// was read.
     var notRead: String? = nil
 
-    var detail: [String: GizmoValueV2] {
-        var detail: [String: GizmoValueV2] = ["engine": .string(engine), "rate": .number(Double(rate))]
-        if let voice { detail["voice"] = .string(voice) }
-        if let voiceLanguage { detail["voiceLanguage"] = .string(voiceLanguage) }
-        if let language { detail["language"] = .string(language) }
-        return detail
-    }
 }
 
 /// Reads a gizmo's answer out loud — the `.speak` result mode.

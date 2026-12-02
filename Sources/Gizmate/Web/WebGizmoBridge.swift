@@ -150,7 +150,7 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
 
         case "ask":
             if preview { return test["ask"] as? String ?? "sample answer" }
-            if let typed = await interactive({ await app.promptForToolInput(GizmateTool(name: string("prompt"))) }) { return typed }
+            if let typed = await interactive({ await app.askAtPointer(string("prompt")) }) { return typed }
             return NSNull()
 
         case "dictate":

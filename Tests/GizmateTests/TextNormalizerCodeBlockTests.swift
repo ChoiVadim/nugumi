@@ -46,43 +46,7 @@ final class TextNormalizerCodeBlockTests: XCTestCase {
                        "a line that starts with punctuation is not pulled up to the one before")
     }
 
-    @MainActor
-    func testTheResultViewShowsUnfencedCodeWithItsIndentationAndNestsAList() {
-        let text = TranslationContentView.renderedMarkdownText(unfenced, font: .systemFont(ofSize: 13), color: .white).string
-        XCTAssertTrue(text.contains("    if n % 15 == 0:\n        print(\"FizzBuzz\")"), text)
 
-        let list = TranslationContentView.renderedMarkdownText("- one\n  - two\n    - three\n- four", font: .systemFont(ofSize: 13), color: .white)
-        func indent(of item: String) -> CGFloat {
-            let range = (list.string as NSString).range(of: item)
-            return (list.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle)?.firstLineHeadIndent ?? -1
-        }
-        XCTAssertEqual(indent(of: "one"), 0)
-        XCTAssertGreaterThan(indent(of: "two"), indent(of: "one"))
-        XCTAssertGreaterThan(indent(of: "three"), indent(of: "two"))
-        XCTAssertEqual(indent(of: "four"), 0)
-        XCTAssertEqual(TranslationContentView.parseListItem("\t- tabbed")?.depth, 2, "a tab nests as four spaces")
-    }
 
-    func testTheExplainPromptJoinsWrappedLinesOnlyInProse() {
-        let prompt = TranslationMode.selection.systemPrompt(targetLanguage: TranslationLanguage.language(id: "en"), composition: nil)
-        XCTAssertTrue(prompt.contains("In prose, treat a single `\\n` as a wrapped line inside one paragraph — join it silently; never inside code"), prompt)
-    }
 
-    @MainActor
-    func testTheResultViewRendersAFencedBlockAsCodeWithItsIndentation() {
-        let rendered = TranslationContentView.renderedMarkdownText("Before:\n```python\n\(code)\n```\nAfter *this*.", font: .systemFont(ofSize: 13), color: .white)
-        let text = rendered.string
-        XCTAssertFalse(text.contains("```"), "the fences are not text")
-        XCTAssertTrue(text.contains("    seen = set()"), text)
-        let range = (text as NSString).range(of: "    seen = set()")
-        let font = rendered.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont
-        XCTAssertEqual(font?.fontName, NSFont.monospacedSystemFont(ofSize: 13 * 0.94, weight: .regular).fontName, "monospaced")
-        let after = (text as NSString).range(of: "After this.")
-        XCTAssertNotEqual(after.location, NSNotFound, "the prose after the block still renders its markdown")
-    }
-
-    func testTheExplainPromptAsksForCodeInAFence() {
-        let prompt = TranslationMode.selection.systemPrompt(targetLanguage: TranslationLanguage.language(id: "en"), composition: nil)
-        XCTAssertTrue(prompt.contains("quote it exactly as written, every line with its indentation, inside a fenced code block"), prompt)
-    }
 }
