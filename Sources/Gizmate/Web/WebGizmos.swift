@@ -26,14 +26,15 @@ final class WebGizmos {
     /// The old ring layout, dock store and V2 gizmos stay out of sight: the
     /// ring and the edges hold web gizmos alone.
     var replacesOldTools: Bool {
-        UserDefaults.standard.object(forKey: "com.gizmate.app.webGizmosOnly") as? Bool ?? false
+        UserDefaults.standard.object(forKey: "com.gizmate.app.webGizmosOnly") as? Bool ?? true
     }
 
     func start(app: GizmateApp) {
         self.app = app
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         WebGizmoLibrary.seed(into: root)
-        try? WebGizmoAssets.readme.write(to: root.appending(path: "README.md"), atomically: true, encoding: .utf8)
+        let readme = WebGizmoAssets.readme.replacingOccurrences(of: "__BUNDLED__", with: WebGizmoLibrary.bundled?.path ?? "(not in this build)")
+        try? readme.write(to: root.appending(path: "README.md"), atomically: true, encoding: .utf8)
         clipboard.onChange = { [weak self] change in self?.clipboardChanged(change) }
         watchNotes(app.notesStore)
         watch()

@@ -25,6 +25,17 @@ enum WebGizmoLibrary {
 }
 
 extension WebGizmos {
+    /// The shipped gizmo that took over a built-in, by folder name: what its
+    /// global shortcut presses once the old tools are replaced.
+    static func builtInGizmoID(_ id: RingActionID) -> String {
+        switch id {
+        case .genZ: return "gen-z"
+        case .saveNote: return "note"
+        case .summarize: return "summarize-page"
+        default: return id.rawValue
+        }
+    }
+
     /// The ring's slots. With the old tools replaced, `layout.json` decides
     /// them; otherwise web gizmos take the old layout's empty slots. Either
     /// way a ring gizmo nobody placed fills a gap, and when there is no gap

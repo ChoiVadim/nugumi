@@ -1,0 +1,152 @@
+<style>
+  body { padding: 0; height: 100vh; display: flex; flex-direction: column; }
+  .top { display: flex; justify-content: flex-end; padding: 8px 10px 0; min-height: 30px; }
+  .log { flex: 1; overflow: auto; padding: 4px 14px 10px; mask-image: linear-gradient(transparent, #000 18px); }
+  .turn { margin-bottom: 22px; }
+  .q { align-self: flex-end; margin-left: 40px; background: var(--fill); border: 1px solid var(--hairline); border-radius: 14px; padding: 7px 11px;
+       white-space: pre-wrap; word-break: break-word; margin-bottom: 7px; width: fit-content; max-width: 100%; margin-left: auto; }
+  .q .shot { color: var(--ink-3); font-size: 11px; display: block; margin-top: 2px; }
+  .a { user-select: text; -webkit-user-select: text; line-height: 1.5; }
+  .a > :last-child { margin-bottom: 0; }
+  .empty { margin: 24px 18px; color: var(--ink-2); font-size: 12px; text-align: center; }
+  .empty div { color: var(--ink-3); font-size: 11.5px; margin-top: 4px; }
+  .composer { margin: 0 10px 10px; padding: 8px 10px; }
+  .composer textarea { width: 100%; background: transparent; border: 0; resize: none; outline: none; color: var(--ink);
+                       font: 13px/1.45 -apple-system, system-ui; max-height: 120px; padding: 0; }
+  .row { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+  .row .grow { flex: 1; }
+  .toggle { background: transparent; border: 0; padding: 5px; border-radius: 7px; display: grid; place-items: center; opacity: .55; }
+  .toggle.on { opacity: 1; background: var(--fill); }
+  .send { width: 26px; height: 26px; padding: 0; border-radius: 50%; display: grid; place-items: center; }
+  .pinned { color: var(--ink-3); font-size: 11px; margin: 0 2px 4px; }
+</style>
+<div class="top"><button class="toggle" id="new" title="New chat" hidden></button></div>
+<div class="log" id="log"></div>
+<div class="card composer">
+  <div class="pinned" id="pinned" hidden>Screen pinned. Draw on it, then send.</div>
+  <textarea id="field" rows="1" placeholder="Ask Gizmate"></textarea>
+  <div class="row">
+    <button class="toggle" id="camera" title="Send a screenshot with each question"></button>
+    <button class="toggle" id="pencil" title="Pin the screen and draw on it"></button>
+    <span class="grow"></span>
+    <button class="send" id="send" title="Send"></button>
+  </div>
+</div>
+<script>
+// Ask about what's on your screen. The camera sends a screenshot with each question; the pencil pins the screen
+// so you can circle something first. When it helps, the answer draws on your screen (Esc clears it).
+// Uses the Standard model from Settings, which must see images when a screenshot goes with the question.
+const SYSTEM = `You are Gizmate, a concise and helpful desktop assistant. Answer the user's question directly and usefully.
+
+When the user attaches a screenshot, you can see what is currently on their screen and answer about it. When no screenshot is attached, answer from general knowledge.
+
+Write the answer as plain text, not JSON. Markdown is welcome when structure genuinely helps: "-" bullets or numbered lists for steps, **bold** for the key term or the direct answer, a small table for comparisons. Keep it concise and scannable — plain prose for one-sentence answers, never headings.
+
+When a screenshot is attached AND drawing on top of it explains better than words alone, append exactly one fenced block at the very end of the answer, after a blank line:
+
+\`\`\`annotations
+[{"type":"ellipse","cx":0.42,"cy":0.31,"w":0.10,"h":0.05},
+ {"type":"rect","cx":0.60,"cy":0.20,"w":0.20,"h":0.10,"color":"red"},
+ {"type":"arrow","fromX":0.42,"fromY":0.45,"toX":0.55,"toY":0.32},
+ {"type":"label","x":0.42,"y":0.50,"text":"click here"}]
+\`\`\`
+
+Annotation rules:
+- The block contains ONLY a JSON array — double quotes, no comments, nothing after the closing fence. It is machine-read and never shown to the user; the answer text must stand on its own without it.
+- Coordinates are normalized 0.0–1.0 over the screenshot: x left-to-right, y top-to-bottom.
+- "ellipse" and "rect" take the CENTER ("cx", "cy") plus width/height fractions ("w", "h"). "arrow" goes from ("fromX", "fromY") to ("toX", "toY"). "label" anchors its "text" (five words or fewer) at ("x", "y").
+- Any shape may carry "color": one of "green", "red", "blue", "yellow", "orange", "purple", "pink", "cyan". Leave it out and the shape is green. Use it only when the colors mean different things — red for the thing that is wrong and green for the fix, one color per step of an order. A different color per shape for decoration makes the answer harder to read, not easier.
+- A few precise shapes beat many: circle one element, draw one arrow per direction or relationship, box one region. Never more than 12 shapes.
+- If uncertain about a location, skip the shape and describe it in words instead.
+- Your previous annotations are erased with every new answer. To keep pointing at something across a follow-up, include its shapes again.
+- Never add the block when no screenshot is attached.
+
+Do not click, automate, or claim you took an action.`;
+const GUIDE = `- All coordinates (\`cx\`/\`cy\`, \`fromX\`/\`fromY\`/\`toX\`/\`toY\`, \`x\`/\`y\`) are normalized from 0.0 to 1.0 over the attached screenshot. x is the horizontal fraction from the left edge; y is the vertical fraction from the top edge.
+- Aim shapes at the geometric center of the target element's visible bounding box (button, icon, control, or input). Never anchor to the top-left of a text label — in a vertical list of buttons or menu items, a label's top-left sits inside the previous row.
+- For small menu bar or status icons, aim at the icon glyph's visual center, not the surrounding hit area.
+- Before choosing coordinates, identify the target's row/column context in \`message\` (for example: "the third item in the left sidebar, below New chat and above Artifacts") so you anchor to the correct sibling among visually similar elements.`;
+const MAX_TURNS = 20, DAY = 24 * 3600 * 1000;
+const $ = (id) => document.getElementById(id);
+const icon = (name, color = '#ffffff') => `<img src="${gizmate.symbol(name, { size: 13, color })}" alt="">`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+let saved = JSON.parse(localStorage.getItem('chat') || '{}');
+let turns = saved.at && Date.now() - saved.at < DAY ? saved.turns || [] : [];
+let attaches = true, pinned = null, pending = null, token = 0;
+
+const save = () => localStorage.setItem('chat', JSON.stringify({ turns, at: Date.now() }));
+
+/** The answer the person reads, and the shapes it asks to draw: a trailing ```annotations block. */
+function split(text) {
+  const at = text.lastIndexOf('```annotations');
+  if (at < 0) return { message: text.trim(), marks: [] };
+  let marks = [];
+  try { const body = text.slice(at + 14).replace(/```\s*$/, '').trim(); const parsed = JSON.parse(body); marks = Array.isArray(parsed) ? parsed : parsed.annotations || [] } catch (_) {}
+  return { message: text.slice(0, at).trim(), marks: marks.slice(0, 12) };
+}
+
+function draw() {
+  $('new').hidden = !turns.length && !pending;
+  const all = [...turns, ...(pending ? [pending] : [])];
+  $('log').innerHTML = all.length ? all.map((t) => `<div class="turn"><div class="q">${esc(t.question)}${t.screen ? '<span class="shot">with your screen</span>' : ''}</div>
+      <div class="a">${t.failure ? `<div class="error">${esc(t.failure)}</div>` : t.answer ? gizmate.markdown(t.answer)
+        : `<span class="g-shimmer">${t.screen ? 'Reading your screen' : 'Thinking'}…</span>`}</div></div>`).join('')
+    : `<div class="empty">Ask about what's on your screen.<div>The camera sends a screenshot with each question. The pencil pins the screen so you can circle something first.</div></div>`;
+  $('log').scrollTop = $('log').scrollHeight;
+  $('camera').classList.toggle('on', attaches);
+  $('pencil').classList.toggle('on', !!pinned);
+  $('pinned').hidden = !pinned;
+  $('send').innerHTML = icon(pending ? 'stop.fill' : 'arrow.up');
+}
+
+async function send() {
+  if (pending) { token++; pending = null; draw(); return } // Stop: the answer, when it comes, is dropped
+  const question = $('field').value.trim();
+  if (!question) return;
+  $('field').value = ''; fitField();
+  const mine = ++token;
+  pending = { question, screen: !!(pinned || attaches), answer: '' };
+  draw();
+  try {
+    let shot = pinned;
+    if (!shot && attaches) shot = (await gizmate.screenshot('screen'))?.path;
+    pinned = null;
+    const ctx = await gizmate.context();
+    const earlier = turns.map((t) => `User: ${t.question}\nAssistant: ${t.answer}`).join('\n\n');
+    const prompt = (earlier ? `Earlier in this conversation:\n${earlier}\n\n` : '')
+      + (shot ? `User question:\n${question}\n\nCoordinate guide for annotations:\n${GUIDE}` : question);
+    const text = await gizmate.llm(prompt, {
+      system: SYSTEM + ctx.aboutYou + ctx.notes, model: 'standard', images: shot ? [shot] : [],
+      onText: (partial) => { if (mine === token && pending) { pending.answer = split(partial).message; draw() } },
+    });
+    if (mine !== token) return;
+    const { message, marks } = split(text);
+    turns = [...turns, { question, answer: message, screen: !!shot }].slice(-MAX_TURNS);
+    pending = null; save(); draw();
+    if (shot) gizmate.annotate(marks, { screenshot: shot }).catch(() => {});
+  } catch (e) {
+    if (mine !== token) return;
+    pending.failure = e.message || String(e); draw();
+    setTimeout(() => { if (pending?.failure) { pending = null; draw() } }, 8000);
+  }
+}
+
+const fitField = () => { const f = $('field'); f.style.height = 'auto'; f.style.height = `${Math.min(120, f.scrollHeight)}px` };
+$('field').addEventListener('input', fitField);
+$('field').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send() } });
+$('send').onclick = send;
+$('camera').innerHTML = icon('camera');
+$('camera').onclick = () => { attaches = !attaches; draw() };
+$('pencil').innerHTML = icon('pencil.tip');
+$('pencil').onclick = async () => {
+  if (pinned) { pinned = null; return draw() }
+  const shot = await gizmate.screenshot('draw');
+  pinned = shot?.path || null; draw(); $('field').focus();
+};
+$('new').innerHTML = icon('square.and.pencil', '#bdbdbd');
+$('new').onclick = () => { token++; turns = []; pending = null; save(); gizmate.annotate([]); draw() };
+// The ring button or the shortcut: open the chat and type.
+gizmate.on('press', async () => { await gizmate.show(); $('field').focus() });
+gizmate.on('show', () => $('field').focus());
+draw();
+</script>

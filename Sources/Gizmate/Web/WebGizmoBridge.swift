@@ -337,7 +337,37 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
 
         case "show":
             if instance.mode == .run { instance.showIfHidden(); return true }
+            if instance.gizmo.edge == nil { instance.showFloating(at: a["at"] as? String ?? "pointer"); return true }
             return WebGizmos.shared.show(instance.gizmo)
+
+        case "hide":
+            if instance.mode == .run { instance.hidePanel() } else { instance.hideFloating() }
+            return true
+
+        case "dragWindow":
+            guard let window = instance.webView.window, let down = instance.webView.lastMouseDown else { return false }
+            window.performDrag(with: down)
+            return true
+
+        case "live.start":
+            guard !preview else { return true }
+            guard let key = KeychainStore.apiKey(for: .openAI), !key.isEmpty else {
+                throw WebGizmo.Problem("Live runs on OpenAI's realtime translation, so it needs an OpenAI API key in Settings › Providers.")
+            }
+            instance.live?.stop()
+            let language = (a["language"] as? String).map(TranslationLanguage.language(id:)) ?? app.targetLanguage
+            let session = WebLiveSession(apiKey: key, language: language, source: string("source") == "system" ? .systemAudio : .microphone) {
+                [weak instance] event in instance?.emit("live", event)
+            }
+            instance.live = session
+            session.start()
+            return true
+
+        case "live.pause": instance.live?.pause(); return true
+        case "live.resume": instance.live?.resume(); return true
+        case "live.stop": instance.live?.stop(); return true
+        case "live.setSource": instance.live?.setSource(string("source") == "system" ? .systemAudio : .microphone); return true
+        case "live.setLanguage": instance.live?.setLanguage(TranslationLanguage.language(id: string("language"))); return true
 
         case "setOptions":
             guard !preview else { return true }

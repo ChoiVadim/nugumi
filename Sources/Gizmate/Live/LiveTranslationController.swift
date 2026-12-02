@@ -359,7 +359,7 @@ final class LiveTranslationController: NSObject {
     }
 
     /// Stable, non-identifying per-install id for OpenAI-Safety-Identifier.
-    private static func safetyIdentifier() -> String {
+    static func safetyIdentifier() -> String {
         let key = "liveTranslationSafetyID"
         if let existing = UserDefaults.standard.string(forKey: key) { return existing }
         let new = UUID().uuidString

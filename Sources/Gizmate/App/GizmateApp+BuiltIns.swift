@@ -15,6 +15,11 @@ extension GizmateApp {
     /// same reason.
     @MainActor
     func performBuiltIn(_ id: RingActionID) {
+        // Once the web library replaces the old tools, a built-in's shortcut presses its gizmo.
+        if WebGizmos.shared.replacesOldTools, let gizmo = WebGizmos.shared.gizmos[WebGizmos.builtInGizmoID(id)] {
+            WebGizmos.shared.press(gizmo)
+            return
+        }
         switch id {
         case .explain: runBuiltInGizmo(.explain)
         case .rewrite: runBuiltInGizmo(.rewrite)

@@ -40,6 +40,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     var folderWatches: [String: FolderWatch] = [:]
     /// The file menu while it is open: its items target it, and AppKit keeps targets weakly.
     var fileMenu: FileActionMenu?
+    var live: WebLiveSession?
     var hearsClipboard: Bool { events.contains("clipboard") }
     var onClose: (() -> Void)?
     /// Bridge calls waiting on the person (a screen area, the capsule).
@@ -148,6 +149,35 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         panel?.orderOut(nil)
     }
 
+    /// A resident with no edge, shown in a window of its own that stays until
+    /// it hides itself or Esc: `at` is "pointer" or "bottomRight".
+    func showFloating(at place: String) {
+        if panel == nil {
+            parking?.orderOut(nil)
+            parking = nil
+            let panel = WebGizmoPanel(content: webView, size: gizmo.size)
+            panel.onCancel = { [weak panel] in panel?.orderOut(nil) }
+            self.panel = panel
+        }
+        guard let panel else { return }
+        if !panel.isVisible {
+            let point = NSEvent.mouseLocation
+            let visible = (NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main)?.visibleFrame ?? .zero
+            let size = panel.frame.size
+            var origin = place == "bottomRight" ? NSPoint(x: visible.maxX - size.width - 20, y: visible.minY + 20)
+                : NSPoint(x: point.x + 12, y: point.y - size.height - 12)
+            origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - size.width - 8)
+            origin.y = min(max(origin.y, visible.minY + 8), visible.maxY - size.height - 8)
+            panel.setFrameOrigin(origin)
+        }
+        panel.orderFrontRegardless()
+        emit("show", [:])
+    }
+
+    func hideFloating() {
+        panel?.orderOut(nil)
+    }
+
     /// A hidden ring press that decides to show itself after all.
     func showIfHidden() {
         guard mode == .run, panel == nil else { return }
@@ -167,6 +197,8 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         webView.stopLoading()
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
         if !events.isEmpty { events = [] }
+        live?.stop()
+        live = nil
         folderWatches.values.forEach { $0.stop() }
         folderWatches = [:]
         onClose?()

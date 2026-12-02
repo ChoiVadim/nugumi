@@ -12,9 +12,12 @@ final class WebGizmoView: WKWebView {
     var onDrop: ((_ paths: [String], _ point: NSPoint, _ optionHeld: Bool) -> Void)?
     var onDragHover: ((_ point: NSPoint?) -> Void)?
     private var downPoint: NSPoint?
+    /// For `gizmate.dragWindow()`: moving a window needs the mouse-down that started it.
+    private(set) var lastMouseDown: NSEvent?
 
     override func mouseDown(with event: NSEvent) {
         downPoint = event.locationInWindow
+        lastMouseDown = event
         armedDrag = nil
         super.mouseDown(with: event)
     }

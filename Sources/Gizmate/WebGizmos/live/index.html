@@ -1,0 +1,177 @@
+<style>
+  body { padding: 0; height: 100vh; display: flex; overflow: hidden; }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 6px; cursor: grab; }
+  .status { flex: 1; font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .clock { font: 11px ui-monospace, Menlo, monospace; color: var(--ink-3); }
+  .log { flex: 1; overflow: auto; padding: 4px 14px 10px; }
+  .src { font-size: 12px; color: var(--ink-3); margin: 6px 0 2px; }
+  .tr { font-size: 15px; line-height: 1.4; margin: 2px 0 8px; }
+  .bar { display: flex; align-items: center; gap: 4px; padding: 8px 10px; border-top: 1px solid var(--hairline); }
+  .bar .grow { flex: 1; }
+  .ib { background: transparent; border: 0; padding: 6px; border-radius: 7px; display: grid; place-items: center; }
+  .ib:hover, .ib.on { background: var(--fill); }
+  .pill { border-radius: 999px; padding: 4px 12px; font-size: 12px; }
+  .side { width: 300px; border-left: 1px solid var(--hairline); display: flex; flex-direction: column; }
+  .side .body { flex: 1; overflow: auto; padding: 6px 14px; user-select: text; -webkit-user-select: text; }
+  .side input { margin: 8px 10px 10px; }
+  .rec { display: none; align-items: center; gap: 10px; padding: 0 14px; height: 40px; width: 100%; cursor: grab; }
+  .collapsed .main, .collapsed .side { display: none; }
+  .collapsed .rec { display: flex; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #ff5f57; animation: g-pulse 1.4s infinite; }
+  .paused .dot { animation: none; background: var(--ink-3); }
+</style>
+<div class="main">
+  <div class="head" id="head"><span class="status" id="status">Starting…</span><span class="clock" id="clock">00:00 · ~$0.00</span>
+    <button class="ib" id="collapse" title="Minimize"></button></div>
+  <div class="log" id="log"></div>
+  <div class="bar">
+    <button class="ib" id="restart" title="Restart"></button><button class="ib" id="pause" title="Pause"></button>
+    <button class="ib" id="stop" title="Stop"></button>
+    <span class="grow"></span>
+    <button class="ib" id="original" title="Show original"></button><button class="ib" id="source" title="Audio source"></button>
+    <button class="pill" id="summarize">Summarize</button>
+  </div>
+</div>
+<div class="side" id="side" hidden>
+  <div class="head"><span class="status" id="side-status">Summary</span>
+    <button class="ib" id="copy" title="Copy"></button><button class="ib" id="close-side" title="Close"></button></div>
+  <div class="body" id="summary"></div>
+  <input id="ask" placeholder="Ask a follow-up…">
+</div>
+<div class="rec" id="rec"><span class="dot" id="dot"></span><span class="clock" id="rec-clock">00:00</span></div>
+<script>
+// Live translation of what you hear, the microphone or the Mac's own sound, into your language (Settings › Languages).
+// The ring button starts it; pressed again it hides or shows the window. Runs on OpenAI's realtime translation,
+// about $0.034 a minute, with your OpenAI key from Settings › Providers. Summaries use your Standard model.
+const COST = 0.034;
+const $ = (id) => document.getElementById(id);
+const icon = (name, color = '#bdbdbd') => `<img src="${gizmate.symbol(name, { size: 13, color })}" alt="">`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+let state = { status: 'stopped', rows: [], seconds: 0, source: 'microphone', translation: '' };
+let tick = 0, showOriginal = localStorage.getItem('original') !== 'off', collapsed = false, visible = false;
+let summary = null, summaryFor = '', followUps = [];
+
+const running = () => ['connecting', 'listening', 'reconnecting'].includes(state.status);
+const active = () => running() || state.status === 'paused';
+const clock = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+
+function statusText(message) {
+  const to = state.language?.name || '';
+  if (message) return `⚠︎ ${message}`;
+  return { connecting: `Connecting… → ${to}`, listening: `Listening → ${to}`, reconnecting: 'Reconnecting…',
+           paused: 'Paused - press play to continue', failed: 'Stopped', stopped: 'Stopped' }[state.status] || state.status;
+}
+
+function draw(message) {
+  $('status').textContent = statusText(message);
+  const seconds = state.seconds + tick;
+  $('clock').textContent = `${clock(seconds)} · ~$${(seconds / 60 * COST).toFixed(2)}`;
+  $('rec-clock').textContent = clock(seconds);
+  document.body.classList.toggle('paused', state.status === 'paused');
+  $('pause').innerHTML = icon(state.status === 'paused' ? 'play.fill' : 'pause.fill');
+  $('original').classList.toggle('on', showOriginal);
+  $('source').innerHTML = icon(state.source === 'system' ? 'speaker.wave.2' : 'mic');
+  const log = $('log'), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  log.innerHTML = state.rows.length ? state.rows.map((r) => r.source ? (showOriginal ? `<div class="src">${esc(r.source)}</div>` : '')
+    : `<div class="tr">${esc(r.translation)}</div>`).join('') : '<div class="secondary" style="padding:8px 0">Listening for speech…</div>';
+  if (atEnd) log.scrollTop = log.scrollHeight;
+}
+
+gizmate.on('live', (event) => {
+  if (event.status !== state.status || event.seconds !== state.seconds) tick = 0;
+  state = event;
+  draw(event.message);
+  if (event.status === 'failed') { $('status').textContent = `⚠︎ ${event.message || 'Connection lost'}` }
+});
+setInterval(() => { if (state.status === 'listening') { tick++; draw() } }, 1000);
+
+async function start() {
+  const ctx = await gizmate.context();
+  summary = null; followUps = []; $('side').hidden = true; resize();
+  try { await gizmate.live.start({ language: ctx.language.id, source: localStorage.getItem('source') || 'microphone' }) }
+  catch (e) { state.status = 'failed'; draw(e.message) }
+}
+
+async function show() { visible = true; await gizmate.show({ at: 'bottomRight' }) }
+async function hide() { visible = false; await gizmate.hide() }
+
+// The ring button: start, or show and hide what is running.
+gizmate.on('press', async () => {
+  if (!active()) { await show(); return start() }
+  visible ? hide() : show();
+});
+
+function resize() {
+  if (collapsed) return gizmate.resize(148, 40);
+  gizmate.resize($('side').hidden ? 380 : 680, 560);
+}
+
+// Controls
+$('head').addEventListener('mousedown', (e) => { if (!e.target.closest('button')) gizmate.dragWindow() });
+$('rec').addEventListener('mousedown', (e) => { if (e.target !== $('dot')) gizmate.dragWindow() });
+$('collapse').innerHTML = icon('minus');
+$('collapse').onclick = () => { collapsed = true; document.body.classList.add('collapsed'); resize() };
+$('rec').addEventListener('click', (e) => {
+  if (e.target === $('dot')) return state.status === 'paused' ? gizmate.live.resume() : gizmate.live.pause();
+  collapsed = false; document.body.classList.remove('collapsed'); resize();
+});
+$('restart').innerHTML = icon('arrow.counterclockwise');
+$('restart').onclick = () => { if (active()) { gizmate.live.stop(); start() } };
+$('pause').onclick = () => state.status === 'paused' ? gizmate.live.resume() : gizmate.live.pause();
+$('stop').innerHTML = icon('stop.fill', '#ff8c8c');
+$('stop').onclick = async () => { await gizmate.live.stop(); collapsed = false; document.body.classList.remove('collapsed'); hide() };
+$('original').innerHTML = icon('text.quote');
+$('original').onclick = () => { showOriginal = !showOriginal; localStorage.setItem('original', showOriginal ? 'on' : 'off'); draw() };
+$('source').onclick = () => {
+  const next = state.source === 'system' ? 'microphone' : 'system';
+  localStorage.setItem('source', next); gizmate.live.setSource(next);
+};
+
+// Summary, beside the transcript
+const SUMMARY = (language) => "Summarize transcripts of live audio (calls, videos, lectures, meetings). "
+  + "Open with ONE short sentence giving the gist — what it's about. Then a blank line, then the "
+  + "key points as a markdown bullet list using '- ', each bullet one concrete fact in ≤12 words. "
+  + "Always be SHORTER than the source: merge overlapping points, drop filler, hedging, repetition and "
+  + "small talk. If the transcript is short, the gist sentence alone is enough — add bullets only when "
+  + "there are genuinely distinct points, and never pad to reach a count. "
+  + `No 'TL;DR' or 'Key points' headings. Write the ENTIRE summary in ${language}, regardless of the transcript's language.`;
+const FOLLOW_UP = (language) => "You answer follow-up questions about a transcript of live audio "
+  + "(a call, video, lecture or meeting). Ground every answer in the transcript and its summary — "
+  + "do not invent facts. If the answer isn't in the transcript, say so briefly. "
+  + `Be concise and direct. Answer in ${language}, regardless of the transcript's language.`;
+
+$('summarize').onclick = async () => {
+  $('side').hidden = false; resize();
+  if (!state.translation.trim()) { $('summary').innerHTML = '<div class="secondary">Nothing to summarize yet.</div>'; return }
+  if (summary && summaryFor === state.translation) { $('summary').innerHTML = gizmate.markdown(summary); return }
+  $('side-status').textContent = 'Summarizing…';
+  $('summary').innerHTML = '<span class="g-shimmer">Summarizing…</span>';
+  try {
+    const language = state.language.name;
+    summaryFor = state.translation;
+    summary = await gizmate.llm(state.translation, { system: SUMMARY(language), model: 'standard',
+      onText: (t) => { $('summary').innerHTML = gizmate.markdown(t) } });
+    followUps = [];
+    $('summary').innerHTML = gizmate.markdown(summary);
+  } catch (e) { $('summary').innerHTML = `<div class="error">${esc(e.message)}</div>` }
+  $('side-status').textContent = 'Summary';
+};
+$('ask').addEventListener('keydown', async (e) => {
+  if (e.key === 'Escape') { $('side').hidden = true; return resize() }
+  if (e.key !== 'Enter' || e.isComposing || !$('ask').value.trim() || !summary) return;
+  const question = $('ask').value.trim(); $('ask').value = '';
+  const earlier = followUps.map((f) => `Q: ${f.q}\nA: ${f.a}`).join('\n\n');
+  try {
+    const answer = await gizmate.llm(`Transcript:\n${state.translation}\n\nSummary:\n${summary}\n\n${earlier ? earlier + '\n\n' : ''}Question: ${question}`,
+      { system: FOLLOW_UP(state.language.name), model: 'standard', onText: (t) => { $('summary').innerHTML = gizmate.markdown(t) } });
+    followUps.push({ q: question, a: answer });
+    $('summary').innerHTML = gizmate.markdown(answer);
+  } catch (err) { $('summary').innerHTML = `<div class="error">${esc(err.message)}</div>` }
+});
+$('copy').innerHTML = icon('doc.on.doc');
+$('copy').onclick = async () => { await gizmate.clipboard.write($('summary').innerText); gizmate.toast('Copied') };
+$('close-side').innerHTML = icon('xmark');
+$('close-side').onclick = () => { $('side').hidden = true; resize() };
+draw();
+</script>
