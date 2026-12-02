@@ -60,6 +60,10 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             return try await body()
         }
 
+        if method.hasPrefix("notes."), let result = try notesCall(method, a, store: app.notesStore, preview: preview) {
+            if preview, result as? String == "preview" { instance.log("[preview] not performed: \(method)") }
+            return result
+        }
         switch method {
         case "selection":
             if instance.mode != .live { return instance.selection }
@@ -101,14 +105,21 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
 
         case "paste":
             let text = string("text")
-            guard acts("paste \(text.count) characters into the front app") else { return true }
+            let image = a["image"] as? String
+            guard acts(image == nil ? "paste \(text.count) characters into the front app" : "paste a picture into the front app") else { return true }
             let front = NSWorkspace.shared.frontmostApplication
             guard let target = instance.source?.processIdentifier
                     ?? (front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front?.processIdentifier)
             else { throw WebGizmo.Problem("paste: no application to paste into") }
             instance.hidePanel()
             app.lastReplacementSourcePID = target
-            app.replaceCurrentSelection(with: [(Data(text.utf8), .string)])
+            if let image {
+                guard let bitmap = NSBitmapImageRep(data: try Self.bytes(image)), let png = bitmap.representation(using: .png, properties: [:]),
+                      let tiff = bitmap.tiffRepresentation else { throw WebGizmo.Problem("paste: \(image) is not a picture") }
+                app.replaceCurrentSelection(with: [(png, .png), (tiff, .tiff)])
+            } else {
+                app.replaceCurrentSelection(with: [(Data(text.utf8), .string)])
+            }
             return true
 
         case "screenshot":
@@ -231,10 +242,6 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
                         "created": (values?.creationDate?.timeIntervalSince1970 ?? 0) * 1000]
             }.sorted { ($0["name"] as? String ?? "") < ($1["name"] as? String ?? "") }
 
-        case "notes.add":
-            guard acts("add a note") else { return "preview-note" }
-            return app.notesStore.add(title: string("title"), text: string("text")).id.uuidString
-
         case "close":
             instance.close()
             return true
@@ -284,6 +291,47 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             let response = await interactive { await panel.begin() }
             return response == .OK ? panel.urls.map(\.path) : []
 
+        case "dragArm":
+            let files = (a["files"] as? [String] ?? []).map { Self.url($0, in: instance.gizmo) }
+            instance.webView.armedDrag = (files, a["text"] as? String, (a["image"] as? String).map { Self.url($0, in: instance.gizmo) })
+            return true
+
+        case "fs.put":
+            let folder = Self.url(string("folder"), in: instance.gizmo)
+            guard acts("put \((a["paths"] as? [Any])?.count ?? 0) files into \(folder.path)") else { return [] }
+            let urls = (a["paths"] as? [String] ?? []).map { Self.url($0, in: instance.gizmo) }
+            return try await Task.detached { try FolderHubDrop.perform(urls, into: folder, optionHeld: a["copy"] as? Bool ?? false).map(\.path) }.value
+
+        case "fs.trash":
+            let urls = (a["paths"] as? [String] ?? []).map { Self.url($0, in: instance.gizmo) }
+            guard acts("move \(urls.count) files to the Trash") else { return true }
+            _ = try await NSWorkspace.shared.recycle(urls)
+            return true
+
+        case "fileMenu":
+            let urls = (a["paths"] as? [String] ?? []).map { Self.url($0, in: instance.gizmo) }
+            guard !preview, !urls.isEmpty else { return false }
+            let menu = FileActionMenu(urls: urls, onFilesChanged: { [weak instance] error in
+                if let error { instance?.log("error: fileMenu: \(error.localizedDescription)") }
+            }, windowLevel: instance.webView.window?.level ?? .normal)
+            instance.fileMenu = menu
+            defer { instance.fileMenu = nil }
+            return menu.makeMenu()?.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil) ?? false
+
+        case "watch":
+            let id = string("id"), folder = Self.url(string("path"), in: instance.gizmo)
+            let watch = instance.folderWatches[id] ?? FolderWatch()
+            instance.folderWatches[id] = watch
+            watch.start(folder) { [weak instance] in instance?.emit("watch:\(id)", ["path": folder.path]) }
+            return true
+
+        case "unwatch":
+            instance.folderWatches.removeValue(forKey: string("id"))?.stop()
+            return true
+
+        case "symbols":
+            return Array(ToolIcons.matching(string("query")).prefix(a["limit"] as? Int ?? 120))
+
         case "ocr":
             return try await Self.recognizeText(in: Self.url(string("path"), in: instance.gizmo))
 
@@ -293,7 +341,7 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
 
         case "setOptions":
             guard !preview else { return true }
-            WebGizmos.shared.setOptions(instance.gizmo, (a["options"] as? [Any] ?? []).map { "\($0)" })
+            WebGizmos.shared.setOptions(instance.gizmo, (a["options"] as? [Any] ?? []).compactMap(WebGizmo.Option.init(any:)))
             return true
 
         case "annotate":
@@ -316,7 +364,13 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             return ["path": try Self.temporary(data, ext: data.starts(with: [0x89, 0x50]) ? "png" : "jpg")]
 
         case "subscribe":
-            if string("event") == "clipboard", !preview { instance.hearsClipboard = true }
+            if !(preview && string("event") == "clipboard") { instance.events.insert(string("event")) }
+            return true
+
+        case "quickLook":
+            let urls = (a["paths"] as? [String] ?? []).map { Self.url($0, in: instance.gizmo) }
+            guard !urls.isEmpty else { return false }
+            NoteImagePreview.show(urls, at: a["index"] as? Int ?? 0)
             return true
 
         default:
@@ -432,11 +486,13 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
         }
     }
 
-    private static let `private`: Set<String> = ["selection", "clipboard.read", "fs.read", "ask", "dictate"]
+    private static let `private`: Set<String> = ["selection", "clipboard.read", "fs.read", "ask", "dictate", "notes.list",
+                                                  "context", "readChat", "readPage", "ocr", "text.clean", "text.unwrap"]
 
     static func shape(_ value: Any?) -> String {
         if let s = value as? String { return "<\(s.count) characters>" }
         if let d = value as? [String: Any] { return "{" + d.keys.sorted().map { "\($0): \(shape(d[$0]))" }.joined(separator: ", ") + "}" }
+        if let list = value as? [Any] { return "[\(list.count) item\(list.count == 1 ? "" : "s")]" }
         return brief(value)
     }
 

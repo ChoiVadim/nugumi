@@ -1,0 +1,121 @@
+<style>
+  body { padding: 8px 10px; height: 100vh; display: flex; flex-direction: column; gap: 8px; }
+  .chips { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; overflow-x: auto; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 12px; white-space: nowrap;
+          background: var(--card); border: 1px solid var(--hairline); color: var(--ink-2); }
+  .chip.on { background: var(--accent-soft); color: var(--ink); }
+  .chip.armed { background: rgba(255,90,90,.25); color: var(--danger); }
+  .chip.drop { border-color: var(--accent); }
+  .crumb { color: var(--ink-3); font-size: 12px; }
+  .grid { flex: 1; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; align-content: start;
+          border-radius: 10px; border: 1.5px dashed transparent; }
+  .grid.drop { border-color: var(--accent); }
+  .cell { padding: 6px; border-radius: 10px; background: var(--card); border: 1px solid transparent; text-align: center; }
+  .cell.sel { background: var(--accent-soft); border-color: var(--hairline); }
+  .cell .thumb { height: 72px; display: grid; place-items: center; overflow: hidden; border-radius: 6px; }
+  .cell .thumb img, .cell .thumb video { max-width: 100%; max-height: 72px; object-fit: contain; }
+  .cell .name { font-size: 11px; margin-top: 4px; line-height: 1.25; height: 2.5em; overflow: hidden; word-break: break-word; color: var(--ink-2); }
+  .cell .size { font-size: 10px; color: var(--ink-3); }
+</style>
+<div class="chips" id="chips"></div>
+<div class="grid" id="grid"></div>
+<script>
+// The folders you keep on the top edge (Downloads to start), newest first. Drag files out to any app or into
+// Finder, drop files in to move them here (⌥ copies; another disk always copies), double-click to open,
+// right-click for Finder's actions, ⌘⌫ to move the selection to the Trash. Double-click a folder chip to remove it.
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const VIDEO = /\.(mov|mp4|m4v|webm)$/i;
+let folders = JSON.parse(localStorage.getItem('folders') || 'null') || [`${gizmate.home}/Downloads`];
+let root = localStorage.getItem('root') || folders[0];
+if (!folders.includes(root)) root = folders[0];
+let current = root, files = [], selected = new Set(), armed = null, unwatch = null;
+const name = (p) => p.split('/').pop();
+const size = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(1)} GB`;
+const saveFolders = () => { localStorage.setItem('folders', JSON.stringify(folders)); localStorage.setItem('root', root) };
+
+function drawChips() {
+  const inside = current !== root ? current.slice(root.length).split('/').filter(Boolean) : [];
+  $('chips').innerHTML = folders.map((f, i) => `<button class="chip ${f === root ? 'on' : ''} ${armed === f ? 'armed' : ''}" data-i="${i}">
+      ${armed === f ? '✕ ' : ''}${esc(name(f))}</button>`).join('')
+    + `<button class="chip" id="add" title="Add a folder">+</button>`
+    + inside.map((part, i) => `<span class="crumb">›</span><button class="chip crumb-btn" data-depth="${i}">${esc(part)}</button>`).join('');
+  $('chips').querySelectorAll('[data-i]').forEach((chip) => {
+    const folder = folders[Number(chip.dataset.i)];
+    chip.onclick = () => {
+      if (armed === folder) { folders = folders.filter((f) => f !== folder); armed = null; if (root === folder) root = folders[0] || `${gizmate.home}/Downloads`; open(root); saveFolders(); return }
+      root = folder; saveFolders(); open(folder);
+    };
+    chip.ondblclick = () => { armed = folder; drawChips() };
+    chip.onmouseleave = () => { if (armed === folder) { armed = null; drawChips() } };
+  });
+  $('chips').querySelectorAll('[data-depth]').forEach((crumb) => crumb.onclick = () =>
+    open(`${root}/${inside.slice(0, Number(crumb.dataset.depth) + 1).join('/')}`));
+  $('add').onclick = async () => {
+    const [folder] = await gizmate.pickFiles({ folders: true, files: false, message: 'Choose a folder to show on the edge.', prompt: 'Add' });
+    if (folder && !folders.includes(folder)) { folders.push(folder); root = folder; saveFolders(); open(folder) }
+  };
+}
+
+async function open(folder) {
+  current = folder; selected.clear();
+  if (unwatch) unwatch();
+  unwatch = gizmate.watch(folder, () => load(true));
+  drawChips();
+  await load(false);
+}
+
+async function load(keepSelection) {
+  try {
+    files = (await gizmate.fs.list(current)).sort((a, b) => b.modified - a.modified).slice(0, 80);
+  } catch (e) { files = []; $('grid').innerHTML = `<div class="error">${esc(e.message)}</div>`; return }
+  if (keepSelection) selected = new Set([...selected].filter((p) => files.some((f) => f.path === p))); else selected.clear();
+  draw();
+}
+
+function draw() {
+  if (!files.length) { $('grid').innerHTML = '<div class="secondary" style="padding:6px">Nothing here yet.</div>'; return }
+  $('grid').innerHTML = files.map((f, i) => `<div class="cell ${selected.has(f.path) ? 'sel' : ''}" data-i="${i}" data-drag-files="[]">
+      <div class="thumb"><img src="${gizmate.thumbnail(f.path, 72)}" alt="" loading="lazy"></div>
+      <div class="name">${esc(f.name)}</div>${f.isDirectory ? '' : `<div class="size">${size(f.size)}</div>`}</div>`).join('');
+  for (const cell of $('grid').querySelectorAll('.cell')) {
+    const file = files[Number(cell.dataset.i)];
+    // Before the drag starts: a card that is not selected drags alone, and becomes the selection.
+    cell.onmousedown = (e) => {
+      if (e.button !== 0) return;
+      if (!selected.has(file.path) && !e.metaKey) { selected = new Set([file.path]); paint() }
+      cell.dataset.dragFiles = JSON.stringify([...(selected.has(file.path) ? selected : [file.path])]);
+    };
+    cell.onclick = (e) => {
+      if (e.metaKey) selected.has(file.path) ? selected.delete(file.path) : selected.add(file.path);
+      else selected = new Set([file.path]);
+      paint();
+    };
+    cell.ondblclick = () => file.isDirectory && !/\.(app|bundle|pkg|photoslibrary)$/i.test(file.name) ? open(file.path) : gizmate.open(file.path);
+    cell.oncontextmenu = (e) => {
+      e.preventDefault();
+      if (!selected.has(file.path)) { selected = new Set([file.path]); paint() }
+      gizmate.fileMenu([...selected]);
+    };
+    if (VIDEO.test(file.name)) {
+      let timer;
+      cell.onmouseenter = () => timer = setTimeout(() => {
+        cell.querySelector('.thumb').innerHTML = `<video src="${gizmate.fileURL(file.path)}" autoplay muted loop playsinline></video>`;
+      }, 250);
+      cell.onmouseleave = () => { clearTimeout(timer); cell.querySelector('.thumb').innerHTML = `<img src="${gizmate.thumbnail(file.path, 72)}" alt="">` };
+    }
+  }
+}
+const paint = () => $('grid').querySelectorAll('.cell').forEach((c) => c.classList.toggle('sel', selected.has(files[Number(c.dataset.i)].path)));
+
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey && e.key === 'Backspace' && selected.size) { e.preventDefault(); gizmate.fs.trash([...selected]) }
+});
+gizmate.on('dragover', ({ x }) => $('grid').classList.toggle('drop', x !== null));
+gizmate.on('drop', async ({ paths, option }) => {
+  $('grid').classList.remove('drop');
+  try { await gizmate.fs.put(paths, current, { copy: option }) } catch (e) { gizmate.toast(e.message) }
+});
+gizmate.on('show', () => { if (current !== root) open(root); else load(true) });
+open(root);
+</script>

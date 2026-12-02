@@ -16,13 +16,31 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
 
     var gizmo: WebGizmo
     let mode: Mode
-    let webView: WKWebView
+    let webView: WebGizmoView
     /// What a ring press captured: the selection and the app it came from.
     var selection = ""
     var source: NSRunningApplication?
     /// The ring choice a press was made with.
     var option: String?
-    var hearsClipboard = false { didSet { WebGizmos.shared.subscriptionsChanged() } }
+    /// Events the page asked for with `gizmate.on`: "clipboard", "notes", "drop".
+    var events = Set<String>() {
+        didSet {
+            WebGizmos.shared.subscriptionsChanged()
+            if events.contains("drop"), webView.onDrop == nil {
+                webView.onDrop = { [weak self] paths, point, option in
+                    self?.emit("drop", ["paths": paths, "x": point.x, "y": point.y, "option": option])
+                }
+                webView.onDragHover = { [weak self] point in
+                    self?.emit("dragover", point.map { ["x": $0.x, "y": $0.y] as [String: Any] } ?? ["x": NSNull(), "y": NSNull()])
+                }
+            }
+        }
+    }
+    /// Folders the page watches (`gizmate.watch`), by the page's id for each.
+    var folderWatches: [String: FolderWatch] = [:]
+    /// The file menu while it is open: its items target it, and AppKit keeps targets weakly.
+    var fileMenu: FileActionMenu?
+    var hearsClipboard: Bool { events.contains("clipboard") }
     var onClose: (() -> Void)?
     /// Bridge calls waiting on the person (a screen area, the capsule).
     var interacting = 0
@@ -53,7 +71,9 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         // A page without <meta charset> is read as Latin-1, which turns every "—" in a prompt into "â€”".
         let encoding = Selector(("_setDefaultTextEncodingName:"))
         if config.preferences.responds(to: encoding) { config.preferences.perform(encoding, with: "UTF-8") }
-        webView = WKWebView(frame: NSRect(origin: .zero, size: gizmo.size), configuration: config)
+        let schemes = WebGizmoSchemes()
+        for scheme in WebGizmoSchemes.schemes { config.setURLSchemeHandler(schemes, forURLScheme: scheme) }
+        webView = WebGizmoView(frame: NSRect(origin: .zero, size: gizmo.size), configuration: config)
         super.init()
         webView.setValue(false, forKey: "drawsBackground")
         webView.navigationDelegate = self
@@ -146,7 +166,9 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         parking?.close()
         webView.stopLoading()
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
-        if hearsClipboard { hearsClipboard = false }
+        if !events.isEmpty { events = [] }
+        folderWatches.values.forEach { $0.stop() }
+        folderWatches = [:]
         onClose?()
     }
 

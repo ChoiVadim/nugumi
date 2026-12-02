@@ -1,0 +1,186 @@
+<style>
+  body { padding: 10px 10px 16px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 12px;
+          background: var(--card); border: 1px solid var(--hairline); color: var(--ink-2); }
+  .chip.on { background: var(--accent-soft); color: var(--ink); }
+  .chip img { height: 12px; opacity: .9; }
+  .grow { flex: 1; }
+  .disc { width: 26px; height: 26px; padding: 0; border-radius: 50%; display: grid; place-items: center; }
+  .editor { padding: 10px; margin-bottom: 10px; display: grid; gap: 8px; }
+  .editor .row { display: flex; gap: 6px; align-items: center; }
+  .editor .row input { flex: 1; }
+  .icons { display: grid; grid-template-columns: repeat(auto-fill, 26px); gap: 4px; max-height: 108px; overflow: auto; }
+  .icons button { width: 26px; height: 26px; padding: 0; display: grid; place-items: center; background: transparent; border-color: transparent; }
+  .icons button.on { background: var(--accent-soft); border-color: var(--hairline); }
+  .icons img { height: 14px; }
+  .label { font: 600 11px -apple-system, system-ui; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+  .note { padding: 8px 10px 10px; margin-bottom: 8px; position: relative; }
+  .note.lifted { opacity: .25; }
+  .note .top { display: flex; gap: 6px; align-items: center; cursor: grab; }
+  .note .title { flex: 1; background: transparent; border: 0; padding: 2px 0; font-weight: 600; }
+  .note textarea { width: 100%; background: transparent; border: 0; padding: 2px 0; resize: none; min-height: 34px; max-height: 260px;
+                   overflow: auto; font: 13px/1.45 -apple-system, system-ui; color: var(--ink); outline: none; }
+  .note select { background: transparent; border: 0; padding: 0 2px; color: var(--ink-3); font-size: 11px; max-width: 96px; }
+  .note .acts { display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
+  .note:hover .acts { opacity: 1; }
+  .pics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .pic { position: relative; }
+  .pic img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; display: block; cursor: zoom-in; }
+  .pic .x { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; padding: 0; border-radius: 50%; font-size: 10px; display: none; }
+  .pic:hover .x { display: grid; place-items: center; }
+  .icon-btn { background: transparent; border: 0; padding: 4px; border-radius: 6px; display: grid; place-items: center; }
+  .icon-btn:hover { background: var(--fill); }
+  .icon-btn img { height: 13px; }
+</style>
+<div class="chips" id="chips"></div>
+<div id="editor"></div>
+<div id="list"></div>
+<script>
+// Gizmate's notes: everything kept with the ring's Note button, and notes you write here.
+// The ring button keeps the selection: press it to file it under Other, or hover and pick a tag.
+// Notes live in Gizmate itself (prompts read them as background when Settings allows), not in this folder.
+const OTHER = '6F746865-0000-4000-8000-000000000001'; // the tag a press with no choice files under
+const $ = (id) => document.getElementById(id);
+const icon = (name, size = 13, color = '#bdbdbd') => `<img src="${gizmate.symbol(name, { size, color })}" alt="">`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+let data = { notes: [], tags: [] };
+let selected = localStorage.getItem('tag') || '';   // '' is All
+let editing = null;                                    // a tag being made ('new') or renamed (its id)
+let dragged = null;
+
+// MARK: the ring
+gizmate.on('press', async ({ selection, option }) => {
+  const text = await gizmate.text.unwrap(selection || '');
+  if (!text.trim()) return gizmate.toast("Couldn't read the selected text");
+  const named = data.tags.find((t) => t.name === option);
+  const tag = named ? named.id : (data.tags.some((t) => t.id === OTHER) ? OTHER : null);
+  await gizmate.notes.add({ text, tag });
+  gizmate.toast('Saved to notes');
+});
+
+// MARK: data
+async function refresh(next) {
+  data = next || await gizmate.notes.list();
+  if (selected && !data.tags.some((t) => t.id === selected)) selected = '';
+  gizmate.setOptions(data.tags.map((t) => ({ label: t.name, icon: t.symbol })));
+  drawChips();
+  if (!document.activeElement?.closest('.note')) drawList(); // never redraw under the person's cursor
+}
+gizmate.on('notes', refresh);
+let pendingWrite = {};
+function write(id, fields) {
+  clearTimeout(pendingWrite[id]);
+  pendingWrite[id] = setTimeout(() => gizmate.notes.update(id, fields), 300);
+}
+
+// MARK: chips and the tag editor
+function drawChips() {
+  const chip = (id, name, sym) => `<button class="chip ${selected === id ? 'on' : ''}" data-id="${id}">${icon(sym, 11)}${esc(name)}</button>`;
+  $('chips').innerHTML = chip('', 'All', 'tray.full') + data.tags.map((t) => chip(t.id, t.name, t.symbol)).join('')
+    + `<button class="chip" id="new-tag" title="New tag">${icon('plus', 11)}</button><span class="grow"></span>`
+    + `<button class="disc" id="add" title="Add note">${icon('plus', 13, '#ffffff')}</button>`;
+  $('chips').querySelectorAll('[data-id]').forEach((b) => {
+    b.onclick = () => { selected = b.dataset.id; localStorage.setItem('tag', selected); drawChips(); drawList() };
+    b.ondblclick = () => { if (b.dataset.id) { editing = b.dataset.id; drawEditor() } };
+  });
+  $('new-tag').onclick = () => { editing = 'new'; drawEditor() };
+  $('add').onclick = async () => {
+    const id = await gizmate.notes.add({ title: '', text: '', tag: selected || null });
+    await refresh();
+    document.querySelector(`[data-note="${id}"] .title`)?.focus();
+  };
+}
+
+async function drawEditor() {
+  if (!editing) { $('editor').innerHTML = ''; return }
+  const tag = data.tags.find((t) => t.id === editing);
+  let symbol = tag?.symbol || 'tag';
+  $('editor').innerHTML = `<div class="card editor">
+    <div class="label">${tag ? 'Rename tag' : 'New tag'}</div>
+    <div class="row"><input id="tag-name" placeholder="Tag name" value="${esc(tag?.name || '')}">
+      <button id="tag-save">Save</button><button class="icon-btn" id="tag-cancel" title="Cancel">${icon('xmark')}</button></div>
+    <div class="label">Ring icon</div>
+    <input id="icon-search" placeholder="Search icons">
+    <div class="icons" id="icons"></div>
+    ${tag ? '<button id="tag-delete" class="error" style="justify-self:start">Delete tag</button>' : ''}
+  </div>`;
+  const drawIcons = async (query) => {
+    const names = await gizmate.symbols(query, 120);
+    $('icons').innerHTML = names.map((n) => `<button class="${n === symbol ? 'on' : ''}" data-s="${n}" title="${n}">${icon(n, 14, '#ffffff')}</button>`).join('');
+    $('icons').querySelectorAll('button').forEach((b) => b.onclick = () => { symbol = b.dataset.s; drawIcons($('icon-search').value) });
+  };
+  drawIcons('');
+  $('icon-search').oninput = (e) => drawIcons(e.target.value);
+  const close = () => { editing = null; drawEditor() };
+  const save = async () => {
+    const name = $('tag-name').value.trim();
+    if (!name) return;
+    if (tag) await gizmate.notes.updateTag(tag.id, { name, symbol });
+    else selected = await gizmate.notes.addTag(name, symbol);
+    close(); refresh();
+  };
+  $('tag-save').onclick = save;
+  $('tag-name').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) save(); if (e.key === 'Escape') close() };
+  $('tag-cancel').onclick = close;
+  if (tag) $('tag-delete').onclick = async () => { await gizmate.notes.deleteTag(tag.id); selected = ''; close(); refresh() };
+  $('tag-name').focus();
+}
+
+// MARK: the notes
+function drawList() {
+  const shown = data.notes.filter((n) => !selected || n.tag === selected);
+  if (!shown.length) {
+    $('list').innerHTML = `<div class="card secondary" style="padding:10px 12px">${selected ? 'Nothing filed here yet.'
+      : "No notes yet. Add one with +, or hold the ring's Note button and pick a tag to keep whatever you have selected."}</div>`;
+    return;
+  }
+  const options = (current) => `<option value="">No tag</option>` + data.tags.map((t) =>
+    `<option value="${t.id}" ${t.id === current ? 'selected' : ''}>${esc(t.name)}</option>`).join('');
+  $('list').innerHTML = shown.map((n) => `<div class="card note" data-note="${n.id}">
+      <div class="top" draggable="true">
+        <input class="title" placeholder="Title" value="${esc(n.title)}">
+        <select>${options(n.tag)}</select>
+        <span class="acts">
+          <button class="icon-btn attach" title="Add a picture">${icon('paperclip')}</button>
+          <button class="icon-btn trash" title="Delete note">${icon('trash')}</button>
+        </span>
+      </div>
+      <textarea placeholder="Write something…" rows="1">${esc(n.text)}</textarea>
+      ${n.images.length ? `<div class="pics">${n.images.map((p, i) => `<div class="pic"><img src="${gizmate.fileURL(p.thumb)}" data-i="${i}">
+        <button class="x" data-image="${p.id}" title="Remove picture">✕</button></div>`).join('')}</div>` : ''}
+    </div>`).join('');
+  for (const card of $('list').querySelectorAll('.note')) {
+    const id = card.dataset.note, note = data.notes.find((n) => n.id === id);
+    const body = card.querySelector('textarea');
+    const fitBody = () => { body.style.height = 'auto'; body.style.height = `${Math.min(260, Math.max(34, body.scrollHeight))}px` };
+    fitBody();
+    card.querySelector('.title').oninput = (e) => write(id, { title: e.target.value });
+    body.oninput = () => { fitBody(); write(id, { text: body.value }) };
+    card.querySelector('select').onchange = (e) => gizmate.notes.update(id, { tag: e.target.value || null });
+    card.querySelector('.trash').onclick = () => gizmate.notes.delete(id);
+    card.querySelector('.attach').onclick = async () => {
+      const paths = await gizmate.pickFiles({ multiple: true, types: ['png', 'jpg', 'jpeg', 'heic', 'gif', 'tiff', 'webp'], message: 'Pictures for this note' });
+      if (paths.length) gizmate.notes.attach(id, paths);
+    };
+    // ⌘V of a picture attaches it; text pastes as usual.
+    body.addEventListener('paste', async (e) => {
+      if (![...e.clipboardData.items].some((i) => i.type.startsWith('image/'))) return;
+      e.preventDefault();
+      const copied = await gizmate.clipboard.read();
+      if (copied.image) gizmate.notes.attach(id, [copied.image]);
+    });
+    card.querySelectorAll('.pic img').forEach((img) => img.onclick = () =>
+      gizmate.quickLook(note.images.map((p) => p.path), Number(img.dataset.i)));
+    card.querySelectorAll('.pic .x').forEach((x) => x.onclick = () => gizmate.notes.removeImage(id, x.dataset.image));
+    // Reorder: drag a card by its title row onto another card.
+    const top = card.querySelector('.top');
+    top.ondragstart = (e) => { dragged = id; card.classList.add('lifted'); e.dataTransfer.setData('text/plain', '') };
+    top.ondragend = () => { dragged = null; card.classList.remove('lifted') };
+    card.ondragover = (e) => { if (dragged && dragged !== id) e.preventDefault() };
+    card.ondrop = (e) => { e.preventDefault(); if (dragged && dragged !== id) gizmate.notes.move(dragged, id) };
+  }
+}
+document.addEventListener('focusout', () => setTimeout(() => { if (!document.activeElement?.closest('.note')) drawList() }, 0));
+refresh();
+</script>

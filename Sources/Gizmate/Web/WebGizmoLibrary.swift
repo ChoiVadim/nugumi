@@ -40,7 +40,8 @@ extension WebGizmos {
             guard !choices.isEmpty else { return RingItem(label: gizmo.name, image: image) { dismiss(); press(gizmo, nil) } }
             return RingItem(label: gizmo.name, image: image, handler: { dismiss(); press(gizmo, nil) },
                             subItems: choices.map { choice in
-                                RingItem(label: choice, image: RingTextBadge.image(choice)) { dismiss(); press(gizmo, choice) }
+                                let image = choice.icon.map { RingIconKind.symbol($0).image() } ?? RingTextBadge.image(choice.label)
+                                return RingItem(label: choice.label, image: image) { dismiss(); press(gizmo, choice.label) }
                             }, subLayout: .fan, firesOnClick: true)
         }
         // "*" in a folder is every ring gizmo the layout does not name: where a new one lands.

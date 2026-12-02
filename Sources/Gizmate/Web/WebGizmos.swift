@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import CoreServices
 
 @MainActor
@@ -16,9 +17,11 @@ final class WebGizmos {
     private var pending: Set<String> = []
     private var settle: DispatchWorkItem?
     private var storages: [String: [String: String]] = [:]
-    private var options: [String: [String]] = [:]
+    private var options: [String: [WebGizmo.Option]] = [:]
     private let clipboard = ClipboardWatcher()
     private(set) var layout = WebGizmoLayout()
+    var notesWatch: AnyCancellable?
+    var allInstances: [WebGizmoInstance] { Array(live.values) + Array(transient.values) }
 
     /// The old ring layout, dock store and V2 gizmos stay out of sight: the
     /// ring and the edges hold web gizmos alone.
@@ -32,6 +35,7 @@ final class WebGizmos {
         WebGizmoLibrary.seed(into: root)
         try? WebGizmoAssets.readme.write(to: root.appending(path: "README.md"), atomically: true, encoding: .utf8)
         clipboard.onChange = { [weak self] change in self?.clipboardChanged(change) }
+        watchNotes(app.notesStore)
         watch()
         loadLayout()
         let ids = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
@@ -51,7 +55,9 @@ final class WebGizmos {
         }
         return ordered.compactMap { gizmo in
             guard let instance = live[gizmo.id] else { return nil }
-            return DockItem(id: Self.dockID(gizmo.id), title: gizmo.name, icon: gizmo.icon) { instance.viewForDock() }
+            let height = gizmo.size.height
+            return DockItem(id: Self.dockID(gizmo.id), title: gizmo.name, icon: gizmo.icon,
+                            preferredTopHeight: edge == .top ? { _ in height } : nil) { instance.viewForDock() }
         }
     }
 
@@ -63,11 +69,11 @@ final class WebGizmos {
             .sorted { $0.name < $1.name }
     }
 
-    func ringOptions(_ gizmo: WebGizmo) -> [String] {
+    func ringOptions(_ gizmo: WebGizmo) -> [WebGizmo.Option] {
         options[gizmo.id] ?? gizmo.options
     }
 
-    func setOptions(_ gizmo: WebGizmo, _ values: [String]) {
+    func setOptions(_ gizmo: WebGizmo, _ values: [WebGizmo.Option]) {
         options[gizmo.id] = values
         try? FileManager.default.createDirectory(at: gizmo.optionsFile.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONEncoder().encode(values).write(to: gizmo.optionsFile, options: .atomic)
@@ -185,7 +191,7 @@ final class WebGizmos {
         }
         gizmos[id] = gizmo
         if !gizmo.resident { live.removeValue(forKey: id)?.close() }
-        options[id] = (try? Data(contentsOf: gizmo.optionsFile)).flatMap { try? JSONDecoder().decode([String].self, from: $0) }
+        options[id] = (try? Data(contentsOf: gizmo.optionsFile)).flatMap { try? JSONDecoder().decode([WebGizmo.Option].self, from: $0) }
         let places = WebGizmo.Place.allCases.filter(gizmo.places.contains).map(\.rawValue).joined(separator: ", ")
         WebGizmoInstance.writeLog(gizmo.log, fresh: true, "Loaded \(gizmo.name) (place: \(places))")
         if !gizmo.resident {

@@ -8,7 +8,8 @@ enum WebGizmoAssets {
     @MainActor
     static func bridgeScript(gizmo: WebGizmo, mode: WebGizmoInstance.Mode, storage: [String: String], option: String?) -> String {
         let places = WebGizmo.Place.allCases.filter(gizmo.places.contains).map(\.rawValue)
-        let info: [String: Any] = ["id": gizmo.id, "name": gizmo.name, "places": places, "edge": gizmo.edge?.rawValue ?? NSNull(),
+        let info: [String: Any] = ["id": gizmo.id, "name": gizmo.name, "places": places, "folder": gizmo.folder.path,
+                                   "home": FileManager.default.homeDirectoryForCurrentUser.path, "edge": gizmo.edge?.rawValue ?? NSNull(),
                                    "mode": mode.rawValue, "preview": mode == .preview, "option": option ?? NSNull()]
         return script
             .replacingOccurrences(of: "__GIZMO__", with: json(info))
@@ -104,7 +105,7 @@ enum WebGizmoAssets {
           read: () => post('clipboard.read'),
           write: (value) => post('clipboard.write', typeof value === 'string' ? { text: value } : value),
         },
-        paste: (text) => post('paste', { text: String(text) }),
+        paste: (value) => post('paste', typeof value === 'object' && value ? value : { text: String(value) }),
         screenshot: (mode = 'area') => post('screenshot', { mode }),
         ask: (prompt = '') => post('ask', { prompt: String(prompt) }),
         dictate: (options = {}) => post('dictate', options),
@@ -122,6 +123,7 @@ enum WebGizmoAssets {
         show: () => post('show'),
         toast: (text, options = {}) => post('toast', { text: text == null ? null : String(text), ...options }),
         ocr: (path) => post('ocr', { path: String(path) }),
+        symbols: (query = '', limit = 120) => post('symbols', { query: String(query), limit }),
         context: () => post('context'),
         readChat: (options = {}) => post('readChat', options),
         readPage: () => post('readPage'),
@@ -137,16 +139,51 @@ enum WebGizmoAssets {
         exec: (command, options = {}) => post('exec', { command: String(command), ...options }),
         fs: {
           read: (path, options = {}) => post('fs.read', { path: String(path), ...options }),
+          put: (paths, folder, options = {}) => post('fs.put', { paths: [].concat(paths), folder: String(folder), ...options }),
+          trash: (paths) => post('fs.trash', { paths: [].concat(paths) }),
           write: (path, data, options = {}) => post('fs.write', { path: String(path), data: String(data), ...options }),
           list: (path, options = {}) => post('fs.list', { path: String(path), ...options }),
         },
-        notes: { add: (text, title = '') => post('notes.add', { text: String(text), title: String(title) }) },
+        notes: {
+          list: () => post('notes.list'),
+          add: (text, title = '', tag) => post('notes.add', typeof text === 'object' ? text : { text: String(text), title: String(title), ...(tag !== undefined ? { tag } : {}) }),
+          update: (id, fields) => post('notes.update', { id, ...fields }),
+          delete: (id) => post('notes.delete', { id }),
+          move: (id, to) => post('notes.move', { id, to }),
+          attach: (id, paths) => post('notes.attach', { id, paths }),
+          removeImage: (id, image) => post('notes.removeImage', { id, image }),
+          addTag: (name, symbol) => post('notes.addTag', { name, symbol }),
+          updateTag: (id, fields) => post('notes.updateTag', { id, ...fields }),
+          deleteTag: (id) => post('notes.deleteTag', { id }),
+        },
+        quickLook: (paths, index = 0) => post('quickLook', { paths: [].concat(paths), index }),
+        fileMenu: (paths) => post('fileMenu', { paths: [].concat(paths) }),
+        watch: (path, fn) => {
+          const id = Math.random().toString(36).slice(2);
+          listeners['watch:' + id] = [fn];
+          post('watch', { path: String(path), id });
+          return () => { delete listeners['watch:' + id]; post('unwatch', { id }) };
+        },
+        drag: (what) => post('dragArm', what),
+        symbol: (name, { size = 14, weight = 'regular', color = '#ffffff' } = {}) =>
+          `sf://${name}?size=${size}&weight=${weight}&color=${encodeURIComponent(color)}`,
+        thumbnail: (path, size = 128) => `thumb://${String(path).split('/').map(encodeURIComponent).join('/')}?size=${size}`,
         fileURL: (path) => 'file://' + String(path).split('/').map(encodeURIComponent).join('/'),
         close: () => post('close'),
         resize: (width, height) => post('resize', { width, height }),
-        on: (event, fn) => { (listeners[event] ||= []).push(fn); if (event === 'clipboard') post('subscribe', { event }) },
+        on: (event, fn) => { (listeners[event] ||= []).push(fn); if (['clipboard', 'notes', 'drop'].includes(event)) post('subscribe', { event }) },
         _emit: (event, payload) => { for (const fn of listeners[event] || []) { try { fn(payload) } catch (e) { say('error', fmt(e)) } } },
       };
+
+      // Drag out: an element with data-drag-files (a JSON list of paths), data-drag-text or
+      // data-drag-image carries that to Finder or another app. Bubble phase, so the page's
+      // own mousedown can set the attribute first (say, to the whole selection).
+      document.addEventListener('mousedown', (e) => {
+        const el = e.target.closest && e.target.closest('[data-drag-files],[data-drag-text],[data-drag-image]');
+        if (!el || e.button !== 0) return;
+        post('dragArm', { files: el.dataset.dragFiles ? JSON.parse(el.dataset.dragFiles) : [],
+                          text: el.dataset.dragText ?? null, image: el.dataset.dragImage ?? null });
+      });
 
       // UI components: the app's own pieces, the same in every gizmo.
       const icons = {

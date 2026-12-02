@@ -7,6 +7,26 @@ import AppKit
 struct WebGizmo: Equatable {
     enum Place: String, CaseIterable { case ring, left, right, top, background }
 
+    /// One choice in the fan around a ring button: `"Week"`, or `{ "label": "Work", "icon": "briefcase" }`.
+    struct Option: Codable, Equatable {
+        let label: String
+        var icon: String?
+
+        init(label: String, icon: String? = nil) { self.label = label; self.icon = icon }
+
+        init(from decoder: Decoder) throws {
+            if let label = try? decoder.singleValueContainer().decode(String.self) { self.init(label: label); return }
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.init(label: try container.decode(String.self, forKey: .label), icon: try container.decodeIfPresent(String.self, forKey: .icon))
+        }
+
+        init?(any value: Any) {
+            if let label = value as? String { self.init(label: label) }
+            else if let object = value as? [String: Any], let label = object["label"] as? String { self.init(label: label, icon: object["icon"] as? String) }
+            else { return nil }
+        }
+    }
+
     let id: String
     let folder: URL
     let name: String
@@ -18,7 +38,7 @@ struct WebGizmo: Equatable {
     let window: Bool
     let size: NSSize
     /// A fan of choices around its ring button; the pick is `gizmate.option`.
-    let options: [String]
+    let options: [Option]
     /// Bundle IDs the ring button shows in; empty is everywhere.
     let apps: [String]
 
@@ -38,7 +58,7 @@ struct WebGizmo: Equatable {
         var place: Places
         var window: Bool?
         var size: [Double]?
-        var options: [String]?
+        var options: [Option]?
         var apps: [String]?
     }
 

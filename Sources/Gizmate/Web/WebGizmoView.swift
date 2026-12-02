@@ -1,0 +1,101 @@
+import AppKit
+import WebKit
+
+/// The web view every gizmo page runs in, with the two things a page cannot
+/// do from inside WebKit: drag a real file (or text, or a picture) out to
+/// Finder and other apps, and learn the paths of files dropped on it.
+final class WebGizmoView: WKWebView {
+    /// What the next drag carries, armed by the page on mousedown
+    /// (`data-drag-files`, `data-drag-text`, `data-drag-image`).
+    var armedDrag: (files: [URL], text: String?, image: URL?)?
+    /// A drop of files from outside: paths, where, and whether ⌥ was held.
+    var onDrop: ((_ paths: [String], _ point: NSPoint, _ optionHeld: Bool) -> Void)?
+    var onDragHover: ((_ point: NSPoint?) -> Void)?
+    private var downPoint: NSPoint?
+
+    override func mouseDown(with event: NSEvent) {
+        downPoint = event.locationInWindow
+        armedDrag = nil
+        super.mouseDown(with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        downPoint = nil
+        armedDrag = nil
+        super.mouseUp(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let armed = armedDrag, let start = downPoint,
+              hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y) > 3 else {
+            return super.mouseDragged(with: event)
+        }
+        armedDrag = nil
+        let at = convert(event.locationInWindow, from: nil)
+        var items: [NSDraggingItem] = armed.files.enumerated().map { index, url in
+            let item = NSDraggingItem(pasteboardWriter: url as NSURL)
+            let icon = NSWorkspace.shared.icon(forFile: url.path)
+            item.setDraggingFrame(NSRect(x: at.x - 24 + CGFloat(index * 6), y: at.y - 24 - CGFloat(index * 6), width: 48, height: 48), contents: icon)
+            return item
+        }
+        if let image = armed.image, let picture = NSImage(contentsOf: image) {
+            let item = NSDraggingItem(pasteboardWriter: picture)
+            let side: CGFloat = 64, scale = side / max(picture.size.width, picture.size.height, 1)
+            item.setDraggingFrame(NSRect(x: at.x - 32, y: at.y - 32, width: picture.size.width * scale, height: picture.size.height * scale), contents: picture)
+            items.append(item)
+        }
+        if let text = armed.text, items.isEmpty {
+            let item = NSDraggingItem(pasteboardWriter: text as NSString)
+            item.setDraggingFrame(NSRect(x: at.x - 12, y: at.y - 12, width: 24, height: 24),
+                                  contents: NSImage(systemSymbolName: "text.alignleft", accessibilityDescription: nil))
+            items.append(item)
+        }
+        guard !items.isEmpty else { return super.mouseDragged(with: event) }
+        beginDraggingSession(with: items, event: event, source: self)
+    }
+
+    // MARK: - Files dropped in
+
+    private func droppedFiles(_ info: any NSDraggingInfo) -> [URL] {
+        // Only files from outside: a drag inside the page (a card reordered) is the page's own.
+        guard info.draggingSource as? WebGizmoView !== self else { return [] }
+        return info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    }
+
+    private func pagePoint(_ info: any NSDraggingInfo) -> NSPoint {
+        let local = convert(info.draggingLocation, from: nil)
+        return NSPoint(x: local.x, y: bounds.height - local.y)
+    }
+
+    override func draggingEntered(_ info: any NSDraggingInfo) -> NSDragOperation {
+        guard onDrop != nil, !droppedFiles(info).isEmpty else { return super.draggingEntered(info) }
+        onDragHover?(pagePoint(info))
+        return .copy
+    }
+
+    override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation {
+        guard onDrop != nil, !droppedFiles(info).isEmpty else { return super.draggingUpdated(info) }
+        onDragHover?(pagePoint(info))
+        return .copy
+    }
+
+    override func draggingExited(_ info: (any NSDraggingInfo)?) {
+        onDragHover?(nil)
+        super.draggingExited(info)
+    }
+
+    override func performDragOperation(_ info: any NSDraggingInfo) -> Bool {
+        let files = droppedFiles(info)
+        guard let onDrop, !files.isEmpty else { return super.performDragOperation(info) }
+        onDragHover?(nil)
+        onDrop(files.map(\.path), pagePoint(info), NSEvent.modifierFlags.contains(.option))
+        return true
+    }
+}
+
+extension WebGizmoView: NSDraggingSource {
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        // Never .move: dragging a file out of a gizmo leaves it where it was.
+        context == .outsideApplication ? [.copy, .link, .generic] : .copy
+    }
+}

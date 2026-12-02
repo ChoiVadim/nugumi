@@ -1,0 +1,108 @@
+<style>
+  body { padding: 10px 10px 16px; }
+  .head { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 8px; }
+  .item { padding: 8px 10px 10px; margin-bottom: 8px; cursor: default; }
+  .item:hover { background: rgba(255,255,255,.1); }
+  .meta { display: flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: 11.5px; margin-bottom: 4px; }
+  .meta .grow { flex: 1; }
+  .acts { display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
+  .item:hover .acts, .pinned .acts { opacity: 1; }
+  .icon-btn { background: transparent; border: 0; padding: 3px; border-radius: 6px; display: grid; place-items: center; }
+  .icon-btn:hover { background: var(--fill); }
+  .text { white-space: pre-wrap; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+  .picture { max-width: 100%; max-height: 180px; border-radius: 6px; display: block; }
+  .file { display: flex; align-items: center; gap: 8px; }
+  .file img { width: 32px; height: 32px; object-fit: contain; }
+</style>
+<div class="head"><small id="count"></small><button id="clear">Clear</button></div>
+<div id="list"></div>
+<script>
+// Everything you copy, text, pictures and files, newest first; a copy a password manager marks concealed never lands here.
+// Press a card to paste it where you are typing, drag it out, pin it to the top, or copy it again.
+// Pictures are kept in this gizmo's .gizmate/data; text and file paths in its localStorage.
+const LIMIT = 200, PAGE = 20;
+const DATA = `${gizmate.folder}/.gizmate/data`;
+const $ = (id) => document.getElementById(id);
+const icon = (name) => `<img src="${gizmate.symbol(name, { size: 12, color: '#bdbdbd' })}" alt="">`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+let items = JSON.parse(localStorage.getItem('items') || '[]');
+let shown = PAGE;
+
+const save = () => localStorage.setItem('items', JSON.stringify(items));
+const hashText = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return 't' + (h >>> 0).toString(36) + s.length };
+const time = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+async function record(copy) {
+  let item;
+  if (copy.image) {
+    const id = crypto.randomUUID();
+    const kept = `${DATA}/${id}.png`;
+    const run = await gizmate.exec('mkdir -p "$(dirname "$2")" && cp "$1" "$2" && shasum -a 256 "$2" | cut -c1-40', { args: [copy.image, kept] });
+    if (run.code !== 0) return console.error('could not keep a copied picture', run.stderr);
+    item = { id, kind: 'image', path: kept, hash: 'i' + run.stdout.trim() };
+  } else if (copy.file) {
+    item = { id: crypto.randomUUID(), kind: 'file', path: copy.file, hash: 'f' + copy.file };
+  } else if (copy.text && copy.text.trim()) {
+    item = { id: crypto.randomUUID(), kind: 'text', text: copy.text, hash: hashText(copy.text) };
+  } else return;
+  // A copy seen before moves to the top rather than repeating, and keeps its pin.
+  const seen = items.find((i) => i.hash === item.hash);
+  if (seen && seen.kind === 'image' && item.kind === 'image') { gizmate.fs.trash(item.path).catch(() => {}); item.path = seen.path }
+  items = items.filter((i) => i.hash !== item.hash);
+  item.time = time(); item.pinned = !!seen?.pinned;
+  items.unshift(item);
+  const pinned = items.filter((i) => i.pinned), rest = items.filter((i) => !i.pinned);
+  for (const gone of rest.splice(LIMIT)) if (gone.kind === 'image') gizmate.exec('rm -f "$1"', { args: [gone.path] });
+  items = [...pinned, ...rest];
+  save(); draw();
+}
+gizmate.on('clipboard', record);
+
+const label = (i) => i.kind === 'image' ? 'Picture' : i.kind === 'file' ? i.path.split('/').pop()
+  : `${i.text.length.toLocaleString()} character${i.text.length === 1 ? '' : 's'}`;
+
+function body(i) {
+  if (i.kind === 'image') return `<img class="picture" src="${gizmate.fileURL(i.path)}" alt="">`;
+  if (i.kind === 'file') return `<div class="file"><img src="${gizmate.thumbnail(i.path, 32)}" alt=""><span class="secondary">${esc(i.path)}</span></div>`;
+  return `<div class="text">${esc(i.text.length > 400 ? i.text.slice(0, 400) + '…' : i.text)}</div>`;
+}
+const drag = (i) => i.kind === 'image' ? `data-drag-image="${esc(i.path)}"` : i.kind === 'file'
+  ? `data-drag-files='${esc(JSON.stringify([i.path]))}'` : `data-drag-text="${esc(i.text)}"`;
+
+function draw() {
+  $('count').textContent = items.length ? `${items.length} cop${items.length === 1 ? 'y' : 'ies'}` : '';
+  $('clear').hidden = !items.length;
+  if (!items.length) { $('list').innerHTML = '<div class="card secondary" style="padding:10px 12px">Nothing copied yet.</div>'; return }
+  $('list').innerHTML = items.slice(0, shown).map((i) => `<div class="card item ${i.pinned ? 'pinned' : ''}" data-id="${i.id}" ${drag(i)}>
+      <div class="meta"><span>${i.time}</span><span>·</span><span>${esc(label(i))}</span><span class="grow"></span>
+        <span class="acts"><button class="icon-btn pin" title="${i.pinned ? 'Unpin' : 'Pin to the top'}">${icon(i.pinned ? 'pin.fill' : 'pin')}</button>
+        <button class="icon-btn copy" title="Copy">${icon('doc.on.doc')}</button></span></div>
+      ${body(i)}</div>`).join('')
+    + (items.length > shown ? `<button id="more" style="width:100%">Show ${Math.min(PAGE, items.length - shown)} more</button>` : '');
+  for (const card of $('list').querySelectorAll('.item')) {
+    const item = items.find((i) => i.id === card.dataset.id);
+    card.onclick = async (e) => {
+      if (e.target.closest('.acts')) return;
+      // Into the app in front: a picture as a picture, a file as its path.
+      await gizmate.paste(item.kind === 'image' ? { image: item.path } : item.kind === 'file' ? item.path : item.text);
+    };
+    card.querySelector('.pin').onclick = () => {
+      item.pinned = !item.pinned;
+      items = [...items.filter((i) => i.pinned), ...items.filter((i) => !i.pinned)];
+      save(); draw();
+    };
+    card.querySelector('.copy').onclick = async () => {
+      await gizmate.clipboard.write(item.kind === 'image' ? { image: item.path } : item.kind === 'file' ? item.path : item.text);
+      gizmate.toast('Copied');
+    };
+  }
+  if ($('more')) $('more').onclick = () => { shown += PAGE; draw() };
+}
+
+$('clear').onclick = () => {
+  for (const i of items) if (i.kind === 'image') gizmate.exec('rm -f "$1"', { args: [i.path] });
+  items = []; save(); draw();
+};
+gizmate.on('show', () => { shown = PAGE; draw() });
+draw();
+</script>
