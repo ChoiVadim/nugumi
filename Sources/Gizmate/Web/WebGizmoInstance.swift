@@ -17,6 +17,11 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
 
     var gizmo: WebGizmo
     let mode: Mode
+    /// A second window of a gizmo (`gizmate.openWindow`): its name, the page it shows, and the page that opened it.
+    /// It keeps no localStorage of its own, so it cannot write over the main page's.
+    var windowName: String?
+    var page = "index.html"
+    weak var opener: WebGizmoInstance?
     let webView: WebGizmoView
     /// What a ring press captured: the selection and the app it came from.
     var selection = ""
@@ -96,10 +101,14 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     func load() {
         let controller = webView.configuration.userContentController
         controller.removeAllUserScripts()
-        controller.addUserScript(WKUserScript(source: WebGizmoAssets.bridgeScript(gizmo: gizmo, mode: mode, storage: storage, option: option),
+        controller.addUserScript(WKUserScript(source: WebGizmoAssets.bridgeScript(gizmo: gizmo, mode: mode, storage: storage, option: option,
+                                                                                  window: windowName),
                                               injectionTime: .atDocumentStart, forMainFrameOnly: true))
         if mode != .live { log("[\(mode.rawValue)] loading index.html") }
-        webView.loadFileURL(gizmo.folder.appending(path: "index.html"), allowingReadAccessTo: URL(fileURLWithPath: "/"))
+        let parts = page.split(separator: "?", maxSplits: 1).map(String.init)
+        var url = gizmo.folder.appending(path: parts[0])
+        if parts.count > 1, let withQuery = URL(string: url.absoluteString + "?" + parts[1]) { url = withQuery }
+        webView.loadFileURL(url, allowingReadAccessTo: URL(fileURLWithPath: "/"))
     }
 
     // MARK: - Where the page is shown
@@ -254,6 +263,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         recorder = nil
         folderWatches.values.forEach { $0.stop() }
         folderWatches = [:]
+        WebGizmos.shared.windows(openedBy: self).forEach { $0.close() }
         onClose?()
     }
 
@@ -270,7 +280,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
             if message.name == "gizmateStore", let json = message.body as? String,
                let values = try? JSONDecoder().decode([String: String].self, from: Data(json.utf8)) {
                 storage = values
-                if mode != .preview { WebGizmos.shared.saveStorage(gizmo, values) }
+                if mode != .preview, windowName == nil { WebGizmos.shared.saveStorage(gizmo, values) }
             } else if let body = message.body as? [String: Any] {
                 log("\(body["level"] as? String ?? "log"): \(body["text"] as? String ?? "")")
             }

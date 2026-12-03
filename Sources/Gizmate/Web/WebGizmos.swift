@@ -160,6 +160,38 @@ final class WebGizmos: ObservableObject {
         return context?.text ?? ""
     }
 
+    /// `gizmate.openWindow`: a second page of a gizmo in a window of its own, made once per name.
+    func openWindow(from opener: WebGizmoInstance, name: String, page: String, options: [String: Any]) throws -> String {
+        let file = page.split(separator: "?").first.map(String.init) ?? page
+        guard FileManager.default.fileExists(atPath: opener.gizmo.folder.appending(path: file).path) else {
+            throw WebGizmo.Problem("openWindow: there is no \(file) in the gizmo's folder")
+        }
+        let window = self.window(opener.gizmo.id, name) ?? {
+            let window = WebGizmoInstance(gizmo: opener.gizmo, mode: .live, storage: storage(opener.gizmo))
+            window.windowName = name
+            window.page = page
+            window.opener = opener
+            keep(window)
+            window.load()
+            return window
+        }()
+        window.showFloating(options)
+        return name
+    }
+
+    func window(_ gizmoID: String, _ name: String) -> WebGizmoInstance? {
+        transient.values.first { $0.gizmo.id == gizmoID && $0.windowName == name }
+    }
+
+    func windows(openedBy opener: WebGizmoInstance) -> [WebGizmoInstance] {
+        transient.values.filter { $0.windowName != nil && $0.opener === opener }
+    }
+
+    /// The page a message to a gizmo goes to: an edge or background gizmo's, or a ring press still open.
+    func mainPage(_ gizmoID: String) -> WebGizmoInstance? {
+        live[gizmoID] ?? transient.values.first { $0.gizmo.id == gizmoID && $0.windowName == nil && $0.mode == .run }
+    }
+
     func keep(_ instance: WebGizmoInstance) {
         transient[ObjectIdentifier(instance)] = instance
         instance.onClose = { [weak self, weak instance] in
@@ -212,6 +244,8 @@ final class WebGizmos: ObservableObject {
     // MARK: - Files
 
     private func reload(_ id: String) {
+        // A save reloads the main page, and its second windows would keep the old code: they go, and it opens them again.
+        transient.values.filter { $0.gizmo.id == id && $0.windowName != nil }.forEach { $0.close() }
         let folder = root.appending(path: id, directoryHint: .isDirectory)
         let gizmo: WebGizmo
         do {

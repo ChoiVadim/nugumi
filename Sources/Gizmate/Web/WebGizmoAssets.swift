@@ -225,11 +225,11 @@ enum WebGizmoAssets {
     static let sampleSelection = "Gizmate preview: this is sample selected text. Lunch with Sam on Friday at 12:30 costs $42."
 
     @MainActor
-    static func bridgeScript(gizmo: WebGizmo, mode: WebGizmoInstance.Mode, storage: [String: String], option: String?) -> String {
+    static func bridgeScript(gizmo: WebGizmo, mode: WebGizmoInstance.Mode, storage: [String: String], option: String?, window: String? = nil) -> String {
         let places = WebGizmo.Place.allCases.filter(gizmo.places.contains).map(\.rawValue)
         let info: [String: Any] = ["id": gizmo.id, "name": gizmo.name, "places": places, "folder": gizmo.folder.path,
                                    "home": FileManager.default.homeDirectoryForCurrentUser.path, "edge": gizmo.edge?.rawValue ?? NSNull(),
-                                   "mode": mode.rawValue, "preview": mode == .preview, "option": option ?? NSNull()]
+                                   "mode": mode.rawValue, "preview": mode == .preview, "option": option ?? NSNull(), "window": window ?? NSNull()]
         return script
             .replacingOccurrences(of: "__GIZMO__", with: json(info))
             .replacingOccurrences(of: "__STORAGE__", with: json(storage))
@@ -335,6 +335,9 @@ enum WebGizmoAssets {
         },
         paste: (value) => post('paste', typeof value === 'object' && value ? value : { text: String(value) }),
         type: (text, options = {}) => post('type', { text: String(text), ...options }),
+        openWindow: (page, options = {}) => post('openWindow', { page: String(page), ...options }),
+        closeWindow: (name) => post('closeWindow', { name: String(name) }),
+        send: (to, data) => post('send', { to: String(to), data: data ?? null }),
         transcribe: (path, options = {}) => post('transcribe', { path: String(path), ...options }),
         screenshot: (mode = 'area', options = {}) => post('screenshot', { mode, ...options }),
         ask: (prompt = '') => post('ask', { prompt: String(prompt) }),
@@ -892,6 +895,12 @@ enum WebGizmoAssets {
         //   'desktop' (on the desktop, under every window) 'normal' (an ordinary window);
         // clickThrough: true passes clicks to what is under it; glass: false draws only the page, for a transparent overlay.
         // It is on every Space. show() again with a place moves it
+    openWindow(page, {name?, ...show's options}?): Promise<name>   // another window of this gizmo: page is an .html in its folder
+        // ('note.html?id=3'), with every gizmate call; again with the same name moves it. A sticky per note, a cover per screen.
+        // It keeps no localStorage (the main page does: send it what it needs). gizmate.window is its name, null on the main page
+    closeWindow(name)                             // the windows go too when the page that opened them closes or reloads
+    send(to, data): Promise<true>                 // to: 'main', a window's name, or another gizmo's id (an edge or background one,
+        // which has a page running); it hears on('message', ({from: {gizmo, window}, data}) => ...)
     hide(); close(); resize(width, height); dragWindow()   // dragWindow on mousedown moves its window
     setOptions(options); fileURL(path); thumbnail(path, size); symbol(name, opts)
     ```

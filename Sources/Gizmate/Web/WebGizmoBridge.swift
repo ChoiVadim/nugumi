@@ -481,8 +481,34 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             // A preview renders off screen; a window of its own would land on the person's screen with no way to close it.
             guard acts("show a window") else { return true }
             if instance.mode == .run, a.isEmpty { instance.showIfHidden(); return true }
-            if instance.gizmo.edge == nil || instance.mode == .run { instance.showFloating(a); return true }
+            if instance.gizmo.edge == nil || instance.mode == .run || instance.windowName != nil { instance.showFloating(a); return true }
             return WebGizmos.shared.show(instance.gizmo)
+
+        case "openWindow":
+            let name = a["name"] as? String ?? string("page").split(separator: "?").first.map(String.init) ?? "window"
+            guard acts("open the window \(name)") else { return name }
+            return try WebGizmos.shared.openWindow(from: instance, name: name, page: string("page"), options: a)
+
+        case "closeWindow":
+            WebGizmos.shared.window(instance.gizmo.id, string("name"))?.close()
+            return true
+
+        case "send":
+            let to = string("to")
+            let target: WebGizmoInstance?
+            if to == "main" {
+                target = instance.opener ?? WebGizmos.shared.mainPage(instance.gizmo.id)
+            } else if let window = WebGizmos.shared.window(instance.gizmo.id, to) {
+                target = window
+            } else {
+                target = WebGizmos.shared.mainPage(to)
+            }
+            guard let target, target !== instance else {
+                throw WebGizmo.Problem("send: nothing is running as \(to); it takes 'main', a window's name or the id of an edge or background gizmo")
+            }
+            let from: [String: Any] = ["gizmo": instance.gizmo.id, "window": instance.windowName ?? NSNull() as Any]
+            target.emit("message", ["from": from, "data": a["data"] ?? NSNull()])
+            return true
 
         case "hide":
             if instance.mode == .run { instance.hidePanel() } else { instance.hideFloating() }
