@@ -14,6 +14,17 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>0.3.1</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.gizmate.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>gizmate</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>5</string>
 	<key>GizmatePostHogAPIKey</key>
@@ -24,6 +35,8 @@
 	<string>14.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Gizmate asks other apps to do things a gizmo needs: which files you have selected in Finder, switching light and dark, and playing or pausing your music.</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Gizmate sets the volume of one app at a time when you ask a tool to, by passing that app's sound through at the level you chose.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
@@ -32,12 +45,10 @@
 	<string>Gizmate lets your tools use the camera when you ask one to, such as a camera preview before a call.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Gizmate looks people up in your contacts so a gizmo can show a number or an address you asked for.</string>
-	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>Gizmate reads and adds reminders so a gizmo can show what you have to do, or put something on the list.</string>
-	<key>NSAppleEventsUsageDescription</key>
-	<string>Gizmate asks other apps to do things a gizmo needs: which files you have selected in Finder, switching light and dark, and playing or pausing your music.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Gizmate uses the microphone to translate what you say in real time into live captions.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Gizmate reads and adds reminders so a gizmo can show what you have to do, or put something on the list.</string>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>Gizmate captures the selected screen area so it can recognize visible text and translate it.</string>
 	<key>SUEnableAutomaticChecks</key>

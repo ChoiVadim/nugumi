@@ -898,6 +898,13 @@ enum WebGizmoAssets {
     Drag out: give an element `data-drag-files='["/path"]'`, `data-drag-text="..."` or
     `data-drag-image="/path.png"` and dragging it carries that to Finder or any app.
 
+    From outside: `open "gizmate://run/<id>?text=hello&option=Week"` (Terminal, a
+    Shortcuts "Open URLs" action, a Stream Deck, a launcher, a Finder Quick Action)
+    presses a gizmo as its ring button would: text is the selection, option the
+    fan choice, and a resident's press event also has `url` and `query` (every
+    parameter). `gizmate://show/<id>` opens its edge panel or its window; another
+    gizmo does it with `gizmate.open('gizmate://show/scratchpad')`.
+
     Python, or any other program: write the script into the folder and run it
     with `exec`, e.g. `gizmate.exec('uv run main.py "$1"', {args: [path]})`
     (`uv` reads PEP 723 dependencies from the script itself). Run it yourself in

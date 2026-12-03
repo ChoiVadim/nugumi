@@ -96,7 +96,7 @@ final class WebGizmos: ObservableObject {
     /// ours is on screen, so the read goes to the app the person was in. A
     /// resident hears it as a `press` event on the page it already has; any
     /// other gizmo gets a fresh page.
-    func press(_ gizmo: WebGizmo, option: String? = nil, armedText: String = "") {
+    func press(_ gizmo: WebGizmo, option: String? = nil, armedText: String = "", extra: [String: Any] = [:]) {
         guard let app else { return }
         let front = NSWorkspace.shared.frontmostApplication
         let source = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
@@ -108,7 +108,7 @@ final class WebGizmos: ObservableObject {
                 instance.selection = selection
                 instance.log("press\(option.map { " (\($0))" } ?? "")")
                 instance.emit("press", ["selection": selection, "option": option ?? NSNull(),
-                                        "app": ["name": source?.localizedName ?? "", "bundleID": source?.bundleIdentifier ?? ""]])
+                                        "app": ["name": source?.localizedName ?? "", "bundleID": source?.bundleIdentifier ?? ""]].merging(extra) { $1 })
                 return
             }
             let instance = WebGizmoInstance(gizmo: gizmo, mode: .run, storage: self.storage(gizmo))
@@ -118,6 +118,27 @@ final class WebGizmos: ObservableObject {
             self.keep(instance)
             instance.load()
             if gizmo.window { instance.showPanel(near: NSEvent.mouseLocation) } else { instance.park() }
+        }
+    }
+
+    /// `gizmate://run/<id>?text=…&option=…` presses a gizmo as its ring button would, text standing for the
+    /// selection; `gizmate://show/<id>` opens its edge panel, or a background gizmo's window.
+    @discardableResult
+    func openURL(_ url: URL) -> Bool {
+        guard url.scheme == "gizmate", let id = url.pathComponents.dropFirst().first, let gizmo = gizmos[id] else { return false }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let query = Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { $1 })
+        switch url.host {
+        case "run":
+            press(gizmo, option: query["option"], armedText: query["text"] ?? "", extra: ["url": url.absoluteString, "query": query])
+            return true
+        case "show":
+            if gizmo.edge != nil { return show(gizmo) }
+            guard let instance = live[gizmo.id] else { return false }
+            instance.showFloating([:])
+            return true
+        default:
+            return false
         }
     }
 

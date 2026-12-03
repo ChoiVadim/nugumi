@@ -269,6 +269,8 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
         case "open":
             let target = string("target")
             guard acts("open \(target)") else { return true }
+            // Another gizmo, without a round trip through Launch Services (which a debug build is not registered with).
+            if target.hasPrefix("gizmate://"), let url = URL(string: target) { return WebGizmos.shared.openURL(url) }
             let url = target.contains("://") || target.hasPrefix("mailto:") ? URL(string: target) : Self.url(target, in: instance.gizmo)
             guard let url else { throw WebGizmo.Problem("open: \(target) is not a URL or a path") }
             if let app = a["app"] as? String {
