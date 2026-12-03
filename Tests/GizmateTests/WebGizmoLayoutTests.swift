@@ -83,13 +83,6 @@ final class WebGizmoLayoutTests: XCTestCase {
         layout.moveOnRing(from: .slot(4), to: .fan(7, 0), unnamed: [], slotCount: 8)
         XCTAssertEqual(layout, before)
     }
-}
-
-private extension WebGizmoLayout.RingEntry {
-    func with(_ items: [String]) -> Self {
-        guard case .folder(let name, let icon, _) = self else { return self }
-        return .folder(name: name, icon: icon, items: items)
-    }
 
     /// A fan holds what fits; "*" fills only the room its named gizmos leave, so buttons never overlap.
     func testAFullFanLeavesTheRestOffTheRing() {
@@ -99,5 +92,24 @@ private extension WebGizmoLayout.RingEntry {
         XCTAssertEqual(fan.count, 16)
         XCTAssertEqual(fan.prefix(2), ["live", "g1"])
         XCTAssertEqual(WebGizmos.fan(["a", "*", "b"], unnamed: ["x", "y"], known: ["a", "b", "x", "y"], capacity: 3), ["a", "x", "b"])
+    }
+
+    /// Clicking an empty place in a fan puts the chosen gizmo last in that folder, out of anywhere else.
+    func testAGizmoPickedForAnEmptyFanPlaceJoinsTheFolder() throws {
+        var layout = try shipped()
+        layout.off = ["port-manager"]
+        layout.addToFolder("explain", at: 7, slotCount: 8)
+        layout.addToFolder("port-manager", at: 7, slotCount: 8)
+        XCTAssertEqual(layout.ring[0], .empty)
+        XCTAssertEqual(layout.ring[7], .folder(name: "More", icon: "ellipsis.circle", items: ["live", "*", "explain", "port-manager"]))
+        XCTAssertEqual(layout.off, [])
+    }
+}
+
+
+private extension WebGizmoLayout.RingEntry {
+    func with(_ items: [String]) -> Self {
+        guard case .folder(let name, let icon, _) = self else { return self }
+        return .folder(name: name, icon: icon, items: items)
     }
 }

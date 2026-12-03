@@ -9,7 +9,7 @@ struct RingPage: View {
     @ObservedObject private var library = WebGizmos.shared
     @State private var sheet: Sheet?
 
-    private enum Sheet: Equatable { case slot(Int), folder(Int) }
+    private enum Sheet: Equatable { case slot(Int), folder(Int), fanPlace(Int) }
 
     private var slots: [WebGizmoLayout.RingEntry] {
         let ring = library.layout.ring
@@ -33,6 +33,7 @@ struct RingPage: View {
                     contents: { library.ringGizmos(in: $0, available: ringGizmos) },
                     onPick: { sheet = .slot($0) },
                     onEditFolder: { sheet = .folder($0) },
+                    onPickFanPlace: { sheet = .fanPlace($0) },
                     onClear: clear,
                     onMove: move
                 )
@@ -74,6 +75,16 @@ struct RingPage: View {
                     set(index, entry)
                     // A new folder opens straight into its own settings.
                     if case .folder = entry { self.sheet = .folder(index) } else { self.sheet = nil }
+                }
+            case .fanPlace(let index):
+                RingPickerPanel(current: .empty, gizmos: ringGizmos, onRing: library.layout.ringIDs, allowsFolder: false,
+                                onClose: { self.sheet = nil }) { entry in
+                    if case .gizmo(let id) = entry {
+                        var layout = library.layout
+                        layout.addToFolder(id, at: index, slotCount: RingLayout.slotCount)
+                        library.updateLayout(layout)
+                    }
+                    self.sheet = nil
                 }
             case .folder(let index):
                 if case .folder(let name, let icon, let items) = slots[index] {
@@ -148,6 +159,8 @@ private struct RingDiagram: View {
     let contents: ([String]) -> [WebGizmo]
     let onPick: (Int) -> Void
     let onEditFolder: (Int) -> Void
+    /// An empty place in a folder's fan was clicked: choose a gizmo for it.
+    let onPickFanPlace: (Int) -> Void
     let onClear: (Int) -> Void
     let onMove: (Spot, Spot) -> Void
 
@@ -256,19 +269,16 @@ private struct RingDiagram: View {
         }
     }
 
-    /// The open folder's fan. While a gizmo from outside it is carried it has
-    /// one more place, at the end, so there is somewhere to add it.
+    /// The open folder's fan: its gizmos where the live ring puts them, then
+    /// its empty places on round to the fan's capacity, each one a place to
+    /// click a gizmo into or drop one on.
     private var fan: [FanItem] {
         guard let openFolder, case .folder(_, _, let ids) = slots[openFolder] else { return [] }
         let parent = Self.centers[openFolder]
         let inside = contents(ids)
-        let open: Bool = {
-            guard case .slot(let origin) = drag?.origin, origin != openFolder,
-                  case .gizmo = slots[origin] else { return false }
-            return true
-        }()
-        let shown: [WebGizmo?] = inside.map { $0 } + (open ? [nil] : [])
-        let centers = RadialMenuLayoutPolicy.subClusterCenters(parentOffset: parent, count: shown.count)
+        let free = max(0, RadialMenuLayoutPolicy.fanCapacity - inside.count)
+        let shown: [WebGizmo?] = inside.map { $0 } + Array(repeating: nil, count: free)
+        let centers = RadialMenuLayoutPolicy.subClusterCenters(parentOffset: parent, count: inside.count, trailing: free)
         return zip(shown, centers).enumerated().map { FanItem(gizmo: $1.0, position: $0, center: $1.1, parent: parent) }
     }
 
@@ -318,7 +328,7 @@ private struct RingDiagram: View {
             diameter: disc,
             placement: RadialMenuLayoutPolicy.labelPlacement(for: item.center),
             showsLabel: drag == nil,
-            action: { onEditFolder(folder) },
+            action: { item.gizmo == nil ? onPickFanPlace(folder) : onEditFolder(folder) },
             onDragChanged: item.gizmo == nil ? nil : { carry(spot, translation: $0, fit: fit) },
             onDragEnded: drop,
             isDragging: drag?.origin == spot,

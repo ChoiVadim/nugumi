@@ -282,6 +282,8 @@ struct RingPickerPanel: View {
     let gizmos: [WebGizmo]
     /// Named somewhere on the ring already: picking one moves it here.
     let onRing: Set<String>
+    /// A place in a folder's fan takes a gizmo, never another folder.
+    var allowsFolder = true
     let onClose: () -> Void
     let onPick: (WebGizmoLayout.RingEntry) -> Void
 
@@ -313,7 +315,9 @@ struct RingPickerPanel: View {
             }
             .frame(height: 340)
         } footer: {
-            SecondaryButton(title: "New folder") { onPick(.folder(name: "Folder", icon: "folder", items: [])) }
+            if allowsFolder {
+                SecondaryButton(title: "New folder") { onPick(.folder(name: "Folder", icon: "folder", items: [])) }
+            }
             if current != .empty {
                 SecondaryButton(title: "Empty this slot") { onPick(.empty) }
             }

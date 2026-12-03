@@ -75,17 +75,20 @@ enum RadialMenuLayoutPolicy {
     /// `ringRadius`) — so at larger radii the angular step is smaller. The
     /// inner rings are untouched; each cluster is a further orbit around the
     /// same center.
+    /// `trailing` adds that many more places after the last, on the same arc
+    /// (a folder's empty places on the Ring page).
     static func subClusterCenters(
         parentOffset: CGPoint,
         count: Int,
-        radius: CGFloat = outerRingRadius
+        radius: CGFloat = outerRingRadius,
+        trailing: Int = 0
     ) -> [CGPoint] {
-        guard count > 0 else { return [] }
+        guard count + trailing > 0 else { return [] }
         let firstRingChord = 2 * Double(ringRadius) * sin((45.0 * .pi / 180) / 2)
         let stepAngle = 2 * asin(min(1, firstRingChord / (2 * Double(radius))))
         let parentAngle = atan2(Double(parentOffset.y), Double(parentOffset.x))
         let spreadStart = -Double(count - 1) / 2.0
-        return (0..<count).map { i in
+        return (0..<(count + trailing)).map { i in
             let a = parentAngle + (spreadStart + Double(i)) * stepAngle
             return CGPoint(
                 x: radius * CGFloat(cos(a)),

@@ -259,6 +259,16 @@ struct WebGizmoLayout: Codable, Equatable {
         ring = slots
     }
 
+    /// Puts a gizmo last in the folder in ring slot `slot`: out of any other
+    /// place on the ring, and out of `off`.
+    mutating func addToFolder(_ id: String, at slot: Int, slotCount: Int) {
+        var slots = (0..<slotCount).map { $0 < ring.count ? ring[$0] : .empty }.map { $0.without([id]) }
+        guard case .folder(let name, let icon, let items) = slots[slot] else { return }
+        slots[slot] = .folder(name: name, icon: icon, items: items + [id])
+        ring = slots
+        off.removeAll { $0 == id }
+    }
+
     /// Puts `entry` in ring slot `index`. A gizmo it names leaves any other
     /// slot, and one no slot names any more is taken off: otherwise
     /// `"*"` (or a free slot) brings it straight back and the change looks
