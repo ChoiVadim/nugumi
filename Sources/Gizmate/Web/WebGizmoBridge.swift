@@ -238,17 +238,17 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             return true
 
         case "fs.stat":
-            let url = Self.url(string("path"), in: instance.gizmo)
+            let url = Self.url(string("path"), in: instance.gizmo), deep = a["deep"] as? Bool == true
             return await Task.detached { () -> Any in
                 let keys: [URLResourceKey] = [.isDirectoryKey, .totalFileAllocatedSizeKey, .fileSizeKey, .contentModificationDateKey, .creationDateKey]
                 guard let values = try? url.resourceValues(forKeys: Set(keys)) else { return NSNull() }
                 var size = values.totalFileAllocatedSize ?? values.fileSize ?? 0
                 if values.isDirectory == true {
-                    // A folder's size is everything in it, as Finder's Get Info counts it (a package too).
+                    // A folder's size is everything in it, as Finder's Get Info counts it (a package too), when asked.
                     size = 0
-                    for case let item as URL in FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.totalFileAllocatedSizeKey]) ?? .init() {
+                    if deep { for case let item as URL in FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.totalFileAllocatedSizeKey]) ?? .init() {
                         size += (try? item.resourceValues(forKeys: [.totalFileAllocatedSizeKey]))?.totalFileAllocatedSize ?? 0
-                    }
+                    } }
                 }
                 return ["name": url.lastPathComponent, "path": url.path, "isDirectory": values.isDirectory ?? false, "size": size,
                         "modified": (values.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000,

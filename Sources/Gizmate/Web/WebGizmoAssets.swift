@@ -250,7 +250,7 @@ enum WebGizmoAssets {
           trash: (paths) => post('fs.trash', { paths: [].concat(paths) }),
           write: (path, data, options = {}) => post('fs.write', { path: String(path), data: String(data), ...options }),
           list: (path, options = {}) => post('fs.list', { path: String(path), ...options }),
-          stat: (path) => post('fs.stat', { path: String(path) }),
+          stat: (path, options = {}) => post('fs.stat', { path: String(path), ...options }),
         },
         notes: {
           list: () => post('notes.list'),
@@ -592,7 +592,8 @@ enum WebGizmoAssets {
     fs.read(path, {encoding?: 'utf8' | 'base64'}?): Promise<string>
     fs.write(path, data, {encoding?, append?}?): Promise<true>    // creates folders
     fs.list(path, {hidden?}?): Promise<{name, path, isDirectory, size, modified, created}[]>   // ms timestamps
-    fs.stat(path): Promise<{name, path, isDirectory, size, modified, created} | null>   // null if nothing is there; a folder's size is all it holds
+    fs.stat(path, {deep?}?): Promise<{name, path, isDirectory, size, modified, created} | null>   // null if nothing is there;
+        // a folder's size is 0, or with deep: true all it holds, as Get Info counts it (seconds for a big folder)
     fs.put(paths, folder, {copy?}?): Promise<string[]>   // Finder's rules: same disk moves, else copies; never overwrites
     fs.move(path, to): Promise<string>            // moves or renames a file to the path to, making its folder; never overwrites ("a 2.mov"); returns where it went
     fs.trash(paths): Promise<true>
