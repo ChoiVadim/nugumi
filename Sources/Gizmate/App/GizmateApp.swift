@@ -222,6 +222,12 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         // the install experience (permissions → main window on Providers)
         // replays on this launch. TCC permissions can't be revoked from here —
         // use `tccutil reset` for full fidelity.
+        // Developer switch: GIZMATE_OPEN_WINDOW=tools (any section's raw value)
+        // opens the main window on that page, so a page can be checked with a
+        // screenshot and no pointer.
+        if let raw = ProcessInfo.processInfo.environment["GIZMATE_OPEN_WINDOW"], let section = MainWindowSection(rawValue: raw) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.presentMainWindow(section: section) }
+        }
         if ProcessInfo.processInfo.environment["GIZMATE_FIRST_RUN"] == "1" {
             for key in [
                 "mainWindowAutoShownV1",

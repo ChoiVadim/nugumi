@@ -171,19 +171,22 @@ struct NavRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 11) {
+            // A macOS sidebar row: the icon in the accent, the current row
+            // filled with it and drawn in white.
+            HStack(spacing: 8) {
                 Image(systemName: symbol)
                     .font(.system(size: 14))
+                    .foregroundStyle(isSelected ? Color.white : FlowTheme.accent)
                     .frame(width: 20)
                 Text(title)
-                    .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
+                    .font(.system(size: 13))
+                    .foregroundStyle(isSelected ? Color.white : FlowTheme.ink)
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(isSelected ? Color.white : Color(white: 0.82))
-            .padding(.vertical, 7)
-            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .padding(.horizontal, 8)
             .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(isSelected ? FlowTheme.selected : Color.clear)
             )
             .contentShape(Rectangle())

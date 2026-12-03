@@ -2,25 +2,27 @@
 
 ## 1. Atmosphere & Identity
 
-Gizmate should feel like a quiet Mac-native command surface: compact, glassy, and direct. The signature is dark liquid glass around a restrained near-black settings shell, with a single light accent used only for progress, success, and primary action.
+Gizmate looks like macOS itself (Vadim's call, 2026-12-03): the main window is
+drawn as System Settings is, and gizmos and docks as Control Center and a menu
+bar extra's menu are. Colours, type and controls are the system's own, and the
+accent is the person's, from System Settings. Apple's Human Interface Guidelines
+are the rulebook; where Apple publishes no number, AppKit's own value on macOS 26
+is used.
 
 ## 2. Color
 
 ### Palette
 
-| Role             | Token                                        | Light                   | Dark                    | Usage                                               |
-| ---------------- | -------------------------------------------- | ----------------------- | ----------------------- | --------------------------------------------------- |
-| Surface/glass    | `FlowTheme.glass`                            | transparent             | transparent             | Visual-effect-backed window background              |
-| Surface/card     | `FlowTheme.card`                             | rgba(255,255,255,0.06)  | rgba(255,255,255,0.06)  | Settings panels and setup cards                     |
-| Surface/subtle   | `FlowTheme.subtleFill`                       | rgba(255,255,255,0.08)  | rgba(255,255,255,0.08)  | Secondary fills and inactive controls               |
-| Text/primary     | `FlowTheme.ink`                              | #FFFFFF                 | #FFFFFF                 | Headings, body, active controls                     |
-| Text/secondary   | `FlowTheme.inkSecondary`                     | #BDBDBD                 | #BDBDBD                 | Supporting copy and secondary labels                |
-| Text/tertiary    | `FlowTheme.inkTertiary`                      | #8C8C8C                 | #8C8C8C                 | Disabled, metadata, inactive icons                  |
-| Border/hairline  | `FlowTheme.hairline`                         | rgba(255,255,255,0.10)  | rgba(255,255,255,0.10)  | Dividers and quiet outlines                         |
-| Accent/primary   | `FlowTheme.accent` / `NSColor.gizmateAccent` | #C9C9C9                 | #C9C9C9                 | Success, selected state, primary setup progress     |
-| Surface/selected | `FlowTheme.selected`                         | rgba(255,255,255,0.055) | rgba(255,255,255,0.055) | The sidebar's current row                           |
-| Accent/soft      | `FlowTheme.accentSoft`                       | rgba(255,255,255,0.18)  | rgba(255,255,255,0.18)  | Soft selected backgrounds                           |
-| Status/error     | `FlowTheme.danger`                           | #FF8C8C                 | #FF8C8C                 | Failed setup status, and armed destructive controls |
+`FlowTheme` (MainWindowTheme.swift) keeps its old names and now returns AppKit's
+semantic colours, so they follow Dark Mode, Increase Contrast and the accent:
+
+| Token                                     | AppKit colour                     | Dark value        |
+| ----------------------------------------- | --------------------------------- | ----------------- |
+| `ink`, `inkSecondary`, `inkTertiary`      | `labelColor` and its two below    | white .85/.55/.25 |
+| `hairline`, `edge`                        | `separatorColor`                  | white .10         |
+| `raised`, `subtleFill`, `card`, `recess`  | `systemFill` and its levels below | white .10/.08/.05/.03 |
+| `accent`, `selected`, `accentSoft`        | `controlAccentColor` (not SwiftUI's `accentColor`, which is the app's own blue) | the person's |
+| `danger`                                  | `systemRed`                       |                   |
 
 Web gizmos are drawn as macOS draws its own panels, not in these values: the
 kit in `Web/WebGizmoAssets.swift` (`css`) uses AppKit's Dark Mode label and fill
@@ -44,7 +46,7 @@ The old names (`--ink`, `--card`, `--hairline`, `--danger`...) stay as aliases.
 
 | Level      | Size | Weight         | Line Height | Tracking | Usage                                           |
 | ---------- | ---- | -------------- | ----------- | -------- | ----------------------------------------------- |
-| Display    | 30px | regular        | system      | 0        | Main section headings via `FlowTheme.serif(30)` |
+| Page title | 22px | bold           | system      | 0        | Page headings via `FlowTheme.title(22)`         |
 | H2         | 29px | regular        | system      | 0        | Onboarding panel headings                       |
 | Card title | 15px | semibold       | system      | 0        | Settings cards and provider groups              |
 | Row title  | 14px | medium         | system      | 0        | Setup rows and model rows                       |
@@ -55,7 +57,7 @@ The old names (`--ink`, `--card`, `--hairline`, `--danger`...) stay as aliases.
 ### Font Stack
 
 - Primary: Apple system sans via `.system`.
-- Serif: Apple system serif through `FlowTheme.serif`.
+- Headings are bold SF Pro (`FlowTheme.title`), as Apple's are; the serif is gone.
 - Display wordmark: bundled Pixelify through `Font.gizmatePixel`.
 
 ### Rules
@@ -98,12 +100,11 @@ All spacing maps to the 4px grid.
   because `DetailCardMetrics.leadingInset` landed inside the same gap. The
   sidebar subtracts it (`.padding(.trailing, 12 - leadingInset)`). Any view
   that ends where another view's inset begins owes the same subtraction.
-- **A selected row is said by its label first.** The sidebar's current section
-  carried a well of black punched into the panel with a hairline around it,
-  which read as a pressed button on a screen where nothing else is pressed. The
-  label already carries the selection in weight and in ink, so the fill only has
-  to group them — 5.5% white, no border. Lighter rather than darker, because a
-  dark fill on a dark panel is a hole and a light one is a highlight.
+- **The sidebar is a macOS sidebar.** Rows are 13pt with the section's symbol
+  in the accent; the current row is filled with the accent and drawn in white,
+  as Finder's and System Settings' are. It used to be a 5.5% white well with
+  the label carrying the selection; that was Gizmate's own idiom, and the
+  window now follows the system's.
 - **A panel earns a toggle by being big enough to be worth hiding.** The
   navigation sidebar was given one and had it taken away again. Its short
   labels never filled 256pt, and trimming it to 212 reclaims most of what
@@ -130,8 +131,8 @@ All spacing maps to the 4px grid.
 
 ### `SecondaryButton`
 
-- **Structure**: Compact SwiftUI button with rounded rectangle surface.
-- **Variants**: Normal and destructive.
+- **Structure**: macOS's own push button (`.buttonStyle(.bordered)`, regular size).
+- **Variants**: Normal and destructive (the `.destructive` role, the system's red).
 - **Spacing**: Minimum width only where repeated rows need alignment.
 - **States**: Hover/press handled by platform button behavior and existing style.
 - **Accessibility**: Visible text labels only.
@@ -285,9 +286,10 @@ Mixed, but constrained: real `NSVisualEffectView` glass at the window layer, tra
 
 | Level           | Value                                   | Usage                   |
 | --------------- | --------------------------------------- | ----------------------- |
-| Window glass    | `NSVisualEffectView.Material.hudWindow` | Main shell/background   |
-| Card tonal fill | white opacity 0.06                      | Settings panels         |
-| Hairline        | white opacity 0.10                      | Separators and outlines |
+| Sidebar         | `NSVisualEffectView.Material.sidebar`   | Behind the sidebar      |
+| Content         | `windowBackgroundColor`                 | The page beside it, opaque, as System Settings |
+| Group           | `tertiarySystemFill`, 10pt corners      | `SubCard`, a group of rows |
+| Hairline        | `separatorColor`                        | Separators              |
 
 ### Rules
 

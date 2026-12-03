@@ -62,7 +62,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         hosting.sizingOptions = []
 
         let backdrop = NSVisualEffectView()
-        backdrop.material = .hudWindow
+        backdrop.material = .sidebar
         backdrop.blendingMode = .behindWindow
         backdrop.state = .active
         backdrop.appearance = NSAppearance(named: .darkAqua)

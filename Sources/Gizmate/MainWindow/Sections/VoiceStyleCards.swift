@@ -11,7 +11,7 @@ struct StyleCard: View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(category.displayName)
-                        .font(FlowTheme.serif(19))
+                        .font(FlowTheme.title(15, weight: .semibold))
                         .foregroundStyle(FlowTheme.ink)
                     Spacer()
                     PillPicker(options: WritingStyle.allCases, selection: $selection, label: { $0.displayName })

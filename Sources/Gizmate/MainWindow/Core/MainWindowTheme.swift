@@ -3,76 +3,40 @@ import SwiftUI
 
 // MARK: - Theme
 
-/// Flow-inspired flat, opaque palette. Deliberately NOT the frosted GlassHostView
-/// look used by the small panels — the main window is a calm cream + white sheet.
+/// The main window's colours are macOS's own: AppKit's semantic colours in
+/// Dark Mode and the person's accent from System Settings, so the window looks
+/// and follows the system the way System Settings does (DESIGN.md §2).
+/// The names predate that and stay, so no view had to change to follow it.
 enum FlowTheme {
-    /// The single accent. Monochrome on purpose: the palette carries hierarchy
-    /// through lightness alone, so nothing competes with the content. Light
-    /// rather than dark because `accent` is used as foreground text on the dark
-    /// sheet.
-    ///
-    /// Use it for **text, icons and hairlines only** — never as a large fill
-    /// under white text. A light accent behind white text has no contrast left;
-    /// raised surfaces belong to the elevation ladder below.
-    static let accent = Color(white: 0.788)
-    static let accentSoft = Color.white.opacity(0.18)
-    /// Brighter accent for the sign-in HUDs, which sit on a darker scrim than
-    /// the main sheet and need more separation.
-    static let accentBright = Color(white: 0.910)
+    /// The person's accent colour: a selected row, a switch that is on, the one
+    /// primary action. Never decoration.
+    /// `controlAccentColor`, not SwiftUI's `accentColor`: that one is the app's
+    /// own accent, blue by default, whatever the person chose.
+    static let accent = Color(nsColor: .controlAccentColor)
+    static let accentSoft = accent.opacity(0.25)
+    static let accentBright = accent
 
-    /// Two backgrounds only: translucent liquid glass everywhere (clear, shows the
-    /// window's NSVisualEffectView), and an opaque near-black settings container.
     static let glass = Color.clear
-    static let card = Color.white.opacity(0.06)          // translucent gray settings panel
+    static let card = Color(nsColor: .tertiarySystemFill)
 
-    /// Text is white throughout.
-    static let ink = Color.white
-    static let inkSecondary = Color(white: 0.74)
-    static let inkTertiary = Color(white: 0.55)
+    static let ink = Color(nsColor: .labelColor)
+    static let inkSecondary = Color(nsColor: .secondaryLabelColor)
+    static let inkTertiary = Color(nsColor: .tertiaryLabelColor)
 
-    static let hairline = Color.white.opacity(0.10)
-    static let subtleFill = Color.white.opacity(0.08)
+    static let hairline = Color(nsColor: .separatorColor)
+    static let subtleFill = Color(nsColor: .secondarySystemFill)
+    static let danger = Color(nsColor: .systemRed)
 
-    /// The one break in a monochrome palette, and it earns it: red is the only
-    /// colour a control can wear that means "this deletes something" without a
-    /// word of copy. Light rather than saturated for the same reason `accent`
-    /// is — it has to stay legible as text on the dark sheet. The palette's
-    /// "Status/error" row in `DESIGN.md` §2 is this value; anything destructive
-    /// takes it from here rather than mint its own red.
-    static let danger = Color(red: 1.0, green: 0.549, blue: 0.549)  // #FF8C8C
-
-    // MARK: Elevation
-    //
-    // Depth comes from stacked translucent sheets over one backdrop, the way
-    // Apple's materials work — never from opaque grey. Each step adds a thin
-    // veil, so the blur underneath keeps showing through and neighbouring
-    // layers read as height rather than as different paint. Two rules keep it
-    // honest: things content sits *inside* go down (`recess`), things that sit
-    // *on top* go up (`raised`), and white text stays legible on every step
-    // because no step is ever light enough to compete with it.
-
-    /// Recessed well: segmented-control tracks, input fields, anything the eye
-    /// should read as carved into the surface.
-    static let recess = Color.black.opacity(0.18)
-    /// What "this one is selected" looks like: a well sunk *below* the surface,
-    /// not a chip lifted above it. Deeper than `recess` because it has to read
-    /// against the sidebar's own material rather than against a lit track.
-    /// The sidebar's current row. Deliberately faint, and lighter rather than
-    /// darker: the label already carries the selection in weight and in ink, so
-    /// the fill only has to say "this group", not shout it. A well of black
-    /// punched into the panel, plus a hairline around it, was reading as a
-    /// pressed button on a screen where nothing else is pressed.
-    static let selected = Color.white.opacity(0.055)
-    /// One step above the surface: the selected chip in a track, a hovered row.
-    static let raised = Color.white.opacity(0.14)
-    /// Top of the ladder: the primary action in a section.
+    static let recess = Color(nsColor: .quaternarySystemFill)
+    /// The sidebar's current row: filled with the accent, as a macOS sidebar is.
+    static let selected = accent
+    static let raised = Color(nsColor: .systemFill)
     static let raisedStrong = Color.white.opacity(0.20)
-    /// Hairline along a raised edge — brighter than `hairline` so the lit top
-    /// edge of a chip separates it from the layer beneath.
-    static let edge = Color.white.opacity(0.22)
+    static let edge = Color(nsColor: .separatorColor)
 
-    static func serif(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .serif)
+    /// A heading in SF Pro: Apple's titles are bold system text, not a serif.
+    static func title(_ size: CGFloat, weight: Font.Weight = .bold) -> Font {
+        .system(size: size, weight: weight)
     }
 }
 

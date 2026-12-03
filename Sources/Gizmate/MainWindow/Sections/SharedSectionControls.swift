@@ -49,6 +49,7 @@ struct KeyCap: View {
     }
 }
 
+/// A macOS push button. Destructive is the system's red, never the primary.
 struct SecondaryButton: View {
     let title: String
     var destructive: Bool = false
@@ -56,31 +57,12 @@ struct SecondaryButton: View {
     var minWidth: CGFloat?
     let action: () -> Void
     var body: some View {
-        Button(action: action) {
-            SecondaryButtonLabel(title: title, destructive: destructive, minWidth: minWidth)
+        Button(role: destructive ? .destructive : nil, action: action) {
+            Text(title).frame(minWidth: minWidth.map { max(0, $0 - 20) })
         }
-        .plainButton()
-    }
-}
-
-/// The button's face on its own, for a control that has to be its own
-/// `Button` (a file picker opening a sheet from the window it reads) and
-/// still has to look like every other button in the window.
-struct SecondaryButtonLabel: View {
-    let title: String
-    var destructive: Bool = false
-    var minWidth: CGFloat?
-    var body: some View {
-        Text(title)
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(destructive ? Color(red: 1.0, green: 0.62, blue: 0.62) : Color.white)
-            .padding(.vertical, 7)
-            .padding(.horizontal, 14)
-            .frame(minWidth: minWidth)
-            .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(destructive ? Color.red.opacity(0.18) : Color.white.opacity(0.10))
-            )
+        .buttonStyle(.bordered)
+        .controlSize(.regular)
+        .cursor(.pointingHand)
     }
 }
 

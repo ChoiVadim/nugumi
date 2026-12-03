@@ -31,15 +31,16 @@ extension View {
     }
 }
 
-/// The floating rounded card (dark menu material) that every section sits in.
-/// No scroll of its own — sections decide what scrolls.
+/// The content side of the window: the window's own opaque background beside
+/// the sidebar's glass, as in System Settings. No scroll of its own; sections
+/// decide what scrolls.
 /// `DetailCard` is generic, so a constant on it can't be named without a type
 /// argument. This holds the one measurement another view has to know.
 enum DetailCardMetrics {
     /// The gap between the sidebar's frame and the card's edge. Shared,
     /// because the sidebar subtracts it: a row's right margin is read against
     /// this card's edge, not against the sidebar's invisible frame.
-    static let leadingInset: CGFloat = 10
+    static let leadingInset: CGFloat = 0
 }
 
 struct DetailCard<Content: View>: View {
@@ -48,20 +49,11 @@ struct DetailCard<Content: View>: View {
     var body: some View {
         content()
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(
-                VisualEffectBackground(material: .menu)
-                    .overlay(Color.black.opacity(0.26))
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(FlowTheme.hairline, lineWidth: 1)
-            )
-            .padding(EdgeInsets(top: 28, leading: DetailCardMetrics.leadingInset, bottom: 16, trailing: 16))
+            .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
     }
 }
 
-/// A scrolling "page": serif title + content, all scrolling together. Sections
+/// A scrolling "page": a bold system title and the content under it. Sections
 /// that need a pinned header use `DetailCard` directly instead.
 struct DetailContainer<Content: View>: View {
     let title: String
@@ -96,11 +88,11 @@ struct DetailContainer<Content: View>: View {
                 HStack(alignment: .top, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(title)
-                            .font(FlowTheme.serif(30))
+                            .font(FlowTheme.title(22))
                             .foregroundStyle(FlowTheme.ink)
                         if let subtitle {
                             Text(subtitle)
-                                .font(.system(size: 14))
+                                .font(.system(size: 13))
                                 .foregroundStyle(FlowTheme.inkSecondary)
                         }
                     }
@@ -109,16 +101,16 @@ struct DetailContainer<Content: View>: View {
                         accessory.padding(.top, 6)
                     }
                 }
-                .padding(.horizontal, 38)
-                .padding(.top, 38)
-                .padding(.bottom, 20)
+                .padding(.horizontal, 28)
+                .padding(.top, 40)
+                .padding(.bottom, 16)
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 26) {
+                    VStack(alignment: .leading, spacing: 20) {
                         content()
                     }
-                    .padding(.horizontal, 38)
-                    .padding(.bottom, 38)
+                    .padding(.horizontal, 28)
+                    .padding(.bottom, 28)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(ScrollerConfigurator())
                 }
@@ -127,9 +119,10 @@ struct DetailContainer<Content: View>: View {
     }
 }
 
-/// A bordered sub-panel inside a page.
+/// A group of rows, as System Settings draws one: a rounded box of the
+/// system's tertiary fill, no border.
 struct SubCard<Content: View>: View {
-    var padding: CGFloat = 20
+    var padding: CGFloat = 14
     var fillHeight: Bool = false
     @ViewBuilder var content: () -> Content
     var body: some View {
@@ -137,95 +130,26 @@ struct SubCard<Content: View>: View {
             .padding(padding)
             .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
             .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(FlowTheme.subtleFill)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(FlowTheme.hairline, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(FlowTheme.card)
             )
     }
 }
 
 
-/// Custom Flow-style segmented control (capsule pills).
+/// A choice of a few: macOS's own segmented control.
 struct PillPicker<Option: Hashable>: View {
     let options: [Option]
     @Binding var selection: Option
     let label: (Option) -> String
 
     var body: some View {
-        HStack(spacing: 3) {
-            ForEach(options, id: \.self) { option in
-                let isSelected = option == selection
-                Button {
-                    selection = option
-                } label: {
-                    Text(label(option))
-                        .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
-                        .foregroundStyle(isSelected ? .white : FlowTheme.inkSecondary)
-                        // Pills never wrap — "Floating bar" stays on one line
-                        // even at the window's minimum width.
-                        .fixedSize()
-                        .padding(.vertical, 6)
-                        .padding(.horizontal, 13)
-                        .frame(minWidth: 78)
-                        .background(
-                            // The selected pill is a sheet lifted off the track,
-                            // not a painted slab: a thin veil, a lit top edge and
-                            // a short shadow. That reads as depth while leaving
-                            // the label at full white-on-dark contrast.
-                            Capsule()
-                                .fill(isSelected ? FlowTheme.raised : Color.clear)
-                                .overlay(
-                                    Capsule().strokeBorder(
-                                        isSelected ? FlowTheme.edge : Color.clear,
-                                        lineWidth: 1
-                                    )
-                                )
-                                .shadow(
-                                    color: .black.opacity(isSelected ? 0.28 : 0),
-                                    radius: 3,
-                                    y: 1
-                                )
-                        )
-                        .contentShape(Capsule())
-                }
-                .plainButton()
-            }
+        Picker("", selection: $selection) {
+            ForEach(options, id: \.self) { Text(label($0)).tag($0) }
         }
-        .padding(3)
-        .background(Capsule().fill(FlowTheme.recess))
-    }
-}
-
-struct StatTile: View {
-    let value: String
-    let label: String
-    var accent: Bool = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(value)
-                .font(FlowTheme.serif(28, weight: .medium))
-                .foregroundStyle(accent ? FlowTheme.accent : FlowTheme.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Text(label)
-                .font(.system(size: 12))
-                .foregroundStyle(FlowTheme.inkSecondary)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(FlowTheme.subtleFill)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(FlowTheme.hairline, lineWidth: 1)
-        )
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
     }
 }
 
@@ -245,11 +169,11 @@ struct SettingRow<Trailing: View>: View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: 13))
                     .foregroundStyle(FlowTheme.ink)
                 if let subtitle {
                     Text(subtitle)
-                        .font(.system(size: 12))
+                        .font(.system(size: 11))
                         .foregroundStyle(FlowTheme.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

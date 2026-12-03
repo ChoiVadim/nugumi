@@ -99,7 +99,7 @@ struct AboutYouTab: View {
                 HStack(alignment: .top, spacing: 22) {
                     VStack(alignment: .leading, spacing: 16) {
                         Text("Who you are")
-                            .font(FlowTheme.serif(19))
+                            .font(FlowTheme.title(15, weight: .semibold))
                             .foregroundStyle(FlowTheme.ink)
 
                         Text("A couple of sentences is plenty. Worth mentioning:")

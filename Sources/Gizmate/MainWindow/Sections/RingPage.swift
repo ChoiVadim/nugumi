@@ -48,18 +48,18 @@ struct RingPage: View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Ring")
-                    .font(FlowTheme.serif(30))
+                    .font(FlowTheme.title(22))
                     .foregroundStyle(FlowTheme.ink)
                 Text("Click a slot to change it. Drag a button to move it.")
-                    .font(.system(size: 14))
+                    .font(.system(size: 13))
                     .foregroundStyle(FlowTheme.inkSecondary)
             }
             Spacer(minLength: 12)
             ResetDiscButton(accessibilityTitle: "Reset ring to defaults", action: reset)
                 .padding(.top, 6)
         }
-        .padding(.horizontal, 38)
-        .padding(.top, 38)
+        .padding(.horizontal, 28)
+        .padding(.top, 40)
         .padding(.bottom, 20)
     }
 

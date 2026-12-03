@@ -42,7 +42,7 @@ struct OnboardingRootView: View {
                 .frame(height: 16)
 
             Text(model.titleText)
-                .font(FlowTheme.serif(29))
+                .font(FlowTheme.title(26))
                 .foregroundStyle(FlowTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12)

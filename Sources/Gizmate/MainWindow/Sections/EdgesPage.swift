@@ -11,15 +11,15 @@ struct EdgesPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Edges")
-                        .font(FlowTheme.serif(30))
+                        .font(FlowTheme.title(22))
                         .foregroundStyle(FlowTheme.ink)
                     Text("Drag a gizmo onto an edge. Each edge holds several, in the order shown.")
-                        .font(.system(size: 14))
+                        .font(.system(size: 13))
                         .foregroundStyle(FlowTheme.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.horizontal, 38)
-                .padding(.top, 38)
+                .padding(.horizontal, 28)
+                .padding(.top, 40)
                 .padding(.bottom, 20)
                 EdgesDiagram(library: library, dock: library.app?.dockStore ?? DockStore())
                     .padding(.horizontal, 30)
@@ -78,8 +78,12 @@ private struct EdgesDiagram: View {
 
     var body: some View {
         GeometryReader { geo in
-            let width = max(min(geo.size.width, geo.size.height * Self.aspect, Self.maxWidth), Self.minWidth)
-            let height = width / Self.aspect
+            // A monitor's shape, grown to hold the longest rail and the top row,
+            // then scaled to fit: a rail of many tiles no longer spills out of it.
+            let rows = CGFloat(max(tiles(on: .left).count, tiles(on: .right).count, 1))
+            let topRow = CGFloat(tiles(on: .top).count) * (Self.tileWidth + Self.tileSpacing) + 2 * Self.railPadding
+            let width = max(min(geo.size.width, geo.size.height * Self.aspect, Self.maxWidth), Self.minWidth, topRow)
+            let height = max(width / Self.aspect, Self.railContentTop + rows * (Self.tileHeight + Self.tileSpacing) + 12)
             // Below `minWidth` the rails would eat the middle, so it scales instead.
             let fit = min(1, geo.size.width / width, geo.size.height / (height + Self.standHeight))
             VStack(spacing: 0) {
