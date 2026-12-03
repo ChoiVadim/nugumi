@@ -732,7 +732,8 @@ enum WebGizmoAssets {
     - `command-bar`: one search field over apps, files and the front app's menu commands (`apps.installed`, `spotlight.search`, `menus`).
     - `color-picker`, `qr-from-screen`: picking from the screen (`pickColor`, `screenshot('area')` with `barcodes`), with a picture in test.json for the preview.
     - `port-manager`, `homebrew`, `app-updates`, `uninstaller`, `cleaner`: the Mac's own programs from a panel: readings through `exec` with `readOnly`, live output through `spawn`, a look before anything is removed.
-    - `shelf`, `scratchpad`: an edge that keeps things: files and text dropped in and dragged out; tabs of Markdown saved as you type.
+    - `shelf`, `scratchpad`: an edge that keeps things: files and text dropped in and dragged out (another gizmo shelves files with
+      `send('shelf', { add: paths })` while the Shelf is on); tabs of Markdown saved as you type.
     - `ai-usage`, `app-updates`: a Python script run from the page (`uv run`, dependencies in the script), its results cached in the data folder.
 
     The prompts they use are in their index.html, verbatim, to be edited.

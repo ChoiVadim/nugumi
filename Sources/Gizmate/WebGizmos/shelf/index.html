@@ -90,6 +90,8 @@ function draw() {
 // Files dropped on the panel arrive through Gizmate; text dragged from an app arrives as an ordinary DOM drop.
 gizmate.on('dragover', ({ x }) => document.body.classList.toggle('drop', x !== null));
 gizmate.on('drop', ({ paths }) => { document.body.classList.remove('drop'); addFiles(paths) });
+// Other gizmos shelve things too: gizmate.send('shelf', { add: paths }) or { text }.
+gizmate.on('message', ({ data }) => { if (data?.add) addFiles([].concat(data.add)); if (data?.text) addText(String(data.text)); });
 document.addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('drop') });
 document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('drop') });
 document.addEventListener('drop', (e) => {
