@@ -32,8 +32,9 @@ enum WindowsComponent: WebGizmoComponent {
     windows.front(): Promise<window | null>       // the person's front window, never Gizmate's
     windows.screens(): Promise<{id, name, x, y, width, height, visible: {x, y, width, height}, scale, main}[]>
     windows.focus(id); windows.minimize(id); windows.close(id)
-    windows.on((event) => void)                   // the app in front's windows: {type: 'focused' | 'moved' | 'resized' | 'created', window};
-        // focused also when another app comes to the front; moved and resized at most 30 a second
+    windows.on((event) => void)                   // every app's windows: {type: 'focused' | 'moved' | 'resized' | 'created' | 'closed'
+        // | 'minimized' | 'restored', window}; focused also when another app comes to the front; moved and resized
+        // at most 30 a second; a closed window is described as it last was
     windows.setFrame(id | 'front', {x?, y?, width?, height?})
     windows.snap(id | 'front', layout)            // 'left' 'right' 'top' 'bottom' (halves), 'left-third' 'center-third' 'right-third',
         // 'left-two-thirds' 'right-two-thirds', 'top-left' 'top-right' 'bottom-left' 'bottom-right', 'maximize', 'center',
@@ -285,80 +286,114 @@ enum WindowsComponent: WebGizmoComponent {
     }
 }
 
-/// `windows.on`: the front app's windows gaining focus, moving, resizing or opening, through one
-/// AXObserver that follows whichever app is in front. It stops at the first event nobody hears.
+/// `windows.on`: every app's windows gaining focus, moving, resizing, opening, closing, going to the
+/// Dock and back, through an AXObserver per app (Accessibility). A window's close is heard on the
+/// window itself, so each one known is watched for it. It all stops at the first event nobody hears.
 @MainActor
 enum WindowWatcher {
-    private static var observer: AXObserver?
-    private static var pid: pid_t = 0
-    private static var activation: Any?
+    private static var observers: [pid_t: AXObserver] = [:]
+    private static var workspace: [Any] = []
+    /// Windows watched for closing, with what they were, since a closed window can no longer say.
+    private static var known: [(element: AXUIElement, json: [String: Any])] = []
     private static var lastMove = Date.distantPast
 
     static func start() {
-        guard activation == nil else { return }
-        activation = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
-                                                                       object: nil, queue: .main) { note in
-            MainActor.assumeIsolated {
-                guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                      app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
-                follow(app)
-                if let window = WindowsComponent.focusedWindow(of: app) { send("focused", window) }
-                else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { WindowsComponent.focusedWindow(of: app).map { send("focused", $0) } } }
-            }
-        }
+        guard workspace.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        workspace = [
+            center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
+                MainActor.assumeIsolated {
+                    guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, app.processIdentifier != ownPID else { return }
+                    follow(app)
+                    if let window = WindowsComponent.focusedWindow(of: app) { send("focused", window.json) }
+                    else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { WindowsComponent.focusedWindow(of: app).map { send("focused", $0.json) } } }
+                }
+            },
+            center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { note in
+                MainActor.assumeIsolated { (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication).map { follow($0) } }
+            },
+            center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { note in
+                MainActor.assumeIsolated { (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication).map { unfollow($0.processIdentifier) } }
+            },
+        ]
+        // The front app now; the rest one per run-loop turn (~20 ms each), so the main thread never stalls on them all.
         if let front = NSWorkspace.shared.frontmostApplication { follow(front) }
+        for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
+            DispatchQueue.main.async { if !workspace.isEmpty { follow(app) } }
+        }
     }
+
+    private static var ownPID: pid_t { ProcessInfo.processInfo.processIdentifier }
 
     private static func stop() {
-        activation.map(NSWorkspace.shared.notificationCenter.removeObserver)
-        activation = nil
-        unfollow()
+        workspace.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        workspace = []
+        observers.keys.forEach(unfollow)
+        known = []
     }
 
-    private static func unfollow() {
-        if let observer { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .defaultMode) }
-        observer = nil
-        pid = 0
+    private static func unfollow(_ pid: pid_t) {
+        if let observer = observers.removeValue(forKey: pid) {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .defaultMode)
+        }
+        known.removeAll { element in var owner: pid_t = 0; AXUIElementGetPid(element.element, &owner); return owner == pid }
     }
 
-    /// An app that has only just launched answers Accessibility a moment later: the observer is tried
-    /// again, every half second for a few seconds, until it takes.
+    /// An app that has only just launched answers Accessibility a moment later: it is tried again,
+    /// every half second for a few seconds, until it takes.
     private static func follow(_ app: NSRunningApplication, attempt: Int = 0) {
-        guard app.processIdentifier != pid else { return }
-        unfollow()
+        let pid = app.processIdentifier
+        guard observers[pid] == nil, pid != ownPID, app.activationPolicy == .regular else { return }
         var created: AXObserver?
         let callback: AXObserverCallback = { _, element, notification, _ in
             MainActor.assumeIsolated { WindowWatcher.heard(notification as String, element) }
         }
-        guard AXObserverCreate(app.processIdentifier, callback, &created) == .success, let created else { return }
-        let root = AXUIElementCreateApplication(app.processIdentifier)
-        let added = [kAXFocusedWindowChangedNotification, kAXWindowMovedNotification, kAXWindowResizedNotification, kAXWindowCreatedNotification]
+        guard AXObserverCreate(pid, callback, &created) == .success, let created else { return }
+        let root = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(root, 0.3)
+        let added = [kAXFocusedWindowChangedNotification, kAXWindowMovedNotification, kAXWindowResizedNotification, kAXWindowCreatedNotification,
+                     kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification]
             .map { AXObserverAddNotification(created, root, $0 as CFString, nil) }
-        guard added.contains(.success) || attempt >= 8 else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                guard activation != nil, NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return }
-                follow(app, attempt: attempt + 1)
-            }
+        guard added.contains(.success) else {
+            if attempt < 8 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if !workspace.isEmpty { follow(app, attempt: attempt + 1) } } }
             return
         }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(created), .defaultMode)
-        observer = created
-        pid = app.processIdentifier
+        observers[pid] = created
+        WindowsComponent.windows(of: app).forEach { watchClose($0.element, $0.json) }
+    }
+
+    private static func watchClose(_ element: AXUIElement, _ json: [String: Any]) {
+        var pid: pid_t = 0
+        AXUIElementGetPid(element, &pid)
+        guard let observer = observers[pid], !known.contains(where: { CFEqual($0.element, element) }) else { return }
+        AXObserverAddNotification(observer, element, kAXUIElementDestroyedNotification as CFString, nil)
+        known.append((element, json))
     }
 
     private static func heard(_ notification: String, _ element: AXUIElement) {
+        if notification == kAXUIElementDestroyedNotification {
+            guard let index = known.firstIndex(where: { CFEqual($0.element, element) }) else { return }
+            let json = known.remove(at: index).json
+            return send("closed", json)
+        }
+        var pid: pid_t = 0
+        AXUIElementGetPid(element, &pid)
         guard let app = NSRunningApplication(processIdentifier: pid), let window = WindowsComponent.window(element, app: app) else { return }
-        let type = [kAXFocusedWindowChangedNotification: "focused", kAXWindowMovedNotification: "moved",
-                    kAXWindowResizedNotification: "resized", kAXWindowCreatedNotification: "created"][notification] ?? notification
+        let type = [kAXFocusedWindowChangedNotification: "focused", kAXWindowMovedNotification: "moved", kAXWindowResizedNotification: "resized",
+                    kAXWindowCreatedNotification: "created", kAXWindowMiniaturizedNotification: "minimized",
+                    kAXWindowDeminiaturizedNotification: "restored"][notification] ?? notification
         if type == "moved" || type == "resized" {
             guard Date().timeIntervalSince(lastMove) >= 1.0 / 30 else { return }
             lastMove = Date()
         }
-        send(type, window)
+        if type == "created" { watchClose(element, window.json) }
+        if let index = known.firstIndex(where: { CFEqual($0.element, element) }) { known[index].json = window.json }
+        send(type, window.json)
     }
 
-    private static func send(_ type: String, _ window: WindowsComponent.Window) {
+    private static func send(_ type: String, _ window: [String: Any]) {
         guard WebGizmos.shared.allInstances.contains(where: { $0.events.contains("windows") }) else { return stop() }
-        WebGizmos.shared.broadcast("windows", ["type": type, "window": window.json])
+        WebGizmos.shared.broadcast("windows", ["type": type, "window": window])
     }
 }
