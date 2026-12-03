@@ -20,7 +20,7 @@ enum DisplayComponent: WebGizmoComponent {
 
     static let docs = """
     // Displays. id from display.list(); values 0–1
-    display.list(): Promise<{id, name, builtin, main, brightness?, dim, ddc}[]>   // brightness: built-in, or an external monitor that answers DDC
+    display.list(): Promise<{id, name, builtin, main, brightness?, volume?, dim, ddc}[]>   // brightness, volume: what the screen reports (built-in, or a monitor that answers DDC)
     display.setBrightness(id, value)              // built-in screen, or a DDC monitor's own backlight
     display.dim(id, value)                        // any screen, in software, on top of its brightness: 1 is normal; lasts while Gizmate runs
     display.setVolume(id, value); display.setMuted(id, bool)   // a monitor's own speakers, over DDC
@@ -68,6 +68,9 @@ enum DisplayComponent: WebGizmoComponent {
 
     nonisolated private static func displays() -> [[String: Any]] {
         let services = DDC.services()
+        // Off the main thread: a monitor that does not answer costs three tries of 50 ms each.
+        let fraction = { (reading: (current: UInt16, max: UInt16)?) in reading.flatMap { $0.max > 0 ? Double($0.current) / Double($0.max) : nil } }
+        let levels = services.mapValues { (brightness: fraction(DDC.read($0, vcp: 0x10)), volume: fraction(DDC.read($0, vcp: 0x62))) }
         return DispatchQueue.main.sync {
             NSScreen.screens.compactMap { screen -> [String: Any]? in
                 guard let id = screen.displayID else { return nil }
@@ -76,8 +79,9 @@ enum DisplayComponent: WebGizmoComponent {
                 if CGDisplayIsBuiltin(id) != 0, let get = DisplayServices.get {
                     var level: Float = 0
                     if get(id, &level) == 0 { out["brightness"] = Double(level) }
-                } else if let service = services[id], let reading = DDC.read(service, vcp: 0x10), reading.max > 0 {
-                    out["brightness"] = Double(reading.current) / Double(reading.max)
+                } else if let level = levels[id] {
+                    out["brightness"] = level.brightness
+                    out["volume"] = level.volume
                 }
                 return out
             }
