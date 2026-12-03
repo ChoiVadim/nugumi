@@ -83,9 +83,14 @@ enum BrowserPageReader {
     /// ring's page summary, top to bottom. Every AX call is a blocking mach
     /// IPC round-trip — call off the main thread.
     static func pageText(pid: pid_t) throws -> String {
+        try pageTextAndURL(pid: pid).text
+    }
+
+    /// `pageText`, with the page's address read off the same web area.
+    static func pageTextAndURL(pid: pid_t) throws -> (text: String, url: String?) {
         guard let webArea = webArea(pid: pid) else { throw PageError.noWebArea }
         guard let text = text(of: webArea, in: live, characters: characterBudget).text, text.count >= 40 else { throw PageError.emptyPage }
-        return text
+        return (text, url(of: webArea))
     }
 
     /// What a walk made of a web area: its text, and a note when the text

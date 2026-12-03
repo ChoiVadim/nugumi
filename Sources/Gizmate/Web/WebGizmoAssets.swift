@@ -380,6 +380,9 @@ enum WebGizmoAssets {
           put: (paths, folder, options = {}) => post('fs.put', { paths: [].concat(paths), folder: String(folder), ...options }),
           move: (path, to) => post('fs.move', { path: String(path), to: String(to) }),
           trash: (paths) => post('fs.trash', { paths: [].concat(paths) }),
+          remove: (paths) => post('fs.remove', { paths: [].concat(paths) }),
+          mkdir: (path) => post('fs.mkdir', { path: String(path) }),
+          temp: () => post('fs.temp'),
           write: (path, data, options = {}) => post('fs.write', { path: String(path), data: String(data), ...options }),
           list: (path, options = {}) => post('fs.list', { path: String(path), ...options }),
           stat: (path, options = {}) => post('fs.stat', { path: String(path), ...options }),
@@ -809,7 +812,7 @@ enum WebGizmoAssets {
     ask(prompt?): Promise<string | null>          // a one-line text box at the pointer
     dictate(): Promise<string | null>             // speech to text, returned
     pickFiles({multiple?, folders?, files?, types?: ['png'], message?, prompt?}?): Promise<string[]>
-    readPage(): Promise<{app, title, text}>       // the page open in the browser in front
+    readPage(): Promise<{app, title, url, text}>  // the page open in the browser in front
     readChat({range?: 'today' | 'week' | 'month'}?): Promise<{app, chat, transcript}>  // KakaoTalk or Telegram in front
         // both ask the person once before chat or page contents go to a cloud model
     context(): Promise<{language: {id, name}, draftLanguage, app: {name, bundleID, category},
@@ -856,6 +859,10 @@ enum WebGizmoAssets {
     fs.put(paths, folder, {copy?}?): Promise<string[]>   // Finder's rules: same disk moves, else copies; never overwrites
     fs.move(path, to): Promise<string>            // moves or renames a file to the path to, making its folder; never overwrites ("a 2.mov"); returns where it went
     fs.trash(paths): Promise<true>
+    fs.remove(paths): Promise<true>               // deletes for good, only inside this gizmo's folder or a temporary folder
+        // (fs.temp, screenshots, clipboard pictures); anywhere else use fs.trash
+    fs.mkdir(path): Promise<path>                 // makes the folder and any missing parents
+    fs.temp(): Promise<path>                      // a new empty folder for scratch files, in the Mac's temporary folder
     watch(folder, () => void): () => void         // called when the folder changes; returns unwatch
     symbols(query?, limit?): Promise<string[]>    // SF Symbol names, for an icon picker
     live.start({language?, source?: 'microphone' | 'system'}?); live.pause(); live.resume(); live.stop()

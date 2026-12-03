@@ -67,9 +67,9 @@ extension GizmateApp {
         }
         let pid = app.processIdentifier
         let title = focusedWindowTitle(pid: pid)
-        let text = try await Task.detached(priority: .userInitiated) { try BrowserPageReader.pageText(pid: pid) }.value
+        let page = try await Task.detached(priority: .userInitiated) { try BrowserPageReader.pageTextAndURL(pid: pid) }.value
         try await webSummaryConsent(page: true)
-        return ["app": app.localizedName ?? "", "title": title ?? "", "text": text]
+        return ["app": app.localizedName ?? "", "title": title ?? "", "url": page.url ?? "", "text": page.text]
     }
 
     /// `gizmate.notify` in the packaged app; asks for permission the first time.

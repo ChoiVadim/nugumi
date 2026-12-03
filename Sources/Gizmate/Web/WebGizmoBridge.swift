@@ -319,7 +319,8 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
 
         case "readPage":
             guard let front = Self.frontApp(instance) else { throw WebGizmo.Problem("readPage: no app in front") }
-            if preview { return ["app": front.localizedName ?? "", "title": "Preview", "text": test["page"] as? String ?? WebGizmoAssets.sampleSelection] }
+            if preview { return ["app": front.localizedName ?? "", "title": "Preview", "url": "https://example.com/preview",
+                                 "text": test["page"] as? String ?? WebGizmoAssets.sampleSelection] }
             return try await app.webReadPage(front)
 
         case "text.clean":
@@ -369,6 +370,28 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
                 try manager.moveItem(at: from, to: to)
                 return to.path
             }.value
+
+        case "fs.mkdir":
+            let url = Self.url(string("path"), in: instance.gizmo)
+            guard acts("make the folder \(url.path)") else { return url.path }
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            return url.path
+
+        case "fs.temp":
+            let url = FileManager.default.temporaryDirectory.appending(path: "gizmate-\(instance.gizmo.id)-\(UUID().uuidString.prefix(8))")
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            return url.path
+
+        case "fs.remove":
+            // For good, so only where a gizmo keeps its own things: its folder and the temporary folder.
+            let roots = [instance.gizmo.folder, FileManager.default.temporaryDirectory].map { $0.resolvingSymlinksInPath().path + "/" }
+            let urls = (a["paths"] as? [String] ?? []).map { Self.url($0, in: instance.gizmo).resolvingSymlinksInPath() }
+            for url in urls where !roots.contains(where: { url.path.hasPrefix($0) }) {
+                throw WebGizmo.Problem("fs.remove deletes only inside this gizmo's folder or a temporary folder; \(url.path) goes to the Trash with fs.trash")
+            }
+            guard acts("delete \(urls.count) files for good") else { return true }
+            for url in urls where FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+            return true
 
         case "fs.trash":
             let urls = (a["paths"] as? [String] ?? []).map { Self.url($0, in: instance.gizmo) }
