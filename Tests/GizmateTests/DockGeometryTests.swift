@@ -388,8 +388,7 @@ final class DockGeometryTests: XCTestCase {
         )
 
         XCTAssertEqual(panel.midX, notch.midX, accuracy: 0.01)
-        XCTAssertEqual(panel.maxY, notchedFrame.maxY - 74 - DockGeometry.topStripGap, accuracy: 0.01,
-                       "hangs under the menu bar and the notch, clear of the housing")
+        XCTAssertEqual(panel.maxY, notchedFrame.maxY, "comes out of the top edge, sharing the notch's top")
         XCTAssertEqual(panel.width, 620)
     }
 }

@@ -41,6 +41,9 @@ enum DockGeometry {
     static let inverseCornerRadius: CGFloat = 12
     /// Gap between the notch's bottom edge and a strip hanging below it.
     static let topStripGap: CGFloat = 8
+    /// The round tool buttons beside an open top panel, and the column each sits in.
+    static let topTabDiameter: CGFloat = 44
+    static let topTabColumn: CGFloat = topTabDiameter + 2 * 10
 
     // MARK: - Screens
 
@@ -315,8 +318,7 @@ enum DockGeometry {
     static func contentInsets(for edge: DockEdge) -> NSEdgeInsets {
         let r = inverseCornerRadius
         switch edge {
-        // The top panel is a plain rounded surface with no flare to keep clear of.
-        case .top: return NSEdgeInsets()
+        case .top: return NSEdgeInsets(top: 0, left: r, bottom: 0, right: r)
         case .left, .right: return NSEdgeInsets(top: r, left: 0, bottom: r, right: 0)
         }
     }
@@ -423,11 +425,11 @@ enum DockGeometry {
                 auxLeft: auxLeft,
                 auxRight: auxRight
             )
-            // Hangs just under the menu bar and the notch, the gap a side panel
-            // keeps from its rail, so nothing of it sits behind the housing.
+            // Comes straight out of the top edge, sharing the notch's top, so it
+            // reads as the notch growing; its content starts below the housing.
             var x = notch.midX - width / 2
             x = min(max(x, screenFrame.minX), screenFrame.maxX - width)
-            return NSRect(x: x, y: screenFrame.maxY - menuBarHeight - topStripGap - height, width: width, height: height)
+            return NSRect(x: x, y: screenFrame.maxY - height, width: width, height: height)
         case .left, .right:
             let x = edge == .left ? screenFrame.minX : screenFrame.maxX - width
             var y = screenFrame.midY - height / 2

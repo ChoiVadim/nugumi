@@ -137,6 +137,17 @@ final class EdgeDockController {
         return DockGeometry.screen(under: NSEvent.mouseLocation) ?? NSScreen.main
     }
 
+    /// The top panel's own top strip, behind the menu bar and the notch: the
+    /// panel starts at the screen's top edge so it comes out of it, and what it
+    /// shows starts below the housing, where it can be seen.
+    private var topContentInset: CGFloat {
+        guard edge == .top, let screen = activeScreen else { return 0 }
+        return DockGeometry.menuBarHeight(of: screen)
+    }
+
+    /// The tool the top panel showed last: hovering the top opens it again.
+    private var lastTopItemID: String?
+
     init(edge: DockEdge, store: DockStore) {
         self.edge = edge
         self.store = store
@@ -233,7 +244,8 @@ final class EdgeDockController {
             // hover has to produce the affordance first — otherwise crossing
             // the screen opens a panel.
             let proximity: CGFloat? = edge == .top ? nil : (atBezel ? 1 : 0)
-            transition(to: edge == .top ? .expanded(itemID: items[0].id) : .strip,
+            let topItem = items.first { $0.id == lastTopItemID } ?? items[0]
+            transition(to: edge == .top ? .expanded(itemID: topItem.id) : .strip,
                        initialProximity: proximity)
             return
         }
@@ -567,7 +579,10 @@ final class EdgeDockController {
                 showsDragHandle: isPinned(item.id),
                 separateSurfaces: true
             )
-            let width: CGFloat = edge == .top ? 620 : 440
+            if edge == .top { lastTopItemID = item.id }
+            // A top panel holding several tools wears their round buttons beside it.
+            let topColumns = edge == .top && items.count > 1 ? 2 * DockGeometry.topTabColumn : 0
+            let width: CGFloat = edge == .top ? 620 + topColumns : 440
             var height: CGFloat = edge == .top ? 300 : 520
             if edge == .top, let preferred = item.preferredTopHeight {
                 // The resident is asked at the width its content will get, and
@@ -577,10 +592,11 @@ final class EdgeDockController {
                 // holds more than one resident.
                 let insets = DockGeometry.contentInsets(for: edge)
                 let margins = 2 * DockGeometry.contentMargin
-                height = preferred(width - insets.left - insets.right - margins) + margins
+                height = preferred(width - topColumns - insets.left - insets.right - margins) + margins
                     + (isPinned(item.id) ? DockDragHandle.width : 0)
             }
-            let size = NSSize(width: width, height: height)
+            // The housing's height is added rather than taken out of the content.
+            let size = NSSize(width: width, height: height + topContentInset)
             let frame = edge == .top
                 ? DockGeometry.expandedFrame(edge, contentSize: size, on: screen)
                 : DockGeometry.sideExpandedFrame(edge: edge, contentSize: size, tabCount: items.count,
@@ -631,11 +647,10 @@ final class EdgeDockController {
     /// the bezel side, the content takes the rest, and both run the panel's
     /// full length. Nothing here negotiates.
     private func expandedView(items: [DockItem], active: DockItem) -> NSView {
-        let resident = margined(active.makeView())
+        let resident = margined(active.makeView(), top: topContentInset)
         let content = edgeSurface(resident)
         expandedSurface = content
-        // The top edge reveals its resident directly, without a toolbar.
-        if edge == .top { return content }
+        if edge == .top { return topView(content: content, items: items, active: active) }
 
         let tabs = hostingView(
             DockTabStrip(
@@ -699,14 +714,48 @@ final class EdgeDockController {
         return container
     }
 
+    /// The top panel: its tools as round buttons in a column on each side,
+    /// the first half on the left, and the open one's surface between them.
+    /// One tool alone needs no button for itself.
+    private func topView(content: NSView, items: [DockItem], active: DockItem) -> NSView {
+        guard items.count > 1 else { return content }
+        let split = (items.count + 1) / 2
+        let pick: (String) -> Void = { [weak self] id in self?.transition(to: .expanded(itemID: id)) }
+        let columns = [Array(items[..<split]), Array(items[split...])].map {
+            hostingView(DockRoundTabs(items: $0, activeID: active.id, onPick: pick))
+        }
+        let container = NSView()
+        for view in [content] + columns {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(view)
+        }
+        let column = DockGeometry.topTabColumn
+        let top = topContentInset + DockGeometry.topStripGap
+        NSLayoutConstraint.activate([
+            columns[0].leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            columns[0].widthAnchor.constraint(equalToConstant: column),
+            columns[0].topAnchor.constraint(equalTo: container.topAnchor, constant: top),
+            columns[1].trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            columns[1].widthAnchor.constraint(equalToConstant: column),
+            columns[1].topAnchor.constraint(equalTo: container.topAnchor, constant: top),
+            content.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: column),
+            content.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -column),
+            content.topAnchor.constraint(equalTo: container.topAnchor),
+            content.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+        ])
+        return container
+    }
+
     private func edgeSurface(_ view: NSView, toolbar: Bool = false) -> NSView {
         let dockEdge = edge
+        // The top panel touches its bezel: flush corners flaring in there, rounded below.
+        let flared = toolbar || edge == .top
         let surface = GlassHostView(
             frame: panel.contentView?.bounds ?? .zero,
-            cornerRadius: toolbar ? DockGeometry.toolbarCornerRadius : 12,
+            cornerRadius: toolbar ? DockGeometry.toolbarCornerRadius : edge == .top ? DockGeometry.panelCornerRadius : 12,
             tintColor: nil,
             style: .regular,
-            cornerPath: toolbar ? { DockGeometry.toolbarPath(for: dockEdge, in: $0) } : nil,
+            cornerPath: flared ? { toolbar ? DockGeometry.toolbarPath(for: dockEdge, in: $0) : DockGeometry.panelPath(for: dockEdge, in: $0) } : nil,
             liquidGlass: false,
             materialAppearance: NSAppearance(named: .darkAqua)
         )
@@ -751,15 +800,17 @@ final class EdgeDockController {
     /// Here rather than inside each tool, and only around the tool: the tab rail
     /// hugs the bezel by design and the drag handle owns a gutter of its own, so
     /// neither may inherit this. See `DockGeometry.contentMargin`.
-    private func margined(_ view: NSView) -> NSView {
+    private func margined(_ view: NSView, top extra: CGFloat = 0) -> NSView {
         let box = NSView()
         view.translatesAutoresizingMaskIntoConstraints = false
         box.addSubview(view)
         let margin = DockGeometry.contentMargin
+        // The top panel's flare pulls its sides in; its resident stays clear of it.
+        let side = margin + DockGeometry.contentInsets(for: edge).left
         NSLayoutConstraint.activate([
-            view.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: margin),
-            view.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -margin),
-            view.topAnchor.constraint(equalTo: box.topAnchor, constant: margin),
+            view.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: edge == .top ? side : margin),
+            view.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: edge == .top ? -side : -margin),
+            view.topAnchor.constraint(equalTo: box.topAnchor, constant: margin + extra),
             view.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -margin),
         ])
         return box
@@ -845,7 +896,8 @@ final class EdgeDockController {
         let dockEdge = edge
         let host = GlassHostView(
             frame: hostBounds,
-            cornerRadius: isTabStrip ? DockGeometry.toolbarCornerRadius : 12,
+            // The top's surface shapes itself (`edgeSurface`); this transparent host must not round it off.
+            cornerRadius: isTabStrip ? DockGeometry.toolbarCornerRadius : edge == .top ? 0 : 12,
             tintColor: nil,
             style: .regular,
             cornerPath: isTabStrip ? { DockGeometry.toolbarPath(for: dockEdge, in: $0) } : nil,
@@ -864,10 +916,11 @@ final class EdgeDockController {
         if isTabStrip { addEdgeShade(to: host.contentView) }
 
         // Keep the content off the flare: the shape pulls in by
-        // `inverseCornerRadius` on the bezel side.
+        // `inverseCornerRadius` on the bezel side. The top's flare is inside its
+        // own surface, which clears it there (`margined`).
         let insets = isTabStrip && edge != .top
             ? NSEdgeInsets(top: DockGeometry.toolbarInset, left: 0, bottom: DockGeometry.toolbarInset, right: 0)
-            : DockGeometry.contentInsets(for: edge)
+            : edge == .top ? NSEdgeInsets() : DockGeometry.contentInsets(for: edge)
         let topInset = insets.top
         // The handle owns a column, and the content starts after it. It used to
         // be an overlay pinned on top of the content, which meant its hit area

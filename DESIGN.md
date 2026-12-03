@@ -339,9 +339,9 @@ the page. Content wider than its panel is a layout bug, never a scroll.
 
 - **Square the corners that meet the screen edge, and flare them inward.** A
   rounded corner flush against the bezel reads as a gap.
-  `DockGeometry.toolbarPath` (a side toolbar) builds the concave shape and
-  `GlassHostView(cornerPath:)` takes it as a mask. The top panel does not touch
-  its bezel (§11), so it is rounded on all four corners. `CALayer.cornerRadius` can only round outward, so a concave corner
+  `DockGeometry.panelPath` (the top panel) and `DockGeometry.toolbarPath` (a
+  side toolbar) build the concave shape and `GlassHostView(cornerPath:)` takes
+  it as a mask. `CALayer.cornerRadius` can only round outward, so a concave corner
   needs a path.
 - **No window shadow.** macOS pairs a shadow with a thin light rim, and on a
   panel hugging the bezel that rim reads as a border along the screen edge.
@@ -447,12 +447,15 @@ the page. Content wider than its panel is a layout bug, never a scroll.
   takes the rest, and nothing negotiates. Reach for a stack when the
   arrangement is genuinely a list; two views whose sizes you already know is
   not that.
-- **A top dock hangs below the notch, not behind it.** It is a rounded surface
-  8pt under the menu bar and the housing (`DockGeometry.topStripGap`, the gap a
-  side panel keeps from its rail), so none of it is out of sight. It used to
-  start at `screenFrame.maxY` to read as the notch growing, which put its first
-  menu-bar-height points physically behind the housing and made every top
-  resident pay a content inset for points nobody could see.
+- **A top dock comes out of the top edge; what it shows starts below the
+  notch.** The panel starts at `screenFrame.maxY`, so it reads as the notch
+  growing: black at the bezel, lightening downward. Its first
+  menu-bar-height points are physically behind the housing, so
+  `EdgeDockController.topContentInset` moves the resident, never the surface,
+  below it, and is added to the panel's height so the resident keeps its full
+  height. A version that hung the panel 8pt under the menu bar instead was
+  rejected the same day: a panel with a gap above it reads as a window placed
+  under the notch, not as something coming out of the edge.
 - **A top dock is as tall as its resident asks.** `DockItem.preferredTopHeight`
   lets a resident answer at the width its content will get (a web gizmo answers
   with the height of its `size` in `gizmo.json`), and `EdgeDockController` puts
@@ -524,12 +527,13 @@ the page. Content wider than its panel is a layout bug, never a scroll.
   ring figure's is, rather than `.draggable`: SwiftUI's drag and drop goes
   through the pasteboard and needs a content type declared in an Info.plist a
   `swift run` build does not have, so every drop silently did nothing.
-- **The top rail holds one.** `EdgeDockController` expands straight to
-  `items[0]` on hover — the top dock has no tab strip — so a second resident up
-  there would be stored and then never shown. The figure states the rule
-  instead of quietly discarding it, and a drop onto an occupied top rail evicts
-  the occupant to the middle rather than refusing: a rail that silently
-  declines a drop is indistinguishable from one that doesn't work.
+- **The top holds several, as round buttons beside the panel.** It has no tab
+  strip, so its tools sit in a column on each side of the open panel
+  (`DockRoundTabs`): the first half on the left, the rest on the right, in the
+  order of the Edges figure's top rail. The open one carries the light plate a
+  side rail's active tab does. Hovering the top opens the tool used last; one
+  tool alone wears no button. The top held exactly one until 2026-12-03, and
+  a drop there evicted the occupant.
 - **Tools lists every gizmo once, with where it is and one switch.** Ring and
   Edges are pictures of places, so a gizmo that is in neither (one switched
   off, and every background one) was on no page at all. The row states the
@@ -613,8 +617,9 @@ The side toolbars have a black-to-glass gradient from the bezel inward
 (`EdgeGlassShadeView`); the top has no toolbar, so its one surface carries the
 same gradient from the top down. Content and toolbar are separate surfaces with
 an 8pt transparent gap. Side panels request 440 × 520pt, clamped to the display,
-with 12pt corners; the top panel is 620pt wide, as tall as its resident asks,
-with 12pt corners too. Keep the original tab treatment and keep its icons at the same
+with 12pt corners; the top panel is 620pt wide (and a 64pt column of round
+buttons each side when it holds several), as tall as its resident asks, flush
+with the bezel and rounded below. Keep the original tab treatment and keep its icons at the same
 screen coordinates in peek and expanded states. The side surface begins at the
 visible body top of the toolbar (6pt below its flare frame) and extends
 downward, clamped to the visible screen. Side toolbars use the original curved
@@ -624,7 +629,7 @@ clearance after the flare and plate inset), and a light active plate with a
 dark icon. Peek and expanded toolbars share these metrics.
 
 A docked gizmo page is transparent and sits on that surface. The top edge has
-no toolbar: its surface opens directly on hover. Side edges keep their toolbar
+no toolbar: its surface opens directly on hover, onto the tool used last. Side edges keep their toolbar
 even with one resident, and only the surface fades when opening or closing from
 the toolbar. `GIZMATE_DOCK_DEBUG=right` (or left/top), with optional
 `GIZMATE_DOCK_DEBUG_DWELL=30`, allows visual inspection without changing

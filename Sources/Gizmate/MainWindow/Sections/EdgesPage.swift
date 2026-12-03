@@ -13,7 +13,7 @@ struct EdgesPage: View {
                     Text("Edges")
                         .font(FlowTheme.serif(30))
                         .foregroundStyle(FlowTheme.ink)
-                    Text("Drag a gizmo onto an edge. The sides hold several, the top holds one.")
+                    Text("Drag a gizmo onto an edge. Each edge holds several, in the order shown.")
                         .font(.system(size: 14))
                         .foregroundStyle(FlowTheme.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -131,20 +131,33 @@ private struct EdgesDiagram: View {
         Rectangle().fill(highlighted ? FlowTheme.accentSoft : Color.clear)
     }
 
-    /// One tile: the top dock opens straight to its first gizmo and has no
-    /// tab strip, so a second one up there would be stored and never shown.
+    /// Left to right is the order of the top panel's round buttons: the first
+    /// half beside its left side, the rest beside its right.
     private func topRail(size: CGSize, landing: Zone?) -> some View {
-        ZStack {
-            if let occupant = tiles(on: .top).first {
-                tile(occupant, size: size).frame(width: Self.tileWidth)
-            } else if drag != nil {
+        let items = tiles(on: .top)
+        let index: Int? = {
+            guard case .edge(.top, let index) = landing else { return nil }
+            return index
+        }()
+        return HStack(spacing: Self.tileSpacing) {
+            ForEach(items, id: \.id) { tile($0, size: size).frame(width: Self.tileWidth) }
+            if items.isEmpty, drag != nil {
                 slotOutline.frame(width: Self.tileWidth, height: Self.tileHeight)
             }
         }
         .padding(.horizontal, Self.railPadding)
         .frame(height: Self.topRailHeight)
         .frame(maxWidth: .infinity)
-        .background(band(landing == .edge(.top, 0)))
+        .background(band(index != nil))
+        .overlay(alignment: .leading) {
+            if let index, !items.isEmpty {
+                Capsule()
+                    .fill(FlowTheme.ink.opacity(0.8))
+                    .frame(width: 2, height: Self.tileHeight)
+                    .offset(x: Self.topRowStart(width: size.width, count: items.count)
+                        + CGFloat(index) * (Self.tileWidth + Self.tileSpacing) - Self.tileSpacing / 2)
+            }
+        }
     }
 
     /// Top to bottom is tab order.
@@ -261,11 +274,6 @@ private struct EdgesDiagram: View {
         switch zone {
         case .middle:
             if !layout.off.contains(carried.id) { layout.off.append(carried.id) }
-        case .edge(.top, _):
-            // The top holds one: whoever was there goes back to the middle.
-            for existing in layout.top where !layout.off.contains(existing) { layout.off.append(existing) }
-            layout.top = [carried.id]
-            layout.off.removeAll { $0 == carried.id }
         case .edge(let edge, let index):
             var ids = layout.ids(on: edge)
             // `index` counts tiles as drawn, with the carried one still among them.
@@ -279,26 +287,36 @@ private struct EdgesDiagram: View {
     }
 
     private func zone(at point: CGPoint, in size: CGSize) -> Zone? {
-        Self.zone(at: point, in: size, leftCount: tiles(on: .left).count, rightCount: tiles(on: .right).count)
+        Self.zone(at: point, in: size, topCount: tiles(on: .top).count,
+                  leftCount: tiles(on: .left).count, rightCount: tiles(on: .right).count)
     }
 }
 
 extension EdgesDiagram {
     /// Where a point on the figure lands. `index` counts drawn tiles on that
-    /// rail, 0 meaning "before the first"; the top rail always reports 0.
+    /// rail, 0 meaning "before the first".
     enum Zone: Equatable {
         case edge(DockEdge, Int)
         case middle
     }
 
-    static func zone(at point: CGPoint, in size: CGSize, leftCount: Int, rightCount: Int) -> Zone? {
+    static func zone(at point: CGPoint, in size: CGSize, topCount: Int, leftCount: Int, rightCount: Int) -> Zone? {
         guard size.width > 0, size.height > 0,
               (0...size.width).contains(point.x), (0...size.height).contains(point.y)
         else { return nil }
-        if point.y < topRailHeight { return .edge(.top, 0) }
+        if point.y < topRailHeight {
+            let raw = (point.x - topRowStart(width: size.width, count: topCount)) / (tileWidth + tileSpacing)
+            return .edge(.top, min(max(Int(raw.rounded()), 0), topCount))
+        }
         if point.x < sideRailWidth { return .edge(.left, slot(at: point.y, count: leftCount)) }
         if point.x > size.width - sideRailWidth { return .edge(.right, slot(at: point.y, count: rightCount)) }
         return .middle
+    }
+
+    /// Where the top rail's centred row of tiles begins.
+    static func topRowStart(width: CGFloat, count: Int) -> CGFloat {
+        let row = CGFloat(count) * tileWidth + CGFloat(max(count - 1, 0)) * tileSpacing
+        return (width - row) / 2
     }
 
     /// Rounding, not truncating: the top half of a tile means "in front of
