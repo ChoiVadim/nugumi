@@ -644,7 +644,9 @@ enum WebGizmoAssets {
     ```
 
     A resident runs for real on every save; its preview.png is the panel as the
-    person will see it. Read both files, fix every error, look at the picture,
+    person will see it. So its load only reads: anything that deletes, quits,
+    installs, toggles, moves a window or changes a volume waits for the person
+    to press for it. Read both files, fix every error, look at the picture,
     and save again until it is right.
 
     To change a gizmo, edit its files. To remove one, delete its folder.
