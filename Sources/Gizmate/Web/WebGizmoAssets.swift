@@ -203,7 +203,8 @@ enum WebGizmoAssets {
     ```
 
     Text classes: `.title` `.headline` `.callout` `.subheadline` `.caption`,
-    `.secondary` `.tertiary` `.error`. Layout: `.row` (a line of things, `.grow`
+    `.secondary` `.tertiary` `.error`, and `.numeric` for numbers that change in
+    place (steady digit widths). Layout: `.row` (a line of things, `.grow`
     takes the rest), `.grid`, `.list`, `.tile`.
 
     ## The three kinds of panel
@@ -568,6 +569,7 @@ enum WebGizmoAssets {
     :where(.caption) { font-size: 10px; line-height: 13px; }
     :where(small, .secondary) { color: var(--label-2); }
     :where(.tertiary) { color: var(--label-3); }
+    :where(.numeric) { font-variant-numeric: tabular-nums; }
     :where(.error, .destructive-text) { color: var(--red); }
     :where(a) { color: var(--accent); text-decoration: none; }
     :where(a:hover) { text-decoration: underline; }
