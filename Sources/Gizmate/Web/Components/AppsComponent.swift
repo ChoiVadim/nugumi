@@ -187,9 +187,12 @@ enum SpotlightComponent: WebGizmoComponent {
         var arguments = [query]
         if let folder = call.args["onlyIn"] as? String { arguments = ["-onlyin", WebGizmoBridge.url(folder, in: call.instance.gizmo).path, query] }
         let limit = Int(call.number("limit") ?? 50)
-        let result = await WebGizmoBridge.exec("mdfind \"$@\" | head -n \(limit)", args: arguments,
+        let result = await WebGizmoBridge.exec("mdfind \"$@\" | head -n \(limit * 10)", args: arguments,
                                                cwd: FileManager.default.homeDirectoryForCurrentUser, stdin: nil, timeout: 10)
+        // What Spotlight's own window leaves out: hidden folders, insides of apps and packages, caches, dependencies.
+        let noise = ["/.", ".app/", "/node_modules/", "/Library/Caches/", "/Library/Containers/", "/Library/Group Containers/", "/DerivedData/"]
         let paths = (result["stdout"] as? String ?? "").split(separator: "\n").map(String.init)
+            .filter { path in !noise.contains { path.contains($0) } }.prefix(limit)
         return paths.map { path in
             let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.localizedTypeDescriptionKey, .contentModificationDateKey])
             return ["name": (path as NSString).lastPathComponent, "path": path, "kind": values?.localizedTypeDescription ?? "",
