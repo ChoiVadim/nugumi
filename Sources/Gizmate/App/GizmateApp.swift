@@ -259,10 +259,11 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         startKeyboardMonitor()
         startDockSelectionMonitor()
         applySelectionDisplayMode()
-        setupGlobalHotKeys()
         syncAppClassifierOverrides()
         startDocks()
         WebGizmos.shared.start(app: self)
+        // After the gizmos load: a gizmo's own key is registered only for gizmos already in the list.
+        setupGlobalHotKeys()
         SettingsFile.shared.start(app: self)
         setupBootstrap()
         // Refresh the API-key providers' + Claude Code model catalogs and the
