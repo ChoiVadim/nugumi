@@ -40,7 +40,7 @@ longer fails for a missing enum case, because the page composes what it needs.
   `.claude/skills` and `.agents/skills` on every launch; `CLAUDE.md` is written
   once and is the person's.
 - The old tool platform is gone (f8e9b18): the ring and the edges show web
-  gizmos only. The Ring and Edges pages (`MainWindow/Sections/PlacementPages.swift`)
+  gizmos only. The Ring and Edges pages (`MainWindow/Sections/RingPage.swift`, `EdgesPage.swift`: the old ring and screen figures, kept by Vadim's choice)
   write `~/Gizmos/layout.json`, as the agent does. Emptying a ring slot puts the
   gizmo in `off`, or `"*"` would bring it straight back (`WebGizmoLayoutTests`).
 
