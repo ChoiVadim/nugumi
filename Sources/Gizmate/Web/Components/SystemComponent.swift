@@ -9,6 +9,8 @@ enum SystemComponent: WebGizmoComponent {
     static let js = """
         system: {
           info: () => post('system.info'),
+          usage: () => post('system.usage'),
+          lock: () => post('system.lock'),
           on: (type, fn) => {
             if (typeof type === 'function') { fn = type; type = null }
             sub('system', (event) => { if (!type || [].concat(type).includes(event.type)) fn(event) });
@@ -19,6 +21,9 @@ enum SystemComponent: WebGizmoComponent {
     static let docs = """
     // The Mac itself
     system.info(): Promise<{os, model, name, uptime, locked, dark, thermal: 'nominal'|'fair'|'serious'|'critical'}>
+    system.usage(): Promise<{cpu, cores, memory: {total, used, app, wired, compressed, cached, swap, pressure: 'normal'|'warning'|'critical'}}>
+        // cpu 0–1 over all cores since the last call (the last ¼ s on the first); memory in bytes, counted as Activity Monitor does
+    system.lock()                                 // locks the screen now
     system.on(type?, (event) => void)             // type, or a list of types; leave it out to hear everything:
         // 'sleep' 'wake' 'lock' 'unlock' 'screensaverStart' 'screensaverStop' 'displaySleep' 'displayWake'
         // 'appLaunched' 'appQuit' 'appActivated' {app: {name, bundleID, pid}}
@@ -27,7 +32,21 @@ enum SystemComponent: WebGizmoComponent {
     """
 
     static func call(_ call: WebGizmoCall) async throws -> Any? {
-        guard call.name == "info" else { throw call.unknown() }
+        switch call.name {
+        case "usage":
+            return await Task.detached { Usage.read() }.value
+        case "lock":
+            guard call.acts("lock the screen") else { return true }
+            typealias Lock = @convention(c) () -> Void
+            let login = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY)
+            guard let symbol = dlsym(login, "SACLockScreenImmediate") else { throw WebGizmo.Problem("system.lock: this macOS has no way to lock from an app") }
+            unsafeBitCast(symbol, to: Lock.self)()
+            return true
+        case "info":
+            break
+        default:
+            throw call.unknown()
+        }
         var model = [CChar](repeating: 0, count: 64), size = model.count
         sysctlbyname("hw.model", &model, &size, nil, 0)
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
@@ -109,5 +128,45 @@ final class SystemEventsHub {
         var event = detail
         event["type"] = type
         WebGizmos.shared.broadcast("system", event)
+    }
+}
+
+/// CPU load and memory as Activity Monitor counts them.
+enum Usage {
+    nonisolated(unsafe) private static var lastTicks: (busy: UInt64, total: UInt64, at: Date)?
+    private static let lock = NSLock()
+
+    private static func ticks() -> (busy: UInt64, total: UInt64) {
+        var info = host_cpu_load_info(), count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.stride / MemoryLayout<integer_t>.stride)
+        _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &count) } }
+        let (user, system, idle, nice) = (UInt64(info.cpu_ticks.0), UInt64(info.cpu_ticks.1), UInt64(info.cpu_ticks.2), UInt64(info.cpu_ticks.3))
+        return (user + system + nice, user + system + idle + nice)
+    }
+
+    static func read() -> [String: Any] {
+        lock.lock(); defer { lock.unlock() }
+        // A delta needs two readings: the last call's if it is recent, else one a quarter second ago.
+        let previous: (busy: UInt64, total: UInt64)
+        if let last = lastTicks, Date().timeIntervalSince(last.at) < 60 { previous = (last.busy, last.total) } else { previous = ticks(); usleep(250_000) }
+        let now = ticks()
+        lastTicks = (now.busy, now.total, Date())
+        let total = now.total &- previous.total
+        let cpu = total == 0 ? 0 : Double(now.busy &- previous.busy) / Double(total)
+        return ["cpu": min(1, max(0, cpu)), "cores": ProcessInfo.processInfo.activeProcessorCount, "memory": memory()]
+    }
+
+    private static func memory() -> [String: Any] {
+        var stats = vm_statistics64(), count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.stride / MemoryLayout<integer_t>.stride)
+        _ = withUnsafeMutablePointer(to: &stats) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count) } }
+        let page = UInt64(vm_kernel_page_size)
+        let app = (UInt64(stats.internal_page_count) - UInt64(stats.purgeable_count)) * page
+        let wired = UInt64(stats.wire_count) * page, compressed = UInt64(stats.compressor_page_count) * page
+        var swap = xsw_usage(), size = MemoryLayout<xsw_usage>.size
+        sysctlbyname("vm.swapusage", &swap, &size, nil, 0)
+        var level: Int32 = 1, levelSize = MemoryLayout<Int32>.size
+        sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &levelSize, nil, 0)
+        return ["total": ProcessInfo.processInfo.physicalMemory, "used": app + wired + compressed, "app": app, "wired": wired,
+                "compressed": compressed, "cached": (UInt64(stats.external_page_count) + UInt64(stats.purgeable_count)) * page,
+                "swap": swap.xsu_used, "pressure": level >= 4 ? "critical" : level >= 2 ? "warning" : "normal"]
     }
 }
