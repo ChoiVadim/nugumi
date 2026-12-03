@@ -14,6 +14,7 @@ enum ImageComponent: WebGizmoComponent {
           info: (path) => post('image.info', { path: String(path) }),
           convert: (path, options = {}) => post('image.convert', { path: String(path), ...options }),
           gif: (video, options = {}) => post('image.gif', { path: String(video), ...options }),
+          join: (paths, options = {}) => post('image.join', { paths: [].concat(paths).map(String), ...options }),
         },
     """
 
@@ -26,11 +27,15 @@ enum ImageComponent: WebGizmoComponent {
         // out: where to write it (never overwrites, "name 2.jpg"), else a temporary folder
     image.gif(video, {start?, end?, fps?: 12, width?: 600, out?}?): Promise<path>   // part of a movie as an animated GIF that loops;
         // start and end in seconds (default the whole movie, at most 30 s of it)
+    image.join(paths, {direction?: 'down' | 'right', overlap?: 'auto' | pixels, out?}?): Promise<path>   // one PNG of them in order;
+        // down with overlap 'auto' (the default) finds where each picture repeats the one before and joins there, below any
+        // header that stays put: screenshots of a page scrolled with pointer.scroll become the whole page
     """
 
     static func call(_ call: WebGizmoCall) async throws -> Any? {
         let url = WebGizmoBridge.url(call.string("path"), in: call.instance.gizmo)
         if call.name == "gif" { return try await gif(call, url) }
+        if call.name == "join" { return try join(call) }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(source) > 0 else {
             throw WebGizmo.Problem("image.\(call.name): \(url.path) is not a picture")
         }
@@ -121,6 +126,90 @@ enum ImageComponent: WebGizmoComponent {
         }
         guard CGImageDestinationFinalize(destination) else { throw WebGizmo.Problem("image.gif: writing \(target.path) failed") }
         return target.path
+    }
+
+    private static func join(_ call: WebGizmoCall) throws -> Any? {
+        let urls = (call.args["paths"] as? [String] ?? []).map { WebGizmoBridge.url($0, in: call.instance.gizmo) }
+        guard urls.count >= 2 else { throw WebGizmo.Problem("image.join: give two pictures or more") }
+        let images = try urls.map { url -> CGImage in
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                throw WebGizmo.Problem("image.join: \(url.lastPathComponent) is not a picture")
+            }
+            return image
+        }
+        let down = call.string("direction") != "right"
+        // Rows each picture keeps: [top, bottom). A fixed overlap drops that many from each next one's top.
+        var keep = images.map { (top: 0, bottom: down ? $0.height : $0.width) }
+        if down {
+            let fixed = call.args["overlap"] as? Int
+            let rows = fixed == nil ? images.map(rowHashes) : []
+            for index in 1..<images.count {
+                if let fixed { keep[index].top = min(fixed, images[index].height); continue }
+                if let (cut, from) = seam(rows[index - 1], after: keep[index - 1].top, rows[index]) {
+                    keep[index - 1].bottom = cut
+                    keep[index].top = from
+                }
+            }
+        }
+        let width = down ? images.map(\.width).max()! : keep.reduce(0) { $0 + $1.bottom - $1.top }
+        let height = down ? keep.reduce(0) { $0 + $1.bottom - $1.top } : images.map(\.height).max()!
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            throw WebGizmo.Problem("image.join: \(width)×\(height) is too big to draw")
+        }
+        var offset = 0
+        for (image, part) in zip(images, keep) {
+            let length = part.bottom - part.top
+            let crop = down ? CGRect(x: 0, y: part.top, width: image.width, height: length) : CGRect(x: part.top, y: 0, width: length, height: image.height)
+            guard let piece = image.cropping(to: crop) else { continue }
+            // Core Graphics counts up from the bottom; the first picture goes on top.
+            let place = down ? CGRect(x: 0, y: height - offset - length, width: piece.width, height: length)
+                : CGRect(x: offset, y: height - piece.height, width: length, height: piece.height)
+            context.draw(piece, in: place)
+            offset += length
+        }
+        guard let joined = context.makeImage(), let target = try output(call, name: urls[0].deletingPathExtension().lastPathComponent + " joined.png") else {
+            return call.string("out")
+        }
+        guard let destination = CGImageDestinationCreateWithURL(target as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+            throw WebGizmo.Problem("image.join: cannot write \(target.path)")
+        }
+        CGImageDestinationAddImage(destination, joined, nil)
+        guard CGImageDestinationFinalize(destination) else { throw WebGizmo.Problem("image.join: writing \(target.path) failed") }
+        return target.path
+    }
+
+    /// A hash per row of a picture, over its middle columns (a scroll bar or an edge can differ between shots).
+    private static func rowHashes(_ image: CGImage) -> [UInt64] {
+        let width = image.width, height = image.height
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data = context.data else { return [] }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let bytes = data.bindMemory(to: UInt8.self, capacity: width * height * 4)
+        return (0..<height).map { row in
+            var hash: UInt64 = 0xcbf29ce484222325
+            for x in stride(from: width / 10, to: width * 85 / 100, by: 2) {
+                let at = (row * width + x) * 4
+                for channel in 0..<3 { hash = (hash ^ UInt64(bytes[at + channel])) &* 0x100000001b3 }
+            }
+            return hash
+        }
+    }
+
+    /// Where `b` repeats the bottom of `a`: a band of 12 rows a quarter of the way down `b` (below a header that
+    /// stays put), found in `a` from the bottom up. Returns the row `a` stops at and the row `b` continues from.
+    nonisolated static func seam(_ a: [UInt64], after top: Int, _ b: [UInt64]) -> (Int, Int)? {
+        let band = 12
+        var start = b.count / 4
+        // A band of one colour matches anywhere: move down to rows that vary.
+        while start + band < b.count, Set(b[start..<start + band]).count < 3 { start += band }
+        guard start + band <= b.count, a.count >= band else { return nil }
+        let wanted = Array(b[start..<start + band])
+        for row in stride(from: a.count - band, through: max(top, 0), by: -1) where Array(a[row..<row + band]) == wanted {
+            return (row, start)
+        }
+        return nil
     }
 
     /// Where a new file goes: `out` (a folder, or a file name; never over an existing file), else a fresh
