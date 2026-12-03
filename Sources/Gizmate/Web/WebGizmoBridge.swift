@@ -237,6 +237,14 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             guard acts("open \(target)") else { return true }
             let url = target.contains("://") || target.hasPrefix("mailto:") ? URL(string: target) : Self.url(target, in: instance.gizmo)
             guard let url else { throw WebGizmo.Problem("open: \(target) is not a URL or a path") }
+            if let app = a["app"] as? String {
+                // With a chosen app: a bundle ID or a path to an .app.
+                guard let appURL = app.hasSuffix(".app") ? Self.url(app, in: instance.gizmo) : NSWorkspace.shared.urlForApplication(withBundleIdentifier: app) else {
+                    throw WebGizmo.Problem("open: no app \(app) on this Mac")
+                }
+                _ = try await NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration())
+                return true
+            }
             return NSWorkspace.shared.open(url)
 
         case "reveal":

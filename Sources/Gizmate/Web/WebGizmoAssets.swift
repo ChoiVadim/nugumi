@@ -372,7 +372,7 @@ enum WebGizmoAssets {
         setOptions: (options) => post('setOptions', { options }),
         notify: (title, body = '') => post('notify', { title: String(title), body: String(body) }),
         speak: (text, options = {}) => post('speak', { text: String(text), ...options }),
-        open: (target) => post('open', { target: String(target) }),
+        open: (target, options = {}) => post('open', { target: String(target), ...options }),
         reveal: (path) => post('reveal', { path: String(path) }),
         exec: (command, options = {}) => post('exec', { command: String(command), ...options }),
         fs: {
@@ -827,7 +827,7 @@ enum WebGizmoAssets {
     toast(text, {held?}?): Promise<true>          // a word at the pointer ("Copied"); toast(null) ends a held one
     notify(title, body?): Promise<true>
     speak(text, {language?: 'ko-KR', rate?: 'slow' | 'normal' | 'fast'}?): Promise<true>
-    open(urlOrPath): Promise<boolean>; reveal(path): Promise<true>; quickLook(paths, index?): Promise<true>
+    open(urlOrPath, {app?: bundleID | path}?): Promise<boolean>; reveal(path): Promise<true>; quickLook(paths, index?): Promise<true>
     fileMenu(paths): Promise<boolean>             // Finder's menu: Open With, Get Info, Rename, Trash...
     annotate(marks, {screenshot}): Promise<number> // draws over the real screen a screenshot('screen'|'draw'|'drawArea') came from;
         // marks: {type: 'ellipse'|'rect', cx, cy, w, h} | {type: 'arrow', fromX, fromY, toX, toY} | {type: 'label', x, y, text},
