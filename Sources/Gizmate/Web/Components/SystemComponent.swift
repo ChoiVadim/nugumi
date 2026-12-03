@@ -29,7 +29,7 @@ enum SystemComponent: WebGizmoComponent {
     system.on(type?, (event) => void)             // type, or a list of types; leave it out to hear everything:
         // 'sleep' 'wake' 'lock' 'unlock' 'screensaverStart' 'screensaverStop' 'displaySleep' 'displayWake'
         // 'appLaunched' 'appQuit' 'appActivated' {app: {name, bundleID, pid}}
-        // 'volumeMounted' 'volumeUnmounted' {path, name}, 'screensChanged', 'powerSource' {source: 'AC'|'Battery', percent},
+        // 'volumeMounted' 'volumeUnmounted' {path, name}, 'screensChanged', 'spaceChanged' (another desktop), 'powerSource' {source: 'AC'|'Battery', percent},
         // 'appearance' {dark}
     """
 
@@ -102,6 +102,9 @@ final class SystemEventsHub {
                 let detail: [String: Any] = ["path": url?.path ?? "", "name": note.userInfo?[NSWorkspace.localizedVolumeNameUserInfoKey] as? String ?? ""]
                 MainActor.assumeIsolated { Self.send(type, detail) }
             }
+        }
+        workspace.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Self.send("spaceChanged") }
         }
         let distributed = DistributedNotificationCenter.default()
         let posted: [(String, String)] = [
