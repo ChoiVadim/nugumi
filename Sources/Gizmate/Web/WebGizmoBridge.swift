@@ -136,6 +136,7 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             // Key by key, each carrying its own character, so the layout in use does not matter.
             let text = string("text")
             guard acts("type \(text.count) characters into the front app") else { return true }
+            guard text.count + (a["backspaces"] as? Int ?? 0) > 0 else { return true }
             guard let target = Self.frontApp(instance) else { throw WebGizmo.Problem("type: no app to type into") }
             instance.hidePanel()
             if NSWorkspace.shared.frontmostApplication?.processIdentifier != target.processIdentifier {
@@ -143,6 +144,7 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
                 try await Task.sleep(for: .milliseconds(250))
             }
             let source = CGEventSource(stateID: .hidSystemState)
+            let backspaces = a["backspaces"] as? Int ?? 0
             func key(_ code: CGKeyCode, _ characters: [UniChar] = []) {
                 for down in [true, false] {
                     let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
@@ -150,6 +152,10 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
                     event?.flags = []
                     event?.post(tap: .cghidEventTap)
                 }
+            }
+            for _ in 0..<max(backspaces, 0) {
+                key(51)
+                try await Task.sleep(for: .milliseconds(4))
             }
             for character in text {
                 switch character {

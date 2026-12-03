@@ -334,7 +334,7 @@ enum WebGizmoAssets {
           write: (value) => post('clipboard.write', typeof value === 'string' ? { text: value } : value),
         },
         paste: (value) => post('paste', typeof value === 'object' && value ? value : { text: String(value) }),
-        type: (text) => post('type', { text: String(text) }),
+        type: (text, options = {}) => post('type', { text: String(text), ...options }),
         transcribe: (path, options = {}) => post('transcribe', { path: String(path), ...options }),
         screenshot: (mode = 'area', options = {}) => post('screenshot', { mode, ...options }),
         ask: (prompt = '') => post('ask', { prompt: String(prompt) }),
@@ -825,8 +825,9 @@ enum WebGizmoAssets {
 
     // Doing things for the person
     paste(text | {image: path}): Promise<true>    // into the app they were in, replacing its selection
-    type(text): Promise<true>                     // types it into that app key by key, in any keyboard layout: for a field that
-        // refuses paste or an app that reads keys; paste is faster for anything else
+    type(text, {backspaces?}?): Promise<true>     // types it into that app key by key, in any keyboard layout: for a field that
+        // refuses paste or an app that reads keys; paste is faster for anything else. backspaces: deletes that many
+        // characters before the caret first (a snippet replacing its trigger, heard with keys.on)
     clipboard.write(text | {text} | {image: path | dataURL}): Promise<true>
     toast(text, {held?}?): Promise<true>          // a word at the pointer ("Copied"); toast(null) ends a held one
     notify(title, body?): Promise<true>
