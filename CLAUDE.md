@@ -37,8 +37,11 @@ and nothing should be built that brings them back.
 - **The agent checks its own work through files.** Every save reloads the
   gizmo and writes `.gizmate/log.txt` (every call, private values by shape
   only) and `.gizmate/preview.png`. A ring-only gizmo previews with stubbed side
-  effects. `Scripts/web-gizmo-eval.py` checks whether a stranger's agent builds
-  a request from the README and the shipped gizmos alone.
+  effects; its readings (and an `exec` marked `readOnly`) are real.
+  `Scripts/web-gizmo-eval.py` checks whether a stranger's agent builds a request
+  from the README and the shipped gizmos alone (cases in `Scripts/web-eval/cases.json`).
+  Keep candidate gizmos out of `Sources/Gizmate/WebGizmos/` until they ship: a
+  build seeds that folder into ~/Gizmos once, where eval agents would read them.
 - **Home is the person's own agent, in the folder.** Home is a terminal
   (`MainWindow/Sections/AgentTerminal.swift`, SwiftTerm) running Claude Code or
   Codex through the login shell in `~/Gizmos`. Their login, models and aliases
@@ -50,6 +53,9 @@ and nothing should be built that brings them back.
     screen figures Vadim prefers) write it, and so does the agent.
   - Emptying a ring slot puts the gizmo in `off`, or `"*"` would bring it
     straight back.
+  - A gizmo in `off` that no edge names does not run, background ones included.
+    Shipped edge and background gizmos ship in `off`, and seeding a new one into
+    an existing folder carries that into the person's layout.
   - Gizmos can be dragged into, out of and along a folder's fan.
   - `WebGizmoLayoutTests` covers the moves.
 - **The agent has every setting, through `~/Gizmos/settings.json`**
