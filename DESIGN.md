@@ -220,6 +220,15 @@ the third if what it lands on is another folder. The loop is bounded by the
 layer count, not by a guess — opening an orbit strictly grows `liveLayers` and
 there are only three.
 
+**An open orbit waits for the pointer to rest before it gives way.** Pointing
+at a ring button that is not its folder, or at the center, used to close the
+fan on the spot. A fan nearly a full circle wide (More) is reached across the
+ring and past the center, so it closed on the way to its own far buttons, and a
+pointer drifting a little inward lost it too. Now the change waits 0.3 s
+(`RadialActionMenuController.orbitDwell`) and is called off the moment the
+pointer is back in the orbit. Opening an orbit when none is open stays
+instant: that is pointing, not passing.
+
 The corollary is stronger than the feature: **one input decides, and every
 highlight is derived from it.** The discs used to carry a hover tint of their
 own beside the controller's `setHighlighted`, with a `suppressHoverTint` flag

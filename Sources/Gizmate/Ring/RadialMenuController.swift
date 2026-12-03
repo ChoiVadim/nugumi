@@ -139,8 +139,8 @@ final class RadialActionMenuController {
         container.onClick = { [weak self] in self?.activatePick() }
         container.onDismissClick = { [weak self] in self?.dismiss() }
         container.onCenterHoverChange = { [weak self] hovered in
-            // Hovering the center ✕ dismisses any open orbit too.
-            if hovered { self?.hideOrbit() }
+            // Resting on the center ✕ puts away an open orbit; passing through it does not.
+            if hovered { self?.requestOrbit(nil) }
             self?.onCenterHoverChange?(hovered)
         }
         let centerDiameter = RadialMenuLayoutPolicy.buttonDiameter
@@ -399,8 +399,11 @@ final class RadialActionMenuController {
                 // at any other ring button puts away whatever was open. That is
                 // still the only thing besides picking that closes one.
                 let slot = ringButtons[next.index].slotIndex
-                if orbits[slot] != nil { showOrbit(slot) } else { hideOrbit() }
+                requestOrbit(orbits[slot] != nil ? slot : nil)
             case 1:
+                // Back in the open orbit: whatever change was waiting is off.
+                pendingOrbit?.cancel()
+                pendingOrbit = nil
                 if openOrbit?.children[next.index] != nil {
                     showChildOrbit(next.index)
                 } else {
@@ -510,6 +513,37 @@ final class RadialActionMenuController {
     /// Opens the orbit behind first-ring slot `slotIndex` and keeps it open.
     /// It stays up until a DIFFERENT first-ring button is pointed at, the ring
     /// is dismissed, or something in it is picked.
+    /// An orbit change waiting to see whether the pointer stays where it is.
+    private var pendingOrbit: Task<Void, Never>?
+    /// How long the pointer has to rest on another ring button, or on the
+    /// center, before an open orbit gives way. A fan nearly a full circle wide
+    /// is reached across the ring and the center, and closing it on the way
+    /// there was the ring's most annoying habit.
+    private static let orbitDwell: UInt64 = 300_000_000
+
+    /// Opens, swaps or closes the orbit the ring's selection implies. Nothing
+    /// open yet: it opens at once, as it always did. Something open: the change
+    /// waits for the pointer to rest, so crossing the ring on the way into a
+    /// wide fan leaves the fan where it is.
+    private func requestOrbit(_ slot: Int?) {
+        pendingOrbit?.cancel()
+        pendingOrbit = nil
+        guard slot != openOrbitSlot else { return }
+        guard openOrbitSlot != nil else {
+            if let slot { showOrbit(slot) }
+            return
+        }
+        pendingOrbit = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: Self.orbitDwell)
+            guard let self, !Task.isCancelled, !self.didClose else { return }
+            self.pendingOrbit = nil
+            if let slot { self.showOrbit(slot) } else { self.hideOrbit() }
+            // The layers changed under a pointer that has not moved.
+            self.refreshPick()
+            self.refreshHighlights()
+        }
+    }
+
     private func showOrbit(_ slotIndex: Int) {
         guard !didClose, openOrbitSlot != slotIndex, let orbit = orbits[slotIndex] else { return }
         // Only one orbit at a time: whatever was open collapses first.
