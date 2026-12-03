@@ -34,6 +34,13 @@ final class WebGizmos: ObservableObject {
         clipboard.onChange = { [weak self] change in self?.clipboardChanged(change) }
         watchNotes(app.notesStore)
         SystemEventsHub.shared.start()
+        // A new accent colour reaches the pages that are open, not only the next to load.
+        NotificationCenter.default.addObserver(forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                let js = "document.documentElement.style.setProperty('--accent','\(WebGizmoAssets.accentHex)')"
+                WebGizmos.shared.allInstances.forEach { $0.webView.evaluateJavaScript(js) }
+            }
+        }
         watch()
         loadLayout()
         let ids = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []

@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// The page-side half of a web gizmo: `window.gizmate`, the console capture,
 /// a localStorage of its own, the house style, and the README an agent reads.
@@ -15,6 +15,7 @@ enum WebGizmoAssets {
             .replacingOccurrences(of: "__COMPONENT_DOCS__", with: WebComponentRegistry.docs)
         try? readme.write(to: root.appending(path: "README.md"), atomically: true, encoding: .utf8)
         try? agents.write(to: root.appending(path: "AGENTS.md"), atomically: true, encoding: .utf8)
+        try? design.write(to: root.appending(path: "DESIGN.md"), atomically: true, encoding: .utf8)
         let claude = root.appending(path: "CLAUDE.md")
         if !fm.fileExists(atPath: claude.path) {
             try? "@AGENTS.md\n\n## Notes\n\nAnything worth remembering about this person's tools goes here; Gizmate never rewrites this file.\n"
@@ -39,6 +40,8 @@ enum WebGizmoAssets {
       `window.gizmate`, which is the Mac: the selection, the screen, the person's
       models, their notes, files, the clipboard. README.md is the whole API, how a
       gizmo is placed and how to check it. Read it before building or changing one.
+    - DESIGN.md is how a gizmo looks: macOS's own panels, drawn with Gizmate's kit
+      of controls. Read it before writing any HTML or CSS, and follow it.
     - The tools Gizmate ships are gizmos here too, listed with what each shows
       under "Learn from the shipped tools" in README.md.
       They are the best examples of how things are done here; read the one closest
@@ -82,7 +85,9 @@ enum WebGizmoAssets {
     2. For a new tool, make `~/Gizmos/<id>/` (lowercase-with-dashes) with gizmo.json
        and index.html. For a change, edit the existing folder in place.
     3. Use `window.gizmate` for anything on the Mac and plain HTML, CSS and
-       JavaScript for everything else. Prompts belong in the gizmo, filled from
+       JavaScript for everything else. Build the interface from the kit in
+       DESIGN.md (buttons, modules, menus, lists, SF Symbols through `data-symbol`)
+       so it looks like macOS. Prompts belong in the gizmo, filled from
        `gizmate.context()`. Scripts go in the folder and run through `gizmate.exec`;
        run them in your own shell first.
     4. Save, wait about two seconds, then read `.gizmate/log.txt` and look at
@@ -96,6 +101,126 @@ enum WebGizmoAssets {
     rather than delivering half of it.
     """#
 
+    /// `~/Gizmos/DESIGN.md`: how a gizmo looks. macOS's own panels (Control
+    /// Center, a menu bar extra's menu) are the reference; the kit in `css`
+    /// draws them. Written on every launch, like README.md.
+    static let design = #"""
+    # How a gizmo looks
+
+    A gizmo should look like part of macOS: a Control Center module or a menu
+    bar extra's menu, never a web page. Gizmate puts the page on the system's own
+    dark glass and gives it a kit of controls drawn to Apple's measurements (the
+    Human Interface Guidelines, and AppKit's values in Dark Mode). Use the kit;
+    write CSS only for layout.
+
+    ## Rules
+
+    1. The page background stays transparent. The glass is Gizmate's; never paint
+       a background, a gradient or a shadow of your own, and no glass inside glass.
+    2. Colours come from the variables below, never from a hex code. Text is
+       `--label`, then `--label-2` for what supports it, `--label-3` for what is
+       nearly off. Hierarchy comes from weight and these three, not from new greys.
+    3. The accent (`--accent`, the person's own from System Settings) goes on one
+       thing per view: the primary button, the selected option, a switch that is
+       on. Everything else is monochrome.
+    4. "On" is a shape, not a hue: a white disc with a dark glyph (`.on`), a
+       filled switch, a checkmark. Never colour alone.
+    5. Type: 13px body (16px line), 15px semibold for a title, 13px bold for a
+       headline, 11px for a value under a name, never under 10px. Weights Regular
+       to Bold only. No letter-spacing.
+    6. Icons are SF Symbols, always: `<span data-symbol="wifi"></span>`. They take
+       the text's size and colour. Outline beside text, `.fill` for a selected or
+       on state. No emoji, no icon fonts, no drawn SVG for something SF Symbols has.
+    7. One control size per panel: 24px controls (28px with `.large`), rows of 24
+       to 28px, never a target under 20px.
+    8. Space: 12px around anything with a background, 8px between related
+       controls, 24px around bare text blocks. Align to the leading edge; indent
+       for hierarchy. The panel or window already names the gizmo: no title heading.
+    9. Every control shows hover, pressed, disabled and focus (the kit does).
+       An icon-only button has a `title` attribute, its tooltip.
+    10. Words: Title Case for buttons, menu items and segments ("Charge to Full
+       Now"), sentence case for everything else. "…" on a button or item that asks
+       for more before it acts. Never an em dash; never "translate".
+    11. A panel is a menu, a grid of modules or a list (below). Choose one and
+       keep to it; prefer sliders, switches and pop-ups to typing.
+    12. Motion is short and only to show a change. The kit's transitions honour
+       Reduce Motion.
+
+    ## Variables
+
+    `--label --label-2 --label-3 --label-4` text, `--separator`, `--fill --fill-2
+    --fill-3` backgrounds, `--control` a button's face, `--accent`, `--on` and
+    `--on-label` (a module that is on), and the system colours `--red --orange
+    --yellow --green --blue --purple --pink --teal`, for meaning only (a warning,
+    a level), never decoration.
+
+    ## The kit
+
+    ```html
+    <!-- Buttons: 24px, rounded; .large is a 28px capsule -->
+    <button>Edit Controls</button>
+    <button class="primary">Install</button>            <!-- the one accent button -->
+    <button class="destructive">Move to Trash</button>
+    <button class="plain" title="Settings"><span data-symbol="gearshape"></span></button>
+
+    <!-- A round button, as in Control Center; .on is a white disc, .on.accent the accent -->
+    <button class="circle large on" title="Wi-Fi"><span data-symbol="wifi"></span></button>
+
+    <!-- A module: a Control Center tile. .tile lays out a round button and two lines -->
+    <div class="module tile">
+      <button class="circle large on"><span data-symbol="wifi"></span></button>
+      <div><div class="name">Wi-Fi</div><div class="value">Home</div></div>
+    </div>
+    <div class="module">
+      <div class="headline">Sound</div>
+      <div class="row"><span data-symbol="speaker.wave.1"></span><input type="range" class="grow"></div>
+    </div>
+    <div class="grid">…modules…</div>              <!-- a grid of modules, two or more across -->
+
+    <!-- A menu, as in the battery menu: title row with its value, items, sections -->
+    <div class="menu">
+      <div class="menu-title">Battery<span class="value">80%</span></div>
+      <div class="menu-item">Charge to Full Now</div>
+      <hr>
+      <div class="menu-section">Energy Mode</div>
+      <div class="menu-item"><button class="circle on accent"><span data-symbol="battery.100"></span></button>Automatic</div>
+      <div class="menu-item"><button class="circle"><span data-symbol="battery.25"></span></button>Low Power</div>
+    </div>
+
+    <!-- A list: rows with a separator between them -->
+    <div class="list">
+      <div class="row"><img src="…"><div class="grow">Name<div class="subheadline secondary">detail</div></div><button>Open</button></div>
+    </div>
+
+    <!-- Inputs -->
+    <input type="checkbox" switch>                     <!-- a switch, for a setting -->
+    <input type="checkbox"> <input type="radio">       <!-- checkbox, radio -->
+    <input type="range" min="0" max="100" value="40">  <!-- the fill follows the value, also when code sets it -->
+    <select><option>Built-in Display</option></select> <!-- a pop-up button -->
+    <input placeholder="Search"> <input type="search"> <textarea></textarea>
+    <div class="segmented"><button class="selected">Day</button><button>Week</button></div>
+    <progress value="0.6"></progress>
+    ```
+
+    Text classes: `.title` `.headline` `.callout` `.subheadline` `.caption`,
+    `.secondary` `.tertiary` `.error`. Layout: `.row` (a line of things, `.grow`
+    takes the rest), `.grid`, `.list`, `.tile`.
+
+    ## The three kinds of panel
+
+    - **A menu** (a status, a few choices, actions): `.menu` with a `.menu-title`,
+      `.menu-section` headings, `.menu-item` rows and `<hr>` between groups. Like
+      the Battery menu. Items act on a click; a chosen option shows a filled disc.
+    - **A grid of modules** (several controls at once): `.grid` of `.module`s, as
+      Control Center. A module is one thing: a toggle tile, a slider, a player.
+    - **A list** (files, apps, results): `.list` of `.row`s, each with its icon
+      (`gizmate.thumbnail(path)` for files and apps, `data-symbol` otherwise), a name
+      and a secondary detail, and at most one or two buttons at the trailing end.
+
+    Look at `.gizmate/preview.png` after every save and compare it with Control
+    Center: if it would look out of place there, it is not done.
+    """#
+
     static let sampleSelection = "Gizmate preview: this is sample selected text. Lunch with Sam on Friday at 12:30 costs $42."
 
     @MainActor
@@ -107,8 +232,15 @@ enum WebGizmoAssets {
         return script
             .replacingOccurrences(of: "__GIZMO__", with: json(info))
             .replacingOccurrences(of: "__STORAGE__", with: json(storage))
-            .replacingOccurrences(of: "__CSS__", with: json(css))
+            .replacingOccurrences(of: "__CSS__", with: json(css.replacingOccurrences(of: "__ACCENT__", with: accentHex)))
             .replacingOccurrences(of: "__COMPONENTS__", with: WebComponentRegistry.js)
+    }
+
+    /// The person's accent colour (System Settings › Appearance), as CSS:
+    /// WebKit's own accent keywords stay blue whatever it is.
+    @MainActor static var accentHex: String {
+        let color = NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? .systemBlue
+        return String(format: "#%02X%02X%02X", Int(color.redComponent * 255), Int(color.greenComponent * 255), Int(color.blueComponent * 255))
     }
 
     private static func json(_ value: Any) -> String {
@@ -378,61 +510,173 @@ enum WebGizmoAssets {
       };
 
       // The house style, at zero specificity: any rule the page writes wins.
+      // A slider's fill and a [data-symbol] icon need a value CSS cannot read,
+      // so they are kept here: on every change, and for markup added later.
+      const fill = (r) => {
+        const min = r.min === '' ? 0 : +r.min, max = r.max === '' ? 100 : +r.max;
+        r.style.setProperty('--value', `${((+r.value - min) / ((max - min) || 1)) * 100}%`);
+      };
+      const kit = () => {
+        for (const r of document.querySelectorAll('input[type=range]')) fill(r);
+        for (const el of document.querySelectorAll('[data-symbol]')) {
+          const key = el.dataset.symbol + '/' + (el.dataset.weight || '');
+          if (el.dataset.sf === key) continue;
+          el.dataset.sf = key;
+          el.style.setProperty('--sf', `url("${gizmate.symbol(el.dataset.symbol, { size: 32, weight: el.dataset.weight || 'medium' })}")`);
+        }
+      };
+      const value = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+      Object.defineProperty(HTMLInputElement.prototype, 'value', { ...value,
+        set(v) { value.set.call(this, v); if (this.type === 'range') fill(this) } });
+      document.addEventListener('input', (e) => { if (e.target.type === 'range') fill(e.target) }, true);
       document.addEventListener('DOMContentLoaded', () => {
         const style = document.createElement('style');
         style.textContent = __CSS__;
         document.head.prepend(style);
+        kit();
+        new MutationObserver(kit).observe(document.documentElement,
+          { childList: true, subtree: true, attributes: true, attributeFilter: ['data-symbol', 'data-weight', 'value', 'min', 'max'] });
       });
     })();
     """#
 
-    /// DESIGN.md §2, §3 and §21, as CSS: the dark glass the page sits on.
+    /// The gizmo kit: macOS's own controls and colours as CSS, at zero
+    /// specificity so any rule a page writes wins. Values are AppKit's in Dark
+    /// Mode (measured on macOS 26) and the HIG's; `~/Gizmos/DESIGN.md` is the
+    /// guide an agent builds from. `__ACCENT__` is the person's accent colour,
+    /// which WebKit does not know.
     private static let css = """
     [hidden] { display: none !important; }
-    :root { color-scheme: dark; --ink: #fff; --ink-2: #bdbdbd; --ink-3: #8c8c8c; --card: rgba(255,255,255,.06);
-      --fill: rgba(255,255,255,.08); --hairline: rgba(255,255,255,.10); --accent: #c9c9c9;
-      --accent-soft: rgba(255,255,255,.18); --danger: #ff8c8c; }
-    :where(html, body) { margin: 0; background: transparent; color: var(--ink);
-      font: 13px/1.4 -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
-    :where(body) { padding: 12px; box-sizing: border-box; }
+    :root { color-scheme: dark; --accent: __ACCENT__;
+      --label: rgba(255,255,255,.85); --label-2: rgba(255,255,255,.55); --label-3: rgba(255,255,255,.25);
+      --label-4: rgba(255,255,255,.10); --separator: rgba(255,255,255,.10);
+      --fill: rgba(255,255,255,.10); --fill-2: rgba(255,255,255,.08); --fill-3: rgba(255,255,255,.05);
+      --control: rgba(255,255,255,.16); --rim: rgba(255,255,255,.12); --on: #fff; --on-label: rgba(0,0,0,.85);
+      --red: rgb(255,66,69); --orange: rgb(255,146,48); --yellow: rgb(255,214,0); --green: rgb(48,209,88);
+      --blue: rgb(0,145,255); --purple: rgb(219,52,242); --pink: rgb(255,55,95); --teal: rgb(0,210,224);
+      --ink: var(--label); --ink-2: var(--label-2); --ink-3: var(--label-3); --card: var(--fill-2);
+      --hairline: var(--separator); --danger: var(--red); --accent-soft: var(--fill); }
+    :where(html, body) { margin: 0; background: transparent; color: var(--label);
+      font: 13px/16px system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
+    :where(body) { padding: 12px; box-sizing: border-box; cursor: default; }
     :where(*, *::before, *::after) { box-sizing: border-box; }
-    :where(h1) { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
-    :where(h2, h3) { font-size: 14px; font-weight: 500; margin: 0 0 6px; }
+    :where(h1, .title) { font-size: 15px; line-height: 20px; font-weight: 600; margin: 0 0 8px; }
+    :where(h2, h3, .headline) { font-size: 13px; line-height: 16px; font-weight: 700; margin: 0 0 6px; }
     :where(p) { margin: 0 0 8px; }
-    :where(small, .secondary) { color: var(--ink-2); font-size: 12px; }
-    :where(.tertiary) { color: var(--ink-3); font-size: 11.5px; }
-    :where(button) { font: 500 13px -apple-system, system-ui, sans-serif; color: var(--ink); background: var(--fill);
-      border: 1px solid var(--hairline); border-radius: 9px; padding: 5px 12px; }
-    :where(button:hover) { background: var(--accent-soft); }
-    :where(button:active) { background: rgba(255,255,255,.24); }
-    :where(button:disabled) { color: var(--ink-3); background: var(--card); }
-    :where(input, textarea, select) { font: 13px -apple-system, system-ui, sans-serif; color: var(--ink);
-      background: rgba(255,255,255,.05); border: 1px solid var(--hairline); border-radius: 9px; padding: 6px 9px; outline: none; }
-    :where(input:focus, textarea:focus, select:focus) { border-color: var(--accent); }
-    :where(.card) { background: var(--fill); border: 1px solid var(--hairline); border-radius: 14px; padding: 10px 12px; }
-    :where(hr) { border: 0; height: 1px; background: var(--hairline); }
-    :where(a) { color: var(--ink); }
-    :where(code, pre, kbd) { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
-    :where(pre) { white-space: pre-wrap; background: var(--card); padding: 8px 10px; border-radius: 9px; margin: 0 0 8px; }
-    :where(.error) { color: var(--danger); font-size: 12px; }
-    :where(blockquote) { margin: 0 0 8px; padding-left: 10px; border-left: 2px solid var(--hairline); color: var(--ink-2); }
+    :where(.callout) { font-size: 12px; line-height: 15px; }
+    :where(small, .subheadline) { font-size: 11px; line-height: 14px; }
+    :where(.caption) { font-size: 10px; line-height: 13px; }
+    :where(small, .secondary) { color: var(--label-2); }
+    :where(.tertiary) { color: var(--label-3); }
+    :where(.error, .destructive-text) { color: var(--red); }
+    :where(a) { color: var(--accent); text-decoration: none; }
+    :where(a:hover) { text-decoration: underline; }
+    :where(code, pre, kbd) { font: 12px/15px ui-monospace, SFMono-Regular, Menlo, monospace; }
+    :where(pre) { white-space: pre-wrap; background: var(--fill-3); padding: 8px 10px; border-radius: 8px; margin: 0 0 8px; }
+    :where(kbd) { padding: 1px 5px; border-radius: 4px; background: var(--fill); }
+    :where(blockquote) { margin: 0 0 8px; padding-left: 10px; border-left: 2px solid var(--separator); color: var(--label-2); }
     :where(ul, ol) { margin: 0 0 8px; padding-left: 20px; }
     :where(li) { margin: 2px 0; }
+    :where(hr, .separator) { border: 0; height: 1px; background: var(--separator); margin: 5px 0; }
+    :where([data-symbol]) { display: inline-block; width: 1em; height: 1em; flex: none; vertical-align: -0.15em;
+      background: currentColor; -webkit-mask: var(--sf) center / contain no-repeat; }
+
+    :where(button, .button) { font: 13px/16px system-ui, -apple-system, sans-serif; color: var(--label); min-height: 24px;
+      padding: 0 12px; border: 0; border-radius: 7px; background: var(--control); box-shadow: inset 0 0 0 .5px var(--rim);
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+    :where(button:hover, .button:hover) { background: rgba(255,255,255,.22); }
+    :where(button:active, .button:active) { background: rgba(255,255,255,.30); }
+    :where(button:disabled) { color: var(--label-3); background: var(--fill-3); }
+    :where(button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible) {
+      outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 1px; }
+    :where(button.primary) { background: var(--accent); color: #fff; box-shadow: none; }
+    :where(button.primary:hover) { background: color-mix(in srgb, var(--accent) 85%, #fff); }
+    :where(button.destructive) { color: var(--red); }
+    :where(button.plain) { background: transparent; box-shadow: none; padding: 0 6px; }
+    :where(button.plain:hover) { background: var(--fill); }
+    :where(button.large) { min-height: 28px; padding: 0 16px; border-radius: 14px; }
+    :where(button.circle) { width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 50%; font-size: 13px;
+      background: var(--fill); box-shadow: none; }
+    :where(button.circle.large) { width: 38px; height: 38px; font-size: 17px; }
+    :where(button.circle:hover) { background: rgba(255,255,255,.18); }
+    :where(.on, [aria-pressed="true"]) { background: var(--on); color: var(--on-label); }
+    :where(.on.accent, [aria-pressed="true"].accent) { background: var(--accent); color: #fff; }
+
+    :where(input:not([type]), input[type=text], input[type=search], input[type=email], input[type=url],
+      input[type=number], input[type=password], textarea) { font: 13px/16px system-ui, -apple-system, sans-serif;
+      color: var(--label); background: var(--fill-3); border: 0; box-shadow: inset 0 0 0 1px var(--separator);
+      border-radius: 7px; padding: 4px 8px; min-height: 24px; }
+    :where(input[type=search]) { border-radius: 12px; padding: 4px 10px; }
+    :where(input, textarea)::placeholder { color: var(--label-2); }
+    :where(select) { -webkit-appearance: none; appearance: none; font: 13px/16px system-ui, -apple-system, sans-serif;
+      color: var(--label); min-height: 24px; padding: 0 26px 0 10px; border: 0; border-radius: 7px;
+      background: var(--control) url("sf://chevron.up.chevron.down?size=10&weight=semibold&color=%23ffffff") right 8px center / 9px no-repeat;
+      box-shadow: inset 0 0 0 .5px var(--rim); }
+    :where(input[type=checkbox]:not([switch]):not(.switch), input[type=radio]) { -webkit-appearance: none; appearance: none;
+      width: 14px; height: 14px; margin: 0; flex: none; background: var(--control); box-shadow: inset 0 0 0 .5px var(--rim);
+      border-radius: 4px; vertical-align: -2px; }
+    :where(input[type=radio]) { border-radius: 50%; }
+    :where(input[type=checkbox]:not([switch]):not(.switch):checked) { background: var(--accent)
+      url("sf://checkmark?size=10&weight=bold&color=%23ffffff") center / 9px no-repeat; box-shadow: none; }
+    :where(input[type=radio]:checked) { background: radial-gradient(circle, #fff 3px, var(--accent) 3.5px); box-shadow: none; }
+    :where(input[type=checkbox][switch], input.switch) { -webkit-appearance: none; appearance: none; width: 32px; height: 18px;
+      margin: 0; flex: none; border-radius: 9px; vertical-align: middle;
+      background: radial-gradient(circle 7px at 9px 50%, #fff 6.5px, transparent 7px), var(--fill); transition: background .15s; }
+    :where(input[type=checkbox][switch]:checked, input.switch:checked) {
+      background: radial-gradient(circle 7px at calc(100% - 9px) 50%, #fff 6.5px, transparent 7px), var(--accent); }
+    :where(input[type=range]) { -webkit-appearance: none; appearance: none; width: 100%; height: 18px; margin: 0;
+      background: transparent; --value: 50%; }
+    :where(input[type=range])::-webkit-slider-runnable-track { height: 5px; border-radius: 2.5px;
+      background: linear-gradient(to right, var(--label) var(--value), rgba(255,255,255,.18) var(--value)); }
+    :where(input[type=range])::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5.5px;
+      border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); opacity: 0; transition: opacity .15s; }
+    :where(input[type=range]:hover, input[type=range]:active, input[type=range]:focus-visible)::-webkit-slider-thumb { opacity: 1; }
+    :where(progress) { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border: 0; }
+    :where(progress)::-webkit-progress-bar { background: rgba(255,255,255,.18); border-radius: 3px; }
+    :where(progress)::-webkit-progress-value { background: var(--label); border-radius: 3px; }
+
+    :where(.segmented) { display: inline-flex; padding: 2px; gap: 2px; border-radius: 8px; background: var(--fill-2); }
+    :where(.segmented > button) { flex: 1; min-height: 20px; padding: 0 10px; border-radius: 6px; background: transparent; box-shadow: none; }
+    :where(.segmented > button:hover) { background: var(--fill-3); }
+    :where(.segmented > .selected, .segmented > [aria-selected="true"]) { background: rgba(255,255,255,.24); }
+
+    :where(.module, .card) { background: var(--fill-2); border-radius: 18px; padding: 12px; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.16); }
+    :where(.tile) { display: flex; align-items: center; gap: 10px; }
+    :where(.module.tile) { border-radius: 999px; padding: 8px 14px 8px 8px; align-self: start; }
+    :where(.tile .name) { font-weight: 600; }
+    :where(.tile .value) { font-size: 11px; line-height: 14px; color: var(--label-2); }
+    :where(.grid) { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+    :where(.row) { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+    :where(.row > .grow, .row > .fill) { flex: 1; min-width: 0; }
+    :where(.list > * + *) { border-top: 1px solid var(--separator); }
+    :where(.menu) { display: flex; flex-direction: column; margin: 0 -8px; }
+    :where(.menu-title) { display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+      font-weight: 700; padding: 4px 8px; }
+    :where(.menu-title .value, .menu-item .value) { font-weight: 400; color: var(--label-2); margin-left: auto; }
+    :where(.menu-section) { font-weight: 700; color: var(--label-2); padding: 6px 8px 2px; }
+    :where(.menu-item) { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 2px 8px;
+      border-radius: 6px; color: var(--label); }
+    :where(.menu-item:hover) { background: var(--fill); }
+    :where(.menu-item.disabled) { color: var(--label-3); background: transparent; }
+    :where(.menu-item > button.circle) { pointer-events: none; }
+    :where(.menu > hr, .menu > .separator) { margin: 5px 8px; }
+
     .g-answer-page { padding: 0; }
     .g-answer { display: flex; flex-direction: column; }
     .g-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 4px 14px; }
-    .g-label { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+    .g-label { font-size: 12px; font-weight: 600; color: var(--label-2); }
     .g-tools { display: flex; gap: 2px; }
-    .g-icon { background: transparent; border: 0; padding: 5px; border-radius: 7px; color: var(--ink-2); display: grid; place-items: center; }
-    .g-icon:hover { background: var(--fill); color: var(--ink); }
-    .g-body { padding: 2px 14px 12px; font-size: 13.5px; line-height: 1.5; user-select: text; -webkit-user-select: text; }
+    .g-icon { background: transparent; box-shadow: none; padding: 5px; min-height: 0; border-radius: 7px; color: var(--label-2); display: grid; place-items: center; }
+    .g-icon:hover { background: var(--fill); color: var(--label); }
+    .g-body { padding: 2px 14px 12px; font-size: 13px; line-height: 18px; user-select: text; -webkit-user-select: text; }
     .g-body > :last-child { margin-bottom: 0; }
-    .g-foot { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--hairline); color: var(--ink-3); }
-    .g-foot input { flex: 1; background: transparent; border: 0; padding: 2px 0; }
-    .g-shimmer { color: var(--ink-3); animation: g-pulse 1.2s ease-in-out infinite; }
+    .g-foot { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--separator); color: var(--label-3); }
+    .g-foot input { flex: 1; background: transparent; box-shadow: none; padding: 2px 0; }
+    .g-shimmer { color: var(--label-3); animation: g-pulse 1.2s ease-in-out infinite; }
     @keyframes g-pulse { 50% { opacity: .45; } }
-    ::-webkit-scrollbar { width: 6px; height: 6px; }
-    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.2); border-radius: 3px; }
+    @media (prefers-reduced-motion: reduce) { :where(*) { transition: none !important; } }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.28); border-radius: 4px; border: 2px solid transparent; background-clip: content-box; }
     """
 
     static let readme = #"""
@@ -520,12 +764,13 @@ enum WebGizmoAssets {
 
     ## The page
 
-    It sits on dark glass. `body` is transparent with 12px padding and white
-    13px system text; `button`, `input`, `textarea`, `select`, `pre`, `blockquote`,
-    lists, `.card`, `.secondary`, `.tertiary` and `.error` are already styled to
-    match Gizmate, and CSS variables `--ink --ink-2 --ink-3 --card --fill --hairline
-    --accent --danger` are defined. Your own CSS overrides any of it. Keep it
-    compact: the window or the tab already shows the gizmo's name.
+    It sits on the system's dark glass. `body` is transparent with 12px padding
+    and 13px system text, and every control is already drawn as macOS draws it:
+    DESIGN.md is the kit (buttons, round buttons, modules, menus, lists, switches,
+    sliders, pop-ups, segments, SF Symbols through `data-symbol`) and the rules
+    for using it. Read it before writing HTML. Your own CSS overrides any of it;
+    write CSS for layout, not for the look. Keep it compact: the window or the tab
+    already shows the gizmo's name.
 
     - Persist with `localStorage`: it is this gizmo's own and survives restarts.
       Bigger things (pictures) go in `${gizmate.folder}/.gizmate/data/`.

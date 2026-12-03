@@ -22,9 +22,15 @@ Gizmate should feel like a quiet Mac-native command surface: compact, glassy, an
 | Accent/soft      | `FlowTheme.accentSoft`                       | rgba(255,255,255,0.18)  | rgba(255,255,255,0.18)  | Soft selected backgrounds                           |
 | Status/error     | `FlowTheme.danger`                           | #FF8C8C                 | #FF8C8C                 | Failed setup status, and armed destructive controls |
 
-Web gizmos get the same values as CSS variables from the house CSS in
-`Web/WebGizmoAssets.swift` (`--ink`, `--ink-2`, `--ink-3`, `--card`, `--fill`,
-`--hairline`, `--accent`, `--accent-soft`, `--danger`).
+Web gizmos are drawn as macOS draws its own panels, not in these values: the
+kit in `Web/WebGizmoAssets.swift` (`css`) uses AppKit's Dark Mode label and fill
+colours (white at 0.85, 0.55, 0.25; fills 0.10, 0.08, 0.05; separator 0.10) and
+the person's own accent from System Settings, which the app passes in as
+`--accent` because WebKit's accent keywords stay blue. Control Center and a menu
+bar extra's menu are the reference (Vadim's call, 2026-12-03). The guide an
+agent builds from is `~/Gizmos/DESIGN.md` (`WebGizmoAssets.design`), written on
+every launch; its values come from the HIG and from AppKit measured on macOS 26.
+The old names (`--ink`, `--card`, `--hairline`, `--danger`...) stay as aliases.
 
 ### Rules
 
