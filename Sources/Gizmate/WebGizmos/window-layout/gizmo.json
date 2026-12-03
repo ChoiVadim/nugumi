@@ -1,0 +1,13 @@
+{
+  "name": "Window Layout",
+  "icon": "rectangle.split.2x1",
+  "place": "ring",
+  "window": false,
+  "options": [
+    { "label": "Left Half", "icon": "rectangle.lefthalf.filled" },
+    { "label": "Right Half", "icon": "rectangle.righthalf.filled" },
+    { "label": "Third", "icon": "rectangle.split.3x1" },
+    { "label": "Full Screen", "icon": "rectangle.inset.filled" },
+    { "label": "Put Back", "icon": "arrow.uturn.backward" }
+  ]
+}

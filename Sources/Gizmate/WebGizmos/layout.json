@@ -11,5 +11,9 @@
   ],
   "left": ["ask"],
   "right": ["note", "clipboard", "mac-usage"],
-  "top": ["folder-hub"]
+  "top": ["folder-hub"],
+  "off": [
+    "sound", "system-monitor", "displays", "network", "homebrew", "scratchpad", "shelf", "now-playing",
+    "alerts", "menubar-readouts", "clean-url", "dmg-installer"
+  ]
 }

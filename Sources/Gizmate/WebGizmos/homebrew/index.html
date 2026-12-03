@@ -1,0 +1,218 @@
+<style>
+  body { padding: 8px 10px; height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; }
+  .tabs { display: flex; gap: 6px; }
+  .tab { flex: 1; padding: 4px 0; font-size: 12px; border-radius: 999px; background: var(--card); color: var(--ink-2); border: 1px solid var(--hairline); }
+  .tab.on { background: var(--accent); color: white; }
+  .bar { display: flex; gap: 6px; }
+  .bar input { flex: 1; min-width: 0; }
+  .list { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+  .item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--card); }
+  .item .what { flex: 1; min-width: 0; }
+  .item .name, .item .desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .name { font-weight: 500; }
+  .item .desc { font-size: 11px; color: var(--ink-3); }
+  .tag { font-size: 10px; color: var(--ink-3); border: 1px solid var(--hairline); border-radius: 4px; padding: 0 4px; margin-left: 4px; font-weight: 400; }
+  .item button, .bar button { font-size: 11px; padding: 3px 8px; white-space: nowrap; }
+  .item .secondary { font-size: 11px; }
+  button.armed { background: var(--danger); color: white; }
+  .head { font-size: 11px; color: var(--ink-3); margin: 4px 2px 0; }
+  #console { height: 150px; margin: 0; overflow: auto; font-size: 10.5px; line-height: 1.35; white-space: pre-wrap; word-break: break-word; }
+  #console:empty, .status:empty { display: none; }
+  .status { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--ink-3); }
+  .status button { font-size: 11px; padding: 1px 6px; }
+</style>
+<div class="tabs">
+  <button class="tab on" data-tab="installed">Installed</button>
+  <button class="tab" data-tab="outdated">Outdated</button>
+  <button class="tab" data-tab="search">Search</button>
+</div>
+<div class="bar" id="bar"></div>
+<div class="list" id="list"><div class="secondary">Reading Homebrew.</div></div>
+<div class="status" id="status"></div>
+<pre id="console"></pre>
+<script>
+// Homebrew: what is installed, what is outdated, search, and install, uninstall, upgrade with brew's output
+// streamed below. Reading happens on its own; a change runs only from a button (uninstall asks twice),
+// one brew command at a time, the rest queued.
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const BREW = 'command -v brew >/dev/null || { echo "Homebrew is not installed." >&2; exit 127; }; export HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_NO_COLOR=1; ';
+
+let tab = 'installed', filter = '', query = localStorage.getItem('query') || '';
+let installed = [], outdated = [], results = null, searching = false, readError = '';
+let queue = [], job = null, armed = null;
+
+// MARK: reading
+async function brewJSON(args) {
+  const run = await gizmate.exec(BREW + 'HOMEBREW_NO_AUTO_UPDATE=1 brew ' + args, { timeout: 60 });
+  if (run.code !== 0) throw new Error(run.stderr.trim().split('\n').pop() || `brew ${args} failed`);
+  return JSON.parse(run.stdout);
+}
+let reading = null;
+function read() {
+  return reading ||= (async () => {
+    try {
+      const [info, old] = await Promise.all([brewJSON('info --json=v2 --installed'), brewJSON('outdated --json=v2')]);
+      installed = [
+        ...info.formulae.map((f) => ({ kind: 'formula', id: f.full_name || f.name, name: f.name, desc: f.desc,
+          version: f.installed.map((i) => i.version).join(', '), request: f.installed.some((i) => i.installed_on_request), pinned: f.pinned })),
+        ...info.casks.map((c) => ({ kind: 'cask', id: c.full_token || c.token, name: c.token, desc: c.desc || (c.name || [])[0],
+          version: c.installed, request: true })),
+      ].sort((a, b) => a.name.localeCompare(b.name));
+      outdated = [
+        ...old.formulae.map((f) => ({ kind: 'formula', id: f.name, from: f.installed_versions.join(', '), to: f.current_version, pinned: f.pinned })),
+        ...(old.casks || []).map((c) => ({ kind: 'cask', id: c.name, from: [].concat(c.installed_versions).join(', '), to: c.current_version })),
+      ].sort((a, b) => a.id.localeCompare(b.id));
+      readError = '';
+    } catch (e) { readError = e.message }
+    reading = null;
+    draw();
+  })();
+}
+
+async function search() {
+  const q = query.trim();
+  localStorage.setItem('query', q);
+  if (!q) { results = null; draw(); return }
+  searching = true; draw();
+  try {
+    // One run for both kinds; the markers say which kind the names below them are.
+    const run = await gizmate.exec(BREW + 'export HOMEBREW_NO_AUTO_UPDATE=1; echo "@F"; brew search --formula "$1" 2>/dev/null; echo "@C"; brew search --cask "$1" 2>/dev/null; true',
+      { args: [q], timeout: 60 });
+    const found = []; let kind = 'formula';
+    for (const line of run.stdout.split('\n').map((l) => l.trim())) {
+      if (line === '@F') kind = 'formula'; else if (line === '@C') kind = 'cask';
+      else if (line && !line.startsWith('==>') && !/^No (formulae|casks)/.test(line) && !line.includes(' ')) found.push({ kind, id: line });
+    }
+    if (query.trim() === q) results = found;
+  } catch (e) { results = []; gizmate.toast(e.message) }
+  searching = false; draw();
+}
+
+// MARK: drawing
+const isInstalled = (r) => installed.some((i) => i.kind === r.kind && (i.id === r.id || i.name === r.id.split('/').pop()));
+const kindTag = (x) => x.kind === 'cask' ? '<span class="tag">cask</span>' : '';
+const pinTag = (x) => x.pinned ? '<span class="tag">pinned</span>' : '';
+function actionButton(x, verb, label) {
+  if (job && job.target === x.id) return '<span class="secondary">running…</span>';
+  if (queue.some((j) => j.target === x.id)) return '<span class="secondary">queued</span>';
+  const sure = armed === `${verb}:${x.kind}:${x.id}`;
+  return `<button data-verb="${verb}" data-kind="${x.kind}" data-id="${esc(x.id)}" class="${sure ? 'armed' : 'secondary'}">${sure ? 'Sure?' : label}</button>`;
+}
+
+function drawBar() {
+  if (tab === 'installed') $('bar').innerHTML = `<input id="filter" placeholder="Filter ${installed.length} installed" value="${esc(filter)}">`;
+  else if (tab === 'outdated') $('bar').innerHTML = `<div class="secondary" style="flex:1;align-self:center;font-size:12px">${outdated.length ? `${outdated.length} outdated` : 'Everything is current'}</div>
+      <button class="secondary" data-verb="update" title="Fetch the newest formulae and casks list">brew update</button>
+      ${outdated.length ? '<button data-verb="upgrade-all">Upgrade all</button>' : ''}`;
+  else $('bar').innerHTML = `<input id="query" placeholder="Search formulae and casks" value="${esc(query)}"><button id="go">Search</button>`;
+  if ($('filter')) $('filter').oninput = (e) => { filter = e.target.value; drawList() };
+  if ($('query')) {
+    $('query').oninput = (e) => { query = e.target.value };
+    $('query').onkeydown = (e) => { if (e.key === 'Enter') search() };
+    $('go').onclick = search;
+  }
+}
+
+function drawList() {
+  let html = readError ? `<div class="error">${esc(readError)}</div>` : '';
+  if (tab === 'installed') {
+    const f = filter.trim().toLowerCase();
+    const rows = installed.filter((i) => !f || i.name.toLowerCase().includes(f) || (i.desc || '').toLowerCase().includes(f));
+    const yours = rows.filter((i) => i.request), deps = rows.filter((i) => !i.request);
+    const row = (i) => `<div class="item"><div class="what"><div class="name">${esc(i.name)}${kindTag(i)}${pinTag(i)}
+        <span class="tag">${esc(i.version)}</span></div><div class="desc">${esc(i.desc)}</div></div>${actionButton(i, 'uninstall', 'Uninstall')}</div>`;
+    if (yours.length) html += `<div class="head">Installed by you · ${yours.length}</div>` + yours.map(row).join('');
+    if (deps.length) html += `<div class="head">Dependencies · ${deps.length}</div>` + deps.map(row).join('');
+    if (!rows.length && !readError) html += `<div class="secondary">${installed.length ? 'Nothing matches.' : 'Reading Homebrew.'}</div>`;
+  } else if (tab === 'outdated') {
+    html += outdated.map((o) => `<div class="item"><div class="what"><div class="name">${esc(o.id)}${kindTag(o)}${pinTag(o)}</div>
+        <div class="desc">${esc(o.from)} → ${esc(o.to)}</div></div>${o.pinned ? '' : actionButton(o, 'upgrade', 'Upgrade')}</div>`).join('');
+  } else if (searching) html += '<div class="secondary">Searching…</div>';
+  else if (results && !results.length) html += '<div class="secondary">Nothing found.</div>';
+  else if (results) for (const kind of ['formula', 'cask']) {
+    const rows = results.filter((r) => r.kind === kind);
+    if (rows.length) html += `<div class="head">${kind === 'cask' ? 'Casks' : 'Formulae'} · ${rows.length}</div>` + rows.map((r) =>
+      `<div class="item"><div class="what"><div class="name">${esc(r.id)}${kindTag(r)}</div></div>
+        ${isInstalled(r) ? '<span class="secondary">installed</span>' : actionButton(r, 'install', 'Install')}</div>`).join('');
+  }
+  $('list').innerHTML = html;
+}
+
+function drawStatus() {
+  if (job || queue.length) $('status').innerHTML = `<span>${job ? `Running: ${esc(job.label)}` : ''}${queue.length ? ` · ${queue.length} queued` : ''}</span>
+      ${job ? '<button class="secondary" id="stop">Stop</button>' : ''}`;
+  else $('status').innerHTML = $('console').textContent ? '<span></span><button class="tertiary" id="clear">Clear</button>' : '';
+  if ($('clear')) $('clear').onclick = () => { $('console').textContent = ''; drawStatus() };
+  if ($('stop')) $('stop').onclick = () => job?.proc?.kill();
+}
+
+function draw() {
+  document.querySelectorAll('.tab').forEach((t) => {
+    t.classList.toggle('on', t.dataset.tab === tab);
+    if (t.dataset.tab === 'outdated') t.textContent = outdated.length ? `Outdated · ${outdated.length}` : 'Outdated';
+  });
+  const focused = document.activeElement?.id;
+  drawBar(); drawList(); drawStatus();
+  const el = focused && $(focused); // keep typing where it was when a redraw replaces the field
+  if (el) { el.focus(); el.setSelectionRange?.(el.value.length, el.value.length) }
+}
+
+// MARK: running brew commands that change things
+function log(text) {
+  const c = $('console'), atEnd = c.scrollTop + c.clientHeight >= c.scrollHeight - 4;
+  c.textContent += text + '\n';
+  if (c.textContent.length > 200000) c.textContent = c.textContent.slice(-150000);
+  if (atEnd) c.scrollTop = c.scrollHeight;
+}
+function enqueue(label, args, target) {
+  queue.push({ label, args, target });
+  next(); draw();
+}
+async function next() {
+  if (job || !queue.length) return;
+  job = queue.shift(); draw();
+  log(`$ brew ${job.args.join(' ')}`);
+  const started = Date.now();
+  try {
+    job.proc = gizmate.spawn(BREW + 'brew "$@" 2>&1', { args: job.args, onLine: log });
+    const { code } = await job.proc.done;
+    const secs = Math.round((Date.now() - started) / 1000);
+    log(code === 0 ? `✓ done in ${secs}s\n` : `✗ exited with ${code} after ${secs}s\n`);
+    if (code !== 0) gizmate.notify('Homebrew', `${job.label} failed (exit ${code})`);
+  } catch (e) { log(`✗ ${e.message}\n`) }
+  job = null;
+  await read();
+  next(); draw();
+}
+
+document.addEventListener('click', (e) => {
+  const tabButton = e.target.closest('.tab');
+  if (tabButton) { tab = tabButton.dataset.tab; armed = null; draw(); if (tab === 'search') $('query')?.focus(); return }
+  const b = e.target.closest('button[data-verb]');
+  if (!b) { if (armed) { armed = null; drawList() } return }
+  const { verb, kind, id } = b.dataset, cask = kind === 'cask' ? ['--cask'] : [];
+  if (verb === 'uninstall') {
+    const key = `${verb}:${kind}:${id}`;
+    if (armed !== key) { armed = key; drawList(); return }
+    armed = null; enqueue(`uninstall ${id}`, ['uninstall', ...cask, id], id);
+  } else if (verb === 'install') enqueue(`install ${id}`, ['install', ...cask, id], id);
+  else if (verb === 'upgrade') enqueue(`upgrade ${id}`, ['upgrade', ...cask, id], id);
+  else if (verb === 'upgrade-all') enqueue('upgrade all', ['upgrade'], '*');
+  else if (verb === 'update') enqueue('update', ['update'], '#update');
+});
+
+// MARK: staying current
+// Changes made in Terminal show up too: the Cellar and Caskroom are watched,
+// and opening the panel reads again when the lists are over a minute old.
+let lastRead = Date.now(), settle = null;
+const reread = () => { clearTimeout(settle); settle = setTimeout(() => { if (!job) { lastRead = Date.now(); read() } }, 1500) };
+gizmate.exec(BREW + 'brew --prefix').then(({ stdout }) => {
+  const prefix = stdout.trim();
+  if (prefix) for (const dir of ['Cellar', 'Caskroom']) gizmate.watch(`${prefix}/${dir}`, reread);
+});
+gizmate.on('show', () => { if (Date.now() - lastRead > 60000 && !job) { lastRead = Date.now(); read() } });
+
+draw();
+read();
+</script>

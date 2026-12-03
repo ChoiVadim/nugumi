@@ -1,0 +1,10 @@
+{
+  "name": "Keep Awake",
+  "icon": "cup.and.saucer",
+  "place": ["ring", "background"],
+  "options": [
+    { "label": "30 Minutes", "icon": "timer" },
+    { "label": "1 Hour", "icon": "clock" },
+    { "label": "Until Off", "icon": "infinity" }
+  ]
+}

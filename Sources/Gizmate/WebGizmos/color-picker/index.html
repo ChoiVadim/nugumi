@@ -1,0 +1,139 @@
+<style>
+  #app { display: flex; flex-direction: column; gap: 8px; }
+  .top { display: flex; gap: 10px; }
+  #swatch { width: 56px; min-height: 56px; border-radius: 10px; border: 1px solid var(--hairline); flex: none;
+            display: flex; align-items: flex-end; justify-content: center; font-size: 10px; padding-bottom: 4px; }
+  #rows { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .row { display: flex; align-items: center; gap: 8px; padding: 3px 8px; border-radius: 7px; cursor: pointer;
+         background: var(--fill); border: 1px solid transparent; }
+  .row:hover { border-color: var(--hairline); }
+  .row.last { border-color: var(--accent); }
+  .row b { width: 28px; font-size: 10px; color: var(--ink-3); font-weight: 600; }
+  .row code { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .ok { font-size: 10px; color: var(--accent); display: none; }
+  .row.copied .ok { display: inline; }
+  .bar { display: flex; align-items: center; justify-content: space-between; }
+  .bar span { font-size: 11px; color: var(--ink-3); }
+  #recent { display: flex; flex-wrap: wrap; gap: 6px; }
+  #recent button { width: 26px; height: 26px; padding: 0; border-radius: 7px; border: 1px solid var(--hairline); }
+  #recent button.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
+  #pick { padding: 3px 10px; font-size: 12px; }
+</style>
+<div id="app">
+  <div class="top"><div id="swatch"></div><div id="rows"></div></div>
+  <div class="bar"><span>Recent</span><button id="pick" class="secondary">Pick again</button></div>
+  <div id="recent"></div>
+</div>
+<script>
+// Picks a color anywhere on screen with the system eyedropper and copies it as HEX, RGB or HSL.
+// A fan choice copies in that format and goes; the button itself copies in the last format used
+// and opens a panel with all three (click one, or press 1, 2, 3) and the last 10 colors picked.
+const FORMATS = ['HEX', 'RGB', 'HSL'];
+const $ = (id) => document.getElementById(id);
+const recent = () => { try { return JSON.parse(localStorage.getItem('recent')) || [] } catch { return [] } };
+let last = FORMATS.includes(localStorage.getItem('format')) ? localStorage.getItem('format') : 'HEX';
+let current = null;
+
+const hex2 = (n) => n.toString(16).padStart(2, '0').toUpperCase();
+const isLight = (c) => (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) / 255 > 0.6;
+
+function toHSL({ r, g, b }) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+  let h = 0, s = 0;
+  if (d) {
+    s = d / (1 - Math.abs(2 * l - 1));
+    h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h = (h * 60 + 360) % 360;
+  }
+  return { h: Math.round(h) % 360, s: Math.round(s * 100), l: Math.round(l * 100) };
+}
+
+// A color as text; a translucent one keeps its alpha.
+function text(c, f) {
+  const a = c.alpha, alpha = +a.toFixed(2);
+  if (f === 'HEX') return '#' + [c.r, c.g, c.b].map(hex2).join('') + (a < 1 ? hex2(Math.round(a * 255)) : '');
+  if (f === 'RGB') return a < 1 ? `rgba(${c.r}, ${c.g}, ${c.b}, ${alpha})` : `rgb(${c.r}, ${c.g}, ${c.b})`;
+  const { h, s, l } = toHSL(c);
+  return a < 1 ? `hsla(${h}, ${s}%, ${l}%, ${alpha})` : `hsl(${h}, ${s}%, ${l}%)`;
+}
+
+function remember(c) {
+  const list = [c, ...recent().filter((x) => text(x, 'HEX') !== text(c, 'HEX'))].slice(0, 10);
+  localStorage.setItem('recent', JSON.stringify(list));
+}
+
+async function copy(c, f) {
+  const s = text(c, f);
+  await gizmate.clipboard.write(s);
+  localStorage.setItem('format', last = f);
+  return s;
+}
+
+// The eyedropper; null on Esc.
+async function pick() {
+  const c = await gizmate.pickColor();
+  if (!c) return null;
+  const color = { r: c.r, g: c.g, b: c.b, alpha: c.alpha ?? 1 };
+  remember(color);
+  return color;
+}
+
+function render(copied) {
+  $('swatch').style.background = text(current, 'RGB');
+  $('swatch').style.color = isLight(current) ? '#000a' : '#fffa';
+  $('swatch').textContent = copied ? 'Copied' : '';
+  $('rows').replaceChildren(...FORMATS.map((f) => {
+    const row = document.createElement('div');
+    row.className = 'row' + (f === last ? ' last' : '') + (f === copied ? ' copied' : '');
+    row.title = 'Click to copy';
+    row.innerHTML = `<b>${f}</b><code>${text(current, f)}</code><span class="ok">Copied</span>`;
+    row.onclick = () => copyFromPanel(f);
+    return row;
+  }));
+  $('recent').replaceChildren(...recent().map((c) => {
+    const b = document.createElement('button');
+    b.style.background = text(c, 'RGB');
+    b.title = `${text(c, 'HEX')}, click to copy as ${last}`;
+    if (text(c, 'HEX') === text(current, 'HEX')) b.className = 'sel';
+    b.onclick = () => { current = c; remember(c); copyFromPanel(last) };
+    return b;
+  }));
+}
+
+async function copyFromPanel(f) {
+  try { await copy(current, f); render(f) } catch (e) { gizmate.toast(e.message || String(e)) }
+}
+
+$('pick').onclick = async () => {
+  try {
+    const c = await pick();
+    if (c) { current = c; await copy(c, last); render(last) }
+  } catch (e) { gizmate.toast(e.message || String(e)) }
+};
+
+// Physical keys (e.code), so ⌘C and the digits work in any keyboard layout.
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') gizmate.close();
+  else if ((e.metaKey && e.code === 'KeyC') || e.key === 'Enter') copyFromPanel(last);
+  else if (['Digit1', 'Digit2', 'Digit3'].includes(e.code)) copyFromPanel(FORMATS[+e.code.slice(-1) - 1]);
+});
+
+(async () => {
+  try {
+    const c = await pick();
+    if (FORMATS.includes(gizmate.option)) {
+      if (c) await gizmate.toast(`Copied ${await copy(c, gizmate.option)}`);
+      return gizmate.close();
+    }
+    current = c || recent()[0];
+    if (!current) return gizmate.close(); // Esc, and nothing picked before
+    if (c) await copy(c, last);
+    render(c ? last : null);
+    await gizmate.show();
+  } catch (e) {
+    await gizmate.toast(e.message || String(e));
+    gizmate.close();
+  }
+})();
+</script>

@@ -1,0 +1,122 @@
+<style>
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .tile { display: flex; align-items: center; gap: 8px; text-align: left; padding: 8px 10px; min-height: 44px;
+          border-radius: 10px; background: var(--card); border: 1px solid var(--hairline); color: var(--ink); }
+  .tile:hover:not(:disabled) { background: var(--fill); }
+  .tile:disabled { opacity: .45; }
+  .tile.on { background: var(--accent-soft); border-color: var(--accent); }
+  .tile.on:hover:not(:disabled) { background: #2a94ff; }
+  .tile.confirm { background: var(--danger); border-color: transparent; }
+  .tile img { width: 16px; height: 16px; flex: none; }
+  .tile span { min-width: 0; }
+  .tile b { display: block; font-weight: 500; font-size: 12px; }
+  .tile small { display: block; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile.on small, .tile.confirm small { color: rgba(255,255,255,.8); }
+  .wide { grid-column: span 2; }
+  #msg { margin-top: 8px; font-size: 11px; min-height: 14px; }
+</style>
+<div class="grid" id="grid"></div>
+<div id="msg" class="secondary"></div>
+<script>
+// Switches over the Mac, each showing its state as the window opens. Nothing changes until a tile is pressed;
+// Empty Trash and Eject Disks cannot be undone, so they ask for a second press.
+const $ = (id) => document.getElementById(id);
+const icon = (name) => `<img src="${gizmate.symbol(name, { size: 14, color: '#ffffff' })}" alt="">`;
+const state = { dark: null, hidden: false, desktop: true, trash: null, disks: [] };
+let armed = null; // the tile waiting for its second press
+let busy = false;
+
+function say(text, error = false) {
+  $('msg').className = error ? 'error' : 'secondary';
+  $('msg').textContent = text;
+}
+
+// A Finder setting; one never set is Finder's default.
+async function finderFlag(key, otherwise) {
+  const r = await gizmate.exec('defaults read com.apple.finder "$1"', { args: [key], readOnly: true });
+  return r.code === 0 ? /^(1|yes|true)$/i.test(r.stdout.trim()) : otherwise;
+}
+const readDisks = async () => { state.disks = (await gizmate.volumes.list()).filter((d) => d.ejectable && !d.root) };
+
+async function readAll() {
+  const results = await Promise.allSettled([
+    gizmate.system.info().then((i) => { state.dark = i.dark }),
+    finderFlag('AppleShowAllFiles', false).then((on) => { state.hidden = on }),
+    finderFlag('CreateDesktop', true).then((on) => { state.desktop = on }),
+    // Without access to ~/.Trash the count stays unknown; Finder can still empty it.
+    gizmate.fs.list(`${gizmate.home}/.Trash`).then((l) => { state.trash = l.length }, () => {}),
+    readDisks(),
+  ]);
+  const failed = results.find((r) => r.status === 'rejected');
+  if (failed) say(failed.reason?.message || String(failed.reason), true);
+}
+
+function tiles() {
+  const n = state.trash, disks = state.disks;
+  return [
+    { id: 'dark', name: 'Dark Mode', sym: state.dark ? 'moon.fill' : 'sun.max', on: state.dark, sub: state.dark == null ? '' : state.dark ? 'On' : 'Off' },
+    { id: 'hidden', name: 'Hidden Files', sym: state.hidden ? 'eye' : 'eye.slash', on: state.hidden, sub: state.hidden ? 'Shown in Finder' : 'Hidden in Finder' },
+    { id: 'desktop', name: 'Desktop Icons', sym: 'menubar.dock.rectangle', on: state.desktop, sub: state.desktop ? 'Shown' : 'Hidden' },
+    { id: 'trash', name: armed === 'trash' ? 'Empty for good?' : 'Empty Trash', sym: n === 0 ? 'trash' : 'trash.fill', disabled: n === 0,
+      sub: armed === 'trash' ? 'Press again, cannot be undone' : n == null ? 'Trash' : n === 0 ? 'Already empty' : `${n} item${n === 1 ? '' : 's'}` },
+    { id: 'eject', name: armed === 'eject' ? 'Eject all?' : 'Eject Disks', sym: 'eject', disabled: !disks.length,
+      sub: armed === 'eject' ? 'Press again to eject' : disks.map((d) => d.name).join(', ') || 'No disks' },
+    { id: 'lock', name: 'Lock Screen', sym: 'lock', sub: 'Now' },
+    { id: 'sleep', name: 'Display Sleep', sym: 'display', sub: 'Screen off now', wide: true },
+  ];
+}
+
+function draw() {
+  const all = tiles();
+  $('grid').innerHTML = all.map((t) => `<button class="tile${t.on ? ' on' : ''}${armed === t.id ? ' confirm' : ''}${t.wide ? ' wide' : ''}"
+    data-id="${t.id}" ${t.disabled || busy ? 'disabled' : ''}>${icon(t.sym)}<span><b>${t.name}</b><small></small></span></button>`).join('');
+  // Disk names go in as text, never as HTML.
+  all.forEach((t, i) => { $('grid').children[i].querySelector('small').textContent = t.sub });
+}
+
+async function sh(command, args = []) {
+  const r = await gizmate.exec(command, { args, timeout: 60 });
+  if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split('\n').pop() || 'The command failed');
+}
+// Finder reads these only when it starts, so it restarts (its windows come back).
+const setFinderFlag = (key, on) => sh('defaults write com.apple.finder "$1" -bool "$2" && killall Finder', [key, String(on)]);
+
+const actions = {
+  async dark() {
+    await sh(`osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to not dark mode'`);
+    state.dark = !state.dark;
+  },
+  async hidden() { await setFinderFlag('AppleShowAllFiles', !state.hidden); state.hidden = !state.hidden },
+  async desktop() { await setFinderFlag('CreateDesktop', !state.desktop); state.desktop = !state.desktop },
+  async trash() { await sh(`osascript -e 'tell application "Finder" to empty trash'`); state.trash = 0; say('Trash emptied.') },
+  async eject() {
+    const failed = [];
+    for (const disk of state.disks) {
+      try { await gizmate.volumes.eject(disk.path) } catch (e) { failed.push(`${disk.name}: ${e.message}`) }
+    }
+    await readDisks();
+    if (failed.length) throw new Error(failed.join('; '));
+    say('Disks ejected.');
+  },
+  async lock() { await gizmate.system.lock(); gizmate.close() },
+  async sleep() { await gizmate.power.sleepDisplay(); gizmate.close() },
+};
+
+$('grid').addEventListener('click', async (e) => {
+  const id = e.target.closest('.tile')?.dataset.id;
+  if (!id || busy) return;
+  say('');
+  if ((id === 'trash' || id === 'eject') && armed !== id) { armed = id; return draw() }
+  armed = null;
+  busy = true; draw();
+  try { await actions[id]() } catch (err) { say(err.message || String(err), true) }
+  finally { busy = false; draw() }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (armed) { armed = null; draw() } else gizmate.close();
+});
+
+draw();
+readAll().then(draw);
+</script>

@@ -1,0 +1,14 @@
+<script>
+// Pastes what you copied as plain text, without fonts, colors or links, over the selection if there is one.
+(async () => {
+  try {
+    const copied = await gizmate.clipboard.read();
+    if (copied.text) await gizmate.paste(copied.text);
+    else await gizmate.toast(copied.image || copied.file ? 'The clipboard has no text' : 'Nothing copied');
+  } catch (e) {
+    await gizmate.toast(e.message || String(e));
+  } finally {
+    gizmate.close();
+  }
+})();
+</script>

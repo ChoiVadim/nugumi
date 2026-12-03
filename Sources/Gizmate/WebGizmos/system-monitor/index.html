@@ -1,0 +1,106 @@
+<style>
+  .row { padding: 10px 12px; margin-bottom: 8px; }
+  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .name { font-weight: 500; }
+  .big { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .detail { color: var(--ink-2); font-size: 11px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .meter { height: 5px; border-radius: 3px; background: var(--fill); margin-top: 7px; overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .4s; }
+  .meter.warn i { background: orange; }
+  .meter.bad i { background: var(--danger); }
+  .stack { display: flex; height: 6px; border-radius: 3px; background: var(--fill); margin-top: 7px; overflow: hidden; }
+  .stack i { display: block; height: 100%; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; font-size: 11px; color: var(--ink-2); }
+  .legend b { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 4px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  svg { display: block; width: 100%; height: 26px; margin-top: 6px; }
+  .fan + .fan { margin-top: 8px; }
+</style>
+<div id="rows"><div class="secondary">Reading this Mac.</div></div>
+<script>
+// Temperatures, fans, battery health and memory, read every 2 s while the panel is open and once at
+// start so it opens on numbers. The last two minutes of each temperature are drawn as a line.
+const INTERVAL = 2000, KEEP = 60;
+const history = { cpu: [], gpu: [] };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const gb = (b) => (b / 1073741824).toFixed(b >= 10 * 1073741824 ? 0 : 1) + ' GB';
+const clock = (min) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`;
+const meter = (f, cls = '') => `<div class="meter ${cls}"><i style="width:${Math.max(0, Math.min(1, f)) * 100}%"></i></div>`;
+
+function line(values, color) {
+  if (values.length < 2) return '';
+  const lo = Math.min(...values) - 2, hi = Math.max(...values) + 2, w = 300, h = 26;
+  const pts = values.map((v, i) => `${(i / (KEEP - 1)) * w},${h - 2 - ((v - lo) / (hi - lo)) * (h - 4)}`).join(' ');
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+function card(name, value, detail, extra = '') {
+  return `<div class="card row"><div class="top"><span class="name">${name}</span><span class="big">${value}</span></div>
+    ${detail ? `<div class="detail">${detail}</div>` : ''}${extra}</div>`;
+}
+
+function tempCard(label, key, value) {
+  if (value == null) return card(label, '–', 'No sensor reported');
+  const vals = history[key] = [...history[key].slice(-(KEEP - 1)), value];
+  const color = value >= 90 ? 'var(--danger)' : value >= 75 ? 'orange' : 'var(--accent)';
+  return card(label, value.toFixed(0) + '°C', `min ${Math.min(...vals).toFixed(0)}° · max ${Math.max(...vals).toFixed(0)}°`, line(vals, color));
+}
+
+function fansCard(fans) {
+  if (!fans?.length) return card('Fans', '–', 'This Mac reports no fans');
+  const rows = fans.map((f) => {
+    const span = f.max > f.min && f.rpm > 0 ? (f.rpm - f.min) / (f.max - f.min) : 0;
+    return `<div class="fan"><div class="top"><span class="detail">Fan ${f.index + 1} · ${Math.round(f.min)}–${Math.round(f.max)} rpm</span>
+      <span style="font-variant-numeric: tabular-nums">${Math.round(f.rpm)} rpm</span></div>${meter(span)}</div>`;
+  }).join('');
+  const total = fans.reduce((a, f) => a + f.rpm, 0);
+  return card('Fans', total > 0 ? Math.round(total / fans.length) + ' rpm' : 'Off', '', `<div style="margin-top:6px">${rows}</div>`);
+}
+
+function batteryCard(b) {
+  if (!b.present) return card('Battery', '–', 'No battery in this Mac');
+  const bits = [`${b.percent}% charged` + (b.charging ? ', charging' : b.source === 'AC' ? ', on power' : '')];
+  if (b.cycles != null) bits.push(`${b.cycles} cycles`);
+  if (b.capacity && b.designCapacity) bits.push(`${b.capacity} / ${b.designCapacity} mAh`);
+  if (b.temperature != null) bits.push(`${b.temperature.toFixed(1)}°C`);
+  if (b.watts) bits.push(`${b.watts > 0 ? '+' : ''}${b.watts.toFixed(1)} W`);
+  if (b.source === 'Battery' && b.minutesLeft > 0) bits.push(`${clock(b.minutesLeft)} left`);
+  if (b.charging && b.minutesToFull > 0) bits.push(`${clock(b.minutesToFull)} to full`);
+  if (b.health == null) return card('Battery', '–', bits.join(' · '), meter(0));
+  const f = Math.min(b.health, 100) / 100;
+  return card('Battery', Math.round(b.health) + '% health', bits.join(' · '), meter(f, f < 0.8 ? 'bad' : f < 0.9 ? 'warn' : ''));
+}
+
+function memoryCard(m) {
+  const parts = [['App', m.app, 'var(--accent)'], ['Wired', m.wired, 'orange'], ['Compressed', m.compressed, 'mediumpurple'], ['Cached', m.cached, 'rgba(255,255,255,.28)']];
+  const stack = parts.map(([, v, c]) => `<i style="width:${(v / m.total) * 100}%;background:${c}"></i>`).join('');
+  const legend = parts.map(([n, v, c]) => `<span><b style="background:${c}"></b>${n} ${gb(v)}</span>`).join('');
+  const tint = { warning: 'orange', critical: 'var(--danger)' }[m.pressure] || '';
+  return `<div class="card row"><div class="top"><span class="name">Memory</span><span class="big">${gb(m.used)} <span class="detail">of ${gb(m.total)}</span></span></div>
+    <div class="detail" style="color:${tint}">Pressure ${esc(m.pressure)} · swap ${gb(m.swap || 0)}</div>
+    <div class="stack">${stack}</div><div class="legend">${legend}</div></div>`;
+}
+
+const failed = (what, r) => `<div class="card row"><span class="name">${what}</span><div class="error">${esc(r.reason?.message || r.reason)}</div></div>`;
+
+let reading = false, timer = null;
+async function read(first = false) {
+  clearTimeout(timer);
+  if (reading || (document.hidden && !first)) return;
+  reading = true;
+  try {
+    const [sensors, battery, usage] = await Promise.allSettled([gizmate.sensors.read(), gizmate.power.battery(), gizmate.system.usage()]);
+    document.getElementById('rows').innerHTML = [
+      sensors.value ? `<div class="pair">${tempCard('CPU', 'cpu', sensors.value.cpu)}${tempCard('GPU', 'gpu', sensors.value.gpu)}</div>${fansCard(sensors.value.fans)}` : failed('Sensors', sensors),
+      battery.value ? batteryCard(battery.value) : failed('Battery', battery),
+      usage.value ? memoryCard(usage.value.memory) : failed('Memory', usage),
+    ].join('');
+  } finally {
+    reading = false;
+    if (!document.hidden) timer = setTimeout(read, INTERVAL);
+  }
+}
+document.addEventListener('visibilitychange', () => read());
+gizmate.on('show', () => read());
+read(true);
+</script>

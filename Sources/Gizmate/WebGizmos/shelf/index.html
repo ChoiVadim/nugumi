@@ -1,0 +1,129 @@
+<style>
+  body { padding: 10px 10px 16px; min-height: 100vh; box-sizing: border-box; }
+  .head { display: flex; align-items: center; gap: 6px; margin: 0 2px 8px; }
+  .head .grow { flex: 1; }
+  .zone { border: 1.5px dashed var(--hairline); border-radius: 10px; padding: 10px; text-align: center; color: var(--ink-3);
+          font-size: 12px; margin-bottom: 8px; }
+  body.drop .zone { border-color: var(--accent); color: var(--ink); }
+  .all { display: flex; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: 8px; cursor: grab; }
+  .all img { width: 28px; height: 28px; object-fit: contain; }
+  .item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-bottom: 6px; cursor: grab; }
+  .item:hover { background: rgba(255,255,255,.1); }
+  .item .thumb { width: 36px; height: 36px; flex: none; display: grid; place-items: center; }
+  .item .thumb img { max-width: 36px; max-height: 36px; object-fit: contain; }
+  .item .body { flex: 1; min-width: 0; }
+  .item .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .text { white-space: pre-wrap; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .item .sub { font-size: 11px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item.missing { opacity: .5; }
+  .x { background: transparent; border: 0; padding: 3px; border-radius: 6px; display: grid; place-items: center; opacity: 0; flex: none; }
+  .item:hover .x { opacity: 1; }
+  .x:hover { background: var(--fill); }
+</style>
+<div class="head"><small id="count" class="secondary"></small><span class="grow"></span>
+  <button id="paste" class="secondary" title="Put what is on the clipboard on the shelf">Add clipboard</button>
+  <button id="clear">Clear</button></div>
+<div class="zone">Drop files or text here</div>
+<div id="all"></div>
+<div id="list"></div>
+<script>
+// Files and text dropped here (or added with ⌘V) wait to be dragged out to Finder or any app. Files stay where
+// they are: the shelf keeps their paths, text in localStorage, and only copied pictures in its data folder.
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const icon = (name, size = 11) => `<img src="${gizmate.symbol(name, { size, color: '#bdbdbd' })}" alt="">`;
+const size = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(1)} GB`;
+const short = (p) => p.startsWith(gizmate.home) ? '~' + p.slice(gizmate.home.length) : p;
+const DATA = `${gizmate.folder}/.gizmate/data/`;
+
+let items = JSON.parse(localStorage.getItem('items') || '[]');
+const missing = new Set(), sizes = {};
+const save = () => localStorage.setItem('items', JSON.stringify(items));
+
+function add(newItems) {
+  for (const item of newItems) {
+    // The same file or text added again moves to the top rather than repeating.
+    items = items.filter((i) => !(i.kind === item.kind && (item.kind === 'file' ? i.path === item.path : i.text === item.text)));
+    items.unshift({ id: crypto.randomUUID(), ...item });
+  }
+  save(); refresh();
+}
+const addFiles = (paths) => paths?.length && add(paths.map((path) => ({ kind: 'file', path })));
+const addText = (text) => text && text.trim() && add([{ kind: 'text', text }]);
+
+// Which files are still there, and how big (a folder's size is not shown).
+async function refresh() {
+  await Promise.all(items.filter((i) => i.kind === 'file').map(async (i) => {
+    const st = await gizmate.fs.stat(i.path).catch(() => null);
+    if (st) { missing.delete(i.path); sizes[i.path] = st.isDirectory ? null : st.size } else missing.add(i.path);
+  }));
+  draw();
+}
+
+function draw() {
+  $('count').textContent = items.length ? `${items.length} item${items.length === 1 ? '' : 's'}` : '';
+  $('clear').hidden = !items.length;
+  const files = items.filter((i) => i.kind === 'file' && !missing.has(i.path)).map((i) => i.path);
+  $('all').innerHTML = files.length > 1 ? `<div class="card all" title="Drag all files out at once" data-drag-files='${esc(JSON.stringify(files))}'>
+      ${icon('square.stack.3d.up', 20)}<span>All ${files.length} files</span></div>` : '';
+  $('list').innerHTML = items.map((i) => {
+    if (i.kind === 'file') {
+      const gone = missing.has(i.path), folder = short(i.path.slice(0, i.path.lastIndexOf('/')) || '/');
+      return `<div class="card item ${gone ? 'missing' : ''}" data-id="${i.id}" ${gone ? '' : `data-drag-files='${esc(JSON.stringify([i.path]))}'`}>
+        <div class="thumb"><img src="${gizmate.thumbnail(i.path, 36)}" alt=""></div>
+        <div class="body"><div class="title">${esc(i.path.split('/').pop())}</div>
+          <div class="sub" title="${esc(i.path)}">${gone ? 'No longer there' : esc((sizes[i.path] != null ? size(sizes[i.path]) + ' · ' : '') + folder)}</div></div>
+        <button class="x" title="Remove from the shelf">${icon('xmark')}</button></div>`;
+    }
+    return `<div class="card item" data-id="${i.id}" data-drag-text="${esc(i.text)}">
+      <div class="thumb">${icon('text.alignleft', 18)}</div>
+      <div class="body"><div class="text">${esc(i.text.length > 300 ? i.text.slice(0, 300) + '…' : i.text)}</div>
+        <div class="sub">${i.text.length.toLocaleString()} character${i.text.length === 1 ? '' : 's'}</div></div>
+      <button class="x" title="Remove from the shelf">${icon('xmark')}</button></div>`;
+  }).join('');
+  for (const card of $('list').querySelectorAll('.item')) {
+    const item = items.find((i) => i.id === card.dataset.id);
+    card.querySelector('.x').onclick = (e) => {
+      e.stopPropagation(); items = items.filter((i) => i !== item); save(); draw();
+      if (item.kind === 'file' && item.path.startsWith(DATA)) gizmate.exec('rm -f "$1"', { args: [item.path] });
+    };
+    if (item.kind === 'file') {
+      card.onclick = () => { if (!missing.has(item.path)) gizmate.quickLook([item.path]) };
+      card.oncontextmenu = (e) => { e.preventDefault(); if (!missing.has(item.path)) gizmate.fileMenu([item.path]).then(refresh) };
+    } else card.onclick = async () => { await gizmate.clipboard.write(item.text); gizmate.toast('Copied') };
+  }
+}
+
+// Files dropped on the panel arrive through Gizmate; text dragged from an app arrives as an ordinary DOM drop.
+gizmate.on('dragover', ({ x }) => document.body.classList.toggle('drop', x !== null));
+gizmate.on('drop', ({ paths }) => { document.body.classList.remove('drop'); addFiles(paths) });
+document.addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('drop') });
+document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('drop') });
+document.addEventListener('drop', (e) => {
+  e.preventDefault(); document.body.classList.remove('drop');
+  const dt = e.dataTransfer;
+  if (!dt || dt.files?.length) return;                                     // files: Gizmate's drop event has their paths
+  if (e.target.closest?.('[data-drag-files],[data-drag-text]')) return;   // our own card dropped back on us
+  addText(dt.getData('text/plain') || dt.getData('text/uri-list'));
+});
+
+async function addClipboard() {
+  const c = await gizmate.clipboard.read();
+  // A copied picture arrives as a temporary file: move it into the data folder so it can be dragged out later.
+  if (c.file) addFiles([c.file]);
+  else if (c.image) addFiles([await gizmate.fs.move(c.image, `${DATA}Picture ${new Date().toISOString().slice(0, 19).replace(/:/g, '.')}.png`)]);
+  else if (c.text?.trim()) addText(c.text);
+  else gizmate.toast('Clipboard is empty');
+}
+const paste = () => addClipboard().catch((e) => gizmate.toast(e.message));
+$('paste').onclick = paste;
+document.addEventListener('keydown', (e) => { if (e.metaKey && e.code === 'KeyV') { e.preventDefault(); paste() } });
+
+$('clear').onclick = () => {
+  const kept = items.filter((i) => i.kind === 'file' && i.path.startsWith(DATA)).map((i) => i.path);
+  if (kept.length) gizmate.exec('rm -f "$@"', { args: kept });   // only the pictures the shelf itself saved
+  items = []; save(); draw();
+};
+gizmate.on('show', refresh);
+refresh();
+</script>

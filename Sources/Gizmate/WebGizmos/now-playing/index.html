@@ -1,0 +1,131 @@
+<style>
+  body { padding: 12px; height: 100vh; box-sizing: border-box; }
+  .player { display: flex; gap: 14px; align-items: center; height: 100%; }
+  .cover { width: 112px; height: 112px; flex: none; border-radius: 10px; background: var(--card); overflow: hidden;
+           display: grid; place-items: center; border: 1px solid var(--hairline); }
+  .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cover img.symbol { width: 40px; height: 40px; object-fit: contain; opacity: .5; }
+  .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .title { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app { color: var(--ink-3); font-size: 11px; }
+  .bar { height: 4px; border-radius: 2px; background: var(--fill); overflow: hidden; margin-top: 6px; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--ink-2); border-radius: 2px; }
+  .times { display: flex; justify-content: space-between; font-size: 10px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .controls { display: flex; gap: 10px; justify-content: center; align-items: center; margin-top: 2px; }
+  .controls button { width: 34px; height: 34px; padding: 0; border-radius: 50%; display: grid; place-items: center;
+                     background: transparent; border: none; }
+  .controls button:hover { background: var(--fill); }
+  .controls button.main { width: 40px; height: 40px; background: var(--card); }
+  .controls img { width: 18px; height: 18px; pointer-events: none; }
+  .controls button.main img { width: 20px; height: 20px; }
+  .empty { color: var(--ink-3); }
+</style>
+<div class="player">
+  <div class="cover" id="cover"></div>
+  <div class="info">
+    <div class="title" id="title"></div>
+    <div class="sub" id="sub"></div>
+    <div class="app" id="app"></div>
+    <div class="bar"><i id="fill"></i></div>
+    <div class="times"><span id="pos"></span><span id="dur"></span></div>
+    <div class="controls">
+      <button id="prev" title="Previous"></button>
+      <button id="play" class="main" title="Play/Pause"></button>
+      <button id="next" title="Next"></button>
+    </div>
+  </div>
+</div>
+<script>
+// What Music or Spotify is playing, with its cover. The buttons are the media keys, so they reach whatever plays.
+// media.on keeps the track current while the panel is closed; the bar ticks and resyncs only while it is open.
+const $ = (id) => document.getElementById(id);
+const icon = (name, size = 18) => `<img src="${gizmate.symbol(name, { size, weight: 'semibold', color: 'white' })}">`;
+const NO_ART = `<img class="symbol" src="${gizmate.symbol('music.note', { size: 40, color: 'white' })}">`;
+$('prev').innerHTML = icon('backward.fill');
+$('next').innerHTML = icon('forward.fill');
+
+let track = null, at = 0, artShown = null;   // at: when track.position was read
+
+const clock = (s) => isFinite(s) && s >= 0 ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '';
+const artURL = (a) => !a ? null : /^(https?|data|file):/i.test(a) ? a : gizmate.fileURL(a);
+
+function position() {
+  if (typeof track?.position !== 'number') return null;
+  const p = track.position + (track.playing ? (Date.now() - at) / 1000 : 0);
+  return track.duration ? Math.min(p, track.duration) : p;
+}
+
+function drawProgress() {
+  const p = position(), d = track?.duration;
+  $('pos').textContent = p == null ? '' : clock(p);
+  $('dur').textContent = d ? clock(d) : '';
+  $('fill').style.width = p != null && d ? `${(p / d) * 100}%` : '0';
+}
+
+function draw() {
+  $('play').innerHTML = icon(track?.playing ? 'pause.fill' : 'play.fill', 20);
+  $('title').textContent = track ? track.title || 'Unknown title' : 'Nothing playing';
+  if (track) $('sub').textContent = [track.artist, track.album].filter(Boolean).join(' · ');
+  else $('sub').innerHTML = '<span class="empty">Start something in Music or Spotify</span>';
+  $('app').textContent = track?.app || '';
+  const art = artURL(track?.artwork);
+  if (art !== artShown || !$('cover').firstChild) {
+    artShown = art;
+    $('cover').innerHTML = art ? `<img src="${art}">` : NO_ART;
+    if (art) $('cover').firstChild.onerror = () => { $('cover').innerHTML = NO_ART };
+  }
+  drawProgress();
+}
+
+let reading = false;
+async function refresh() {
+  if (reading) return;
+  reading = true;
+  try {
+    track = await gizmate.media.nowPlaying();
+    at = Date.now();
+  } catch {
+    // The player did not answer: keep what is shown.
+  } finally {
+    reading = false;
+    draw();
+  }
+}
+
+// A track change or play/pause in Music or Spotify, open or closed.
+gizmate.media.on((t) => {
+  const same = track && track.title === t.title && track.artist === t.artist;
+  track = same ? { ...track, ...t } : { ...t, position: 0, artwork: null };
+  at = Date.now();
+  draw();
+  refresh(); // fills in the artwork, duration and position
+});
+
+async function send(command) {
+  await gizmate.media.command(command).catch((e) => gizmate.toast(e.message || String(e)));
+  setTimeout(refresh, 400);
+}
+$('prev').onclick = () => send('previous');
+$('next').onclick = () => send('next');
+$('play').onclick = () => {
+  // Flip at once; the reading 400 ms later corrects it.
+  if (track) { track.position = position(); track.playing = !track.playing; at = Date.now(); draw() }
+  send('playpause');
+};
+
+let ticker = null, resync = null;
+function visible() {
+  clearInterval(ticker); clearInterval(resync);
+  if (document.hidden) return;
+  refresh();
+  ticker = setInterval(drawProgress, 500);
+  resync = setInterval(refresh, 5000);
+}
+document.addEventListener('visibilitychange', visible);
+gizmate.on('show', visible);
+
+draw();
+refresh();
+visible();
+</script>

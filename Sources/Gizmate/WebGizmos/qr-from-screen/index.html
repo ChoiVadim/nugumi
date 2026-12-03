@@ -1,0 +1,57 @@
+<style>
+  .card { display: grid; gap: 6px; margin-bottom: 8px; }
+  .payload { word-break: break-all; max-height: 80px; overflow: auto; user-select: text; }
+  .row { display: flex; gap: 6px; }
+</style>
+<div id="list"></div>
+<script>
+// Drag over a QR code on screen. A web link opens in the browser; anything else (text, Wi-Fi, a contact, mailto:...)
+// is copied. Several codes in the area: a window lists them.
+// Only http(s) links open: other schemes can launch apps without asking.
+const isWebLink = (s) => /^https?:\/\/\S+$/i.test(s.trim());
+const copy = async (s) => { await gizmate.clipboard.write(s); await gizmate.toast('Copied') };
+
+function button(label, run, className = '') {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.className = className;
+  b.onclick = async () => { await run(); gizmate.close() };
+  return b;
+}
+
+async function choose(codes) {
+  for (const { payload } of codes) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = '<div class="payload"></div><div class="row"></div>';
+    card.firstChild.textContent = payload;
+    const web = isWebLink(payload);
+    if (web) card.lastChild.append(button('Open', () => gizmate.open(payload.trim())));
+    card.lastChild.append(button('Copy', () => copy(payload), web ? 'secondary' : ''));
+    document.getElementById('list').append(card);
+  }
+  await gizmate.show();
+  await gizmate.resize(360, Math.min(480, 24 + codes.length * 110));
+}
+
+(async () => {
+  let keepOpen = false;
+  try {
+    const shot = await gizmate.screenshot('area');
+    if (!shot) return; // Esc
+    // QR codes first, then any other code in the area (Data Matrix, EAN...); the same payload once.
+    const codes = (await gizmate.barcodes(shot.path))
+      .filter((c) => c.payload)
+      .sort((a, b) => (b.symbology === 'QR') - (a.symbology === 'QR'))
+      .filter((c, i, all) => all.findIndex((d) => d.payload === c.payload) === i);
+    if (!codes.length) await gizmate.toast('No QR code found');
+    else if (codes.length > 1) { keepOpen = true; await choose(codes) }
+    else if (isWebLink(codes[0].payload)) { await gizmate.open(codes[0].payload.trim()); await gizmate.toast('Opened') }
+    else await copy(codes[0].payload);
+  } catch (e) {
+    await gizmate.toast(e.message || String(e));
+  } finally {
+    if (!keepOpen) gizmate.close();
+  }
+})();
+</script>

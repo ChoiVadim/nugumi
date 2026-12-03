@@ -1,0 +1,213 @@
+<style>
+  html, body { height: 100%; }
+  body { padding: 10px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; }
+  .bar { display: flex; align-items: center; gap: 6px; }
+  .tabs { flex: 1; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 140px; padding: 3px 4px 3px 10px;
+         border-radius: 999px; font-size: 12px; background: var(--card); border: 1px solid var(--hairline);
+         color: var(--ink-2); cursor: default; user-select: none; }
+  .tab.on { background: var(--accent-soft, var(--fill)); color: var(--ink); }
+  .tab.lifted { opacity: .3; }
+  .tab .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tab input { width: 90px; font-size: 12px; padding: 0 4px; background: transparent; border: 0; outline: none; color: var(--ink); }
+  .tab .x { width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: transparent;
+            display: grid; place-items: center; opacity: 0; flex: none; }
+  .tab:hover .x, .tab.on .x { opacity: .8; }
+  .tab .x:hover { background: var(--fill); opacity: 1; }
+  .tab .x.armed { background: var(--danger); opacity: 1; }
+  .icon-btn { flex: none; width: 26px; height: 26px; padding: 0; border-radius: 7px; background: transparent; border: 0;
+              display: grid; place-items: center; }
+  .icon-btn:hover { background: var(--fill); }
+  .icon-btn img, .tab .x img { display: block; }
+  .page { flex: 1; min-height: 0; display: flex; }
+  textarea#editor { flex: 1; width: 100%; resize: none; box-sizing: border-box; padding: 10px 12px;
+                    font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; tab-size: 2; }
+  #preview { flex: 1; overflow: auto; padding: 4px 12px 12px; box-sizing: border-box; line-height: 1.5; word-wrap: break-word; }
+  #preview:empty::before { content: 'Nothing here yet. Double-click to write.'; color: var(--ink-3); display: block; padding-top: 8px; }
+  #preview h1, #preview h2, #preview h3 { line-height: 1.25; margin: 12px 0 6px; }
+  #preview h1 { font-size: 18px; } #preview h2 { font-size: 15px; } #preview h3 { font-size: 13px; }
+  #preview p { margin: 6px 0; }
+  #preview img { max-width: 100%; }
+  #preview table { border-collapse: collapse; } #preview td, #preview th { border: 1px solid var(--hairline); padding: 3px 6px; }
+  #preview code { font: 12px ui-monospace, Menlo, monospace; }
+  #preview a { color: var(--accent); }
+  .foot { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-3); }
+</style>
+<div class="bar">
+  <div class="tabs" id="tabs"></div>
+  <button class="icon-btn" id="add" title="New tab (⌘T)"></button>
+  <button class="icon-btn" id="mode"></button>
+</div>
+<div class="page card" id="page"></div>
+<div class="foot"><span id="count"></span><span id="saved"></span></div>
+<script>
+// Tabs of text that save as you type and read as Markdown. ⌘E switches a tab between writing
+// and reading (double-click the reading view to write), ⌘T adds a tab, ⌘1-9 jumps to one,
+// double-click a tab to rename it, drag tabs to reorder. Closing a tab with text takes a second click.
+const KEY = 'scratchpad';
+const $ = (id) => document.getElementById(id);
+const sym = (name, size = 13, color = '#d0d0d0') => `<img src="${gizmate.symbol(name, { size, color })}" alt="">`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const blank = () => ({ id: uid(), name: '', text: '', mode: 'edit' });
+
+// The first tab anyone sees.
+const WELCOME = `# Scratchpad
+
+Write in **Markdown**; it saves as you type.
+
+- ⌘E switches between *writing* and *reading*
+- ⌘T opens a new tab; double-click a tab to rename it
+- Drag tabs to reorder them
+
+\`\`\`
+code blocks, too
+\`\`\`
+`;
+
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if (s?.tabs?.length) return s;
+  } catch {}
+  const first = { id: uid(), name: '', text: WELCOME, mode: 'preview' };
+  return { tabs: [first], active: first.id };
+}
+let state = load();
+let renaming = null, armed = null, dragged = null, saveTimer = null, savedAt = null;
+
+const current = () => state.tabs.find((t) => t.id === state.active) || state.tabs[0];
+// An unnamed tab is called by its first line, without Markdown marks.
+const titleOf = (t) => t.name || (t.text.split('\n').map((l) => l.replace(/^[#>\-*+\s\d.\[\]x]+/i, '').trim()).find(Boolean) || 'Untitled').slice(0, 40);
+
+// MARK: saving
+function saveNow() {
+  clearTimeout(saveTimer); saveTimer = null;
+  try { localStorage.setItem(KEY, JSON.stringify(state)); savedAt = new Date() }
+  catch (e) { $('saved').innerHTML = `<span class="error">Not saved: ${esc(e.message)}</span>`; return }
+  drawFoot();
+}
+function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 250); $('saved').textContent = 'Saving…' }
+document.addEventListener('visibilitychange', () => { if (saveTimer) saveNow() });
+window.addEventListener('pagehide', () => { if (saveTimer) saveNow() });
+
+// MARK: drawing
+function drawTabs() {
+  $('tabs').innerHTML = state.tabs.map((t) => `<div class="tab ${t.id === state.active ? 'on' : ''}" data-id="${t.id}" draggable="${renaming !== t.id}" title="${esc(titleOf(t))}">
+      ${renaming === t.id ? `<input value="${esc(t.name || titleOf(t))}" placeholder="Name">` : `<span class="t">${esc(titleOf(t))}</span>`}
+      <button class="x ${armed === t.id ? 'armed' : ''}" title="${armed === t.id ? 'Click again to close' : 'Close tab'}">${sym('xmark', 8, '#ffffff')}</button>
+    </div>`).join('');
+  for (const el of $('tabs').querySelectorAll('.tab')) {
+    const id = el.dataset.id, tab = state.tabs.find((t) => t.id === id);
+    el.onclick = (e) => { if (!e.target.closest('.x') && e.target.tagName !== 'INPUT') select(id) };
+    el.ondblclick = (e) => { if (!e.target.closest('.x')) { renaming = id; drawTabs() } };
+    el.querySelector('.x').onclick = () => closeTab(id);
+    const input = el.querySelector('input');
+    if (input) {
+      input.focus(); input.select();
+      const done = (keep) => {
+        if (renaming !== id) return;
+        if (keep) { const v = input.value.trim(); tab.name = v === titleOf({ ...tab, name: '' }) ? '' : v; save() }
+        renaming = null; drawTabs();
+      };
+      input.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) done(true); if (e.key === 'Escape') done(false) };
+      input.onblur = () => done(true);
+    }
+    el.ondragstart = (e) => { dragged = id; el.classList.add('lifted'); e.dataTransfer.setData('text/plain', '') };
+    el.ondragend = () => { dragged = null; el.classList.remove('lifted') };
+    el.ondragover = (e) => { if (dragged && dragged !== id) e.preventDefault() };
+    el.ondrop = (e) => {
+      e.preventDefault();
+      if (!dragged || dragged === id) return;
+      const from = state.tabs.findIndex((t) => t.id === dragged);
+      const [moved] = state.tabs.splice(from, 1);
+      const to = state.tabs.findIndex((t) => t.id === id);
+      state.tabs.splice(to + (from <= to ? 1 : 0), 0, moved); // dropped after a tab to its right, before one to its left
+      save(); drawTabs();
+    };
+  }
+  $('tabs').querySelector('.tab.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+}
+
+function drawPage() {
+  const tab = current();
+  $('mode').innerHTML = sym(tab.mode === 'preview' ? 'pencil' : 'eye');
+  $('mode').title = tab.mode === 'preview' ? 'Write (⌘E)' : 'Preview (⌘E)';
+  if (tab.mode === 'preview') {
+    $('page').innerHTML = `<div id="preview"></div>`;
+    $('preview').innerHTML = tab.text.trim() ? gizmate.markdown(tab.text) : '';
+    $('preview').ondblclick = (e) => { if (!e.target.closest('a')) setMode('edit') };
+  } else {
+    $('page').innerHTML = `<textarea id="editor" placeholder="Write anything. Markdown shows with ⌘E." spellcheck="true"></textarea>`;
+    const ed = $('editor');
+    ed.value = tab.text;
+    if (tab.sel) ed.setSelectionRange(...tab.sel);
+    ed.scrollTop = tab.scroll || 0;
+    ed.oninput = () => {
+      const before = titleOf(tab);
+      tab.text = ed.value; save(); drawFoot();
+      if (!tab.name && titleOf(tab) !== before) drawTabs();
+    };
+    ed.onselect = ed.onkeyup = ed.onmouseup = ed.onscroll = () => { tab.sel = [ed.selectionStart, ed.selectionEnd]; tab.scroll = ed.scrollTop };
+    ed.onkeydown = (e) => { // Tab indents instead of leaving the field
+      if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); document.execCommand('insertText', false, '  ') }
+    };
+    if (!document.hidden) ed.focus();
+  }
+  drawFoot();
+}
+
+function drawFoot() {
+  const text = current().text, words = (text.match(/\S+/g) || []).length;
+  $('count').textContent = `${words} word${words === 1 ? '' : 's'} · ${text.length} characters`;
+  if (!saveTimer) $('saved').textContent = savedAt ? `Saved ${savedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Saved';
+}
+
+function draw() { drawTabs(); drawPage() }
+
+// MARK: actions
+function select(id) {
+  if (state.active === id) return;
+  armed = null; state.active = id; save(); draw();
+}
+function addTab() {
+  const tab = blank();
+  state.tabs.splice(state.tabs.findIndex((t) => t.id === state.active) + 1, 0, tab);
+  state.active = tab.id; armed = null; save(); draw();
+}
+function closeTab(id) {
+  const tab = state.tabs.find((t) => t.id === id);
+  if (tab.text.trim() && armed !== id) { armed = id; drawTabs(); setTimeout(() => { if (armed === id) { armed = null; drawTabs() } }, 3000); return }
+  armed = null;
+  const i = state.tabs.findIndex((t) => t.id === id);
+  state.tabs.splice(i, 1);
+  if (!state.tabs.length) state.tabs.push(blank());
+  if (state.active === id) state.active = state.tabs[Math.min(i, state.tabs.length - 1)].id;
+  save(); draw();
+}
+function setMode(mode) {
+  const tab = current();
+  tab.mode = mode || (tab.mode === 'preview' ? 'edit' : 'preview');
+  save(); drawPage();
+}
+
+$('add').innerHTML = sym('plus');
+$('add').onclick = addTab;
+$('mode').onclick = () => setMode();
+// By key position (e.code), so the shortcuts work in any keyboard layout.
+document.addEventListener('keydown', (e) => {
+  if (!e.metaKey || e.altKey || e.ctrlKey) return;
+  if (e.code === 'KeyE') { e.preventDefault(); setMode() }
+  else if (e.code === 'KeyT') { e.preventDefault(); addTab() }
+  else if (/^Digit[1-9]$/.test(e.code)) {
+    e.preventDefault();
+    const t = state.tabs[Math.min(+e.code.slice(5), state.tabs.length) - 1];
+    if (t) select(t.id);
+  }
+});
+gizmate.on('show', () => { if (current().mode === 'edit') $('editor')?.focus() });
+
+draw();
+saveNow();
+</script>

@@ -1,0 +1,12 @@
+{
+  "name": "Color Picker",
+  "icon": "eyedropper",
+  "place": "ring",
+  "window": false,
+  "size": [340, 200],
+  "options": [
+    { "label": "HEX", "icon": "number" },
+    { "label": "RGB", "icon": "slider.horizontal.3" },
+    { "label": "HSL", "icon": "circle.lefthalf.filled" }
+  ]
+}

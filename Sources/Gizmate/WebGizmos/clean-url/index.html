@@ -1,0 +1,59 @@
+<script>
+// Every copy that is one http(s) link and nothing else loses its tracking parameters (utm_*, fbclid, gclid...) on the clipboard.
+// The rest of the link stays exactly as it was: path, other parameters in their order, #fragment.
+
+// Tracking wherever they appear (lowercase; a trailing * matches a prefix).
+const TRACKING = [
+  'utm_*', 'fbclid', 'gclid', 'gclsrc', 'dclid', 'gbraid', 'wbraid', 'msclkid', 'yclid', 'twclid',
+  'ttclid', 'li_fat_id', 'igshid', 'igsh', 'mc_cid', 'mc_eid', '_hsenc', '_hsmi', '__hssc', '__hstc',
+  '__hsfp', 'hsctatracking', 'mkt_tok', 'vero_id', 'vero_conv', 'oly_anon_id', 'oly_enc_id',
+  'rb_clickid', 's_cid', 'sc_cid', 'wickedid', '_ga', '_gl', 'srsltid', 'ck_subscriber_id',
+  'ss_source', 'ss_campaign_id', 'ss_email_id', 'epik', 'trk', 'trkcampaign', 'cmpid', 'icid',
+  'mbid', 'spm', 'scm', 'ref_src', 'ref_url', 'xtor', 'at_medium', 'at_campaign', 'ncid',
+];
+// Tracking only on these sites; elsewhere they may mean something (a host matches itself and its subdomains).
+const BY_HOST = {
+  'youtube.com': ['si', 'feature', 'pp'], 'youtu.be': ['si', 'feature'],
+  'spotify.com': ['si', 'context'], 'x.com': ['s', 't'], 'twitter.com': ['s', 't'],
+  'instagram.com': ['img_index'], 'linkedin.com': ['trackingid', 'refid', 'lipi', 'trk', 'midtoken', 'midsig', 'eid'],
+  'amazon.com': ['ref', 'ref_', 'pd_rd_r', 'pd_rd_w', 'pd_rd_wg', 'pd_rd_i', 'pf_rd_r', 'pf_rd_p', 'pf_rd_s', 'pf_rd_t', 'pf_rd_i', 'pf_rd_m', 'content-id', 'psc', 'crid', 'sprefix', 'qid', 'sr', 'dib', 'dib_tag'],
+  'reddit.com': ['share_id', 'utm_name', 'rdt'], 'tiktok.com': ['_r', '_t', 'is_from_webapp', 'sender_device'],
+  'facebook.com': ['mibextid', 'rdid', 'sfnsn'], 'threads.net': ['xmt'], 'aliexpress.com': ['spm', 'scm', 'pvid', 'algo_pvid'],
+};
+
+const matches = (list, key) => list.some((p) => p.endsWith('*') ? key.startsWith(p.slice(0, -1)) : key === p);
+const decode = (s) => { try { return decodeURIComponent(s.replace(/\+/g, ' ')) } catch { return s } };
+
+// The link without its tracking parameters, or null if the text is not one link or has none.
+function clean(text) {
+  const raw = text.trim();
+  if (!/^https?:\/\/\S+$/i.test(raw)) return null;
+  let host;
+  try { host = new URL(raw).hostname.toLowerCase() } catch { return null }
+  const siteParams = Object.entries(BY_HOST)
+    .filter(([h]) => host === h || host.endsWith('.' + h)
+      || (h === 'amazon.com' && /(^|\.)amazon\.(com?\.)?[a-z]{2,3}$/.test(host)))   // amazon.de, amazon.co.jp...
+    .flatMap(([, list]) => list);
+  // Split by hand: URLSearchParams would re-encode the parameters it keeps.
+  const hashAt = raw.indexOf('#');
+  const beforeHash = hashAt < 0 ? raw : raw.slice(0, hashAt);
+  const hash = hashAt < 0 ? '' : raw.slice(hashAt);
+  const q = beforeHash.indexOf('?');
+  if (q < 0) return null;
+  const pairs = beforeHash.slice(q + 1).split('&').filter((pair) => pair !== '');
+  const kept = pairs.filter((pair) => {
+    const key = decode(pair.split('=')[0]).toLowerCase();
+    return !matches(TRACKING, key) && !matches(siteParams, key);
+  });
+  if (kept.length === pairs.length) return null;
+  return beforeHash.slice(0, q) + (kept.length ? '?' + kept.join('&') : '') + hash;
+}
+
+gizmate.on('clipboard', async (copy) => {
+  if (!copy.text || copy.image || copy.file) return;
+  const cleaned = clean(copy.text);
+  if (!cleaned) return;
+  await gizmate.clipboard.write(cleaned);
+  gizmate.toast('Link cleaned');
+});
+</script>

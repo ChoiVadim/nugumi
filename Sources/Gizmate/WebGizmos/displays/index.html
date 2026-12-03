@@ -1,0 +1,142 @@
+<style>
+  body { padding: 10px 10px 16px; }
+  .screen { padding: 10px 12px; margin-bottom: 8px; }
+  .head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .head img { width: 15px; height: 15px; flex: none; }
+  .head .name { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tag { color: var(--ink-3); font-size: 11px; flex: none; }
+  .row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .row > img { width: 15px; height: 15px; flex: none; opacity: .85; }
+  .row input { flex: 1; min-width: 0; accent-color: var(--accent); }
+  .pct { width: 38px; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); font-size: 12px; }
+  .note { color: var(--ink-3); font-size: 11px; margin-top: 3px; padding-left: 23px; }
+  .vn { padding-left: 0; margin-top: 6px; }
+  .note a { color: var(--ink-2); cursor: pointer; text-decoration: underline; }
+  .error { margin-top: 6px; }
+</style>
+
+<div id="list"><div class="secondary">Looking for screens.</div></div>
+<div class="error" id="err" hidden></div>
+
+<script>
+// One card per screen: a brightness slider and, on an external monitor, its speakers' volume (DDC).
+// Brightness is the backlight where one can be reached (the built-in screen, or a monitor that answers DDC);
+// otherwise the slider dims the picture in software, which lasts while Gizmate runs. Nothing changes until a slider moves.
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const sym = (name) => `<img src="${gizmate.symbol(name, { size: 15, color: '#d0d0d0' })}" alt="">`;
+const pct = (v) => `${Math.round(v * 100)}%`;
+const MIN_DIM = 0.1; // software dimming never goes fully black
+let screens = [];
+let dragging = null; // the slider being held: a redraw leaves it where the finger is
+document.addEventListener('pointerdown', (e) => { dragging = e.target.type === 'range' ? e.target : null });
+document.addEventListener('pointerup', () => { if (dragging) setTimeout(refresh, 400); dragging = null });
+
+const showError = (e) => { $('err').hidden = !e; $('err').textContent = e ? e.message || String(e) : '' };
+
+// A slider sends only its latest value, one call at a time, so a fast drag never queues up.
+const busy = {}, latest = {};
+async function send(key, call) {
+  latest[key] = call;
+  if (busy[key]) return;
+  busy[key] = true;
+  while (latest[key]) {
+    const run = latest[key];
+    latest[key] = null;
+    try { await run(); showError(null) } catch (e) { showError(e) }
+  }
+  busy[key] = false;
+}
+
+// How a screen is controlled, from what it reports.
+function plan(s) {
+  const hw = typeof s.brightness === 'number';
+  return { hw, bright: hw ? s.brightness : s.dim ?? 1, vol: !s.builtin && typeof s.volume === 'number' ? s.volume : null };
+}
+
+const cardHTML = (s) => `<div class="card screen" data-id="${esc(s.id)}">
+    <div class="head">${sym(s.builtin ? 'laptopcomputer' : 'display')}<span class="name">${esc(s.name)}</span>
+      <span class="tag">${[s.builtin ? 'Built-in' : 'External', s.main ? 'Main' : ''].filter(Boolean).join(' · ')}</span></div>
+    <div class="row">${sym('sun.max.fill')}<input type="range" class="b" min="0" max="100"><span class="pct bp"></span></div>
+    <div class="note bn"></div>
+    ${s.builtin ? '' : `<div class="row">${sym('speaker.wave.2.fill')}<input type="range" class="v" min="0" max="100"><span class="pct vp"></span></div>
+    <div class="note vn"></div>`}
+  </div>`;
+
+function wire(card) {
+  const id = card.dataset.id, screen = () => screens.find((s) => String(s.id) === id);
+  const b = card.querySelector('.b'), v = card.querySelector('.v');
+  b.oninput = () => {
+    const s = screen(), val = b.value / 100;
+    card.querySelector('.bp').textContent = pct(val);
+    if (plan(s).hw) send('b' + id, () => gizmate.display.setBrightness(s.id, val));
+    else send('d' + id, () => gizmate.display.dim(s.id, Math.max(MIN_DIM, val)));
+  };
+  if (v) v.oninput = () => {
+    const val = v.value / 100;
+    card.querySelector('.vp').textContent = pct(val);
+    send('v' + id, () => gizmate.display.setVolume(screen().id, val));
+  };
+  card.querySelector('.bn').onclick = (e) => {
+    if (e.target.matches('a.undim')) send('d' + id, () => gizmate.display.dim(screen().id, 1).then(refresh));
+  };
+}
+
+function draw() {
+  const box = $('list');
+  if (!screens.length) { box.dataset.keys = ''; box.innerHTML = '<div class="secondary">No screens found.</div>'; return }
+  const keys = screens.map((s) => s.id + ':' + s.name).join('|');
+  if (box.dataset.keys !== keys) {
+    box.dataset.keys = keys;
+    box.innerHTML = screens.map(cardHTML).join('');
+    box.querySelectorAll('.screen').forEach(wire);
+  }
+  screens.forEach((s, i) => {
+    const card = box.children[i], p = plan(s), b = card.querySelector('.b');
+    b.min = p.hw ? 0 : MIN_DIM * 100;
+    if (dragging !== b) b.value = Math.round(p.bright * 100);
+    card.querySelector('.bp').textContent = pct(b.value / 100);
+    const note = p.hw ? (s.dim < 0.995 ? `Also dimmed in software to ${pct(s.dim)}. <a class="undim">Undo</a>` : '')
+      : s.builtin ? 'Dimmed in software.'
+      : s.ddc ? 'Gave no brightness over DDC, so this dims in software; the backlight stays as set on the monitor.'
+      : 'No DDC: dims in software; the backlight stays as set on the monitor.';
+    const bn = card.querySelector('.bn');
+    if (bn.innerHTML !== note) bn.innerHTML = note;
+    bn.hidden = !note;
+    if (s.builtin) return;
+    const v = card.querySelector('.v'), vn = card.querySelector('.vn');
+    v.closest('.row').hidden = p.vol === null;
+    if (p.vol !== null && dragging !== v) v.value = Math.round(p.vol * 100);
+    card.querySelector('.vp').textContent = pct(v.value / 100);
+    vn.textContent = p.vol !== null ? '' : s.ddc ? 'Speakers: no volume reported over DDC.' : 'Speakers: not reachable without DDC.';
+    vn.hidden = !vn.textContent;
+  });
+}
+
+let loading = false;
+async function refresh() {
+  if (loading || dragging) return;
+  loading = true;
+  try {
+    const list = await gizmate.display.list();
+    screens = list.sort((a, b) => (b.main - a.main) || (b.builtin - a.builtin) || String(a.name).localeCompare(String(b.name)));
+    draw();
+    showError(null);
+  } catch (e) { showError(e) }
+  loading = false;
+}
+
+// Screens coming and going have an event; brightness keys and a monitor's own buttons do not,
+// so the panel reads again every 4 s while it is open.
+gizmate.system.on('screensChanged', refresh);
+let timer = null;
+function watch() {
+  clearInterval(timer);
+  if (document.hidden) return;
+  refresh();
+  timer = setInterval(refresh, 4000);
+}
+document.addEventListener('visibilitychange', watch);
+gizmate.on('show', watch);
+refresh();
+</script>

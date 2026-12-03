@@ -1,0 +1,154 @@
+<style>
+  body { display: flex; flex-direction: column; gap: 8px; height: 100vh; box-sizing: border-box; }
+  .list { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+  .app { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 8px; cursor: default; }
+  .app:hover { background: var(--fill); }
+  .app img { width: 24px; height: 24px; }
+  .app .n { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .head { display: flex; align-items: center; gap: 10px; }
+  .head img { width: 36px; height: 36px; }
+  .head .t { flex: 1; min-width: 0; }
+  .head .t div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; font-size: 12px; }
+  .item:hover { background: var(--fill); }
+  .item .p { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+  .item .s { color: var(--ink-3); font-size: 11px; white-space: nowrap; }
+  .tag { font-size: 10px; color: var(--ink-3); border: 1px solid var(--hairline); border-radius: 4px; padding: 0 4px; white-space: nowrap; }
+  .bar { display: flex; gap: 8px; align-items: center; }
+  .bar .grow { flex: 1; }
+  #go.armed { background: var(--danger); color: white; }
+  input[type=search] { width: 100%; box-sizing: border-box; }
+</style>
+<div id="root"></div>
+<script>
+// Moves an app and what it left in ~/Library to the Trash (Put Back undoes it): the app selected in Finder, or one picked here.
+// Files named by its bundle ID are ticked; ones that only share its name are shown unticked. Apple's apps and /Library are left alone.
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const size = (n) => n == null ? '' : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`;
+const LIB = `${gizmate.home}/Library`;
+// Where apps leave things, and whether a match there may be by the app's name too.
+const PLACES = [
+  ['Application Support', true], ['Caches', true], ['Logs', true], ['Preferences', false], ['Preferences/ByHost', false],
+  ['Saved Application State', false], ['Containers', false], ['Group Containers', false], ['Application Scripts', false],
+  ['HTTPStorages', false], ['WebKit', false], ['Cookies', false], ['LaunchAgents', false],
+];
+let installed = [], app = null, found = [], armed = false, busy = false;
+
+const protectedApp = (a) => !a.bundleID || /^com\.apple\./i.test(a.bundleID) || a.path.startsWith('/System/') || a.name === 'Gizmate';
+const loadInstalled = async () => installed = (await gizmate.apps.installed()).filter((a) => !protectedApp(a)).sort((a, b) => a.name.localeCompare(b.name));
+
+async function showPicker() {
+  app = null;
+  document.body.innerHTML = '<input type="search" id="q" placeholder="Find an app to uninstall"><div class="list" id="apps"></div>';
+  if (!installed.length) { $('apps').innerHTML = '<div class="secondary">Reading your apps…</div>'; await loadInstalled() }
+  const drawApps = () => {
+    const q = $('q').value.trim().toLowerCase();
+    const apps = installed.filter((a) => !q || a.name.toLowerCase().includes(q) || a.bundleID.toLowerCase().includes(q));
+    $('apps').innerHTML = apps.map((a) => `<div class="app" data-i="${installed.indexOf(a)}">
+      <img src="${gizmate.thumbnail(a.path, 48)}" alt=""><span class="n">${esc(a.name)}</span><small class="secondary">${esc(a.version || '')}</small></div>`).join('')
+      || '<div class="secondary">No app by that name.</div>';
+    document.querySelectorAll('.app').forEach((row) => row.onclick = () => choose(installed[Number(row.dataset.i)]));
+  };
+  $('q').oninput = drawApps;
+  drawApps();
+  $('q').focus();
+}
+
+async function scan(a) {
+  const bid = a.bundleID.toLowerCase(), nm = a.name.toLowerCase();
+  // Other apps whose bundle IDs start with ours (com.x.app.helper): their files are not ours.
+  const others = installed.filter((o) => o.bundleID && o.bundleID.toLowerCase() !== bid).map((o) => o.bundleID.toLowerCase());
+  const results = [];
+  for (const [place, byName] of PLACES) {
+    if (!(await gizmate.fs.stat(`${LIB}/${place}`))?.isDirectory) continue;
+    for (const e of await gizmate.fs.list(`${LIB}/${place}`, { hidden: true })) {
+      const n = e.name.toLowerCase(), stem = n.replace(/\.(plist|savedstate|binarycookies|log)$/, '');
+      let how = null;
+      if (stem === bid || n.startsWith(bid + '.') || n.endsWith('.' + bid) || n === 'group.' + bid || n.startsWith('group.' + bid + '.')) how = 'id';
+      else if (byName && nm.length >= 3 && stem === nm) how = 'name';
+      if (!how) continue;
+      if (how === 'id' && others.some((o) => o.length > bid.length && (stem === o || stem.startsWith(o + '.')))) continue;
+      results.push({ path: e.path, how, size: null, checked: how === 'id' });
+    }
+  }
+  return results;
+}
+
+async function choose(a) {
+  app = a; armed = false; found = [];
+  document.body.innerHTML = `${header()}<div class="secondary">Looking in ~/Library…</div>`;
+  wireHeader();
+  try { found = await scan(a) } catch (e) { draw(`<div class="error">${esc(e.message)}</div>`); return }
+  draw();
+  // Sizes fill in as they come, while this app is still on screen; a folder's size is all it holds.
+  const sized = () => { if (app === a && $('go')) draw() };
+  gizmate.fs.stat(a.path, { deep: true }).then((s) => { a.size = s?.size; sized() });
+  for (const f of found) gizmate.fs.stat(f.path, { deep: true }).then((s) => { f.size = s?.size ?? null; sized() }).catch(() => {});
+}
+
+function header() {
+  return `<div class="head"><img src="${gizmate.thumbnail(app.path, 72)}" alt="">
+    <div class="t"><div><b>${esc(app.name)}</b> <small class="secondary">${esc(app.version || '')}</small></div>
+    <div><small class="secondary">${esc(app.path)}${app.size != null ? ' · ' + size(app.size) : ''}</small></div></div>
+    <button class="secondary" id="change">Change</button></div>`;
+}
+function wireHeader() { $('change').onclick = () => { if (!busy) showPicker() } }
+
+function draw(message = '') {
+  const picked = found.filter((f) => f.checked);
+  const total = (app.size || 0) + picked.reduce((t, f) => t + (f.size || 0), 0);
+  document.body.innerHTML = `${header()}
+    <small class="secondary">${found.length ? `${found.length} item${found.length === 1 ? '' : 's'} in ~/Library. Ticked ones go to the Trash with the app.` : 'Nothing of it found in ~/Library. Only the app will go.'}</small>
+    <div class="list">${found.map((f, i) => `<label class="item" title="${esc(f.path)}">
+      <input type="checkbox" data-i="${i}" ${f.checked ? 'checked' : ''} ${busy ? 'disabled' : ''}>
+      <span class="p">&lrm;~/Library/${esc(f.path.slice(LIB.length + 1))}&lrm;</span>
+      ${f.how === 'name' ? '<span class="tag" title="Matched by the app\'s name only; check it is this app\'s">by name</span>' : ''}
+      <span class="s">${size(f.size)}</span></label>`).join('')}</div>
+    ${message}
+    <div class="bar"><small class="secondary grow">${picked.length + 1} item${picked.length ? 's' : ''}${total ? ', ' + size(total) : ''}</small>
+      <button id="go" class="${armed ? 'armed' : ''}" ${busy ? 'disabled' : ''}>${busy ? 'Working…' : armed ? 'Click again to move to Trash' : 'Uninstall'}</button></div>`;
+  wireHeader();
+  document.querySelectorAll('input[type=checkbox]').forEach((box) => box.onchange = () => { found[Number(box.dataset.i)].checked = box.checked; armed = false; draw() });
+  document.querySelectorAll('.item .p').forEach((p, i) => p.ondblclick = () => gizmate.reveal(found[i].path));
+  $('go').onclick = () => { if (armed) uninstall(); else { armed = true; draw(message) } };
+  $('go').onmouseleave = () => { if (armed) { armed = false; draw(message) } };
+}
+
+// Only on the second click of Uninstall.
+async function uninstall() {
+  if (busy) return;
+  busy = true; armed = false; draw();
+  const fail = (text) => { busy = false; draw(`<div class="error">${esc(text)}</div>`) };
+  try {
+    const running = async () => (await gizmate.apps.running()).some((r) => r.bundleID === app.bundleID);
+    if (await running()) {
+      await gizmate.apps.quit(app.bundleID);
+      for (let i = 0; i < 20 && await running(); i++) await new Promise((r) => setTimeout(r, 300));
+      if (await running()) return fail(`${app.name} is still open (it may be asking to save). Quit it, then try again.`);
+    }
+    // The app first: if macOS refuses it (an admin-owned app), nothing else is touched.
+    try { await gizmate.fs.trash([app.path]) } catch (e) { return fail(`Could not move ${app.name} to the Trash: ${e.message}`) }
+    const leftovers = found.filter((f) => f.checked).map((f) => f.path);
+    let note = '';
+    if (leftovers.length) try { await gizmate.fs.trash(leftovers) } catch (e) { note = ` Some files stayed: ${e.message}` }
+    installed = installed.filter((a) => a.path !== app.path);
+    busy = false;
+    document.body.innerHTML = `<div class="card" style="padding:10px 12px"><b>${esc(app.name)}</b> is in the Trash${leftovers.length ? ` with ${leftovers.length} item${leftovers.length === 1 ? '' : 's'} from ~/Library` : ''}.
+      <div class="secondary" style="margin-top:6px">Changed your mind? Open the Trash and use Put Back.${esc(note)}</div></div>
+      <div class="bar" style="margin-top:8px"><span class="grow"></span><button class="secondary" id="another">Another app</button><button id="done">Done</button></div>`;
+    $('another').onclick = showPicker;
+    $('done').onclick = () => gizmate.close();
+    gizmate.toast(`${app.name} uninstalled`);
+  } catch (e) { fail(e.message) }
+}
+
+(async () => {
+  try {
+    const sel = (await gizmate.finderSelection()).find((p) => /\.app\/?$/i.test(p));
+    const info = sel && await gizmate.apps.info(sel.replace(/\/$/, ''));
+    if (info && !protectedApp(info)) { await loadInstalled(); return choose(info) }
+    await showPicker();
+  } catch (e) { document.body.innerHTML = `<div class="error">${esc(e.message)}</div>` }
+})();
+</script>

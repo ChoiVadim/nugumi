@@ -1,0 +1,99 @@
+<style>
+  .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  .range { font-weight: 600; }
+  .tool { padding: 10px 12px; margin-bottom: 8px; }
+  .top { display: flex; justify-content: space-between; align-items: baseline; }
+  .name { font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 6px; }
+  .stat b { display: block; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat span, .meta { font-size: 11px; color: var(--ink-3); }
+  .bars { display: flex; align-items: flex-end; gap: 1px; height: 28px; margin-top: 8px; }
+  .bars i { flex: 1; background: var(--c); border-radius: 1px; min-height: 1px; opacity: .9; }
+  .bars i.zero { background: var(--fill); }
+  .meta { margin-top: 6px; }
+  .share { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--fill); margin: 2px 0 10px; }
+  .share i { display: block; height: 100%; }
+  .idle { color: var(--ink-3); margin-top: 4px; }
+</style>
+<div id="app"><div class="secondary">Reading local logs.</div></div>
+<script>
+// How much Claude Code, Codex and Cursor were used, from the logs they keep on this Mac (usage.py).
+// The button is the last 30 days, its fan Today, Week, Month or 90 days. The last answer is kept
+// and drawn at once while a fresh one is read. Active time counts 10-minute slots with any activity.
+const days = { 'Today': 1, 'Week': 7, 'Month': 30, '90 days': 90 }[gizmate.option] || 30;
+const COLORS = { claude: '#d97757', codex: '#4fb59a', cursor: '#7aa2f7' };
+const LAST = `${gizmate.folder}/.gizmate/data/last.json`;
+const app = document.getElementById('app');
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function big(n) {
+  if (n >= 1e9) return (n / 1e9).toFixed(n >= 1e10 ? 0 : 1) + 'B';
+  if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'k';
+  return String(n);
+}
+function hours(min) {
+  if (min < 60) return `${min}m`;
+  const h = min / 60;
+  return h >= 10 ? `${Math.round(h)}h` : `${h.toFixed(1)}h`;
+}
+const dayLabel = (d) => new Date(d + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+function bars(tool, color) {
+  if (tool.daily.length < 2) return '';
+  const max = Math.max(...tool.daily.map((d) => d.minutes), 1);
+  return `<div class="bars" style="--c:${color}">${tool.daily.map((d) =>
+    `<i class="${d.minutes ? '' : 'zero'}" style="height:${Math.max(4, (d.minutes / max) * 100)}%" title="${dayLabel(d.day)}: ${hours(d.minutes)}, ${d.prompts} prompts, ${big(d.tokens)} tokens"></i>`).join('')}</div>`;
+}
+
+function card(tool) {
+  const color = COLORS[tool.id];
+  const title = `<div class="name"><span class="dot" style="background:${color}"></span>${esc(tool.name)}</div>`;
+  if (!tool.found) return `<div class="card tool">${title}<div class="idle">No local logs on this Mac.</div></div>`;
+  if (tool.error) return `<div class="card tool">${title}<div class="error">${esc(tool.error)}</div></div>`;
+  if (!(tool.minutes || tool.prompts || tool.tokens)) return `<div class="card tool"><div class="top">${title}
+    <small class="tertiary">${tool.lastDay ? `last used ${dayLabel(tool.lastDay)}` : 'never used'}</small></div><div class="idle">Not used in this period.</div></div>`;
+  const meta = [];
+  if (tool.models.length) meta.push(tool.models.map(([m]) => esc(m)).join(', '));
+  if (tool.limit) meta.push(`${Math.round(tool.limit.usedPercent)}% of the ${tool.limit.windowMinutes >= 10080 ? 'weekly' : tool.limit.windowMinutes / 60 + '-hour'} limit used, resets ${new Date(tool.limit.resetsAt).toLocaleDateString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`);
+  return `<div class="card tool">
+    <div class="top">${title}<small class="tertiary">${tool.daily.length > 1 ? `${tool.activeDays} of ${tool.daily.length} days` : ''}</small></div>
+    <div class="stats">
+      <div class="stat"><b>${hours(tool.minutes)}</b><span>active</span></div>
+      <div class="stat"><b>${big(tool.prompts)}</b><span>prompts</span></div>
+      <div class="stat"><b>${big(tool.sessions)}</b><span>sessions</span></div>
+      <div class="stat" title="${big(tool.output)} output tokens; the rest is input and cache"><b>${big(tool.tokens)}</b><span>tokens</span></div>
+    </div>
+    ${bars(tool, color)}
+    ${meta.length ? `<div class="meta">${meta.join(' · ')}</div>` : ''}
+  </div>`;
+}
+
+function draw(r, note) {
+  const total = r.tools.reduce((s, t) => s + (t.minutes || 0), 0);
+  const share = total ? `<div class="share" title="Share of active time">${r.tools.filter((t) => t.minutes).map((t) =>
+    `<i style="width:${(t.minutes / total) * 100}%;background:${COLORS[t.id]}" title="${esc(t.name)}: ${Math.round((t.minutes / total) * 100)}%"></i>`).join('')}</div>` : '';
+  const span = r.from === r.to ? dayLabel(r.to) : `${dayLabel(r.from)} – ${dayLabel(r.to)}`;
+  app.innerHTML = `<div class="head"><span class="range">${r.days === 1 ? 'Today' : `Last ${r.days} days`}</span><small class="tertiary">${note || span}</small></div>
+    ${share}${r.tools.map(card).join('')}`;
+}
+
+(async () => {
+  let shown = false;
+  if (await gizmate.fs.stat(LAST)) {
+    const last = JSON.parse(await gizmate.fs.read(LAST));
+    if (last.days === days) { draw(last, 'Updating…'); shown = true }
+  }
+  if (!shown) app.innerHTML = '<div class="secondary">Reading local logs. The first time takes about half a minute.</div>';
+  try {
+    const run = await gizmate.exec('uv run --quiet usage.py "$1"', { args: [String(days)], timeout: 600, readOnly: true });
+    if (run.code !== 0) throw new Error(run.stderr.trim().split('\n').pop() || 'usage.py failed');
+    draw(JSON.parse(run.stdout));
+    gizmate.fs.write(LAST, run.stdout);
+  } catch (e) {
+    if (shown) app.querySelector('.head small').textContent = 'Could not update: ' + e.message;
+    else { app.innerHTML = '<div class="error"></div>'; app.firstChild.textContent = e.message }
+  }
+})();
+</script>

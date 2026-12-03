@@ -1,0 +1,81 @@
+<script>
+// Keeps the Mac and its screen awake for 30 minutes, an hour or until turned off, with the time left in the menu bar.
+// Resident so the hold outlives the press. Nothing is held at load, so a restart or a save lets the Mac sleep again.
+const CHOICES = [
+  { label: '30 Minutes', icon: 'timer', minutes: 30 },
+  { label: '1 Hour', icon: 'clock', minutes: 60 },
+  { label: 'Until Off', icon: 'infinity', minutes: null },
+];
+const FAN = CHOICES.map(({ label, icon }) => ({ label, icon }));
+const OFF = { label: 'Turn Off', icon: 'moon.zzz' };
+
+let awake = null;   // the power.keepAwake id while on
+let endsAt = null;  // ms, or null for until turned off
+let ticker = null;
+
+function left() {
+  const min = Math.ceil(Math.max(0, endsAt - Date.now()) / 60000);
+  return min >= 60 ? `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}m` : `${min}m`;
+}
+
+function drawMenubar() {
+  const timed = endsAt != null;
+  return gizmate.menubar.set({
+    symbol: 'cup.and.saucer.fill',
+    title: timed ? left() : '',
+    tooltip: timed ? `Keeping the Mac awake, ${left()} left` : 'Keeping the Mac awake until turned off',
+    menu: [
+      { label: timed ? `Awake for ${left()} more` : 'Awake until turned off', enabled: false },
+      '-',
+      ...CHOICES.map((c) => ({ label: c.label, id: c.label, checked: !c.minutes && !timed })),
+      '-',
+      { label: OFF.label, id: OFF.label },
+    ],
+  });
+}
+
+async function start(choice) {
+  if (awake == null) awake = await gizmate.power.keepAwake({ display: true, reason: 'Keep Awake gizmo' });
+  endsAt = choice.minutes ? Date.now() + choice.minutes * 60000 : null;
+  clearInterval(ticker);
+  ticker = setInterval(tick, 15000);
+  gizmate.setOptions([...FAN, OFF]);
+  await drawMenubar();
+}
+
+async function stop() {
+  clearInterval(ticker);
+  const id = awake;
+  awake = endsAt = null;
+  if (id != null) await gizmate.power.allowSleep(id);
+  await gizmate.menubar.remove();
+  gizmate.setOptions(FAN);
+}
+
+async function tick() {
+  if (awake == null) return;
+  if (endsAt != null && Date.now() >= endsAt) {
+    await stop();
+    gizmate.notify('Keep Awake', 'Time is up; the Mac can sleep again.');
+  } else drawMenubar();
+}
+
+async function choose(option) {
+  // The button itself toggles: off becomes until off, on becomes off.
+  if (option == null) option = awake == null ? 'Until Off' : OFF.label;
+  try {
+    if (option === OFF.label) { await stop(); gizmate.toast('Sleep allowed'); return }
+    const choice = CHOICES.find((c) => c.label === option);
+    if (!choice) return;
+    await start(choice);
+    gizmate.toast(choice.minutes ? `Awake for ${option.toLowerCase()}` : 'Awake until turned off');
+  } catch (e) {
+    gizmate.toast(`Keep Awake: ${e.message || e}`);
+  }
+}
+
+gizmate.on('press', ({ option }) => choose(option));
+gizmate.menubar.on(({ id }) => id && choose(id));
+// A wake from sleep may land past the end time: catch up at once.
+gizmate.system.on('wake', tick);
+</script>

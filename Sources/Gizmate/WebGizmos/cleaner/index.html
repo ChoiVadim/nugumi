@@ -1,0 +1,84 @@
+<style>
+  .row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; margin-bottom: 7px; }
+  .row .text { flex: 1; min-width: 0; }
+  .row .name { font-weight: 500; }
+  .row small { display: block; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .size { font-variant-numeric: tabular-nums; color: var(--ink-2); }
+  .row button { min-width: 58px; }
+  #total { margin-top: 2px; }
+</style>
+<div id="rows"></div>
+<small id="total" class="secondary">Measuring…</small>
+<script>
+// What caches, logs, Xcode's DerivedData and old screenshots take; Clear empties one, only when pressed.
+// The three folders are emptied for good by clean.sh (the folder stays); old screenshots go to the Trash.
+const LIB = `${gizmate.home}/Library`;
+const items = [
+  { id: 'caches', name: 'Caches', folder: `${LIB}/Caches`, where: '~/Library/Caches' },
+  { id: 'logs', name: 'Logs', folder: `${LIB}/Logs`, where: '~/Library/Logs' },
+  { id: 'deriveddata', name: 'Xcode DerivedData', folder: `${LIB}/Developer/Xcode/DerivedData`, where: '~/Library/Developer/Xcode/DerivedData' },
+  { id: 'shots', name: 'Old screenshots', where: 'Older than 30 days' },
+];
+const $ = (id) => document.getElementById(id);
+const bytes = (n) => {
+  if (!n) return 'Empty';
+  const u = ['bytes', 'KB', 'MB', 'GB', 'TB']; let i = 0;
+  while (n >= 1000 && i < u.length - 1) { n /= 1000; i++ }
+  return `${n.toFixed(n < 10 && i ? 1 : 0)} ${u[i]}`;
+};
+
+$('rows').innerHTML = items.map((it) => `<div class="card row">
+  <div class="text"><div class="name">${it.name}</div><small id="where-${it.id}">${it.where}</small></div>
+  <span class="size" id="size-${it.id}">…</span>
+  <button id="btn-${it.id}" disabled>Clear</button></div>`).join('');
+
+async function measure(it) {
+  if (it.folder) {
+    const stat = await gizmate.fs.stat(it.folder, { deep: true });
+    it.bytes = stat?.size || 0;
+    it.count = stat ? (await gizmate.fs.list(it.folder, { hidden: true })).length : 0;
+    return;
+  }
+  const run = await gizmate.exec('zsh clean.sh shots', { readOnly: true, timeout: 30 });
+  if (run.code !== 0) throw new Error(run.stderr.trim() || 'Could not look for screenshots');
+  it.paths = run.stdout.split('\n').filter(Boolean);
+  const stats = await Promise.all(it.paths.map((p) => gizmate.fs.stat(p)));
+  it.bytes = stats.reduce((sum, s) => sum + (s ? s.size : 0), 0);
+  it.count = it.paths.length;
+  $(`where-${it.id}`).textContent = it.count ? `${it.count} older than 30 days` : 'None older than 30 days';
+}
+
+async function refresh(it) {
+  try {
+    await measure(it);
+    $(`size-${it.id}`).textContent = bytes(it.bytes);
+    $(`btn-${it.id}`).disabled = !it.count;
+  } catch (e) { $(`size-${it.id}`).textContent = ''; $(`where-${it.id}`).textContent = e.message; $(`where-${it.id}`).className = 'error' }
+  if (items.every((i) => i.bytes !== undefined)) $('total').textContent = `${bytes(items.reduce((s, i) => s + i.bytes, 0))} in all`;
+}
+
+// Caches, logs and DerivedData are deleted for good, so the first press only asks.
+let armed = null;
+async function clear(it) {
+  const button = $(`btn-${it.id}`);
+  if (it.folder && armed !== it.id) {
+    armed = it.id; button.textContent = 'Sure?';
+    setTimeout(() => { if (armed === it.id) { armed = null; button.textContent = 'Clear' } }, 4000);
+    return;
+  }
+  armed = null;
+  button.disabled = true; button.textContent = '…';
+  const before = it.bytes;
+  try {
+    if (it.folder) {
+      const run = await gizmate.exec('zsh clean.sh clear "$1"', { args: [it.folder], timeout: 300 });
+      if (run.code !== 0) throw new Error(run.stderr.trim() || 'Could not clear');
+    } else await gizmate.fs.trash(it.paths);
+    await refresh(it);
+    gizmate.toast(`Freed ${bytes(Math.max(0, before - (it.bytes || 0)))}${it.folder ? '' : ' (in the Trash)'}`);
+  } catch (e) { $(`where-${it.id}`).textContent = e.message; $(`where-${it.id}`).className = 'error' }
+  button.textContent = 'Clear';
+}
+
+items.forEach((it) => { $(`btn-${it.id}`).onclick = () => clear(it); refresh(it) });
+</script>

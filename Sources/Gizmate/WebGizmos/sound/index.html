@@ -1,0 +1,189 @@
+<style>
+  body { padding: 10px 10px 16px; }
+  .sec { padding: 10px 12px; margin-bottom: 8px; }
+  .label { display: flex; justify-content: space-between; color: var(--ink-3); font-size: 11.5px; margin-bottom: 6px; }
+  select { width: 100%; }
+  .slide { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .slide input { flex: 1; min-width: 0; accent-color: var(--accent); }
+  .pct { width: 38px; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); font-size: 12px; }
+  .icon-btn { background: transparent; border: 0; padding: 3px; border-radius: 6px; display: grid; place-items: center; flex: none; }
+  .icon-btn:hover { background: var(--fill); }
+  .icon-btn img { width: 15px; height: 15px; }
+  .app { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+  .app + .app { border-top: 1px solid var(--hairline); }
+  .app > img { width: 24px; height: 24px; flex: none; }
+  .app .body { flex: 1; min-width: 0; }
+  .app .name { display: flex; align-items: center; gap: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app .slide { margin-top: 2px; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
+  .note { color: var(--ink-3); font-size: 11.5px; margin-top: 6px; }
+  .error { margin-top: 6px; }
+</style>
+
+<div class="card sec">
+  <div class="label">Output</div>
+  <select id="out"></select>
+  <div class="slide" id="outSlide">
+    <button class="icon-btn" id="outMute"></button>
+    <input type="range" id="outVol" min="0" max="100">
+    <span class="pct" id="outPct"></span>
+  </div>
+  <div class="note" id="outNote" hidden>This device sets its own volume.</div>
+</div>
+
+<div class="card sec">
+  <div class="label">Input</div>
+  <select id="in"></select>
+  <div class="slide" id="inSlide">
+    <button class="icon-btn" id="inMute"></button>
+    <input type="range" id="inVol" min="0" max="100">
+    <span class="pct" id="inPct"></span>
+  </div>
+  <div class="note" id="inNote" hidden>This device sets its own input level.</div>
+</div>
+
+<div class="card sec">
+  <div class="label"><span>Apps</span><span>0–200%</span></div>
+  <div id="apps"><div class="secondary">Looking for apps that use sound.</div></div>
+</div>
+<div class="error" id="err" hidden></div>
+
+<script>
+// The Mac's output and input: the device, its volume and its mute; and each app that uses sound at its own
+// volume (100% as it is, up to 200%; macOS 14.4+). Changes made anywhere else show up at once (audio.on).
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const sym = (name) => `<img src="${gizmate.symbol(name, { size: 15, color: '#d0d0d0' })}" alt="">`;
+const pct = (v) => `${Math.round(v * 100)}%`;
+const KIND = { out: 'output', in: 'input' };
+let apps = [];
+let dragging = null; // the slider being held: a redraw leaves it where the finger is
+document.addEventListener('pointerdown', (e) => { dragging = e.target.type === 'range' ? e.target : null });
+document.addEventListener('pointerup', () => { dragging = null });
+
+const showError = (e) => { $('err').hidden = !e; $('err').textContent = e ? e.message || String(e) : '' };
+
+// A slider sends only its latest value, one call at a time, so a fast drag never queues up.
+const busy = {}, latest = {};
+async function send(key, call) {
+  latest[key] = call;
+  if (busy[key]) return;
+  busy[key] = true;
+  while (latest[key]) {
+    const run = latest[key];
+    latest[key] = null;
+    try { await run(); showError(null) } catch (e) { showError(e) }
+  }
+  busy[key] = false;
+}
+
+function drawSide(side, list, dev) {
+  const select = $(side);
+  const keys = list.map((d) => d.uid + d.name).join('|');
+  if (select.dataset.keys !== keys) {
+    select.dataset.keys = keys;
+    select.innerHTML = list.map((d) => `<option value="${esc(d.uid)}">${esc(d.name)}</option>`).join('') || '<option>None</option>';
+  }
+  if (dev) select.value = dev.uid;
+  select.disabled = list.length < 2;
+  const vol = side === 'out' ? dev?.volume : dev?.inputVolume;
+  const muted = side === 'out' ? dev?.muted : dev?.inputMuted;
+  const hasVol = typeof vol === 'number', hasMute = typeof muted === 'boolean';
+  $(side + 'Note').hidden = !dev || hasVol || hasMute;
+  $(side + 'Slide').hidden = !dev || (!hasVol && !hasMute);
+  const slider = $(side + 'Vol');
+  slider.disabled = !hasVol;
+  if (dragging !== slider && hasVol) slider.value = Math.round(vol * 100);
+  $(side + 'Pct').textContent = !hasVol ? '' : muted ? 'Muted' : pct(slider.value / 100);
+  const mute = $(side + 'Mute');
+  mute.disabled = !hasMute;
+  mute.dataset.muted = muted ? '1' : '';
+  mute.title = muted ? 'Unmute' : 'Mute';
+  const level = !hasVol || vol > 0.66 ? 'speaker.wave.3.fill' : vol > 0.33 ? 'speaker.wave.2.fill' : vol > 0 ? 'speaker.wave.1.fill' : 'speaker.fill';
+  mute.innerHTML = sym(side === 'out' ? (muted ? 'speaker.slash.fill' : level) : (muted ? 'mic.slash.fill' : 'mic.fill'));
+}
+
+async function refreshDevices() {
+  try {
+    const devices = await gizmate.audio.devices();
+    drawSide('out', devices.filter((d) => d.output), devices.find((d) => d.defaultOutput));
+    drawSide('in', devices.filter((d) => d.input), devices.find((d) => d.defaultInput));
+  } catch (e) { showError(e) }
+}
+
+for (const side of ['out', 'in']) {
+  const kind = KIND[side];
+  $(side).onchange = async (e) => {
+    try { await gizmate.audio.setDefault(e.target.value, kind); showError(null) } catch (err) { showError(err) }
+  };
+  const slider = $(side + 'Vol');
+  slider.oninput = () => {
+    $(side + 'Pct').textContent = pct(slider.value / 100);
+    send(side, () => gizmate.audio.setVolume(slider.value / 100, { uid: $(side).value, kind }));
+  };
+  $(side + 'Mute').onclick = async () => {
+    try { await gizmate.audio.setMuted(!$(side + 'Mute').dataset.muted, { uid: $(side).value, kind }); showError(null) } catch (e) { showError(e) }
+  };
+}
+
+const appKey = (a) => a.bundleID || String(a.pid);
+
+function drawApps() {
+  const box = $('apps');
+  if (!apps.length) { box.dataset.keys = ''; box.innerHTML = '<div class="secondary">No app is using sound.</div>'; return }
+  const keys = apps.map(appKey).join('|');
+  if (box.dataset.keys !== keys) {
+    box.dataset.keys = keys;
+    box.innerHTML = apps.map((a) => `<div class="app">
+        <img src="${a.path ? gizmate.thumbnail(a.path, 48) : gizmate.symbol('app', { size: 20, color: '#bdbdbd' })}" alt="">
+        <div class="body">
+          <div class="name"><span>${esc(a.name)}</span><span class="dot" title="Playing"></span></div>
+          <div class="slide"><input type="range" min="0" max="200"><span class="pct"></span>
+            <button class="icon-btn" title="Back to 100%">${sym('arrow.counterclockwise')}</button></div>
+        </div></div>`).join('');
+    box.querySelectorAll('.app').forEach((row, i) => {
+      const key = appKey(apps[i]), target = apps[i].bundleID || apps[i].pid;
+      const slider = row.querySelector('input'), reset = row.querySelector('button');
+      const set = (v) => {
+        slider.value = v * 100;
+        row.querySelector('.pct').textContent = pct(v);
+        reset.style.visibility = v === 1 ? 'hidden' : 'visible';
+        send(key, () => gizmate.audio.setAppVolume(target, v));
+      };
+      slider.oninput = () => set(slider.value / 100);
+      slider.ondblclick = reset.onclick = () => set(1);
+    });
+  }
+  apps.forEach((a, i) => {
+    const row = box.children[i], slider = row.querySelector('input');
+    if (dragging !== slider) slider.value = Math.round(a.volume * 100);
+    row.querySelector('.pct').textContent = pct(slider.value / 100);
+    row.querySelector('button').style.visibility = Math.abs(a.volume - 1) < 0.005 ? 'hidden' : 'visible';
+    row.querySelector('.dot').hidden = !a.playing;
+  });
+}
+
+async function refreshApps() {
+  try {
+    apps = await gizmate.audio.apps();
+    drawApps();
+  } catch (e) {
+    $('apps').dataset.keys = '';
+    $('apps').innerHTML = `<div class="secondary">${esc(e.message || e)}</div>`;
+  }
+}
+
+// Devices follow audio.on; apps have no event, so they are read every 3 s while the panel is open.
+gizmate.audio.on(refreshDevices);
+let timer = null;
+function watchApps() {
+  clearInterval(timer);
+  if (document.hidden) return;
+  refreshApps();
+  timer = setInterval(() => dragging || refreshApps(), 3000);
+}
+document.addEventListener('visibilitychange', watchApps);
+gizmate.on('show', watchApps);
+refreshDevices();
+refreshApps();
+</script>

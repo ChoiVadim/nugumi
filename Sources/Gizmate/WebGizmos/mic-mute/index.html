@@ -1,0 +1,52 @@
+<script>
+// The ring button mutes every microphone (its mute switch and a level of 0); pressed again, or from the menu bar, it puts them back.
+// Resident so it can keep a slashed mic in the menu bar while they are muted. Loading only reads.
+let muted = false;
+
+// Muted: every input that reports a mute switch or a level has it off.
+async function readMuted() {
+  const known = (await gizmate.audio.devices()).filter((d) => d.input && (d.inputMuted !== undefined || d.inputVolume !== undefined));
+  return known.length > 0 && known.every((d) => d.inputMuted === true || d.inputVolume === 0);
+}
+
+function show(next) {
+  muted = next;
+  if (!muted) return gizmate.menubar.remove();
+  return gizmate.menubar.set({
+    symbol: 'mic.slash.fill',
+    tooltip: 'Microphones muted',
+    menu: [{ label: 'Microphones muted', enabled: false }, '-', { label: 'Unmute microphones', id: 'unmute' }],
+  });
+}
+
+async function setMuted(want) {
+  try {
+    const { unconfirmed } = await gizmate.audio.muteMicrophones(want);
+    await show(await readMuted());
+    let word = want ? (muted ? 'Microphones muted' : "Couldn't mute every microphone") : 'Microphones on';
+    if (unconfirmed.length) word += ` (unconfirmed: ${unconfirmed.join(', ')})`;
+    gizmate.toast(word);
+  } catch (e) {
+    gizmate.toast(`Couldn't change the microphones: ${e.message || e}`);
+  }
+}
+
+gizmate.on('press', () => setMuted(!muted));
+gizmate.menubar.on(({ id }) => { if (id === 'unmute') setMuted(false) });
+
+// Mute changed anywhere: the menu bar follows. While muted, a microphone plugged in is muted too.
+let settle, plugged = false;
+gizmate.audio.on((e) => {
+  if (e.type === 'volume' && !e.input) return;
+  plugged ||= e.type === 'devices';
+  clearTimeout(settle);
+  settle = setTimeout(async () => {
+    const now = await readMuted(), newDevice = plugged;
+    plugged = false;
+    if (newDevice && muted && !now) setMuted(true);
+    else if (now !== muted) show(now);
+  }, 300);
+});
+
+readMuted().then(show);
+</script>

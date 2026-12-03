@@ -1,0 +1,12 @@
+{
+  "name": "AI Usage",
+  "icon": "chart.bar.xaxis",
+  "place": "ring",
+  "size": [400, 480],
+  "options": [
+    { "label": "Today", "icon": "sun.max" },
+    { "label": "Week", "icon": "calendar" },
+    { "label": "Month", "icon": "calendar.badge.clock" },
+    { "label": "90 days", "icon": "clock.arrow.circlepath" }
+  ]
+}

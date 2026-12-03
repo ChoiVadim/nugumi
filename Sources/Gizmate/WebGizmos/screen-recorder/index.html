@@ -1,0 +1,60 @@
+<script>
+// Records the screen under the pointer with the Mac's own sound (the microphone off) into ~/Movies.
+// The ring button starts and stops it; while it runs, the menu bar shows the time and a Stop item.
+// Resident (background too), so a recording outlives the press and the next press finds it.
+let busy = false, timer = null;
+
+const pad = (n) => String(n).padStart(2, '0');
+const clock = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}:` : '') + `${pad(Math.floor(s / 60) % 60)}:${pad(Math.floor(s) % 60)}`;
+const stamp = (d = new Date()) =>
+  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} at ${pad(d.getHours())}.${pad(d.getMinutes())}.${pad(d.getSeconds())}`;
+
+async function tick() {
+  const { recording, seconds } = await gizmate.recorder.status();
+  if (!recording) return idle();
+  await gizmate.menubar.set({ title: clock(seconds), symbol: 'record.circle.fill', tooltip: 'Screen Recorder',
+    menu: [{ label: 'Stop Recording and Save to Movies', id: 'stop' }] });
+}
+
+function showRecording() {
+  clearInterval(timer);
+  timer = setInterval(tick, 1000);
+  return tick();
+}
+
+function idle() {
+  clearInterval(timer);
+  return gizmate.menubar.remove();
+}
+
+async function start() {
+  await gizmate.recorder.start({ systemAudio: true, microphone: false });
+  gizmate.toast('Recording, press again to stop');
+  await showRecording();
+}
+
+async function stop() {
+  await idle();
+  const { path, seconds } = await gizmate.recorder.stop();
+  const saved = await gizmate.fs.move(path, `${gizmate.home}/Movies/Screen Recording ${stamp()}.mov`);
+  gizmate.toast('Saved to Movies');
+  gizmate.notify('Screen recording saved', `${saved.split('/').pop()} (${clock(seconds)})`);
+}
+
+async function toggle() {
+  if (busy) return;
+  busy = true;
+  try {
+    (await gizmate.recorder.status()).recording ? await stop() : await start();
+  } catch (e) {
+    gizmate.toast(e.message || String(e));
+  } finally {
+    busy = false;
+  }
+}
+
+gizmate.on('press', toggle);
+gizmate.menubar.on(({ id }) => id === 'stop' && toggle());
+// A save reloads the page but not a running recording: bring its menu bar clock back.
+gizmate.recorder.status().then((s) => s.recording && showRecording());
+</script>

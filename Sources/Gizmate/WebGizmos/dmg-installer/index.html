@@ -1,0 +1,164 @@
+<style>
+  body { padding: 0; overflow: hidden; }
+  .head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 4px 14px; cursor: grab; }
+  .head .title { flex: 1; font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ib { background: transparent; border: 0; padding: 5px; border-radius: 7px; display: grid; place-items: center; }
+  .ib:hover { background: var(--fill); }
+  .list { padding: 2px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .app { display: flex; align-items: center; gap: 10px; padding: 10px; }
+  .app img.icon { width: 44px; height: 44px; flex: none; }
+  .info { flex: 1; min-width: 0; }
+  .name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { font-size: 11px; color: var(--ink-3); margin-top: 2px; }
+  .sub.error { color: var(--danger); }
+  .actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .actions button { padding: 4px 12px; font-size: 12px; }
+  .actions button.primary { background: var(--accent); color: white; border-color: transparent; }
+</style>
+<div class="head" id="head"><span class="title" id="title">Disk image</span>
+  <button class="ib" id="close" title="Not now"></button></div>
+<div class="list" id="list"></div>
+<script>
+// When a mounted disk image holds an app, a window offers to copy it into /Applications; nothing happens without a press.
+// Replace or Update quits the copy already there if it is running and moves it to the Trash first, so it can be put back.
+const APPLICATIONS = '/Applications';
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// One entry per app found: { volume: {path, name}, src, file, info, installed, state, message, dest }
+let entries = [];
+
+async function inspect(volume) {
+  let image = null;
+  for (let i = 0; i < 6 && !image; i++) {            // the volume can take a moment to be listed
+    image = (await gizmate.volumes.list().catch(() => [])).find((v) => v.path === volume.path);
+    if (!image) await sleep(500);
+  }
+  if (!image?.image) return;                         // a USB stick or a network disk: not ours
+  const apps = (await gizmate.fs.list(volume.path).catch(() => [])).filter((f) => f.isDirectory && /\.app$/i.test(f.name));
+  if (!apps.length) return;
+  for (const app of apps) {
+    if (entries.some((e) => e.src === app.path)) continue;
+    const entry = { volume: { path: volume.path, name: volume.name || image.name }, src: app.path, file: app.name, state: 'ready' };
+    entry.info = await gizmate.apps.info(app.path).catch(() => null);
+    await checkInstalled(entry);
+    entries.push(entry);
+  }
+  draw();
+  fit();
+  await gizmate.show({ at: 'bottomRight' });
+}
+
+async function checkInstalled(entry) {
+  entry.installed = await gizmate.apps.info(`${APPLICATIONS}/${entry.file}`).catch(() => null);
+}
+
+function compare(a, b) {                              // version strings, 1.10 > 1.9
+  const pa = String(a || '').split(/[^0-9]+/).filter(Boolean).map(Number);
+  const pb = String(b || '').split(/[^0-9]+/).filter(Boolean).map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return Math.sign(d);
+  }
+  return 0;
+}
+
+function describe(e) {
+  if (e.state === 'working') return `<span class="g-shimmer">${esc(e.message)}</span>`;
+  if (e.state === 'done') return esc(`Installed in ${APPLICATIONS}`);
+  if (e.state === 'failed') return esc(e.message);
+  if (!e.installed) return esc([e.info?.version && `Version ${e.info.version}`, `Not in ${APPLICATIONS} yet`].filter(Boolean).join(' · '));
+  const have = e.installed.version;
+  if (!have || !e.info?.version) return esc(`Already in ${APPLICATIONS}`);
+  const c = compare(e.info.version, have);
+  return esc(`Version ${e.info.version}, ${c > 0 ? `newer than yours (${have})` : c < 0 ? `older than yours (${have})` : 'same as installed'}`);
+}
+
+function buttons(e, i) {
+  if (e.state === 'working') return '';
+  if (e.state === 'done') return `<button class="primary" data-act="open" data-i="${i}">Open</button>
+    <button data-act="reveal" data-i="${i}">Show in Finder</button>
+    <button data-act="eject" data-i="${i}">Eject disk image</button>`;
+  const update = e.installed?.version && e.info?.version && compare(e.info.version, e.installed.version) > 0;
+  const label = !e.installed ? 'Install' : update ? 'Update' : 'Replace';
+  return `<button class="${!e.installed || update ? 'primary' : ''}" data-act="install" data-i="${i}">${label}</button>
+    <button class="secondary" data-act="skip" data-i="${i}">Not now</button>`;
+}
+
+function draw() {
+  const vols = [...new Set(entries.map((e) => e.volume.name))];
+  $('title').textContent = vols.length ? `Opened ${vols.join(', ')}` : 'Disk image';
+  $('list').innerHTML = entries.map((e, i) => `
+    <div class="card app">
+      <img class="icon" src="${gizmate.thumbnail(e.src, 88)}" alt="">
+      <div class="info">
+        <div class="name">${esc(e.info?.name || e.file.replace(/\.app$/i, ''))}</div>
+        <div class="sub ${e.state === 'failed' ? 'error' : ''}">${describe(e)}</div>
+        <div class="actions">${buttons(e, i)}</div>
+      </div>
+    </div>`).join('');
+}
+const fit = () => gizmate.resize(340, Math.min(560, 44 + entries.length * 108));
+function remove(entry) { entries = entries.filter((e) => e !== entry); draw(); entries.length ? fit() : gizmate.hide() }
+
+// The app being replaced may be running: quit it (the person pressed Replace) and wait.
+async function quitIfRunning(entry) {
+  const dest = entry.installed.path;
+  const running = () => gizmate.apps.running().then((list) => list.find((a) =>
+    a.path === dest || (entry.installed.bundleID && a.bundleID === entry.installed.bundleID && a.path?.startsWith(APPLICATIONS + '/'))));
+  const app = await running();
+  if (!app) return;
+  entry.message = `Quitting ${app.name}…`; draw();
+  await gizmate.apps.quit(app.pid);
+  for (let i = 0; i < 40; i++) { await sleep(250); if (!(await running())) return }
+  throw new Error(`${app.name} is still open. Quit it, then try again.`);
+}
+
+async function install(entry) {
+  entry.state = 'working';
+  try {
+    await checkInstalled(entry);
+    if (entry.installed) {
+      await quitIfRunning(entry);
+      entry.message = 'Moving the old copy to the Trash…'; draw();
+      await gizmate.fs.trash([entry.installed.path]);
+    }
+    entry.message = `Copying to ${APPLICATIONS}…`; draw();
+    const [placed] = await gizmate.fs.put([entry.src], APPLICATIONS, { copy: true });
+    entry.dest = placed || `${APPLICATIONS}/${entry.file}`;
+    entry.state = 'done';
+    gizmate.toast(`${entry.info?.name || entry.file} installed`);
+  } catch (err) {
+    entry.state = 'failed';
+    entry.message = err.message;
+  }
+  draw();
+}
+
+$('list').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('button[data-act]');
+  const entry = b && entries[Number(b.dataset.i)];
+  if (!entry) return;
+  try {
+    switch (b.dataset.act) {
+      case 'install': return install(entry);
+      case 'skip': return remove(entry);
+      case 'open': await gizmate.apps.launch(entry.dest); return remove(entry);
+      case 'reveal': return gizmate.reveal(entry.dest);
+      case 'eject': return await gizmate.volumes.eject(entry.volume.path);   // volumeUnmounted then removes its entries
+    }
+  } catch (err) { entry.state = 'failed'; entry.message = err.message; draw() }
+});
+
+$('head').addEventListener('mousedown', (e) => { if (!e.target.closest('button')) gizmate.dragWindow() });
+$('close').innerHTML = `<img src="${gizmate.symbol('xmark', { size: 12, color: '#bdbdbd' })}" alt="">`;
+$('close').onclick = () => { entries = entries.filter((e) => e.state === 'working'); draw(); gizmate.hide() };
+
+gizmate.system.on('volumeMounted', (event) => inspect(event).catch((err) => console.error(err.message)));
+gizmate.system.on('volumeUnmounted', (event) => {
+  const before = entries.length;
+  entries = entries.filter((e) => e.volume.path !== event.path || e.state === 'working');
+  if (entries.length !== before) { draw(); entries.length ? fit() : gizmate.hide() }
+});
+</script>

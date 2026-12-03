@@ -1,0 +1,28 @@
+<script>
+// Snaps the front window; the button itself fills the screen. Third starts at the left third and, pressed
+// again on a window already in a third, moves it on (center, right). Put Back undoes the snaps.
+const LAYOUTS = { 'Left Half': 'left', 'Right Half': 'right', 'Full Screen': 'maximize', 'Put Back': 'restore' };
+const THIRDS = ['left-third', 'center-third', 'right-third'];
+
+// Which third of its screen the window fills now (0, 1, 2), or -1.
+async function currentThird(win) {
+  const v = (await gizmate.windows.screens())[win.screen].visible, w = v.width / 3;
+  const near = (a, b) => Math.abs(a - b) <= 8;
+  if (!near(win.width, w) || !near(win.height, v.height) || !near(win.y, v.y)) return -1;
+  return [0, 1, 2].find((i) => near(win.x, v.x + i * w)) ?? -1;
+}
+
+(async () => {
+  try {
+    const choice = gizmate.option || 'Full Screen';
+    const win = await gizmate.windows.front();
+    if (!win) return await gizmate.toast('No window in front');
+    const layout = choice === 'Third' ? THIRDS[(await currentThird(win) + 1) % 3] : LAYOUTS[choice];
+    await gizmate.windows.snap(win.id, layout);
+  } catch (e) {
+    await gizmate.toast(e.message || String(e));
+  } finally {
+    gizmate.close();
+  }
+})();
+</script>

@@ -1,0 +1,173 @@
+<style>
+  .card { padding: 10px 12px; margin-bottom: 8px; }
+  .label { font-size: 11px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .ip { font-size: 18px; font-weight: 600; cursor: pointer; }
+  .ip:hover { color: var(--accent); }
+  .small { font-size: 12px; color: var(--ink-2); }
+  .figures { display: flex; gap: 12px; margin: 2px 0 6px; }
+  .figures div { flex: 1; }
+  .figures b { font-size: 16px; font-weight: 600; }
+  .ip, .small, .figures b { font-variant-numeric: tabular-nums; }
+  .down { color: #5ac8fa; } .up { color: #ff9f0a; }
+  svg { display: block; width: 100%; height: 70px; margin-bottom: 6px; }
+  #test { width: 100%; }
+</style>
+
+<div class="card">
+  <div class="row"><span class="label">Public IP</span><span class="small" id="where"></span></div>
+  <div class="ip" id="public" title="Click to copy">…</div>
+  <div class="row" style="margin-top:6px"><span class="label">Local IP</span><span class="small" id="iface"></span></div>
+  <div class="ip" id="local" title="Click to copy" style="font-size:15px">…</div>
+</div>
+
+<div class="card">
+  <div class="label">Traffic</div>
+  <div class="figures">
+    <div><span class="down">↓</span> <b id="down">–</b></div>
+    <div><span class="up">↑</span> <b id="up">–</b></div>
+  </div>
+  <div id="chart"></div>
+  <div class="small" id="totals"></div>
+</div>
+
+<div class="card">
+  <div class="row"><span class="label">Speed test</span><span class="small" id="when"></span></div>
+  <div class="figures">
+    <div><span class="down">↓</span> <b id="sdown">–</b></div>
+    <div><span class="up">↑</span> <b id="sup">–</b></div>
+    <div><span class="small">Ping</span> <b id="sping">–</b></div>
+  </div>
+  <button id="test">Run speed test</button>
+  <div class="error" id="err" hidden></div>
+</div>
+
+<script>
+// The network this Mac reaches the internet through: public and local IP, live traffic, a speed test.
+// sample.sh reads the interface and its byte counters; two readings a second apart make the rate,
+// taken only while the panel is open. The speed test is macOS's own networkQuality.
+const $ = (id) => document.getElementById(id);
+const HISTORY = 60;
+let downs = [], ups = [], last = null, sampling = false, iface = null, lastLookup = 0;
+
+function rate(bytesPerSec) {
+  const bits = bytesPerSec * 8;
+  if (bits < 1e3) return `${bits.toFixed(0)} b/s`;
+  if (bits < 1e6) return `${(bits / 1e3).toFixed(1)} Kb/s`;
+  if (bits < 1e9) return `${(bits / 1e6).toFixed(1)} Mb/s`;
+  return `${(bits / 1e9).toFixed(2)} Gb/s`;
+}
+function bytes(n) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0;
+  while (n >= 1000 && i < units.length - 1) { n /= 1000; i++ }
+  return `${n.toFixed(i ? 1 : 0)} ${units[i]}`;
+}
+const mbps = (bits) => bits ? `${(bits / 1e6).toFixed(bits < 1e7 ? 1 : 0)} Mb/s` : '–';
+
+function chart() {
+  const w = 300, h = 70, max = Math.max(...downs, ...ups, 1);
+  const line = (values, color) => `<polyline points="${values.map((v, i) =>
+    `${((i + HISTORY - values.length) / (HISTORY - 1)) * w},${h - 2 - (v / max) * (h - 6)}`).join(' ')}"
+    fill="none" stroke="${color}" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
+  $('chart').innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${line(downs, '#5ac8fa')}${line(ups, '#ff9f0a')}</svg>`;
+}
+
+// One reading: "<interface> <IPv4 or -> <bytes in> <bytes out> <port name>", or "none" when offline.
+async function read() {
+  const parts = (await gizmate.exec('zsh sample.sh', { timeout: 10 })).stdout.trim().split(' ');
+  if (parts[0] === 'none' || parts.length < 4) return null;
+  return { iface: parts[0], ip: parts[1], rx: +parts[2], tx: +parts[3], port: parts.slice(4).join(' '), t: performance.now() };
+}
+
+function showInterface(s) {
+  if (!s) { $('local').textContent = 'Offline'; $('iface').textContent = ''; return }
+  $('local').textContent = s.ip === '-' ? 'No IPv4 address' : s.ip;
+  $('iface').textContent = s.port + (s.port !== s.iface ? ` · ${s.iface}` : '');
+  if (iface && iface !== s.iface) { downs = []; ups = []; last = null; lookupPublic() }
+  iface = s.iface;
+}
+
+async function sample(first = false) {
+  if (sampling || (document.hidden && !first)) return;
+  sampling = true;
+  try {
+    const s = await read();
+    showInterface(s);
+    if (s && last && last.iface === s.iface) {
+      const seconds = (s.t - last.t) / 1000;
+      const d = Math.max(0, (s.rx - last.rx) / seconds), u = Math.max(0, (s.tx - last.tx) / seconds);
+      downs = [...downs, d].slice(-HISTORY); ups = [...ups, u].slice(-HISTORY);
+      $('down').textContent = rate(d); $('up').textContent = rate(u);
+      chart();
+    }
+    if (s) $('totals').textContent = `Since startup: ↓ ${bytes(s.rx)}  ↑ ${bytes(s.tx)}`;
+    last = s;
+  } finally {
+    sampling = false;
+    if (!document.hidden) setTimeout(sample, 1000);
+    else if (first === 'start') setTimeout(() => sample(true), 1000); // a second reading, so it opens on a rate
+    else last = null; // a fresh pair when it opens again
+  }
+}
+
+async function lookupPublic() {
+  lastLookup = Date.now();
+  try {
+    const res = await fetch('https://ipinfo.io/json', { cache: 'no-store' });
+    if (!res.ok) throw new Error(`ipinfo ${res.status}`);
+    const j = await res.json();
+    $('public').textContent = j.ip;
+    $('where').textContent = [j.city, j.country].filter(Boolean).join(', ') + (j.org ? ` · ${j.org.replace(/^AS\d+\s*/, '')}` : '');
+    $('where').title = j.org || '';
+  } catch {
+    $('where').textContent = '';
+    try { $('public').textContent = (await (await fetch('https://api.ipify.org?format=json', { cache: 'no-store' })).json()).ip }
+    catch { $('public').textContent = 'Unavailable' }
+  }
+}
+
+for (const id of ['public', 'local']) {
+  $(id).onclick = async () => {
+    const text = $(id).textContent;
+    if (!/^[0-9a-f.:]+$/i.test(text)) return;
+    await gizmate.clipboard.write(text);
+    gizmate.toast('Copied');
+  };
+}
+
+function showResult(r) {
+  if (!r) return;
+  $('sdown').textContent = mbps(r.down); $('sup').textContent = mbps(r.up);
+  $('sping').textContent = r.ping ? `${Math.round(r.ping)} ms` : '–';
+  $('when').textContent = new Date(r.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + (r.iface ? ` · ${r.iface}` : '');
+}
+showResult(JSON.parse(localStorage.getItem('lastTest') || 'null'));
+
+$('test').onclick = async () => {
+  const button = $('test');
+  button.disabled = true; button.textContent = 'Testing… (about 20 s)'; $('err').hidden = true;
+  try {
+    const run = await gizmate.exec('networkQuality -c -M 25', { timeout: 60 });
+    const j = JSON.parse(run.stdout || '{}');
+    if (!j.dl_throughput && !j.ul_throughput) throw new Error(j.error_description || run.stderr.trim() || 'The test did not finish.');
+    const result = { down: j.dl_throughput, up: j.ul_throughput, ping: j.base_rtt, iface: j.interface_name, at: Date.now() };
+    localStorage.setItem('lastTest', JSON.stringify(result));
+    showResult(result);
+  } catch (e) {
+    $('err').textContent = e.message; $('err').hidden = false;
+  } finally {
+    button.disabled = false; button.textContent = 'Run speed test';
+  }
+};
+
+function opened() {
+  sample();
+  if (Date.now() - lastLookup > 60_000) lookupPublic();
+}
+document.addEventListener('visibilitychange', opened);
+gizmate.on('show', opened);
+gizmate.system.on('wake', lookupPublic);
+chart();
+sample('start');
+lookupPublic();
+</script>

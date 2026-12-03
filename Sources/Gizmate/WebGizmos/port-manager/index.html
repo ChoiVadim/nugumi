@@ -1,0 +1,134 @@
+<style>
+  body { display: flex; flex-direction: column; gap: 8px; height: 100vh; box-sizing: border-box; }
+  #list { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+  .card.row { display: flex; gap: 10px; align-items: center; padding: 6px 10px; margin: 0; }
+  .row img { width: 26px; height: 26px; flex: none; }
+  .info { flex: 1; min-width: 0; }
+  .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ports { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+  .port { font: 11px ui-monospace, Menlo, monospace; padding: 1px 6px; border-radius: 5px; background: var(--fill); color: var(--ink); }
+  .port.open { box-shadow: inset 0 0 0 1px var(--accent); }
+  .actions { display: flex; gap: 6px; flex: none; }
+  .actions button { padding: 3px 10px; }
+  button.danger { background: var(--danger); color: white; }
+  small { color: var(--ink-3); }
+</style>
+<input id="filter" placeholder="Filter by app, port or PID">
+<small id="status">Looking for listening ports…</small>
+<div id="list"></div>
+<script>
+// Your programs that listen on a TCP port (lsof without root sees no system daemons); an outlined port is open to the network.
+// Stop asks once, then quits an app as ⌘Q does or sends anything else SIGTERM; if it lives on, Force Stop kills it.
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let procs = [], confirming = null, forcing = new Set(), busy = new Set();
+
+async function load() {
+  const run = await gizmate.exec('/usr/sbin/lsof -nP -iTCP -sTCP:LISTEN -Fpcn', { readOnly: true, timeout: 20 });
+  if (run.code !== 0 && !run.stdout.trim()) {
+    if (!run.stderr.trim()) return []; // lsof exits 1 when nothing listens
+    throw new Error(run.stderr.trim().split('\n').pop());
+  }
+  // -F prints one field a line: p (pid), c (command), n (address:port).
+  const byPid = new Map();
+  let cur = null;
+  for (const line of run.stdout.split('\n')) {
+    const k = line[0], v = line.slice(1);
+    if (k === 'p') { cur = byPid.get(v) || { pid: +v, name: '', ports: new Map() }; byPid.set(v, cur) }
+    else if (k === 'c' && cur) cur.name = v;
+    else if (k === 'n' && cur) {
+      const i = v.lastIndexOf(':'), host = v.slice(0, i), port = +v.slice(i + 1);
+      const p = cur.ports.get(port) || { port, open: false, hosts: new Set() };
+      p.hosts.add(host);
+      if (!/^(127\.|\[::1\]|localhost)/.test(host)) p.open = true;
+      cur.ports.set(port, p);
+    }
+  }
+  const list = [...byPid.values()];
+  if (!list.length) return [];
+  // lsof cuts names at 9 to 15 characters: ps gives the full path, apps.running the app and its icon.
+  const [ps, apps] = await Promise.all([
+    gizmate.exec('/bin/ps -o pid=,comm= -p "$1"', { args: [list.map((p) => p.pid).join(',')], readOnly: true }),
+    gizmate.apps.running().catch(() => []),
+  ]);
+  const paths = new Map();
+  for (const line of ps.stdout.split('\n')) {
+    const m = line.match(/^\s*(\d+)\s+(.+)$/);
+    if (m) paths.set(+m[1], m[2].trim());
+  }
+  for (const p of list) {
+    p.path = paths.get(p.pid) || '';
+    const bundle = (p.path.match(/^(.*?\.app)\//) || [])[1];
+    p.app = apps.find((a) => a.pid === p.pid) || null;
+    p.bundlePath = p.app?.path || bundle || null;
+    p.name = p.app?.name || (bundle ? bundle.split('/').pop().replace(/\.app$/, '') : p.path.split('/').pop()) || p.name;
+    p.system = /^\/(System|usr\/libexec|usr\/sbin|sbin)\//.test(p.path);
+    p.ports = [...p.ports.values()].sort((a, b) => a.port - b.port);
+  }
+  return list.sort((a, b) => (a.system - b.system) || a.name.localeCompare(b.name) || a.pid - b.pid);
+}
+
+function draw() {
+  const q = $('filter').value.trim().toLowerCase();
+  const shown = procs.filter((p) => !q || p.name.toLowerCase().includes(q) || String(p.pid).includes(q)
+    || p.ports.some((x) => String(x.port).includes(q)));
+  const portCount = procs.reduce((n, p) => n + p.ports.length, 0);
+  $('status').textContent = procs.length
+    ? `${procs.length} program${procs.length === 1 ? '' : 's'} listening on ${portCount} port${portCount === 1 ? '' : 's'}. Outlined: reachable from the network.`
+    : 'Nothing of yours is listening on a TCP port.';
+  $('list').innerHTML = shown.map((p) => {
+    const icon = p.bundlePath ? gizmate.thumbnail(p.bundlePath, 52) : gizmate.symbol(p.system ? 'gearshape' : 'terminal', { size: 20, color: '#aaa' });
+    const verb = forcing.has(p.pid) ? 'Force Stop' : 'Stop';
+    const actions = busy.has(p.pid) ? '<small>Stopping…</small>'
+      : confirming === p.pid ? `<button class="danger" data-act="${forcing.has(p.pid) ? 'kill' : 'stop'}" data-pid="${p.pid}">${verb} ${esc(p.name)}?</button><button class="secondary" data-act="cancel">Cancel</button>`
+      : `<button class="secondary" data-act="ask" data-pid="${p.pid}">${verb}</button>`;
+    return `<div class="card row" title="${esc(p.path)}">
+      <img src="${icon}">
+      <div class="info">
+        <div class="name">${esc(p.name)}</div>
+        <small>PID ${p.pid}${p.system ? ' · macOS service, may restart' : ''}</small>
+        <div class="ports">${p.ports.map((x) => `<span class="port${x.open ? ' open' : ''}" title="${esc([...x.hosts].join(', '))}">${x.port}</span>`).join('')}</div>
+      </div>
+      <div class="actions">${actions}</div>
+    </div>`;
+  }).join('');
+}
+
+async function refresh() {
+  try { procs = await load(); draw() }
+  catch (e) { $('status').className = 'error'; $('status').textContent = e.message }
+}
+
+const alive = async (pid) => (await gizmate.exec('/bin/kill -0 "$1" 2>/dev/null', { args: [pid], readOnly: true })).code === 0;
+
+async function stop(p, force) {
+  busy.add(p.pid); confirming = null; draw();
+  let error = '';
+  try {
+    if (p.app) await gizmate.apps.quit(p.pid, { force });
+    else {
+      const run = await gizmate.exec('/bin/kill -s "$1" "$2"', { args: [force ? 'KILL' : 'TERM', p.pid] });
+      if (run.code !== 0) error = run.stderr.trim() || `kill exited ${run.code}`;
+    }
+  } catch (e) { error = e.message }
+  // Give it a moment to close its sockets and exit.
+  for (let i = 0; i < 10 && !error && await alive(p.pid); i++) await new Promise((r) => setTimeout(r, 400));
+  busy.delete(p.pid);
+  if (error) gizmate.toast(`Could not stop ${p.name}: ${error}`);
+  else if (await alive(p.pid)) { forcing.add(p.pid); gizmate.toast(`${p.name} is still running. Force Stop is there if you need it.`) }
+  else { forcing.delete(p.pid); gizmate.toast(`Stopped ${p.name}`) }
+  await refresh();
+}
+
+$('list').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const p = procs.find((x) => x.pid === +b.dataset.pid);
+  if (b.dataset.act === 'ask') confirming = p.pid;
+  else if (b.dataset.act === 'cancel') confirming = null;
+  else if (p) return stop(p, b.dataset.act === 'kill');
+  draw();
+});
+$('filter').addEventListener('input', draw);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (confirming) { confirming = null; draw() } else gizmate.close() } });
+refresh();
+</script>
