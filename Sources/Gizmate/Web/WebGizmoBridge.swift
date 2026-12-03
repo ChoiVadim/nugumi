@@ -32,14 +32,14 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
                 do {
                     let result = try await self.call(method, args)
                     // What the person had (a copied password, a file) stays out of a plain-text log.
-                    let shown = Self.private.contains(method) ? Self.shape(result) : Self.brief(result)
-                    self.instance?.log("\(method)(\(Self.brief(args))) → \(shown) [\(Int(Date().timeIntervalSince(started) * 1000)) ms]")
+                    let shown = Self.private.contains(method) ? Self.shape(result) : Self.brief(self.instance?.redacted(result))
+                    self.instance?.log("\(method)(\(Self.brief(self.instance?.redacted(args)))) → \(shown) [\(Int(Date().timeIntervalSince(started) * 1000)) ms]")
                     replyHandler(result ?? NSNull(), nil)
                 } catch {
                     let text = (error as? LocalizedError)?.errorDescription
                         ?? (error as? CustomStringConvertible).map(\.description) ?? error.localizedDescription
                     // The page gets the rejection; "error:" is kept for what it then leaves unhandled.
-                    self.instance?.log("rejected: \(method)(\(Self.brief(args))): \(text)")
+                    self.instance?.log("rejected: \(method)(\(Self.brief(self.instance?.redacted(args)))): \(text)")
                     replyHandler(nil, text)
                 }
             }
@@ -249,7 +249,8 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             guard a["readOnly"] as? Bool == true || acts("exec \(string("command"))") else { return ["code": 0, "stdout": "", "stderr": "", "preview": true] }
             let cwd = (a["cwd"] as? String).map { Self.url($0, in: instance.gizmo) } ?? instance.gizmo.folder
             return await Self.exec(string("command"), args: (a["args"] as? [Any] ?? []).map { "\($0)" }, cwd: cwd,
-                                   stdin: a["stdin"] as? String, timeout: a["timeout"] as? Double ?? 120)
+                                   stdin: a["stdin"] as? String, timeout: a["timeout"] as? Double ?? 120,
+                                   env: (a["env"] as? [String: Any] ?? [:]).mapValues { "\($0)" })
 
         case "fs.read":
             let data = try Data(contentsOf: Self.url(string("path"), in: instance.gizmo))
@@ -590,7 +591,8 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     /// `zsh -c command` with `args` as $1, $2..., so a path with spaces needs no quoting.
-    nonisolated static func exec(_ command: String, args: [String], cwd: URL, stdin: String?, timeout: Double) async -> [String: Any] {
+    nonisolated static func exec(_ command: String, args: [String], cwd: URL, stdin: String?, timeout: Double,
+                                 env extra: [String: String] = [:]) async -> [String: Any] {
         await withCheckedContinuation { continuation in
             DispatchQueue.global().async {
                 let process = Process()
@@ -600,7 +602,7 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
                 var env = ProcessInfo.processInfo.environment
                 let home = FileManager.default.homeDirectoryForCurrentUser.path
                 env["PATH"] = ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"].joined(separator: ":")
-                process.environment = env
+                process.environment = env.merging(extra) { $1 }
                 let out = Pipe(), err = Pipe(), input = Pipe()
                 process.standardOutput = out
                 process.standardError = err

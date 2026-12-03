@@ -48,6 +48,8 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     var statusItem: GizmoStatusItem?
     /// A screen recording it started (`ScreenRecorder`); stopped, and its file kept, when it closes.
     var recorder: AnyObject?
+    /// Secret values this page has read or kept (`gizmate.secrets`): the log shows each as [secret].
+    var secrets = Set<String>()
     var hearsClipboard: Bool { events.contains("clipboard") }
     var onClose: (() -> Void)?
     /// Bridge calls waiting on the person (a screen area, the capsule).
@@ -324,7 +326,21 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     // MARK: - What the agent reads back
 
     func log(_ line: String) {
-        Self.writeLog(gizmo.log, fresh: false, line)
+        Self.writeLog(gizmo.log, fresh: false, redacted(line))
+    }
+
+    func redacted(_ text: String) -> String {
+        secrets.filter { $0.count >= 4 }.reduce(text) { $0.replacingOccurrences(of: $1, with: "[secret]") }
+    }
+
+    /// Strings anywhere in a call's arguments or result, with secrets taken out
+    /// before the log shortens them (a cut could leave half of one).
+    func redacted(_ value: Any?) -> Any? {
+        guard !secrets.isEmpty else { return value }
+        if let text = value as? String { return redacted(text) }
+        if let map = value as? [String: Any] { return map.mapValues { redacted($0) ?? NSNull() } }
+        if let list = value as? [Any] { return list.map { redacted($0) ?? NSNull() } }
+        return value
     }
 
     static func writeLog(_ url: URL, fresh: Bool, _ line: String) {

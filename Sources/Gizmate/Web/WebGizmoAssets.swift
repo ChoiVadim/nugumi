@@ -848,8 +848,9 @@ enum WebGizmoAssets {
                replace?, empty?})                 // the result panel Explain uses: streams, Copy, ⌘C, Replace, follow-up field
 
     // Anything else
-    exec(command, {args?, cwd?, stdin?, timeout?, readOnly?}?): Promise<{code, stdout, stderr}>
-        // zsh -c command, args as "$1" "$2"...; cwd defaults to the gizmo folder; timeout seconds (120);
+    exec(command, {args?, cwd?, stdin?, env?, timeout?, readOnly?}?): Promise<{code, stdout, stderr}>
+        // zsh -c command, args as "$1" "$2"...; env: extra environment variables (hand a script a secret here);
+        // cwd defaults to the gizmo folder; timeout seconds (120);
         // readOnly: true promises it changes nothing, and then it runs in a ring preview too
     fs.read(path, {encoding?: 'utf8' | 'base64'}?): Promise<string>
     fs.write(path, data, {encoding?, append?}?): Promise<true>    // creates folders
