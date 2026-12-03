@@ -37,7 +37,8 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
                 } catch {
                     let text = (error as? LocalizedError)?.errorDescription
                         ?? (error as? CustomStringConvertible).map(\.description) ?? error.localizedDescription
-                    self.instance?.log("error: \(method)(\(Self.brief(args))) failed: \(text)")
+                    // The page gets the rejection; "error:" is kept for what it then leaves unhandled.
+                    self.instance?.log("rejected: \(method)(\(Self.brief(args))): \(text)")
                     replyHandler(nil, text)
                 }
             }
@@ -127,7 +128,10 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
 
         case "screenshot":
             let mode = a["mode"] as? String ?? "area"
-            if preview { return ["path": NSNull(), "text": test["screenshotText"] ?? "", "preview": true] }
+            if preview {
+                let picture: Any = (test["screenshot"] as? String).map { Self.url($0, in: instance.gizmo).path } ?? NSNull()
+                return ["path": picture, "text": test["screenshotText"] ?? "", "preview": true]
+            }
             do {
             return try await interactive { () async throws -> Any in
                 switch mode {
@@ -210,7 +214,8 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             return true
 
         case "exec":
-            guard acts("exec \(string("command"))") else { return ["code": 0, "stdout": "", "stderr": "", "preview": true] }
+            // readOnly is the page's word that the command changes nothing, so a preview may show real readings.
+            guard a["readOnly"] as? Bool == true || acts("exec \(string("command"))") else { return ["code": 0, "stdout": "", "stderr": "", "preview": true] }
             let cwd = (a["cwd"] as? String).map { Self.url($0, in: instance.gizmo) } ?? instance.gizmo.folder
             return await Self.exec(string("command"), args: (a["args"] as? [Any] ?? []).map { "\($0)" }, cwd: cwd,
                                    stdin: a["stdin"] as? String, timeout: a["timeout"] as? Double ?? 120)

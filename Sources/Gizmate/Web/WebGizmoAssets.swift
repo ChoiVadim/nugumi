@@ -585,8 +585,9 @@ enum WebGizmoAssets {
                replace?, empty?})                 // the result panel Explain uses: streams, Copy, ⌘C, Replace, follow-up field
 
     // Anything else
-    exec(command, {args?, cwd?, stdin?, timeout?}?): Promise<{code, stdout, stderr}>
-        // zsh -c command, args as "$1" "$2"...; cwd defaults to the gizmo folder; timeout seconds (120)
+    exec(command, {args?, cwd?, stdin?, timeout?, readOnly?}?): Promise<{code, stdout, stderr}>
+        // zsh -c command, args as "$1" "$2"...; cwd defaults to the gizmo folder; timeout seconds (120);
+        // readOnly: true promises it changes nothing, and then it runs in a ring preview too
     fs.read(path, {encoding?: 'utf8' | 'base64'}?): Promise<string>
     fs.write(path, data, {encoding?, append?}?): Promise<true>    // creates folders
     fs.list(path, {hidden?}?): Promise<{name, path, isDirectory, size, modified, created}[]>   // ms timestamps
@@ -633,19 +634,25 @@ enum WebGizmoAssets {
     - `.gizmate/log.txt`: the load, every console line and uncaught error, and
       every gizmate call with its arguments, result and time (what the person
       had, such as the selection or the clipboard, only by its size).
-      "Not loaded: ..." means gizmo.json or index.html is wrong.
+      "Not loaded: ..." means gizmo.json or index.html is wrong. A call that
+      fails is "rejected: ..." and the page gets the reason; "error: ..." is
+      what the page left unhandled (an exception, a rejection, console.error).
     - `.gizmate/preview.png`: the page as rendered, once it has loaded and its
       gizmate calls (llm, fetch...) have settled.
 
     A gizmo that lives only on the ring renders a preview with sample inputs, and
     nothing reaches the person's apps: paste, clipboard.write, notify, speak, open,
-    reveal, exec, fs.write, toast and notes changes are logged as "not performed"
-    instead, and `gizmate.preview` is true. llm, fetch and fs.read are real. Choose
+    reveal, exec (unless `readOnly`), fs.write, toast and notes changes are logged as
+    "not performed" instead, and `gizmate.preview` is true. llm, fetch, fs.read and
+    every reading (windows, audio, apps...) are real, so a preview shows real data:
+    never put made-up samples in a gizmo for its picture. Choose
     the sample inputs with test.json:
 
     ```json
-    { "selection": "text", "clipboard": "text", "ask": "typed answer", "files": ["/path"], "screenshotText": "text", "page": "text", "chat": "Sam: hi" }
+    { "selection": "text", "clipboard": "text", "ask": "typed answer", "files": ["/path"], "screenshot": "sample.png", "screenshotText": "text", "page": "text", "chat": "Sam: hi" }
     ```
+
+    `screenshot` is a picture in the folder that `screenshot()` returns in the preview.
 
     A resident runs for real on every save; its preview.png is the panel as the
     person will see it. So its load only reads: anything that deletes, quits,
