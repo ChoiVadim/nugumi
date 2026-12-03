@@ -33,22 +33,11 @@ extension GizmateApp {
                     onSave(false)
                 }
             }
-        case .anthropicClaudeCode:
+        case .anthropicClaudeCode, .antigravity:
             Task { @MainActor in
-                self.isCloudSignInActive = true
-                let outcome = await ClaudeCodeLoginAlert.present()
-                self.isCloudSignInActive = false
-                switch outcome {
-                case .success:
-                    self.bootstrap.refresh()
-                    self.applyEnginePreset(.cloud(.anthropicClaudeCode), force: true)
-                    onSave(true)
-                case .cancelled:
-                    onSave(false)
-                case .failed(let message):
-                    self.presentErrorAlert(message, title: "Claude sign-in failed")
-                    onSave(false)
-                }
+                let saved = await self.connectCLI(provider)
+                if saved, provider == .anthropicClaudeCode { self.applyEnginePreset(.cloud(provider), force: true) }
+                onSave(saved)
             }
         default:
             presentAPIKeySheet(for: provider, onSave: onSave)
@@ -65,7 +54,9 @@ extension GizmateApp {
         Task {
             let response = await GizmateAlertController(
                 title: isOAuth ? "Sign out of \(provider.displayName)?" : "Remove \(provider.displayName) API key?",
-                message: isOAuth
+                message: provider.runsThroughCLI
+                    ? "This signs out the \(provider.cliName) command on this Mac, in the terminal too. Its models stop working here until you sign in again."
+                    : isOAuth
                     ? "Gizmate will forget this account. Models from \(provider.displayName) stop working until you sign in again."
                     : "The key is deleted from this Mac. Models from \(provider.displayName) stop working until you add a key again.",
                 primaryButtonTitle: isOAuth ? "Sign out" : "Remove key",
@@ -75,9 +66,11 @@ extension GizmateApp {
 
             switch provider {
             case .openAICodex: KeychainStore.setCodexCredentials(nil)
-            case .anthropicClaudeCode: KeychainStore.setClaudeCodeCredentials(nil)
+            case .anthropicClaudeCode: await ClaudeCLI.signOut()
+            case .antigravity: await AntigravityCLI.signOut()
             default: KeychainStore.setAPIKey(nil, for: provider)
             }
+            if provider.runsThroughCLI { CLIStatus.shared.set(provider, .signedOut) }
             bootstrap.refresh()
             healModelSlots()
             mainWindowController?.bridge.refreshFromHost()
@@ -112,15 +105,15 @@ extension GizmateApp {
             }
             model = m
             client = OpenAICodexClient(apiModelID: m.apiModelID)
-        case .anthropicClaudeCode:
+        case .anthropicClaudeCode, .antigravity:
             guard let m = LLMModel.cloudModels(for: provider).first else {
-                return .failure("No model registered for \(provider.displayName).")
+                return .failure("No \(provider.displayName) models known yet.")
             }
             guard provider.hasCredentials else {
-                return .failure("Not signed in to Claude.")
+                return .failure("Not signed in to \(provider.displayName).")
             }
             model = m
-            client = ClaudeCodeClient(model: m.apiModelID)
+            client = LLMBackendFactory.backend(for: m.id)
         case .openAI, .anthropic, .gemini, .openRouter:
             // Merged list, not the static curated one: if the provider has
             // retired the first curated model, the picker hides it — the
@@ -265,4 +258,51 @@ extension GizmateApp {
         }
     }
 
+}
+
+extension CloudProvider {
+    /// Claude and Antigravity run through the person's own CLI, which holds the login.
+    var runsThroughCLI: Bool { self == .anthropicClaudeCode || self == .antigravity }
+    var cliName: String { self == .antigravity ? "agy" : "claude" }
+    /// What the person should know about a CLI-run provider, under its row.
+    var cliNote: String? {
+        switch self {
+        case .anthropicClaudeCode: "Runs through your own claude command: the same login as Home, kept by Claude Code."
+        case .antigravity: "Runs through your own agy command. Text only, and slow on Google's side for now: about a minute an answer."
+        default: nil
+        }
+    }
+}
+
+extension GizmateApp {
+    /// Install the CLI if it is missing, then sign in through it. The
+    /// Providers row shows `CLIStatus.working` meanwhile.
+    @MainActor
+    func connectCLI(_ provider: CloudProvider) async -> Bool {
+        let status = CLIStatus.shared
+        defer { status.working[provider] = nil }
+        do {
+            if status.state(provider) == .notInstalled || CLITools.path(provider.cliName) == nil {
+                status.working[provider] = "Installing \(provider.displayName)…"
+                let command = provider == .antigravity ? AntigravityCLI.installCommand : ClaudeCLI.installCommand
+                let (code, _) = await CLIProcess.run(URL(fileURLWithPath: "/bin/sh"), ["-c", command], timeout: 600)
+                guard code == 0, CLITools.path(provider.cliName) != nil else {
+                    throw CLIError("Installing \(provider.displayName) failed. Run this in Terminal: \(command)")
+                }
+            }
+            let current = provider == .antigravity ? await AntigravityCLI.status() : await ClaudeCLI.status()
+            if current != .signedIn {
+                status.working[provider] = "Finish signing in in your browser…"
+                if provider == .antigravity { try await AntigravityCLI.signIn() } else { try await ClaudeCLI.signIn() }
+            }
+            status.set(provider, provider == .antigravity ? await AntigravityCLI.status() : await ClaudeCLI.status())
+            await CloudModelDiscovery.refreshClaudeCode()
+            bootstrap.refresh()
+            mainWindowController?.bridge.refreshFromHost()
+            return provider.hasCredentials
+        } catch {
+            presentErrorAlert(error.localizedDescription, title: "\(provider.displayName) sign-in failed")
+            return false
+        }
+    }
 }

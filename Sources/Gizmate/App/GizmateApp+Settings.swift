@@ -135,7 +135,10 @@ extension GizmateApp: SettingsHost {
     }
 
     var bootstrapState: BootstrapState { bootstrap.state }
-    func refreshBootstrap() { bootstrap.refresh() }
+    func refreshBootstrap() {
+        bootstrap.refresh()
+        CLIStatus.shared.refresh()
+    }
     var ollamaModels: [OllamaModelOption] { bootstrap.models }
 
     func makeSettingsSnapshot() -> SettingsSnapshot {

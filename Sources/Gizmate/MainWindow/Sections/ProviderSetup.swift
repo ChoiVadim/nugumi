@@ -47,6 +47,7 @@ struct InlineInfoRow: View {
 
 struct ProviderRow: View {
     @EnvironmentObject var bridge: GizmateSettingsBridge
+    @ObservedObject private var cli = CLIStatus.shared
     let provider: CloudProvider
     @State private var testing = false
     @State private var testResult: String?
@@ -73,20 +74,29 @@ struct ProviderRow: View {
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(FlowTheme.ink)
                 Spacer()
-                Text(signedIn ? "Connected" : "Not connected")
+                Text(statusText(signedIn: signedIn))
                     .font(.system(size: 12))
                     .foregroundStyle(FlowTheme.inkSecondary)
                 if signedIn {
                     SecondaryButton(title: testing ? "Testing…" : "Test", minWidth: 76) { runTest() }
                 }
-                SecondaryButton(title: buttonTitle(signedIn: signedIn), minWidth: 96) {
-                    bridge.perform(.signInCloud(provider))
+                if cli.working[provider] == nil, !(provider.runsThroughCLI && signedIn) {
+                    SecondaryButton(title: buttonTitle(signedIn: signedIn), minWidth: 96) {
+                        bridge.perform(.signInCloud(provider))
+                    }
                 }
                 if signedIn {
                     SecondaryButton(title: provider.usesOAuth ? "Sign out" : "Remove", minWidth: 76) {
                         bridge.perform(.signOutCloud(provider))
                     }
                 }
+            }
+            if let note = provider.cliNote {
+                Text(note)
+                    .font(.system(size: 11))
+                    .foregroundStyle(FlowTheme.inkTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 28)
             }
             if let testResult {
                 Text(testResult)
@@ -115,7 +125,19 @@ struct ProviderRow: View {
         }
     }
 
+    private func statusText(signedIn: Bool) -> String {
+        guard provider.runsThroughCLI else { return signedIn ? "Connected" : "Not connected" }
+        if let working = cli.working[provider] { return working }
+        switch cli.state(provider) {
+        case .unknown: return "Checking…"
+        case .notInstalled: return "Not installed"
+        case .signedOut: return "Not signed in"
+        case .signedIn: return "Signed in"
+        }
+    }
+
     private func buttonTitle(signedIn: Bool) -> String {
+        if provider.runsThroughCLI { return cli.state(provider) == .notInstalled ? "Install" : "Sign in" }
         if provider.usesOAuth { return signedIn ? "Re-sign in" : "Sign in" }
         return signedIn ? "Update key" : "Add key"
     }

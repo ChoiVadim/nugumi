@@ -17,7 +17,9 @@ enum LLMBackendFactory {
             case .openAICodex:
                 return OpenAICodexClient(apiModelID: model.apiModelID)
             case .anthropicClaudeCode:
-                return ClaudeCodeClient(model: model.apiModelID)
+                return ClaudeCLIClient(model: model.apiModelID)
+            case .antigravity:
+                return AntigravityClient(model: model.apiModelID)
             case .openAI, .anthropic, .gemini, .openRouter:
                 let key = KeychainStore.apiKey(for: provider) ?? ""
                 return OpenAIChatClient(provider: provider, apiKey: key, model: model.apiModelID)

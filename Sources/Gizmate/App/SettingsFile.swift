@@ -116,7 +116,9 @@ final class SettingsFile {
             ],
             "models": models,
             "providers": Dictionary(uniqueKeysWithValues: CloudProvider.allCases.map { provider in
-                (provider.rawValue, provider.usesOAuth
+                (provider.rawValue, provider.runsThroughCLI && CLIStatus.shared.state(provider) == .notInstalled
+                    ? "not installed"
+                    : provider.usesOAuth
                     ? (provider.hasCredentials ? "signed in" : "not signed in")
                     : (provider.hasCredentials ? "set" : "not set"))
             }),
@@ -198,7 +200,7 @@ final class SettingsFile {
             }
         }
 
-        let statuses = ["set", "not set", "signed in", "not signed in"]
+        let statuses = ["set", "not set", "signed in", "not signed in", "not installed"]
         for (name, value) in section("providers") {
             guard let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !statuses.contains(text) else { continue }
             guard let provider = CloudProvider(rawValue: name) else {

@@ -167,7 +167,7 @@ enum CloudModelDiscovery {
                 guard id.hasPrefix("gpt-5") || id.hasPrefix("gpt-6"),
                       !openAIDropMarkers.contains(where: id.contains)
                 else { continue }
-            case .anthropic, .anthropicClaudeCode:
+            case .anthropic, .anthropicClaudeCode, .antigravity:
                 guard id.hasPrefix("claude-") else { continue }
             case .gemini:
                 if id.hasPrefix("models/") { id = String(id.dropFirst("models/".count)) }
@@ -220,7 +220,7 @@ enum CloudModelDiscovery {
             if name.hasPrefix("gpt-") { name = "GPT-" + name.dropFirst("gpt-".count) }
             return name.replacingOccurrences(of: "-", with: " ")
                 .replacingOccurrences(of: "GPT ", with: "GPT-")
-        case .anthropic, .anthropicClaudeCode:
+        case .anthropic, .anthropicClaudeCode, .antigravity:
             // claude-opus-4-8 → Claude Opus 4.8 (numeric tail joins with dots)
             let parts = canonicalID(id).split(separator: "-").map(String.init)
             var words: [String] = []
@@ -277,33 +277,14 @@ enum CloudModelDiscovery {
         await refreshClaudeCode()
     }
 
-    /// Claude Code (OAuth subscription) has no dedicated models endpoint, so
-    /// try the standard Anthropic /v1/models with the OAuth bearer + Claude Code
-    /// headers. If the inference-only OAuth scope forbids the list call, the
-    /// request 401s (or the body is unparseable) and the cache is left
-    /// untouched — the curated Claude Code entries in LLMModel.all stay the
-    /// floor. No-ops silently when the user isn't signed in.
+    /// The CLI subscriptions' own model lists: what `claude` and `agy` say
+    /// this person's plan has. A CLI that is not signed in answers nothing
+    /// and the cache is left as it was.
     static func refreshClaudeCode() async {
-        let token: String
-        do {
-            token = try await ClaudeCodeCredentialBroker.resolveAccessToken()
-        } catch {
-            return
-        }
-        var request = URLRequest(url: CloudProvider.anthropicClaudeCode.modelsURL)
-        request.httpMethod = "GET"
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        request.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
-        request.setValue("claude-cli/2.0.0 (external, cli)", forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 15
-        guard let (data, resp) = try? await URLSession.shared.data(for: request),
-              let http = resp as? HTTPURLResponse, http.statusCode == 200
-        else { return }
-        CloudModelCache.update(
-            provider: .anthropicClaudeCode,
-            models: parse(provider: .anthropicClaudeCode, data: data)
-        )
+        let claude = await ClaudeCLI.models()
+        if !claude.isEmpty { CloudModelCache.update(provider: .anthropicClaudeCode, models: claude) }
+        let agy = await AntigravityCLI.models()
+        if !agy.isEmpty { CloudModelCache.update(provider: .antigravity, models: agy) }
     }
 }
 

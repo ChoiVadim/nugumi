@@ -259,7 +259,12 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         // ChatGPT/Codex catalog (best-effort, cached). Codex previously only
         // refreshed on fresh login, so an existing session never saw catalog
         // changes until re-login — mirror the cloud refresh at every launch.
-        Task.detached { await CloudModelDiscovery.refreshAll() }
+        Task.detached {
+            // The CLIs are found through the login shell's PATH; read it first.
+            CLITools.readShellPATH()
+            await MainActor.run { CLIStatus.shared.refresh() }
+            await CloudModelDiscovery.refreshAll()
+        }
         Task.detached { await CodexModelDiscovery.refreshFromAPI() }
         _ = updaterController
         analyticsClient.trackInstallIfNeeded()

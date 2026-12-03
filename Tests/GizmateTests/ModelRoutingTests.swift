@@ -66,10 +66,10 @@ final class ModelRoutingTests: XCTestCase {
             }
         }
 
-        UserDefaults.standard.set("claude-code/claude-opus-4-8", forKey: key)
+        UserDefaults.standard.set("claude-code/opus", forKey: key)
         XCTAssertEqual(
             ModelUseScope.deep.defaultModelID(legacySelectedModelID: nil),
-            "claude-code/claude-opus-4-8"
+            "claude-code/opus"
         )
 
         UserDefaults.standard.removeObject(forKey: key)

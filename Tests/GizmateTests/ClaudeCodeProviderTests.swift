@@ -6,7 +6,7 @@ final class ClaudeCodeProviderTests: XCTestCase {
     /// can never collide with a discovered Anthropic API-key model that uses the
     /// bare name — otherwise a Claude Code pick silently routes to Anthropic.
     func testClaudeCodeModelUsesDistinctPrefixedId() {
-        let claudeCode = LLMModel.option(id: "claude-code/claude-sonnet-4-6")
+        let claudeCode = LLMModel.option(id: "claude-code/sonnet")
         XCTAssertEqual(claudeCode.cloudProvider, .anthropicClaudeCode)
         // The bare id is NOT the Claude Code model.
         XCTAssertNotEqual(LLMModel.option(id: "claude-sonnet-4-6").cloudProvider, .anthropicClaudeCode)
@@ -27,9 +27,9 @@ final class ClaudeCodeProviderTests: XCTestCase {
     /// otherwise signing in lands the slot on the API-key Anthropic model.
     func testClaudeCodePresetDefaultsArePrefixed() {
         XCTAssertEqual(CloudProvider.anthropicClaudeCode.preferredTextModelID,
-                       "claude-code/claude-haiku-4-5-20251001")
+                       "claude-code/haiku")
         XCTAssertEqual(CloudProvider.anthropicClaudeCode.preferredAskModelID,
-                       "claude-code/claude-sonnet-4-6")
+                       "claude-code/sonnet")
         XCTAssertEqual(LLMModel.option(id: CloudProvider.anthropicClaudeCode.preferredTextModelID).cloudProvider,
                        .anthropicClaudeCode)
     }

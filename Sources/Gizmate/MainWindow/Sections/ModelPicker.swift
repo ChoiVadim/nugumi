@@ -87,6 +87,7 @@ enum ModelGrouping {
             Group(title: CloudProvider.gemini.displayName, models: LLMModel.cloudModels(for: .gemini)),
             Group(title: CloudProvider.openRouter.displayName, models: LLMModel.cloudModels(for: .openRouter)),
             Group(title: CloudProvider.anthropicClaudeCode.displayName, models: LLMModel.cloudModels(for: .anthropicClaudeCode)),
+            Group(title: CloudProvider.antigravity.displayName, models: LLMModel.cloudModels(for: .antigravity)),
             Group(title: CloudProvider.openAICodex.displayName, models: LLMModel.codexModels)
         ]
     }

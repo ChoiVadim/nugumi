@@ -124,15 +124,12 @@ struct LLMModel: Equatable {
         // added and discovery runs, these picker sections are simply empty.
         // Subscription engines with no /models endpoint keep curated entries:
         // Claude Code below, and ChatGPT via CodexModelCache.fallbackSlugs.
-        // Claude Code (Pro/Max subscription via OAuth — native /v1/messages).
-        // Curated only: the OAuth scope is inference-only, so /models isn't
-        // fetched for this provider (excluded from discovery).
-        // Distinct ids (mirrors the codex/ prefix) so these never collide with
-        // the .anthropic API-key Claude entries above — same model, different
-        // backend. apiModelID keeps the real name sent to /v1/messages.
-        .init(id: "claude-code/claude-haiku-4-5-20251001", apiModelID: "claude-haiku-4-5-20251001", shortName: "Claude Haiku 4.5",  displayName: "Claude Haiku 4.5 (fast)", backend: .cloud(.anthropicClaudeCode), supportsImages: true, contextTokens: 200_000),
-        .init(id: "claude-code/claude-sonnet-4-6",         apiModelID: "claude-sonnet-4-6",         shortName: "Claude Sonnet 4.6", displayName: "Claude Sonnet 4.6",       backend: .cloud(.anthropicClaudeCode), supportsImages: true, contextTokens: 200_000),
-        .init(id: "claude-code/claude-opus-4-8",           apiModelID: "claude-opus-4-8",           shortName: "Claude Opus 4.8",   displayName: "Claude Opus 4.8 (top)",   backend: .cloud(.anthropicClaudeCode), supportsImages: true, contextTokens: 200_000),
+        // Claude Code (Pro/Max) through the person's own `claude` CLI. Its
+        // aliases follow each release; the CLI's `initialize` replaces these
+        // with the subscription's own list (`ClaudeCLI.models`).
+        .init(id: "claude-code/haiku", apiModelID: "haiku", shortName: "Claude Haiku", displayName: "Claude Haiku (fast)", backend: .cloud(.anthropicClaudeCode), supportsImages: true, contextTokens: 200_000),
+        .init(id: "claude-code/sonnet", apiModelID: "sonnet", shortName: "Claude Sonnet", displayName: "Claude Sonnet", backend: .cloud(.anthropicClaudeCode), supportsImages: true, contextTokens: 200_000),
+        .init(id: "claude-code/opus", apiModelID: "opus", shortName: "Claude Opus", displayName: "Claude Opus (top)", backend: .cloud(.anthropicClaudeCode), supportsImages: true, contextTokens: 200_000),
     ]
 
     /// Curated Ollama defaults (gpt-oss cloud + local). Always shown, even
@@ -177,14 +174,19 @@ struct LLMModel: Equatable {
             guard seen.insert(CloudModelDiscovery.canonicalID(model.id)).inserted else { continue }
             let name = model.displayName
                 ?? CloudModelDiscovery.prettyName(provider: provider, id: model.id)
-            let id = provider == .anthropicClaudeCode ? "claude-code/\(model.id)" : model.id
+            let id = switch provider {
+            case .anthropicClaudeCode: "claude-code/\(model.id)"
+            case .antigravity: "agy/\(model.id)"
+            default: model.id
+            }
             out.append(LLMModel(
                 id: id,
                 apiModelID: model.id,
                 shortName: name,
                 displayName: name,
                 backend: .cloud(provider),
-                supportsImages: true
+                // agy is given text only (`AntigravityClient`).
+                supportsImages: provider != .antigravity
             ))
         }
         return out
@@ -299,10 +301,16 @@ struct LLMModel: Equatable {
         // was lost (e.g. defaults never flushed), a stored discovered id
         // silently falls back to defaultModel below — unlike curated ids,
         // which always resolve. Accepted best-effort trade-off.
-        for provider in [CloudProvider.openAI, .anthropic, .gemini, .openRouter, .anthropicClaudeCode] {
+        for provider in [CloudProvider.openAI, .anthropic, .gemini, .openRouter, .anthropicClaudeCode, .antigravity] {
             if let cloud = cloudModels(for: provider).first(where: { $0.id == id }) {
                 return cloud
             }
+        }
+        // A CLI model before (or without) discovery: the CLI takes the name as is.
+        for (prefix, provider) in [("claude-code/", CloudProvider.anthropicClaudeCode), ("agy/", .antigravity)] where id.hasPrefix(prefix) {
+            let name = String(id.dropFirst(prefix.count))
+            return LLMModel(id: id, apiModelID: name, shortName: name, displayName: name,
+                            backend: .cloud(provider), supportsImages: provider != .antigravity)
         }
         if let ollama = ollamaModels.first(where: { $0.id == id }) { return ollama }
         // A stored ":latest" id must keep resolving after dedup collapses it
@@ -447,9 +455,15 @@ enum EngineModelPreset {
             case .deep: return "gpt-oss:20b"
             }
         case .cloud(.anthropicClaudeCode):
-            return scope == .fast
-                ? "claude-code/claude-sonnet-4-6"
-                : "claude-code/claude-opus-4-8"
+            switch scope {
+            case .fast: return "claude-code/haiku"
+            case .standard: return "claude-code/sonnet"
+            case .deep: return "claude-code/opus"
+            }
+        case .cloud(.antigravity):
+            // About a minute an answer on Google's side for now: a slot gets
+            // it only when the person picks it.
+            return nil
         case .cloud(.openAICodex):
             // Codex slugs are discovered per account — resolve against the
             // live catalog instead of hardcoding ids.

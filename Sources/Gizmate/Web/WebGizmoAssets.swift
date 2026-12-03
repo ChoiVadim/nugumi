@@ -61,7 +61,8 @@ enum WebGizmoAssets {
       reason is in .gizmate/settings-error.txt, so read that after every save.
       A provider says "set" or "not set": write an API key in place of the status
       to add one, and the file goes back to "set". Subscriptions (openAICodex,
-      anthropicClaudeCode) sign in on the Providers page and take no key.
+      anthropicClaudeCode through `claude`, antigravity through `agy`) sign in on
+      the Providers page and take no key.
     - Do not edit README.md, AGENTS.md or the skills: Gizmate rewrites them.
       Anything worth remembering goes in CLAUDE.md.
     - Gizmate has no chat of its own and nothing here should add one: you are the chat.

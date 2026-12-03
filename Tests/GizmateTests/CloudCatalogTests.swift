@@ -11,7 +11,7 @@ final class CloudCatalogTests: XCTestCase {
             switch $0.backend {
             case .cloud(.openAI), .cloud(.anthropic), .cloud(.gemini), .cloud(.openRouter):
                 return true
-            case .cloud(.anthropicClaudeCode), .cloud(.openAICodex), .ollama:
+            case .cloud(.anthropicClaudeCode), .cloud(.antigravity), .cloud(.openAICodex), .ollama:
                 return false
             }
         }
@@ -26,6 +26,6 @@ final class CloudCatalogTests: XCTestCase {
         XCTAssertFalse(LLMModel.defaultModel.id.isEmpty)
         // The Ollama local baseline and Claude Code curated set survive.
         XCTAssertTrue(LLMModel.all.contains { $0.id == "gpt-oss:20b" })
-        XCTAssertTrue(LLMModel.all.contains { $0.id == "claude-code/claude-sonnet-4-6" })
+        XCTAssertTrue(LLMModel.all.contains { $0.id == "claude-code/sonnet" })
     }
 }

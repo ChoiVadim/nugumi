@@ -18,16 +18,16 @@ enum CloudProvider: String, Codable, CaseIterable {
     case anthropic
     case gemini
     case openRouter
-    /// Anthropic Claude subscription (Pro/Max) via Claude Code OAuth. Uses a
-    /// Bearer OAuth token against the *native* /v1/messages API, not the
-    /// OpenAI-compat endpoint `.anthropic` uses. See `ClaudeCodeClient`.
+    /// Claude Pro/Max through the person's own `claude` CLI (`ClaudeCLI`).
     case anthropicClaudeCode
+    /// Gemini on a Google AI plan through the person's own `agy` (`AntigravityCLI`).
+    case antigravity
 
     /// OAuth (subscription) providers use a sign-in flow instead of an API key
     /// — branches that present the API-key sheet must consult this flag.
     var usesOAuth: Bool {
         switch self {
-        case .openAICodex, .anthropicClaudeCode: true
+        case .openAICodex, .anthropicClaudeCode, .antigravity: true
         case .openAI, .anthropic, .gemini, .openRouter: false
         }
     }
@@ -40,6 +40,7 @@ enum CloudProvider: String, Codable, CaseIterable {
         case .gemini:      URL(string: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")!
         case .openRouter:  URL(string: "https://openrouter.ai/api/v1/chat/completions")!
         case .anthropicClaudeCode: URL(string: "https://api.anthropic.com/v1/messages")!
+        case .antigravity: URL(string: "https://antigravity.google")!
         }
     }
 
@@ -55,6 +56,7 @@ enum CloudProvider: String, Codable, CaseIterable {
         case .gemini:      "Google"
         case .openRouter:  "OpenRouter"
         case .anthropicClaudeCode: "Claude Code"
+        case .antigravity: "Antigravity"
         }
     }
 
@@ -66,6 +68,7 @@ enum CloudProvider: String, Codable, CaseIterable {
         case .gemini:      URL(string: "https://aistudio.google.com/app/apikey")!
         case .openRouter:  URL(string: "https://openrouter.ai/keys")!
         case .anthropicClaudeCode: URL(string: "https://claude.ai")!
+        case .antigravity: URL(string: "https://antigravity.google")!
         }
     }
 
@@ -77,6 +80,7 @@ enum CloudProvider: String, Codable, CaseIterable {
         case .gemini:      URL(string: "https://generativelanguage.googleapis.com/v1beta/openai/models")!
         case .openRouter:  URL(string: "https://openrouter.ai/api/v1/models")!
         case .anthropicClaudeCode: URL(string: "https://api.anthropic.com/v1/models")!
+        case .antigravity: URL(string: "https://antigravity.google")!
         }
     }
 }
@@ -92,7 +96,7 @@ enum APIKeyValidator {
         var request = URLRequest(url: provider.modelsURL)
         request.httpMethod = "GET"
         switch provider {
-        case .openAI, .gemini, .openAICodex, .openRouter, .anthropicClaudeCode:
+        case .openAI, .gemini, .openAICodex, .openRouter, .anthropicClaudeCode, .antigravity:
             request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         case .anthropic:
             // Native Anthropic /v1/models requires x-api-key + anthropic-version,
@@ -365,8 +369,8 @@ extension CloudProvider {
         switch self {
         case .openAICodex:
             return KeychainStore.codexCredentials() != nil
-        case .anthropicClaudeCode:
-            return KeychainStore.claudeCodeCredentials() != nil
+        case .anthropicClaudeCode, .antigravity:
+            return CLIStatus.isSignedIn(self)
         case .openAI, .anthropic, .gemini, .openRouter:
             let key = KeychainStore.apiKey(for: self)
             return !(key?.isEmpty ?? true)
@@ -382,7 +386,7 @@ extension CloudProvider {
         // already have an account), then the API-key providers in declaration
         // order. usesOAuth providers must be listed explicitly since the filter
         // below excludes them.
-        [.openAICodex, .anthropicClaudeCode] + allCases.filter { !$0.usesOAuth }
+        [.openAICodex, .anthropicClaudeCode, .antigravity] + allCases.filter { !$0.usesOAuth }
     }
 
     /// Default model ID to assign to the everyday-text scope when the user
@@ -395,7 +399,8 @@ extension CloudProvider {
         case .anthropic:   "claude-haiku-4-5-20251001"
         case .gemini:      "gemini-2.5-flash-lite"
         case .openRouter:  "openai/gpt-5.4-mini"
-        case .anthropicClaudeCode: "claude-code/claude-haiku-4-5-20251001"
+        case .anthropicClaudeCode: "claude-code/haiku"
+        case .antigravity: "agy/gemini-4-hydrogen-low"
         }
     }
 
@@ -409,7 +414,8 @@ extension CloudProvider {
         case .anthropic:   "claude-sonnet-4-6"
         case .gemini:      "gemini-2.5-pro"
         case .openRouter:  "google/gemini-2.5-pro"
-        case .anthropicClaudeCode: "claude-code/claude-sonnet-4-6"
+        case .anthropicClaudeCode: "claude-code/sonnet"
+        case .antigravity: "agy/gemini-4-hydrogen-high"
         }
     }
 }

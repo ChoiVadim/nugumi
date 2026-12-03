@@ -192,10 +192,9 @@ struct CloudThinkingOptions: Encodable, Equatable {
         // so every compat provider routes through it. Do NOT send native
         // `thinking`/`output_config` here.
         switch provider {
-        case .openAI, .gemini, .openAICodex, .anthropic, .openRouter, .anthropicClaudeCode:
-            // .anthropicClaudeCode never constructs this type (it builds a
-            // native Messages body via ClaudeCodeClient); the case exists only
-            // for exhaustiveness.
+        case .openAI, .gemini, .openAICodex, .anthropic, .openRouter, .anthropicClaudeCode, .antigravity:
+            // The CLI subscriptions never construct this type (`ClaudeCLIClient`,
+            // `AntigravityClient`); they are here for exhaustiveness.
             reasoningEffort = thinkingLevel.cloudReasoningEffort
             thinking = nil
             outputConfig = nil
