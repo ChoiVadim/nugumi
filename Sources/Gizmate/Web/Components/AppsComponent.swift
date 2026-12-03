@@ -35,6 +35,7 @@ enum AppsComponent: WebGizmoComponent {
     menus.press(path): Promise<true>
     // Spotlight
     spotlight.search(query, {limit?, onlyIn?: folder, kind?: 'app'|'folder'|'image'|'pdf'|'document'}?): Promise<{name, path, kind, modified}[]>
+        // names containing query, newest first; in the home folder unless onlyIn says otherwise (apps: everywhere)
     """
 
     static func call(_ call: WebGizmoCall) async throws -> Any? {
@@ -193,19 +194,23 @@ enum SpotlightComponent: WebGizmoComponent {
                                        "pdf": "com.adobe.pdf", "document": "public.content"]
         var query = "kMDItemDisplayName == \"*\(words)*\"cd"
         if let kind = kinds[call.string("kind")] { query += " && kMDItemContentTypeTree == \"\(kind)\"" }
-        var arguments = [query]
-        if let folder = call.args["onlyIn"] as? String { arguments = ["-onlyin", WebGizmoBridge.url(folder, in: call.instance.gizmo).path, query] }
+        // The person's files are in their home folder; apps are wherever apps are.
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let folder = (call.args["onlyIn"] as? String).map { WebGizmoBridge.url($0, in: call.instance.gizmo).path }
+            ?? (call.string("kind") == "app" ? nil : home)
+        let arguments = folder.map { ["-onlyin", $0, query] } ?? [query]
         let limit = Int(call.number("limit") ?? 50)
         let result = await WebGizmoBridge.exec("mdfind \"$@\" | head -n \(limit * 10)", args: arguments,
                                                cwd: FileManager.default.homeDirectoryForCurrentUser, stdin: nil, timeout: 10)
         // What Spotlight's own window leaves out: hidden folders, insides of apps and packages, caches, dependencies.
         let noise = ["/.", ".app/", "/node_modules/", "/Library/Caches/", "/Library/Containers/", "/Library/Group Containers/", "/DerivedData/"]
         let paths = (result["stdout"] as? String ?? "").split(separator: "\n").map(String.init)
-            .filter { path in !noise.contains { path.contains($0) } }.prefix(limit)
-        return paths.map { path in
+            .filter { path in !noise.contains { path.contains($0) } }
+        let found = paths.map { path in
             let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.localizedTypeDescriptionKey, .contentModificationDateKey])
             return ["name": (path as NSString).lastPathComponent, "path": path, "kind": values?.localizedTypeDescription ?? "",
                     "modified": (values?.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000] as [String: Any]
         }
+        return Array(found.sorted { ($0["modified"] as? Double ?? 0) > ($1["modified"] as? Double ?? 0) }.prefix(limit))
     }
 }
