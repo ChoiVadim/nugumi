@@ -335,6 +335,7 @@ enum WebGizmoAssets {
         },
         paste: (value) => post('paste', typeof value === 'object' && value ? value : { text: String(value) }),
         type: (text) => post('type', { text: String(text) }),
+        transcribe: (path, options = {}) => post('transcribe', { path: String(path), ...options }),
         screenshot: (mode = 'area', options = {}) => post('screenshot', { mode, ...options }),
         ask: (prompt = '') => post('ask', { prompt: String(prompt) }),
         dictate: (options = {}) => post('dictate', options),
@@ -844,6 +845,8 @@ enum WebGizmoAssets {
     // Thinking
     llm(prompt, {system?, images?: string[], model?: 'fast' | 'standard' | 'deep', onText?: (soFar) => void}?): Promise<string>
         // the person's own model from Settings; images: paths or data URLs; onText streams the answer so far
+    transcribe(path, {language?: 'ko', timestamps?: true}?): Promise<{text, seconds, segments?: [{start, end, text}]}>
+        // any audio or video file, any length, sent to OpenAI with the person's key; start and end in seconds (for subtitles)
     text.clean(answer): Promise<string>           // the cleanup every Gizmate answer gets (no em dashes...)
     text.unwrap(selection): Promise<string>       // joins hard-wrapped lines of selected prose
     markdown(text): string                        // model Markdown as HTML, synchronous
