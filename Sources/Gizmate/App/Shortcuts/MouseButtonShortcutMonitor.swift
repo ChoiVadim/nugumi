@@ -36,8 +36,7 @@ final class MouseButtonShortcutMonitor {
     /// Tears the tap down, not just off. Disabling a tap and dropping the
     /// reference leaves it in the window server's table until the process
     /// exits: a fresh launch held three middle-click taps, one live and two
-    /// disabled leftovers, and every hotkey rebuild added one
-    /// (docs/qa/reports/2026-09-16-ring-diagnosis.md). Invalidating the mach
+    /// disabled leftovers, and every hotkey rebuild added one. Invalidating the mach
     /// port is what removes the tap; the run-loop source goes with it.
     func stop() {
         if let eventTap {

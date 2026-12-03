@@ -51,7 +51,7 @@ enum DockGeometry {
     /// when there is none, which for a menu-bar app is nearly always — so the
     /// docks used to live on the built-in display whatever the pointer did,
     /// and a pointer at the right bezel of an external display never entered
-    /// a reveal zone at all (`docs/qa/reports/2026-09-16-tester2.md`).
+    /// a reveal zone at all.
     ///
     /// `nil` between displays, or for the instant after one is unplugged.
     /// `NSRect.contains` is half-open, so a pointer on the seam between two

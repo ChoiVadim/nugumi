@@ -57,7 +57,7 @@ final class EdgeDockPanel: NSPanel {
         // gizmo's run, opened by an agent over MCP and centred on a display
         // nobody is looking at: every tab on every edge went dead for as long
         // as that card waited, which read as "the edge does not open"
-        // (tester2, `docs/qa/reports/2026-09-16-tester2-round2.md`). What is
+        // (found in testing, 2026-09-16). What is
         // on an edge has nothing to do with that question, so it answers to
         // the pointer regardless — the case `worksWhenModal` exists for.
         worksWhenModal = true

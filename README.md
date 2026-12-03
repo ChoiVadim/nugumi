@@ -22,110 +22,50 @@
 
 <br>
 
-Gizmate is where the things your agent makes for you live. You already talk
-to an agent: Claude Code, Codex, or anything that speaks MCP. Ask it for a
-tool, and Gizmate is the runtime that makes it real on your Mac: a ring under
-your cursor, your screen edges, native macOS actions, a Python worker, and the
-MCP server the agent builds through. No editor to learn, no runtime to pick,
-no project to set up. The conversation you already have is the whole interface.
+Gizmate is where the tools your agent makes for you live on your Mac: a ring
+that opens under your pointer over selected text, tabs on your screen edges, and
+things that run in the background. Every tool is a small web page in
+`~/Gizmos`, and the hard parts of macOS are ready-made calls it can use: what
+you selected, the screen, drawing on it, your models, dictation, notes, files,
+the clipboard, windows, audio and more.
 
-Give your agent the one line Home shows:
+Home is a terminal with your own agent, Claude Code or Codex, already in that
+folder and already knowing how every tool there works. Ask it for something:
 
-```
-Run ~/.local/bin/gizmo setup
-```
+- "A ring button that counts the words in what I selected."
+- "Make Explain answer in Korean and shorter."
+- "Keep everything I copy today on the right edge."
+- "Use Claude Sonnet for the standard model and give Explain ⌃E."
 
-`gizmo setup` prints the registration for the agent you run, with the path of
-the installed app filled in:
-
-```
-Claude Code:    claude mcp add --scope user gizmate -- "/Applications/Gizmate.app/Contents/MacOS/gizmo" mcp
-Codex:          codex mcp add gizmate -- "/Applications/Gizmate.app/Contents/MacOS/gizmo" mcp
-Other clients:  {"mcpServers":{"gizmate":{"command":"/Applications/Gizmate.app/Contents/MacOS/gizmo","args":["mcp"]}}}
-```
-
-Reload the agent (in Claude Code, `/mcp`) and ask for something.
-
-## What you can ask for
-
-Eight requests people made through their own agents, worded as they typed
-them. Each one builds today:
-
-- "Count the words and characters in what I selected."
-- "Turn the selection into Korean and put it on my clipboard."
-- "Open the folder that contains the file I selected in Finder."
-- "Turn a screenshot of a table into CSV on my clipboard."
-- "Keep a running list of everything I copy today, on the right edge."
-- "A tally counter on the left edge that I can click."
-- "Show my next three calendar events on the left edge."
-- "A pomodoro timer on the top edge: 25 minutes, then a note that it ended."
-
-Under the hood a gizmo is one of three things: a prompt over text, a native
-macOS action from a closed catalog, or a Python script. The agent picks. You
-never have to.
+It writes the tool, Gizmate reloads it on every save and shows the agent what
+happened, and the tool is on your ring or your edge. The tools Gizmate ships
+(Explain, Reply, Rewrite, Ask, Capture, Note, Clipboard, Dictate, Live and
+more) are in the same folder in the same form: yours to change.
 
 ## Where it lives
 
-**The ring.** Middle-click anywhere and a ring of eight slots opens under the
-cursor, with folders behind it for more. A gizmo on the ring acts on what is
-in front of you: the selected text, the file selected in Finder, a screen area
-you draw, or a question you type. Its result opens in a panel beside the
-cursor, goes to the clipboard, replaces the selection, is read aloud, or
-becomes a note, whichever the gizmo declares. Explain, Rewrite, Reply, Ask,
-Capture and Dictate ship on the ring already.
+- **The ring**: hold the shortcut or select text, and the buttons fan out
+  under your pointer. Folders open more of them.
+- **The edges**: move the pointer to the left, right or top edge to see its
+  tabs.
+- **Settings**: Ring and Edges are drawn as the ring and the screen; drag to
+  arrange. Your agent can arrange them too (`~/Gizmos/layout.json`) and change
+  any setting (`~/Gizmos/settings.json`).
 
-**The edges.** The left, right and top edges of your screen each hold a strip
-of tabs. A gizmo that resides rather than runs sits there showing what it has,
-and you look at it or drag things out of it: a list of what you copied today,
-a tally, your next three events, a pomodoro. Hover an edge to peek, pin it to
-keep it open. Ask, the notes list and a folder shelf ship as residents.
+## Models
 
-**Shortcuts.** Any gizmo can take a global key. The shipped ones have defaults
-(double-tap Control for Ask, Control-Option-S for Capture), your agent sets
-one for anything it builds, and Settings › Shortcuts shows them all. A key on
-a ring gizmo runs it; a key on a resident opens its edge.
-
-## What else the agent can do
-
-Everything you can do in the Gizmate window, the agent can do over MCP:
-
-- **Settings.** Every value on every Settings page is readable and writable:
-  the model in each of the fast, standard and deep slots, provider keys, the
-  writing style per app, languages, About you, dictionary terms and snippets.
-  "Use that model" and "add this about me" are one call each. Keys are
-  write-only: the agent can set one, and can only ever see that one is set.
-- **Placement.** The ring, its folders, the edges and the global shortcuts are
-  one revisioned workspace. The agent puts a gizmo on a slot or an edge, moves
-  it, gives it a key, and can open or close an edge panel to check its work.
-- **State and results.** What a resident has collected from your screen and
-  clipboard, and the artifacts a run produced, are readable, so the agent can
-  verify what it built and fix it. A shipped gizmo the agent replaces stays
-  restorable.
-
-## What it is not
-
-- **No hosting, no publishing.** Everything runs on this Mac, for the person
-  who asked. There is no account, no gallery and no shared runtime.
-- **No chat of its own.** Gizmate never talks to you and never decides what
-  your agent meant. Home is one line to paste; everything else is a tool call
-  from the agent you already run.
-- **No sandbox.** A gizmo runs as you, with your user's file and network
-  access, the same as anything your agent runs in its own shell. Your
-  harness's permission prompt is the consent: a call that arrives over MCP was
-  approved there, so Gizmate does not ask a second time.
+Sign in with a plan you already pay for: Codex, Claude through your own
+`claude` command, or Gemini through `agy` (Antigravity). Or add an API key
+(OpenAI, Anthropic, Google, OpenRouter), or run models locally with Ollama.
+Each tool picks a fast, standard or deep model; set them in Settings › Models.
 
 ## Install
 
-Gizmate is in beta. Builds are GitHub pre-releases tagged `gizmate-vX.Y.Z`.
-If you already run Nugumi, Gizmate installs **beside** it rather than replacing
-it: the two are separate apps to macOS, so Nugumi keeps working and keeps its
-own updates. Quit one before using the other, or both will answer the same
-shortcuts. Your API keys and gizmos are copied over on first launch.
+Builds are GitHub pre-releases tagged `gizmate-vX.Y.Z`.
 
 1. Download `Gizmate-X.Y.Z.dmg` from the [releases page](https://github.com/ChoiVadim/nugumi/releases).
 2. Open the DMG and drag **Gizmate.app** to **Applications**.
-3. Launch it, grant the two permissions onboarding asks for, and paste the
-   line from Home into your agent.
+3. Launch it and grant the permissions onboarding asks for.
 
 Updates arrive through Sparkle: Gizmate checks once a day, and **Check for
 Updates** in the menu bar checks now.
@@ -133,21 +73,13 @@ Updates** in the menu bar checks now.
 ### Requirements
 
 - macOS 14 Sonoma or later.
-- Apple silicon. The beta DMG is arm64 only.
-- A model, for gizmos that use one: local Ollama, or a key or sign-in for
-  OpenAI, Anthropic, Google, OpenRouter, Codex or Claude Code. Set it in
-  Settings › Models, or have your agent set it.
-- The first Python gizmo downloads a small runtime (uv) once. Gizmate asks
-  before it does.
+- For Home: Claude Code or Codex installed (Gizmate can install them).
 
 ### Permissions
 
-- **Accessibility**, at onboarding: to read what you selected and to put a
-  result back in its place.
-- **Screen Recording**, at onboarding: for gizmos that take a screenshot.
-- **Calendar**, **Automation** and **Microphone**, asked the first time a
-  gizmo needs them: to read your next events, to ask Finder which files you
-  selected, and to hear you dictate.
+- **Accessibility**: to read what you selected and put a result back in its place.
+- **Screen Recording**: for tools that look at the screen.
+- **Microphone**, **Calendar** and others are asked the first time a tool needs them.
 
 ## License
 

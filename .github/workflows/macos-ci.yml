@@ -1,10 +1,7 @@
 name: macOS CI
 
-# Deliberately just build + test. Packaging the .app used to be a step here and
-# it could never have passed: build-app-bundle.sh wants a pinned uv 0.11.26 and
-# a Developer ID identity, neither of which a runner has, and the
-# release is cut locally anyway. A check nobody can make green teaches people to
-# ignore the red dot, which is worse than having no check.
+# Deliberately just build + test. Packaging needs a Developer ID identity a
+# runner does not have, and the release is cut locally anyway.
 
 on:
   push:

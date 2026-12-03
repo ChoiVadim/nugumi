@@ -3,7 +3,7 @@ import os
 /// The app's os_log subsystem. One line where a decision is made lets a
 /// tester answer "the ring did not open" from
 /// `log stream --predicate 'subsystem == "com.gizmate.app"'` with no
-/// instruments (docs/qa/mcp-tester-brief.md, "Reading the ring").
+/// instruments.
 enum GizmateLog {
     static let subsystem = "com.gizmate.app"
     /// A selection snapshot for a gesture: which app was read, what AX gave,
