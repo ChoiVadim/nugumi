@@ -504,7 +504,8 @@ enum WebGizmoAssets {
 
     `layout.json` says which ring slot holds what (`null` a gap, `{ "folder": "Shots",
     "icon": "camera", "items": [...] }` a folder, `"*"` every ring gizmo not named
-    anywhere) and the order of each edge's tabs. Leave it alone unless asked:
+    anywhere), the order of each edge's tabs, and `off`: gizmos taken off the ring
+    and the edges (a gizmo that lives only in the background does not run there). Leave it alone unless asked:
     a new ring gizmo lands in the folder holding `"*"`, a new edge gizmo at the
     end of its edge.
 

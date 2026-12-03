@@ -199,7 +199,7 @@ final class WebGizmos: ObservableObject {
             rebuildDocks(); return
         }
         gizmos[id] = gizmo
-        if !gizmo.resident { live.removeValue(forKey: id)?.close() }
+        if !runs(gizmo) { live.removeValue(forKey: id)?.close() }
         options[id] = (try? Data(contentsOf: gizmo.optionsFile)).flatMap { try? JSONDecoder().decode([WebGizmo.Option].self, from: $0) }
         let places = WebGizmo.Place.allCases.filter(gizmo.places.contains).map(\.rawValue).joined(separator: ", ")
         WebGizmoInstance.writeLog(gizmo.log, fresh: true, "Loaded \(gizmo.name) (place: \(places))")
@@ -209,6 +209,8 @@ final class WebGizmos: ObservableObject {
             keep(preview)
             preview.park()
             preview.load()
+        } else if !runs(gizmo) {
+            WebGizmoInstance.writeLog(gizmo.log, fresh: false, "Off: layout.json's off names it, so it does not run")
         } else {
             let instance = live[id] ?? WebGizmoInstance(gizmo: gizmo, mode: .live, storage: storage(gizmo))
             instance.gizmo = gizmo
@@ -218,6 +220,11 @@ final class WebGizmos: ObservableObject {
             instance.load()
         }
         rebuildDocks()
+    }
+
+    /// A resident runs, unless it lives only in the background and the layout took it off.
+    private func runs(_ gizmo: WebGizmo) -> Bool {
+        gizmo.resident && !(gizmo.places == [.background] && layout.off.contains(gizmo.id))
     }
 
     static func testInputs(_ gizmo: WebGizmo) -> [String: Any] {
@@ -272,7 +279,12 @@ final class WebGizmos: ObservableObject {
             guard resolved.hasPrefix(prefix) else { continue }
             let parts = resolved.dropFirst(prefix.count).split(separator: "/").map(String.init)
             guard let id = parts.first, !id.hasPrefix(".") else { continue }
-            if id == "layout.json" { loadLayout(); rebuildDocks(); continue }
+            if id == "layout.json" {
+                loadLayout(); rebuildDocks()
+                // A background gizmo put in or taken out of off starts or stops.
+                pending.formUnion(gizmos.values.filter { $0.resident && runs($0) != (live[$0.id] != nil) }.map(\.id))
+                continue
+            }
             if id == "settings.json" { SettingsFile.shared.fileChanged(); continue }
             // README.md, AGENTS.md, CLAUDE.md and the like sit beside the gizmos, not in one.
             if id.contains(".") { continue }

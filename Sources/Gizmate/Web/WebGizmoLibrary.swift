@@ -12,15 +12,30 @@ enum WebGizmoLibrary {
         let fm = FileManager.default
         let record = root.appending(path: ".seeded.json")
         var seeded = (try? Data(contentsOf: record)).flatMap { try? JSONDecoder().decode(Set<String>.self, from: $0) } ?? []
+        let layoutFile = root.appending(path: "layout.json")
+        let hadLayout = fm.fileExists(atPath: layoutFile.path)
+        var arrived: [String] = []
         let names = (try? fm.contentsOfDirectory(atPath: bundled.path)) ?? []
         for name in names where !name.hasPrefix(".") && !seeded.contains(name) {
             let target = root.appending(path: name)
             if !fm.fileExists(atPath: target.path) {
                 try? fm.copyItem(at: bundled.appending(path: name), to: target)
+                arrived.append(name)
             }
             seeded.insert(name)
         }
         try? JSONEncoder().encode(seeded).write(to: record, options: .atomic)
+        // A tool shipped after the person's layout was made starts where the shipped
+        // layout puts it: off stays off, so an update never fills their edges.
+        guard hadLayout, !arrived.isEmpty,
+              let shipped = try? JSONDecoder().decode(WebGizmoLayout.self, from: Data(contentsOf: bundled.appending(path: "layout.json"))),
+              var mine = try? JSONDecoder().decode(WebGizmoLayout.self, from: Data(contentsOf: layoutFile)) else { return }
+        let offNow = arrived.filter { shipped.off.contains($0) && !mine.off.contains($0) }
+        guard !offNow.isEmpty else { return }
+        mine.off += offNow
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        try? encoder.encode(mine).write(to: layoutFile, options: .atomic)
     }
 }
 
