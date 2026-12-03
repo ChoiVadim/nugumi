@@ -9,7 +9,7 @@ enum MediaComponent: WebGizmoComponent {
     static let js = """
         media: {
           nowPlaying: () => post('media.nowPlaying'),
-          command: (command) => post('media.command', { command }),
+          command: (command, options = {}) => post('media.command', { command, ...options }),
           on: (fn) => sub('media', fn),
         },
     """
@@ -18,6 +18,8 @@ enum MediaComponent: WebGizmoComponent {
     // Music and media
     media.nowPlaying(): Promise<{app, title, artist, album, duration, position, playing, artwork?} | null>   // Music or Spotify; artwork: a path or URL
     media.command('playpause' | 'next' | 'previous' | 'forward' | 'rewind')   // the media keys: reaches whatever is playing, browsers too
+    media.command('play' | 'pause', {app?: 'Music' | 'Spotify'}?)   // exactly that, never a toggle: pause stops every one running,
+        // play needs app when both run; other players (a browser) have only playpause
     media.on((track) => void)                     // Music or Spotify changed track or started/stopped: {app, title, artist, album, playing}
     """
 
@@ -28,6 +30,23 @@ enum MediaComponent: WebGizmoComponent {
         switch call.name {
         case "nowPlaying":
             return await Task.detached { nowPlaying() }.value ?? NSNull()
+        case "command" where ["play", "pause"].contains(call.string("command")):
+            let command = call.string("command"), wanted = (call.args["app"] as? String)?.lowercased()
+            let running = [("com.spotify.client", "spotify"), ("com.apple.Music", "music")].filter { player in
+                !NSRunningApplication.runningApplications(withBundleIdentifier: player.0).isEmpty && (wanted == nil || wanted == player.1)
+            }
+            guard !running.isEmpty else {
+                let which = wanted.map { "\($0) is not running" } ?? "neither is running"
+                throw WebGizmo.Problem("media.command: \(command) reaches Music or Spotify, and \(which); other players have only playpause")
+            }
+            if command == "play", running.count > 1 { throw WebGizmo.Problem("media.command: Music and Spotify both run; say which with {app}") }
+            guard call.acts("\(command) \(running.map(\.1).joined(separator: " and "))") else { return true }
+            for player in running {
+                var error: NSDictionary?
+                NSAppleScript(source: "tell application id \"\(player.0)\" to \(command)")?.executeAndReturnError(&error)
+                if let error { throw WebGizmo.Problem("media.command: \(player.1) said \(error[NSAppleScript.errorMessage] ?? error)") }
+            }
+            return true
         case "command":
             let keys: [String: Int32] = ["playpause": 16, "next": 17, "previous": 18, "forward": 19, "rewind": 20]
             guard let key = keys[call.string("command")] else { throw WebGizmo.Problem("media.command: playpause, next, previous, forward or rewind") }
