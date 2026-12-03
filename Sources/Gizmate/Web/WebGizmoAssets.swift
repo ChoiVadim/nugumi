@@ -465,7 +465,6 @@ enum WebGizmoAssets {
     - `note`: an edge list that is also a ring button (`place` with two places, the `press` event), tags as ring choices (`setOptions`), Gizmate's notes.
     - `clipboard`: an edge that hears every copy, keeps pictures in its data folder, drags cards out, pastes into the app in front.
     - `folder-hub`: a file grid with Quick Look thumbnails, drag out, drop in, Finder's context menu, a watched folder.
-    - `mac-usage`: a Python script run from the page, work that stops while the panel is closed.
     - `ask`: a chat on an edge that sends the screen and draws its answer on it (`screenshot`, `annotate`).
     - `live`: a floating window of its own, streaming audio translation, a window you drag by its header.
     - `image-batch`, `dictate`: files picked in a panel and processed with `exec`; dictation typed into the app.
@@ -479,7 +478,7 @@ enum WebGizmoAssets {
     - `color-picker`, `qr-from-screen`: picking from the screen (`pickColor`, `screenshot('area')` with `barcodes`), with a picture in test.json for the preview.
     - `port-manager`, `homebrew`, `app-updates`, `uninstaller`, `cleaner`: the Mac's own programs from a panel: readings through `exec` with `readOnly`, live output through `spawn`, a look before anything is removed.
     - `shelf`, `scratchpad`: an edge that keeps things: files and text dropped in and dragged out; tabs of Markdown saved as you type.
-    - `ai-usage`: a Python reader of other apps' local logs, its results cached in the data folder.
+    - `ai-usage`, `app-updates`: a Python script run from the page (`uv run`, dependencies in the script), its results cached in the data folder.
 
     The prompts they use are in their index.html, verbatim, to be edited.
     The originals as shipped stay inside the app: `__BUNDLED__`.

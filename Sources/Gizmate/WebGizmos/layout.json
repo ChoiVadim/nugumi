@@ -10,10 +10,10 @@
     { "folder": "More", "icon": "ellipsis.circle", "items": ["live", "*"] }
   ],
   "left": ["ask"],
-  "right": ["note", "clipboard", "mac-usage"],
+  "right": ["note", "clipboard", "system-monitor"],
   "top": ["folder-hub"],
   "off": [
-    "sound", "system-monitor", "displays", "network", "homebrew", "scratchpad", "shelf", "now-playing",
+    "sound", "displays", "network", "homebrew", "scratchpad", "shelf", "now-playing",
     "alerts", "menubar-readouts", "clean-url", "dmg-installer",
     "quick-toggles", "mic-mute", "screen-recorder", "app-updates", "uninstaller", "cleaner", "port-manager", "ai-usage"
   ]
