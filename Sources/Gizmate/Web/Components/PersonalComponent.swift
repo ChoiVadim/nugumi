@@ -20,17 +20,21 @@ enum CalendarComponent: WebGizmoComponent {
           create: (reminder) => post('reminders.create', reminder),
           complete: (id, done = true) => post('reminders.complete', { id, done }),
         },
-        contacts: { search: (query) => post('contacts.search', { query: String(query) }) },
+        contacts: { search: (query) => post('contacts.search', { query: String(query) }), me: () => post('contacts.me') },
     """
 
     static let docs = """
     // Calendar, Reminders, Contacts (macOS asks once; the packaged app only). Times: ms since 1970
-    calendar.events({from?, to?, calendars?: [id]}?): Promise<{id, title, start, end, allDay, location, notes, calendar, color}[]>   // default: today
+    calendar.events({from?, to?, calendars?: [id]}?): Promise<{id, title, start, end, allDay, location, notes, calendar, color, url, meeting, status}[]>
+        // default: today; meeting: the Zoom, Meet, Teams or Webex link found in the event; status: the person's answer
+        // ('accepted' 'declined' 'tentative' 'pending'), null when they are not invited (their own event)
     calendar.calendars(): Promise<{id, title, color, writable}[]>
     calendar.create({title, start, end?, allDay?, location?, notes?, calendar?: id}): Promise<id>   // end defaults to an hour after start
     reminders.list({list?: id, completed?: bool}?): Promise<{id, title, notes, due, completed, list, priority}[]>
     reminders.lists(); reminders.create({title, due?, notes?, list?: id, priority?}): Promise<id>; reminders.complete(id, done?)
-    contacts.search(query): Promise<{id, name, organization, phones: [{label, number}], emails: [{label, address}], birthday?}[]>
+    contacts.search(query): Promise<{id, name, organization, phones: [{label, number}], emails: [{label, address}],
+        addresses: [{label, street, city, postalCode, country}], birthday?}[]>
+    contacts.me(): Promise<contact | null>        // the person's own card (Contacts › Card › Make This My Card)
     """
 
     private static let store = EKEventStore()
@@ -70,7 +74,9 @@ enum CalendarComponent: WebGizmoComponent {
             return store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: calendars)).map { event in
                 ["id": event.eventIdentifier ?? "", "title": event.title ?? "", "start": ms(event.startDate), "end": ms(event.endDate),
                  "allDay": event.isAllDay, "location": event.location ?? "", "notes": event.notes ?? "",
-                 "calendar": event.calendar.title, "color": hex(event.calendar.cgColor)] as [String: Any]
+                 "calendar": event.calendar.title, "color": hex(event.calendar.cgColor), "url": event.url?.absoluteString ?? "",
+                 "meeting": meetingLink(in: [event.url?.absoluteString, event.location, event.notes]) ?? NSNull(),
+                 "status": status(event.attendees?.first(where: \.isCurrentUser)?.participantStatus) ?? NSNull()] as [String: Any]
             }
         default: // create
             guard let start = date(call.args["start"]) else { throw WebGizmo.Problem("calendar.create: start is required (ms since 1970)") }
@@ -135,28 +141,54 @@ enum CalendarComponent: WebGizmoComponent {
 
     // MARK: - Contacts
 
+    /// The first video-call link in an event's address, place or notes.
+    nonisolated static func meetingLink(in texts: [String?]) -> String? {
+        let pattern = #"https?://[^\s<>"]*(zoom\.us/(j|my|s|w)/|meet\.google\.com/|teams\.microsoft\.com/l/meetup-join/|teams\.live\.com/meet/|webex\.com/(meet|join|wbxmjs)/)[^\s<>"]*"#
+        for text in texts.compactMap({ $0 }) {
+            if let range = text.range(of: pattern, options: .regularExpression) { return String(text[range]) }
+        }
+        return nil
+    }
+
+    private static func status(_ status: EKParticipantStatus?) -> String? {
+        switch status {
+        case .accepted: "accepted"
+        case .declined: "declined"
+        case .tentative: "tentative"
+        case .pending, .unknown: "pending"
+        default: nil
+        }
+    }
+
     static func contacts(_ call: WebGizmoCall) async throws -> Any? {
-        guard call.name == "search" else { throw call.unknown() }
-        if call.preview { return [] }
+        guard ["search", "me"].contains(call.name) else { throw call.unknown() }
+        if call.preview { return call.name == "me" ? NSNull() : [] }
         let store = CNContactStore()
         guard try await store.requestAccess(for: .contacts) else {
             throw WebGizmo.Problem("Contacts access is off for Gizmate (System Settings › Privacy & Security), or this copy runs outside the app bundle")
         }
         let keys = [CNContactGivenNameKey, CNContactFamilyNameKey, CNContactOrganizationNameKey, CNContactPhoneNumbersKey,
-                    CNContactEmailAddressesKey, CNContactBirthdayKey, CNContactIdentifierKey] as [CNKeyDescriptor]
-        let query = call.string("query")
-        return try await Task.detached { () throws -> [[String: Any]] in
-            try CNContactStore().unifiedContacts(matching: CNContact.predicateForContacts(matchingName: query), keysToFetch: keys).map { contact in
+                    CNContactEmailAddressesKey, CNContactBirthdayKey, CNContactIdentifierKey, CNContactPostalAddressesKey] as [CNKeyDescriptor]
+        let query = call.string("query"), me = call.name == "me"
+        let found = try await Task.detached { () throws -> [[String: Any]] in
+            let store = CNContactStore()
+            let contacts = me ? [try? store.unifiedMeContactWithKeys(toFetch: keys)].compactMap { $0 }
+                : try store.unifiedContacts(matching: CNContact.predicateForContacts(matchingName: query), keysToFetch: keys)
+            return contacts.map { contact in
                 var out: [String: Any] = [
                     "id": contact.identifier, "name": [contact.givenName, contact.familyName].filter { !$0.isEmpty }.joined(separator: " "),
                     "organization": contact.organizationName,
                     "phones": contact.phoneNumbers.map { ["label": CNLabeledValue<NSString>.localizedString(forLabel: $0.label ?? ""), "number": $0.value.stringValue] },
                     "emails": contact.emailAddresses.map { ["label": CNLabeledValue<NSString>.localizedString(forLabel: $0.label ?? ""), "address": $0.value as String] },
+                    "addresses": contact.postalAddresses.map { ["label": CNLabeledValue<NSString>.localizedString(forLabel: $0.label ?? ""),
+                                                                "street": $0.value.street, "city": $0.value.city,
+                                                                "postalCode": $0.value.postalCode, "country": $0.value.country] },
                 ]
                 if let birthday = contact.birthday?.date { out["birthday"] = birthday.timeIntervalSince1970 * 1000 }
                 return out
             }
         }.value
+        return me ? (found.first ?? NSNull()) : found
     }
 }
 
