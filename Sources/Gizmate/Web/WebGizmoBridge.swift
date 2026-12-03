@@ -232,6 +232,24 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             }
             return true
 
+        case "fs.stat":
+            let url = Self.url(string("path"), in: instance.gizmo)
+            return await Task.detached { () -> Any in
+                let keys: [URLResourceKey] = [.isDirectoryKey, .totalFileAllocatedSizeKey, .fileSizeKey, .contentModificationDateKey, .creationDateKey]
+                guard let values = try? url.resourceValues(forKeys: Set(keys)) else { return NSNull() }
+                var size = values.totalFileAllocatedSize ?? values.fileSize ?? 0
+                if values.isDirectory == true {
+                    // A folder's size is everything in it, as Finder's Get Info counts it (a package too).
+                    size = 0
+                    for case let item as URL in FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.totalFileAllocatedSizeKey]) ?? .init() {
+                        size += (try? item.resourceValues(forKeys: [.totalFileAllocatedSizeKey]))?.totalFileAllocatedSize ?? 0
+                    }
+                }
+                return ["name": url.lastPathComponent, "path": url.path, "isDirectory": values.isDirectory ?? false, "size": size,
+                        "modified": (values.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000,
+                        "created": (values.creationDate?.timeIntervalSince1970 ?? 0) * 1000]
+            }.value
+
         case "fs.list":
             let folder = Self.url(string("path"), in: instance.gizmo)
             let keys: [URLResourceKey] = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey, .creationDateKey]
@@ -304,6 +322,17 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             guard acts("put \((a["paths"] as? [Any])?.count ?? 0) files into \(folder.path)") else { return [] }
             let urls = (a["paths"] as? [String] ?? []).map { Self.url($0, in: instance.gizmo) }
             return try await Task.detached { try FolderHubDrop.perform(urls, into: folder, optionHeld: a["copy"] as? Bool ?? false).map(\.path) }.value
+
+        case "fs.move":
+            let from = Self.url(string("path"), in: instance.gizmo), wanted = Self.url(string("to"), in: instance.gizmo)
+            guard acts("move \(from.path) to \(wanted.path)") else { return wanted.path }
+            return try await Task.detached { () throws -> String in
+                let manager = FileManager.default
+                try manager.createDirectory(at: wanted.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let to = FolderHubDrop.destination(for: wanted, in: wanted.deletingLastPathComponent()) { manager.fileExists(atPath: $0.path) }
+                try manager.moveItem(at: from, to: to)
+                return to.path
+            }.value
 
         case "fs.trash":
             let urls = (a["paths"] as? [String] ?? []).map { Self.url($0, in: instance.gizmo) }

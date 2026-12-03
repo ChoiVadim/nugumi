@@ -246,9 +246,11 @@ enum WebGizmoAssets {
         fs: {
           read: (path, options = {}) => post('fs.read', { path: String(path), ...options }),
           put: (paths, folder, options = {}) => post('fs.put', { paths: [].concat(paths), folder: String(folder), ...options }),
+          move: (path, to) => post('fs.move', { path: String(path), to: String(to) }),
           trash: (paths) => post('fs.trash', { paths: [].concat(paths) }),
           write: (path, data, options = {}) => post('fs.write', { path: String(path), data: String(data), ...options }),
           list: (path, options = {}) => post('fs.list', { path: String(path), ...options }),
+          stat: (path) => post('fs.stat', { path: String(path) }),
         },
         notes: {
           list: () => post('notes.list'),
@@ -588,7 +590,9 @@ enum WebGizmoAssets {
     fs.read(path, {encoding?: 'utf8' | 'base64'}?): Promise<string>
     fs.write(path, data, {encoding?, append?}?): Promise<true>    // creates folders
     fs.list(path, {hidden?}?): Promise<{name, path, isDirectory, size, modified, created}[]>   // ms timestamps
+    fs.stat(path): Promise<{name, path, isDirectory, size, modified, created} | null>   // null if nothing is there; a folder's size is all it holds
     fs.put(paths, folder, {copy?}?): Promise<string[]>   // Finder's rules: same disk moves, else copies; never overwrites
+    fs.move(path, to): Promise<string>            // moves or renames a file to the path to, making its folder; never overwrites ("a 2.mov"); returns where it went
     fs.trash(paths): Promise<true>
     watch(folder, () => void): () => void         // called when the folder changes; returns unwatch
     symbols(query?, limit?): Promise<string[]>    // SF Symbol names, for an icon picker
