@@ -14,6 +14,7 @@
   "top": ["folder-hub"],
   "off": [
     "sound", "system-monitor", "displays", "network", "homebrew", "scratchpad", "shelf", "now-playing",
-    "alerts", "menubar-readouts", "clean-url", "dmg-installer"
+    "alerts", "menubar-readouts", "clean-url", "dmg-installer",
+    "quick-toggles", "mic-mute", "screen-recorder", "app-updates", "uninstaller", "cleaner", "port-manager", "ai-usage"
   ]
 }
