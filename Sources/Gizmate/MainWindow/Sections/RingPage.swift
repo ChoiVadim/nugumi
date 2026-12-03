@@ -97,18 +97,9 @@ struct RingPage: View {
         library.updateLayout(layout)
     }
 
-    /// The disc from slot `from` let go over slot `to`: a gizmo dropped on a
-    /// folder goes into it, anything else trades places.
-    private func move(_ from: Int, _ to: Int) {
+    private func move(_ from: WebGizmoLayout.RingSpot, _ to: WebGizmoLayout.RingSpot) {
         var layout = library.layout
-        var ring = slots
-        if case .gizmo(let id) = ring[from], case .folder(let name, let icon, let items) = ring[to] {
-            ring[to] = .folder(name: name, icon: icon, items: items.filter { $0 != id } + [id])
-            ring[from] = .empty
-        } else {
-            ring.swapAt(from, to)
-        }
-        layout.ring = ring
+        layout.moveOnRing(from: from, to: to, unnamed: library.unnamedRingGizmos(ringGizmos).map(\.id), slotCount: RingLayout.slotCount)
         library.updateLayout(layout)
     }
 
@@ -146,8 +137,11 @@ struct RingPage: View {
 /// The ring, drawn from the same geometry the live one uses
 /// (`RadialMenuLayoutPolicy`), so slot *i* sits where button *i* sits and each
 /// label bubble hangs off the side it hangs off on screen. A folder fans out
-/// on hover exactly as it does under the pointer (`subClusterCenters`).
+/// on hover exactly as it does under the pointer (`subClusterCenters`), and a
+/// button can be carried into a fan, out of one, or along it.
 private struct RingDiagram: View {
+    typealias Spot = WebGizmoLayout.RingSpot
+
     let slots: [WebGizmoLayout.RingEntry]
     let gizmos: [String: WebGizmo]
     /// What a folder holding these ids fans out, "*" expanded.
@@ -155,24 +149,29 @@ private struct RingDiagram: View {
     let onPick: (Int) -> Void
     let onEditFolder: (Int) -> Void
     let onClear: (Int) -> Void
-    let onMove: (Int, Int) -> Void
+    let onMove: (Spot, Spot) -> Void
 
     /// The folder whose fan is out. Hovering it opens it and keeps it open,
     /// the sticky behaviour the live ring has.
     @State private var openFolder: Int?
     @State private var drag: Carried?
+    /// Counts down to opening the folder a carried gizmo is resting on.
+    @State private var springLoad: Task<Void, Never>?
 
     private struct Carried: Equatable {
-        let origin: Int
+        let origin: Spot
         var translation: CGSize = .zero
-        var target: Int?
+        var target: Spot?
     }
 
     private struct FanItem: Identifiable {
-        let gizmo: WebGizmo
+        /// nil: the open place at the end of the fan, while a gizmo from
+        /// outside it is carried.
+        let gizmo: WebGizmo?
+        let position: Int
         let center: CGPoint
         let parent: CGPoint
-        var id: String { gizmo.id }
+        var id: String { gizmo?.id ?? "+" }
     }
 
     /// The live ring is drawn at 1.0; the diagram runs larger so the label
@@ -208,37 +207,35 @@ private struct RingDiagram: View {
     }
 
     private func diagram(fit: CGFloat) -> some View {
-        ZStack {
+        let fan = fan
+        return ZStack {
             Circle()
                 .stroke(FlowTheme.hairline, lineWidth: 1)
                 .frame(width: radius * 2, height: radius * 2)
             hub
-            if let drag {
+            if let drag, let home = center(of: drag.origin, in: fan) {
                 Circle()
                     .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                     .foregroundStyle(FlowTheme.hairline)
                     .frame(width: disc, height: disc)
-                    .offset(x: drawn(Self.centers[drag.origin]).x, y: drawn(Self.centers[drag.origin]).y)
+                    .offset(x: drawn(home).x, y: drawn(home).y)
             }
             ForEach(slots.indices, id: \.self) { index in
-                let carried = drag?.origin == index
                 rootDisc(index, fit: fit)
-                    .offset(x: drawn(Self.centers[index]).x + (carried ? drag?.translation.width ?? 0 : 0),
-                            y: drawn(Self.centers[index]).y + (carried ? drag?.translation.height ?? 0 : 0))
-                    .zIndex(carried ? 100 : 0)
+                    .offset(offset(Self.centers[index], carried: drag?.origin == .slot(index)))
+                    .zIndex(drag?.origin == .slot(index) ? 100 : 0)
             }
             ForEach(fan) { item in
-                RingDisc(face: RingDisc.Face(item.gizmo), diameter: disc,
-                         placement: RadialMenuLayoutPolicy.labelPlacement(for: item.center),
-                         action: { if let openFolder { onEditFolder(openFolder) } })
-                    .offset(x: drawn(item.center).x, y: drawn(item.center).y)
-                    .zIndex(1)
+                fanDisc(item, fit: fit)
+                    .offset(offset(item.center, carried: openFolder.map { drag?.origin == .fan($0, item.position) } ?? false))
+                    .zIndex(openFolder.map { drag?.origin == .fan($0, item.position) } ?? false ? 100 : 1)
                     .transition(entrance(for: item))
             }
         }
         // Scoped to the buttons: the ring stays put while a fan springs out.
         // Curve and duration match the live ring's own reveal.
         .animation(.timingCurve(0.34, 1.45, 0.5, 1, duration: 0.22), value: openFolder)
+        .onChange(of: drag?.target) { _, target in spring(target) }
     }
 
     /// Geometry is computed in AppKit space (y up); SwiftUI offsets run y down.
@@ -246,12 +243,33 @@ private struct RingDiagram: View {
         CGPoint(x: center.x * Self.scale, y: -center.y * Self.scale)
     }
 
+    private func offset(_ center: CGPoint, carried: Bool) -> CGSize {
+        let point = drawn(center)
+        let moved = carried ? drag?.translation ?? .zero : .zero
+        return CGSize(width: point.x + moved.width, height: point.y + moved.height)
+    }
+
+    private func center(of spot: Spot, in fan: [FanItem]) -> CGPoint? {
+        switch spot {
+        case .slot(let index): return Self.centers[index]
+        case .fan(_, let position): return fan.first { $0.position == position }?.center
+        }
+    }
+
+    /// The open folder's fan. While a gizmo from outside it is carried it has
+    /// one more place, at the end, so there is somewhere to add it.
     private var fan: [FanItem] {
-        guard drag == nil, let openFolder, case .folder(_, _, let ids) = slots[openFolder] else { return [] }
+        guard let openFolder, case .folder(_, _, let ids) = slots[openFolder] else { return [] }
         let parent = Self.centers[openFolder]
         let inside = contents(ids)
-        let centers = RadialMenuLayoutPolicy.subClusterCenters(parentOffset: parent, count: inside.count)
-        return zip(inside, centers).map { FanItem(gizmo: $0, center: $1, parent: parent) }
+        let open: Bool = {
+            guard case .slot(let origin) = drag?.origin, origin != openFolder,
+                  case .gizmo = slots[origin] else { return false }
+            return true
+        }()
+        let shown: [WebGizmo?] = inside.map { $0 } + (open ? [nil] : [])
+        let centers = RadialMenuLayoutPolicy.subClusterCenters(parentOffset: parent, count: shown.count)
+        return zip(shown, centers).enumerated().map { FanItem(gizmo: $1.0, position: $0, center: $1.1, parent: parent) }
     }
 
     private func entrance(for item: FanItem) -> AnyTransition {
@@ -285,10 +303,26 @@ private struct RingDiagram: View {
                 guard drag == nil, hovering else { return }
                 openFolder = isFolder ? index : nil
             },
-            onDragChanged: face == nil ? nil : { carry(index, translation: $0, fit: fit) },
+            onDragChanged: face == nil ? nil : { carry(.slot(index), translation: $0, fit: fit) },
             onDragEnded: drop,
-            isDragging: drag?.origin == index,
-            isDropTarget: drag?.target == index
+            isDragging: drag?.origin == .slot(index),
+            isDropTarget: drag?.target == .slot(index)
+        )
+    }
+
+    private func fanDisc(_ item: FanItem, fit: CGFloat) -> some View {
+        let folder = openFolder ?? 0
+        let spot = Spot.fan(folder, item.position)
+        return RingDisc(
+            face: item.gizmo.map(RingDisc.Face.init),
+            diameter: disc,
+            placement: RadialMenuLayoutPolicy.labelPlacement(for: item.center),
+            showsLabel: drag == nil,
+            action: { onEditFolder(folder) },
+            onDragChanged: item.gizmo == nil ? nil : { carry(spot, translation: $0, fit: fit) },
+            onDragEnded: drop,
+            isDragging: drag?.origin == spot,
+            isDropTarget: drag?.target == spot
         )
     }
 
@@ -305,22 +339,48 @@ private struct RingDiagram: View {
     // MARK: Dragging
 
     /// `translation` arrives in screen points; the window's fit comes back out of it.
-    private func carry(_ index: Int, translation: CGSize, fit: CGFloat) {
-        var state = drag?.origin == index ? drag! : Carried(origin: index)
+    private func carry(_ origin: Spot, translation: CGSize, fit: CGFloat) {
+        var state = drag?.origin == origin ? drag! : Carried(origin: origin)
         state.translation = CGSize(width: translation.width / fit, height: translation.height / fit)
-        let home = drawn(Self.centers[index])
-        let point = CGPoint(x: home.x + state.translation.width, y: home.y + state.translation.height)
-        state.target = Self.centers.indices
-            .filter { $0 != index }
-            .map { ($0, hypot(drawn(Self.centers[$0]).x - point.x, drawn(Self.centers[$0]).y - point.y)) }
+        let fan = fan
+        guard let home = center(of: origin, in: fan) else { return }
+        let point = CGPoint(x: drawn(home).x + state.translation.width, y: drawn(home).y + state.translation.height)
+        var candidates = Self.centers.indices.map { (Spot.slot($0), Self.centers[$0]) }
+        if let openFolder, canEnterFan(origin) {
+            candidates += fan.map { (Spot.fan(openFolder, $0.position), $0.center) }
+        }
+        state.target = candidates
+            .filter { $0.0 != origin }
+            .map { ($0.0, hypot(drawn($0.1).x - point.x, drawn($0.1).y - point.y)) }
             .filter { $0.1 <= disc * 0.75 }
             .min { $0.1 < $1.1 }?.0
-        openFolder = nil
         drag = state
     }
 
-    /// Over a slot it lands there; over open space it travels back home.
+    /// One level of folders: only a gizmo goes into a fan.
+    private func canEnterFan(_ origin: Spot) -> Bool {
+        guard case .slot(let index) = origin else { return true }
+        if case .gizmo = slots[index] { return true }
+        return false
+    }
+
+    /// Resting a carried gizmo on a folder opens its fan, so it can be put in
+    /// a place there. The delay keeps a disc merely passing over from opening it.
+    private func spring(_ target: Spot?) {
+        springLoad?.cancel()
+        // Only a gizmo from a slot: a fan the carried button came out of stays open under it.
+        guard case .slot(let origin) = drag?.origin, case .gizmo = slots[origin],
+              case .slot(let index) = target, case .folder = slots[index], openFolder != index else { return }
+        springLoad = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled, drag?.target == target else { return }
+            openFolder = index
+        }
+    }
+
+    /// Over a place it lands there; over open space it travels back home.
     private func drop() {
+        springLoad?.cancel()
         guard let state = drag else { return }
         guard let target = state.target else {
             withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) { drag = nil }

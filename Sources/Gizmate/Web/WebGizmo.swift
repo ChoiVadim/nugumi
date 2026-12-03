@@ -200,6 +200,65 @@ struct WebGizmoLayout: Codable, Equatable {
     /// Every id the ring names, in a slot or a folder.
     var ringIDs: Set<String> { Set(ring.flatMap(\.ids)) }
 
+    /// Where a ring button can be: a slot, or a position in the fan of the
+    /// folder in a slot, counted as the fan is drawn (`"*"` expanded).
+    enum RingSpot: Equatable {
+        case slot(Int)
+        case fan(Int, Int)
+    }
+
+    /// A ring button carried from one spot and let go over another. It lands
+    /// where it is dropped: on a slot it takes the slot and the occupant takes
+    /// its old place (a gizmo dropped on a folder goes into it instead); in a
+    /// fan it ends at that position. Nothing leaves the ring, so `off` stays.
+    /// `unnamed` is what `"*"` stands for now, in order.
+    mutating func moveOnRing(from: RingSpot, to: RingSpot, unnamed: [String], slotCount: Int) {
+        var slots = (0..<slotCount).map { $0 < ring.count ? ring[$0] : .empty }
+        func drawn(_ slot: Int) -> [String] { slots[slot].ids.flatMap { $0 == "*" ? unnamed : [$0] } }
+        func insert(_ id: String, into slot: Int, at position: Int) {
+            guard case .folder(let name, let icon, var items) = slots[slot] else { return }
+            items.removeAll { $0 == id }
+            var shown = 0
+            var index = items.count
+            for (i, each) in items.enumerated() {
+                if shown >= position { index = i; break }
+                shown += each == "*" ? unnamed.filter { $0 != id }.count : 1
+            }
+            items.insert(id, at: index)
+            slots[slot] = .folder(name: name, icon: icon, items: items)
+        }
+
+        let carried: RingEntry
+        switch from {
+        case .slot(let i):
+            carried = slots[i]
+            slots[i] = .empty
+        case .fan(let folder, let position):
+            guard let id = drawn(folder)[safe: position] else { return }
+            carried = .gizmo(id)
+            slots[folder] = slots[folder].without([id])
+        }
+        switch to {
+        case .slot(let j):
+            let occupant = slots[j]
+            if case .gizmo(let id) = carried, case .folder = occupant {
+                insert(id, into: j, at: .max)
+            } else {
+                slots[j] = carried
+                switch from {
+                case .slot(let i): slots[i] = occupant
+                case .fan(let folder, let position):
+                    if case .gizmo(let id) = occupant { insert(id, into: folder, at: position) }
+                }
+            }
+        case .fan(let folder, let position):
+            // One level of folders: a folder never goes into a fan.
+            guard case .gizmo(let id) = carried else { return }
+            insert(id, into: folder, at: position)
+        }
+        ring = slots
+    }
+
     /// Puts `entry` in ring slot `index`. A gizmo it names leaves any other
     /// slot, and one no slot names any more is taken off: otherwise
     /// `"*"` (or a free slot) brings it straight back and the change looks

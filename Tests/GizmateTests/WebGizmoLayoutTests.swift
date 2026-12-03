@@ -44,4 +44,50 @@ final class WebGizmoLayoutTests: XCTestCase {
         layout.setRing(.gizmo("live"), at: 6, slotCount: 8)
         XCTAssertEqual(layout.off, [])
     }
+
+    // MARK: Dragging into and out of a fan
+
+    private let more = WebGizmoLayout.RingEntry.folder(name: "More", icon: "ellipsis.circle", items: ["live", "*"])
+
+    /// A slot's gizmo dropped in a fan ends at that position; its slot empties.
+    func testASlotGizmoDroppedInAFanLandsAtThatPosition() throws {
+        var layout = try shipped()
+        layout.moveOnRing(from: .slot(0), to: .fan(7, 1), unnamed: ["gen-z", "summarize"], slotCount: 8)
+        XCTAssertEqual(layout.ring[0], .empty)
+        XCTAssertEqual(layout.ring[7], .folder(name: "More", icon: "ellipsis.circle", items: ["live", "explain", "*"]))
+        XCTAssertEqual(layout.off, [])
+    }
+
+    /// Out of a fan onto a slot's gizmo: they trade places.
+    func testAFanGizmoDroppedOnASlotTradesPlaces() throws {
+        var layout = try shipped()
+        layout.moveOnRing(from: .fan(7, 0), to: .slot(1), unnamed: [], slotCount: 8)
+        XCTAssertEqual(layout.ring[1], .gizmo("live"))
+        XCTAssertEqual(layout.ring[7], .folder(name: "More", icon: "ellipsis.circle", items: ["rewrite", "*"]))
+    }
+
+    /// Reordering in a fan; an unnamed gizmo moved there becomes named.
+    func testReorderingInAFanNamesWhatItMoves() throws {
+        var layout = try shipped()
+        // Drawn: live, gen-z, summarize. Move summarize to the front.
+        layout.moveOnRing(from: .fan(7, 2), to: .fan(7, 0), unnamed: ["gen-z", "summarize"], slotCount: 8)
+        XCTAssertEqual(layout.ring[7], .folder(name: "More", icon: "ellipsis.circle", items: ["summarize", "live", "*"]))
+        layout.moveOnRing(from: .fan(7, 0), to: .fan(7, 1), unnamed: ["gen-z"], slotCount: 8)
+        XCTAssertEqual(layout.ring[7], more.without([]).with(["live", "summarize", "*"]))
+    }
+
+    /// A folder never goes into a fan.
+    func testAFolderDroppedInAFanStaysPut() throws {
+        var layout = try shipped()
+        let before = layout
+        layout.moveOnRing(from: .slot(4), to: .fan(7, 0), unnamed: [], slotCount: 8)
+        XCTAssertEqual(layout, before)
+    }
+}
+
+private extension WebGizmoLayout.RingEntry {
+    func with(_ items: [String]) -> Self {
+        guard case .folder(let name, let icon, _) = self else { return self }
+        return .folder(name: name, icon: icon, items: items)
+    }
 }
