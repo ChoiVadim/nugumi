@@ -208,7 +208,7 @@ final class DockGeometryTests: XCTestCase {
         XCTAssertEqual(DockGeometry.stripBreadth(proximity: 3), DockGeometry.stripMaxBreadth)
     }
 
-    /// DESIGN.md §21: a tab grows across the strip to hold its badge, and
+    /// A tab grows across the strip to hold its label, and
     /// the strip with its widest tab; along the top the tabs add up.
     func testAWideTabThickensASideStripAndLengthensTheTopOne() {
         XCTAssertEqual(DockGeometry.stripBreadth(proximity: 1, tabBreadth: 68), 68 + DockGeometry.stripPadding)

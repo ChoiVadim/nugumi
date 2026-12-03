@@ -65,7 +65,7 @@ struct SecondaryButton: View {
 
 /// The button's face on its own, for a control that has to be its own
 /// `Button` (a file picker opening a sheet from the window it reads) and
-/// still has to look like every other button in the kit (DESIGN.md §21).
+/// still has to look like every other button in the window.
 struct SecondaryButtonLabel: View {
     let title: String
     var destructive: Bool = false

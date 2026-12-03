@@ -11,7 +11,7 @@ import Foundation
 /// thing a window is needed for: walking the user through two System
 /// Settings round-trips. The last step is not here at all: when this window
 /// closes, `showMainWindowOnFirstRunIfNeeded` opens the main window on Home,
-/// which is the line to give the agent (DESIGN.md §22).
+/// where the person's agent is waiting in the terminal (DESIGN.md §17).
 @MainActor
 final class OnboardingModel: ObservableObject {
     /// `.firstRun` auto-closes once both required permissions land; `.review`
