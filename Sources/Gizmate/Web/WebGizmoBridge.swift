@@ -240,14 +240,14 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
         case "fs.stat":
             let url = Self.url(string("path"), in: instance.gizmo), deep = a["deep"] as? Bool == true
             return await Task.detached { () -> Any in
-                let keys: [URLResourceKey] = [.isDirectoryKey, .totalFileAllocatedSizeKey, .fileSizeKey, .contentModificationDateKey, .creationDateKey]
+                let keys: [URLResourceKey] = [.isDirectoryKey, .totalFileSizeKey, .fileSizeKey, .contentModificationDateKey, .creationDateKey]
                 guard let values = try? url.resourceValues(forKeys: Set(keys)) else { return NSNull() }
-                var size = values.totalFileAllocatedSize ?? values.fileSize ?? 0
+                var size = values.totalFileSize ?? values.fileSize ?? 0
                 if values.isDirectory == true {
                     // A folder's size is everything in it, as Finder's Get Info counts it (a package too), when asked.
                     size = 0
-                    if deep { for case let item as URL in FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.totalFileAllocatedSizeKey]) ?? .init() {
-                        size += (try? item.resourceValues(forKeys: [.totalFileAllocatedSizeKey]))?.totalFileAllocatedSize ?? 0
+                    if deep { for case let item as URL in FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.totalFileSizeKey]) ?? .init() {
+                        size += (try? item.resourceValues(forKeys: [.totalFileSizeKey]))?.totalFileSize ?? 0
                     } }
                 }
                 return ["name": url.lastPathComponent, "path": url.path, "isDirectory": values.isDirectory ?? false, "size": size,
