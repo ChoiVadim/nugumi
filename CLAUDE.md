@@ -43,6 +43,13 @@ longer fails for a missing enum case, because the page composes what it needs.
   gizmos only. The Ring and Edges pages (`MainWindow/Sections/RingPage.swift`, `EdgesPage.swift`: the old ring and screen figures, kept by Vadim's choice)
   write `~/Gizmos/layout.json`, as the agent does. Emptying a ring slot puts the
   gizmo in `off`, or `"*"` would bring it straight back (`WebGizmoLayoutTests`).
+- **The agent has every setting, through a file.** Decided 2026-12-03:
+  `~/Gizmos/settings.json` (`App/SettingsFile.swift`) holds every value on every
+  settings page. Gizmate rewrites it on any change (UserDefaults, the bridge's
+  refresh, the gizmo list) and applies it when someone else saves it, through
+  `performSettingsIntent`; a refused value goes back and the reason goes to
+  `.gizmate/settings-error.txt`. Keys stay write-only ("set" / "not set"), as
+  `settings_apply` had them. A new setting is a field there, or the agent cannot reach it.
 
 ## What Gizmate is
 
