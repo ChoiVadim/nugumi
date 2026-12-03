@@ -1,28 +1,22 @@
 <style>
-  #app { display: flex; flex-direction: column; gap: 8px; }
-  .top { display: flex; gap: 10px; }
-  #swatch { width: 56px; min-height: 56px; border-radius: 10px; border: 1px solid var(--hairline); flex: none;
-            display: flex; align-items: flex-end; justify-content: center; font-size: 10px; padding-bottom: 4px; }
-  #rows { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  .row { display: flex; align-items: center; gap: 8px; padding: 3px 8px; border-radius: 7px; cursor: pointer;
-         background: var(--fill); border: 1px solid transparent; }
-  .row:hover { border-color: var(--hairline); }
-  .row.last { border-color: var(--accent); }
-  .row b { width: 28px; font-size: 10px; color: var(--ink-3); font-weight: 600; }
-  .row code { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .row .ok { font-size: 10px; color: var(--accent); display: none; }
-  .row.copied .ok { display: inline; }
-  .bar { display: flex; align-items: center; justify-content: space-between; }
-  .bar span { font-size: 11px; color: var(--ink-3); }
-  #recent { display: flex; flex-wrap: wrap; gap: 6px; }
-  #recent button { width: 26px; height: 26px; padding: 0; border-radius: 7px; border: 1px solid var(--hairline); }
-  #recent button.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
-  #pick { padding: 3px 10px; font-size: 12px; }
+  .chip { width: 16px; height: 16px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 .5px var(--rim); }
+  #value { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pad { display: flex; padding: 2px 8px; }
+  #formats { flex: 1; }
+  #recent { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 8px 4px; }
+  #recent button { width: 22px; height: 22px; min-height: 0; padding: 0; border-radius: 50%; font-size: 11px; }
+  #recent button:hover { outline: 2px solid var(--label-3); outline-offset: 1px; }
 </style>
-<div id="app">
-  <div class="top"><div id="swatch"></div><div id="rows"></div></div>
-  <div class="bar"><span>Recent</span><button id="pick" class="secondary">Pick again</button></div>
+<div class="menu">
+  <div class="menu-item" id="current" title="Click to copy"><span class="chip" id="swatch"></span><code id="value"></code><span class="value" id="status"></span></div>
+  <div class="pad"><div class="segmented" id="formats">
+    <button title="Copy as HEX (1)">HEX</button><button title="Copy as RGB (2)">RGB</button><button title="Copy as HSL (3)">HSL</button>
+  </div></div>
+  <hr>
+  <div class="menu-section">Recent</div>
   <div id="recent"></div>
+  <hr>
+  <div class="menu-item" id="pick"><span data-symbol="eyedropper"></span>Pick Again</div>
 </div>
 <script>
 // Picks a color anywhere on screen with the system eyedropper and copies it as HEX, RGB or HSL.
@@ -79,23 +73,20 @@ async function pick() {
   return color;
 }
 
+// The current color in the last format used, that format selected; the chosen recent color wears a checkmark.
 function render(copied) {
   $('swatch').style.background = text(current, 'RGB');
-  $('swatch').style.color = isLight(current) ? '#000a' : '#fffa';
-  $('swatch').textContent = copied ? 'Copied' : '';
-  $('rows').replaceChildren(...FORMATS.map((f) => {
-    const row = document.createElement('div');
-    row.className = 'row' + (f === last ? ' last' : '') + (f === copied ? ' copied' : '');
-    row.title = 'Click to copy';
-    row.innerHTML = `<b>${f}</b><code>${text(current, f)}</code><span class="ok">Copied</span>`;
-    row.onclick = () => copyFromPanel(f);
-    return row;
-  }));
+  $('value').textContent = text(current, last);
+  $('status').textContent = copied ? 'Copied' : '';
+  for (const b of $('formats').children) b.classList.toggle('selected', b.textContent === last);
   $('recent').replaceChildren(...recent().map((c) => {
     const b = document.createElement('button');
     b.style.background = text(c, 'RGB');
     b.title = `${text(c, 'HEX')}, click to copy as ${last}`;
-    if (text(c, 'HEX') === text(current, 'HEX')) b.className = 'sel';
+    if (text(c, 'HEX') === text(current, 'HEX')) {
+      b.innerHTML = '<span data-symbol="checkmark" data-weight="bold"></span>';
+      b.style.color = isLight(c) ? 'var(--on-label)' : 'var(--on)';
+    }
     b.onclick = () => { current = c; remember(c); copyFromPanel(last) };
     return b;
   }));
@@ -104,6 +95,9 @@ function render(copied) {
 async function copyFromPanel(f) {
   try { await copy(current, f); render(f) } catch (e) { gizmate.toast(e.message || String(e)) }
 }
+
+$('current').onclick = () => copyFromPanel(last);
+for (const b of $('formats').children) b.onclick = () => copyFromPanel(b.textContent);
 
 $('pick').onclick = async () => {
   try {

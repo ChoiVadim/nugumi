@@ -1,22 +1,15 @@
 <style>
-  body { padding: 0; overflow: hidden; }
-  .head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 4px 14px; cursor: grab; }
-  .head .title { flex: 1; font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ib { background: transparent; border: 0; padding: 5px; border-radius: 7px; display: grid; place-items: center; }
-  .ib:hover { background: var(--fill); }
-  .list { padding: 2px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
-  .app { display: flex; align-items: center; gap: 10px; padding: 10px; }
-  .app img.icon { width: 44px; height: 44px; flex: none; }
-  .info { flex: 1; min-width: 0; }
-  .name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sub { font-size: 11px; color: var(--ink-3); margin-top: 2px; }
-  .sub.error { color: var(--danger); }
-  .actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
-  .actions button { padding: 4px 12px; font-size: 12px; }
-  .actions button.primary { background: var(--accent); color: white; border-color: transparent; }
+  body { overflow: hidden; }
+  .head { cursor: grab; }
+  #title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .list > .row { align-items: flex-start; padding: 8px 0; }
+  .row > img { width: 40px; height: 40px; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .actions:empty { display: none; }
 </style>
-<div class="head" id="head"><span class="title" id="title">Disk image</span>
-  <button class="ib" id="close" title="Not now"></button></div>
+<div class="row head" id="head"><span class="grow secondary" id="title">Disk image</span>
+  <button class="plain" id="close" title="Not now"><span data-symbol="xmark"></span></button></div>
 <div class="list" id="list"></div>
 <script>
 // When a mounted disk image holds an app, a window offers to copy it into /Applications; nothing happens without a press.
@@ -79,27 +72,27 @@ function buttons(e, i) {
   if (e.state === 'working') return '';
   if (e.state === 'done') return `<button class="primary" data-act="open" data-i="${i}">Open</button>
     <button data-act="reveal" data-i="${i}">Show in Finder</button>
-    <button data-act="eject" data-i="${i}">Eject disk image</button>`;
+    <button data-act="eject" data-i="${i}">Eject Disk Image</button>`;
   const update = e.installed?.version && e.info?.version && compare(e.info.version, e.installed.version) > 0;
   const label = !e.installed ? 'Install' : update ? 'Update' : 'Replace';
   return `<button class="${!e.installed || update ? 'primary' : ''}" data-act="install" data-i="${i}">${label}</button>
-    <button class="secondary" data-act="skip" data-i="${i}">Not now</button>`;
+    <button data-act="skip" data-i="${i}">Not Now</button>`;
 }
 
 function draw() {
   const vols = [...new Set(entries.map((e) => e.volume.name))];
   $('title').textContent = vols.length ? `Opened ${vols.join(', ')}` : 'Disk image';
   $('list').innerHTML = entries.map((e, i) => `
-    <div class="card app">
-      <img class="icon" src="${gizmate.thumbnail(e.src, 88)}" alt="">
-      <div class="info">
-        <div class="name">${esc(e.info?.name || e.file.replace(/\.app$/i, ''))}</div>
-        <div class="sub ${e.state === 'failed' ? 'error' : ''}">${describe(e)}</div>
+    <div class="row">
+      <img src="${gizmate.thumbnail(e.src, 80)}" alt="">
+      <div class="grow">
+        <div class="name"><b>${esc(e.info?.name || e.file.replace(/\.app$/i, ''))}</b></div>
+        <div class="subheadline ${e.state === 'failed' ? 'error' : 'secondary'}">${describe(e)}</div>
         <div class="actions">${buttons(e, i)}</div>
       </div>
     </div>`).join('');
 }
-const fit = () => gizmate.resize(340, Math.min(560, 44 + entries.length * 108));
+const fit = () => gizmate.resize(340, Math.min(560, 52 + entries.length * 110));
 function remove(entry) { entries = entries.filter((e) => e !== entry); draw(); entries.length ? fit() : gizmate.hide() }
 
 // The app being replaced may be running: quit it (the person pressed Replace) and wait.
@@ -152,7 +145,6 @@ $('list').addEventListener('click', async (ev) => {
 });
 
 $('head').addEventListener('mousedown', (e) => { if (!e.target.closest('button')) gizmate.dragWindow() });
-$('close').innerHTML = `<img src="${gizmate.symbol('xmark', { size: 12, color: '#bdbdbd' })}" alt="">`;
 $('close').onclick = () => { entries = entries.filter((e) => e.state === 'working'); draw(); gizmate.hide() };
 
 gizmate.system.on('volumeMounted', (event) => inspect(event).catch((err) => console.error(err.message)));

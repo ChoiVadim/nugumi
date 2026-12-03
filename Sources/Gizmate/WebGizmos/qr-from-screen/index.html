@@ -1,9 +1,10 @@
 <style>
-  .card { display: grid; gap: 6px; margin-bottom: 8px; }
-  .payload { word-break: break-all; max-height: 80px; overflow: auto; user-select: text; }
-  .row { display: flex; gap: 6px; }
+  .list > .row { padding: 6px 0; align-items: flex-start; }
+  .list > .row > [data-symbol] { font-size: 17px; margin-top: 2px; }
+  .list > .row > button { margin-top: 1px; }
+  .payload { word-break: break-all; max-height: 48px; overflow: auto; user-select: text; -webkit-user-select: text; }
 </style>
-<div id="list"></div>
+<div id="list" class="list"></div>
 <script>
 // Drag over a QR code on screen. A web link opens in the browser; anything else (text, Wi-Fi, a contact, mailto:...)
 // is copied. Several codes in the area: a window lists them.
@@ -11,27 +12,37 @@
 const isWebLink = (s) => /^https?:\/\/\S+$/i.test(s.trim());
 const copy = async (s) => { await gizmate.clipboard.write(s); await gizmate.toast('Copied') };
 
-function button(label, run, className = '') {
+// What a code holds, for its icon and its detail line.
+function kind(payload) {
+  if (isWebLink(payload)) return ['link', 'Link'];
+  if (/^WIFI:/i.test(payload)) return ['wifi', 'Wi-Fi network'];
+  if (/^mailto:/i.test(payload)) return ['envelope', 'Email'];
+  if (/^(BEGIN:VCARD|MECARD:)/i.test(payload)) return ['person.crop.circle', 'Contact'];
+  if (/^tel:/i.test(payload)) return ['phone', 'Phone number'];
+  return ['text.alignleft', 'Text'];
+}
+
+function button(label, run) {
   const b = document.createElement('button');
   b.textContent = label;
-  b.className = className;
   b.onclick = async () => { await run(); gizmate.close() };
   return b;
 }
 
 async function choose(codes) {
-  for (const { payload } of codes) {
-    const card = document.createElement('div');
-    card.className = 'card';
-    card.innerHTML = '<div class="payload"></div><div class="row"></div>';
-    card.firstChild.textContent = payload;
-    const web = isWebLink(payload);
-    if (web) card.lastChild.append(button('Open', () => gizmate.open(payload.trim())));
-    card.lastChild.append(button('Copy', () => copy(payload), web ? 'secondary' : ''));
-    document.getElementById('list').append(card);
+  for (const { payload, symbology } of codes) {
+    const [symbol, what] = kind(payload);
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = `<span data-symbol="${symbol}"></span><div class="grow"><div class="payload"></div><div class="subheadline secondary"></div></div>`;
+    row.querySelector('.payload').textContent = payload;
+    row.querySelector('.subheadline').textContent = symbology ? `${what} · ${symbology}` : what;
+    if (isWebLink(payload)) row.append(button('Open', () => gizmate.open(payload.trim())));
+    row.append(button('Copy', () => copy(payload)));
+    document.getElementById('list').append(row);
   }
   await gizmate.show();
-  await gizmate.resize(360, Math.min(480, 24 + codes.length * 110));
+  await gizmate.resize(360, Math.min(480, Math.ceil(document.getElementById('list').getBoundingClientRect().height) + 24));
 }
 
 (async () => {

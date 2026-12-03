@@ -1,23 +1,22 @@
 <style>
-  .row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; margin-bottom: 7px; }
-  .row .text { flex: 1; min-width: 0; }
-  .row .name { font-weight: 500; }
-  .row small { display: block; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .row .size { font-variant-numeric: tabular-nums; color: var(--ink-2); }
-  .row button { min-width: 58px; }
-  #total { margin-top: 2px; }
+  .list > .row { padding: 6px 0; }
+  .list > .row > [data-symbol] { font-size: 17px; width: 20px; }
+  .list .subheadline { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .size { font-variant-numeric: tabular-nums; }
+  .list > .row > button { min-width: 58px; }
+  #total { margin-top: 8px; }
 </style>
-<div id="rows"></div>
-<small id="total" class="secondary">Measuring…</small>
+<div id="rows" class="list"></div>
+<div id="total" class="subheadline secondary">Measuring…</div>
 <script>
 // What caches, logs, Xcode's DerivedData and old screenshots take; Clear empties one, only when pressed.
 // The three folders are emptied for good by clean.sh (the folder stays); old screenshots go to the Trash.
 const LIB = `${gizmate.home}/Library`;
 const items = [
-  { id: 'caches', name: 'Caches', folder: `${LIB}/Caches`, where: '~/Library/Caches' },
-  { id: 'logs', name: 'Logs', folder: `${LIB}/Logs`, where: '~/Library/Logs' },
-  { id: 'deriveddata', name: 'Xcode DerivedData', folder: `${LIB}/Developer/Xcode/DerivedData`, where: '~/Library/Developer/Xcode/DerivedData' },
-  { id: 'shots', name: 'Old screenshots', where: 'Older than 30 days' },
+  { id: 'caches', name: 'Caches', symbol: 'archivebox', folder: `${LIB}/Caches`, where: '~/Library/Caches' },
+  { id: 'logs', name: 'Logs', symbol: 'doc.text', folder: `${LIB}/Logs`, where: '~/Library/Logs' },
+  { id: 'deriveddata', name: 'Xcode DerivedData', symbol: 'hammer', folder: `${LIB}/Developer/Xcode/DerivedData`, where: '~/Library/Developer/Xcode/DerivedData' },
+  { id: 'shots', name: 'Old screenshots', symbol: 'camera.viewfinder', where: 'Older than 30 days' },
 ];
 const $ = (id) => document.getElementById(id);
 const bytes = (n) => {
@@ -27,10 +26,16 @@ const bytes = (n) => {
   return `${n.toFixed(n < 10 && i ? 1 : 0)} ${u[i]}`;
 };
 
-$('rows').innerHTML = items.map((it) => `<div class="card row">
-  <div class="text"><div class="name">${it.name}</div><small id="where-${it.id}">${it.where}</small></div>
-  <span class="size" id="size-${it.id}">…</span>
+$('rows').innerHTML = items.map((it) => `<div class="row">
+  <span data-symbol="${it.symbol}"></span>
+  <div class="grow"><div>${it.name}</div><div class="subheadline secondary" id="where-${it.id}" title="${it.where}">${it.where}</div></div>
+  <span class="size secondary" id="size-${it.id}">…</span>
   <button id="btn-${it.id}" disabled>Clear</button></div>`).join('');
+
+function problem(it, message) {
+  const where = $(`where-${it.id}`);
+  where.textContent = message; where.title = message; where.className = 'subheadline error';
+}
 
 async function measure(it) {
   if (it.folder) {
@@ -53,21 +58,22 @@ async function refresh(it) {
     await measure(it);
     $(`size-${it.id}`).textContent = bytes(it.bytes);
     $(`btn-${it.id}`).disabled = !it.count;
-  } catch (e) { $(`size-${it.id}`).textContent = ''; $(`where-${it.id}`).textContent = e.message; $(`where-${it.id}`).className = 'error' }
+  } catch (e) { $(`size-${it.id}`).textContent = ''; problem(it, e.message) }
   if (items.every((i) => i.bytes !== undefined)) $('total').textContent = `${bytes(items.reduce((s, i) => s + i.bytes, 0))} in all`;
 }
 
 // Caches, logs and DerivedData are deleted for good, so the first press only asks.
 let armed = null;
+function disarm(button) { button.textContent = 'Clear'; button.classList.remove('destructive') }
 async function clear(it) {
   const button = $(`btn-${it.id}`);
   if (it.folder && armed !== it.id) {
-    armed = it.id; button.textContent = 'Sure?';
-    setTimeout(() => { if (armed === it.id) { armed = null; button.textContent = 'Clear' } }, 4000);
+    armed = it.id; button.textContent = 'Sure?'; button.classList.add('destructive');
+    setTimeout(() => { if (armed === it.id) { armed = null; disarm(button) } }, 4000);
     return;
   }
   armed = null;
-  button.disabled = true; button.textContent = '…';
+  button.disabled = true; button.textContent = '…'; button.classList.remove('destructive');
   const before = it.bytes;
   try {
     if (it.folder) {
@@ -76,8 +82,8 @@ async function clear(it) {
     } else await gizmate.fs.trash(it.paths);
     await refresh(it);
     gizmate.toast(`Freed ${bytes(Math.max(0, before - (it.bytes || 0)))}${it.folder ? '' : ' (in the Trash)'}`);
-  } catch (e) { $(`where-${it.id}`).textContent = e.message; $(`where-${it.id}`).className = 'error' }
-  button.textContent = 'Clear';
+  } catch (e) { problem(it, e.message) }
+  disarm(button);
 }
 
 items.forEach((it) => { $(`btn-${it.id}`).onclick = () => clear(it); refresh(it) });

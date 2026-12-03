@@ -1,20 +1,16 @@
 <style>
-  .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
-  .range { font-weight: 600; }
-  .tool { padding: 10px 12px; margin-bottom: 8px; }
-  .top { display: flex; justify-content: space-between; align-items: baseline; }
-  .name { font-weight: 600; display: flex; align-items: center; gap: 6px; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 6px; }
-  .stat b { display: block; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .stat span, .meta { font-size: 11px; color: var(--ink-3); }
+  #app { display: grid; gap: 10px; }
+  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .top .headline { margin: 0; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 6px; vertical-align: 1px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 8px; }
+  .stats .title { margin: 0; }
   .bars { display: flex; align-items: flex-end; gap: 1px; height: 28px; margin-top: 8px; }
-  .bars i { flex: 1; background: var(--c); border-radius: 1px; min-height: 1px; opacity: .9; }
+  .bars i { flex: 1; background: var(--c); border-radius: 1px; min-height: 1px; }
   .bars i.zero { background: var(--fill); }
-  .meta { margin-top: 6px; }
-  .share { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--fill); margin: 2px 0 10px; }
-  .share i { display: block; height: 100%; }
-  .idle { color: var(--ink-3); margin-top: 4px; }
+  .share { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--fill); margin-top: 8px; }
+  .share i { display: block; height: 100%; background: var(--c); }
+  .module > .subheadline, .module > .secondary { margin-top: 6px; }
 </style>
 <div id="app"><div class="secondary">Reading local logs.</div></div>
 <script>
@@ -22,7 +18,7 @@
 // The button is the last 30 days, its fan Today, Week, Month or 90 days. The last answer is kept
 // and drawn at once while a fresh one is read. Active time counts 10-minute slots with any activity.
 const days = { 'Today': 1, 'Week': 7, 'Month': 30, '90 days': 90 }[gizmate.option] || 30;
-const COLORS = { claude: '#d97757', codex: '#4fb59a', cursor: '#7aa2f7' };
+const COLORS = { claude: 'var(--orange)', codex: 'var(--green)', cursor: 'var(--blue)' };
 const LAST = `${gizmate.folder}/.gizmate/data/last.json`;
 const app = document.getElementById('app');
 
@@ -40,43 +36,47 @@ function hours(min) {
 }
 const dayLabel = (d) => new Date(d + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
-function bars(tool, color) {
+function bars(tool) {
   if (tool.daily.length < 2) return '';
   const max = Math.max(...tool.daily.map((d) => d.minutes), 1);
-  return `<div class="bars" style="--c:${color}">${tool.daily.map((d) =>
+  return `<div class="bars">${tool.daily.map((d) =>
     `<i class="${d.minutes ? '' : 'zero'}" style="height:${Math.max(4, (d.minutes / max) * 100)}%" title="${dayLabel(d.day)}: ${hours(d.minutes)}, ${d.prompts} prompts, ${big(d.tokens)} tokens"></i>`).join('')}</div>`;
 }
 
+const stat = (value, label, title = '') =>
+  `<div${title ? ` title="${title}"` : ''}><div class="title">${value}</div><div class="subheadline secondary">${label}</div></div>`;
+
 function card(tool) {
-  const color = COLORS[tool.id];
-  const title = `<div class="name"><span class="dot" style="background:${color}"></span>${esc(tool.name)}</div>`;
-  if (!tool.found) return `<div class="card tool">${title}<div class="idle">No local logs on this Mac.</div></div>`;
-  if (tool.error) return `<div class="card tool">${title}<div class="error">${esc(tool.error)}</div></div>`;
-  if (!(tool.minutes || tool.prompts || tool.tokens)) return `<div class="card tool"><div class="top">${title}
-    <small class="tertiary">${tool.lastDay ? `last used ${dayLabel(tool.lastDay)}` : 'never used'}</small></div><div class="idle">Not used in this period.</div></div>`;
+  const open = `<div class="module" style="--c:${COLORS[tool.id]}">`;
+  const name = `<div class="headline"><span class="dot"></span>${esc(tool.name)}</div>`;
+  const top = (detail) => `<div class="top">${name}<span class="subheadline secondary">${detail}</span></div>`;
+  if (!tool.found) return `${open}${top('')}<div class="secondary">No local logs on this Mac.</div></div>`;
+  if (tool.error) return `${open}${top('')}<div class="error">${esc(tool.error)}</div></div>`;
+  if (!(tool.minutes || tool.prompts || tool.tokens)) return `${open}${top(tool.lastDay ? `last used ${dayLabel(tool.lastDay)}` : 'never used')}
+    <div class="secondary">Not used in this period.</div></div>`;
   const meta = [];
   if (tool.models.length) meta.push(tool.models.map(([m]) => esc(m)).join(', '));
   if (tool.limit) meta.push(`${Math.round(tool.limit.usedPercent)}% of the ${tool.limit.windowMinutes >= 10080 ? 'weekly' : tool.limit.windowMinutes / 60 + '-hour'} limit used, resets ${new Date(tool.limit.resetsAt).toLocaleDateString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`);
-  return `<div class="card tool">
-    <div class="top">${title}<small class="tertiary">${tool.daily.length > 1 ? `${tool.activeDays} of ${tool.daily.length} days` : ''}</small></div>
+  return `${open}${top(tool.daily.length > 1 ? `${tool.activeDays} of ${tool.daily.length} days` : '')}
     <div class="stats">
-      <div class="stat"><b>${hours(tool.minutes)}</b><span>active</span></div>
-      <div class="stat"><b>${big(tool.prompts)}</b><span>prompts</span></div>
-      <div class="stat"><b>${big(tool.sessions)}</b><span>sessions</span></div>
-      <div class="stat" title="${big(tool.output)} output tokens; the rest is input and cache"><b>${big(tool.tokens)}</b><span>tokens</span></div>
+      ${stat(hours(tool.minutes), 'Active')}
+      ${stat(big(tool.prompts), 'Prompts')}
+      ${stat(big(tool.sessions), 'Sessions')}
+      ${stat(big(tool.tokens), 'Tokens', `${big(tool.output)} output tokens; the rest is input and cache`)}
     </div>
-    ${bars(tool, color)}
-    ${meta.length ? `<div class="meta">${meta.join(' · ')}</div>` : ''}
+    ${bars(tool)}
+    ${meta.length ? `<div class="subheadline secondary">${meta.join(' · ')}</div>` : ''}
   </div>`;
 }
 
 function draw(r, note) {
   const total = r.tools.reduce((s, t) => s + (t.minutes || 0), 0);
   const share = total ? `<div class="share" title="Share of active time">${r.tools.filter((t) => t.minutes).map((t) =>
-    `<i style="width:${(t.minutes / total) * 100}%;background:${COLORS[t.id]}" title="${esc(t.name)}: ${Math.round((t.minutes / total) * 100)}%"></i>`).join('')}</div>` : '';
+    `<i style="width:${(t.minutes / total) * 100}%;--c:${COLORS[t.id]}" title="${esc(t.name)}: ${Math.round((t.minutes / total) * 100)}%"></i>`).join('')}</div>` : '';
   const span = r.from === r.to ? dayLabel(r.to) : `${dayLabel(r.from)} – ${dayLabel(r.to)}`;
-  app.innerHTML = `<div class="head"><span class="range">${r.days === 1 ? 'Today' : `Last ${r.days} days`}</span><small class="tertiary">${note || span}</small></div>
-    ${share}${r.tools.map(card).join('')}`;
+  app.innerHTML = `<div class="module"><div class="top"><div class="headline">${r.days === 1 ? 'Today' : `Last ${r.days} days`}</div>
+    <span class="subheadline secondary" id="note">${note || span}</span></div>${share}</div>
+    ${r.tools.map(card).join('')}`;
 }
 
 (async () => {
@@ -92,7 +92,7 @@ function draw(r, note) {
     draw(JSON.parse(run.stdout));
     gizmate.fs.write(LAST, run.stdout);
   } catch (e) {
-    if (shown) app.querySelector('.head small').textContent = 'Could not update: ' + e.message;
+    if (shown) document.getElementById('note').textContent = 'Could not update: ' + e.message;
     else { app.innerHTML = '<div class="error"></div>'; app.firstChild.textContent = e.message }
   }
 })();

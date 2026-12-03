@@ -1,52 +1,51 @@
 <style>
   body { padding: 0; height: 100vh; display: flex; overflow: hidden; }
   .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 6px; cursor: grab; }
-  .status { flex: 1; font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .clock { font: 11px ui-monospace, Menlo, monospace; color: var(--ink-3); }
-  .log { flex: 1; overflow: auto; padding: 4px 14px 10px; }
-  .src { font-size: 12px; color: var(--ink-3); margin: 6px 0 2px; }
-  .tr { font-size: 15px; line-height: 1.4; margin: 2px 0 8px; }
-  .bar { display: flex; align-items: center; gap: 4px; padding: 8px 10px; border-top: 1px solid var(--hairline); }
+  .head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 4px 12px; cursor: grab; }
+  .status { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .clock { font-variant-numeric: tabular-nums; }
+  .log { flex: 1; overflow: auto; padding: 4px 12px 12px; }
+  .src { margin: 8px 0 2px; }
+  .tr { margin: 2px 0 8px; }
+  .bar { display: flex; align-items: center; gap: 4px; padding: 8px; border-top: 1px solid var(--separator); }
   .bar .grow { flex: 1; }
-  .ib { background: transparent; border: 0; padding: 6px; border-radius: 7px; display: grid; place-items: center; }
-  .ib:hover, .ib.on { background: var(--fill); }
-  .pill { border-radius: 999px; padding: 4px 12px; font-size: 12px; }
-  .side { width: 300px; border-left: 1px solid var(--hairline); display: flex; flex-direction: column; }
-  .side .body { flex: 1; overflow: auto; padding: 6px 14px; user-select: text; -webkit-user-select: text; }
-  .side input { margin: 8px 10px 10px; }
-  .rec { display: none; align-items: center; gap: 10px; padding: 0 14px; height: 40px; width: 100%; cursor: grab; }
+  .side { width: 300px; border-left: 1px solid var(--separator); display: flex; flex-direction: column; }
+  .side .body { flex: 1; overflow: auto; padding: 4px 12px; user-select: text; -webkit-user-select: text; }
+  .side input { margin: 8px 12px 12px; }
+  .rec { display: none; align-items: center; gap: 6px; padding: 0 12px 0 8px; height: 40px; width: 100%; cursor: grab; }
   .collapsed .main, .collapsed .side { display: none; }
   .collapsed .rec { display: flex; }
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: #ff5f57; animation: g-pulse 1.4s infinite; }
-  .paused .dot { animation: none; background: var(--ink-3); }
+  #dot { color: var(--red); animation: g-pulse 1.4s infinite; }
+  .paused #dot { animation: none; color: var(--label-3); }
 </style>
 <div class="main">
-  <div class="head" id="head"><span class="status" id="status">Starting…</span><span class="clock" id="clock">00:00 · ~$0.00</span>
-    <button class="ib" id="collapse" title="Minimize"></button></div>
+  <div class="head" id="head"><span class="status secondary" id="status">Starting…</span><span class="clock subheadline tertiary" id="clock">00:00 · ~$0.00</span>
+    <button class="plain" id="collapse" title="Minimize"><span data-symbol="minus"></span></button></div>
   <div class="log" id="log"></div>
   <div class="bar">
-    <button class="ib" id="restart" title="Restart"></button><button class="ib" id="pause" title="Pause"></button>
-    <button class="ib" id="stop" title="Stop"></button>
+    <button class="plain" id="restart" title="Restart"><span data-symbol="arrow.counterclockwise"></span></button>
+    <button class="plain" id="pause" title="Pause"><span data-symbol="pause.fill"></span></button>
+    <button class="plain destructive" id="stop" title="Stop"><span data-symbol="stop.fill"></span></button>
     <span class="grow"></span>
-    <button class="ib" id="original" title="Show original"></button><button class="ib" id="source" title="Audio source"></button>
-    <button class="pill" id="summarize">Summarize</button>
+    <button class="plain" id="original" title="Show original"><span data-symbol="text.quote"></span></button>
+    <button class="plain" id="source" title="Audio source"><span data-symbol="mic"></span></button>
+    <button class="primary" id="summarize">Summarize</button>
   </div>
 </div>
 <div class="side" id="side" hidden>
-  <div class="head"><span class="status" id="side-status">Summary</span>
-    <button class="ib" id="copy" title="Copy"></button><button class="ib" id="close-side" title="Close"></button></div>
+  <div class="head"><span class="status secondary" id="side-status">Summary</span>
+    <button class="plain" id="copy" title="Copy"><span data-symbol="doc.on.doc"></span></button>
+    <button class="plain" id="close-side" title="Close"><span data-symbol="xmark"></span></button></div>
   <div class="body" id="summary"></div>
   <input id="ask" placeholder="Ask a follow-up…">
 </div>
-<div class="rec" id="rec"><span class="dot" id="dot"></span><span class="clock" id="rec-clock">00:00</span></div>
+<div class="rec" id="rec"><button class="plain" id="dot" title="Pause"><span data-symbol="circle.fill"></span></button><span class="clock subheadline secondary" id="rec-clock">00:00</span></div>
 <script>
 // Live translation of what you hear, the microphone or the Mac's own sound, into your language (Settings › Languages).
 // The ring button starts it; pressed again it hides or shows the window. Runs on OpenAI's realtime translation,
 // about $0.034 a minute, with your OpenAI key from Settings › Providers. Summaries use your Standard model.
 const COST = 0.034;
 const $ = (id) => document.getElementById(id);
-const icon = (name, color = '#bdbdbd') => `<img src="${gizmate.symbol(name, { size: 13, color })}" alt="">`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 let state = { status: 'stopped', rows: [], seconds: 0, source: 'microphone', translation: '' };
 let tick = 0, showOriginal = localStorage.getItem('original') !== 'off', collapsed = false, visible = false;
@@ -69,11 +68,12 @@ function draw(message) {
   $('clock').textContent = `${clock(seconds)} · ~$${(seconds / 60 * COST).toFixed(2)}`;
   $('rec-clock').textContent = clock(seconds);
   document.body.classList.toggle('paused', state.status === 'paused');
-  $('pause').innerHTML = icon(state.status === 'paused' ? 'play.fill' : 'pause.fill');
+  $('pause').firstElementChild.dataset.symbol = state.status === 'paused' ? 'play.fill' : 'pause.fill';
+  $('pause').title = $('dot').title = state.status === 'paused' ? 'Resume' : 'Pause';
   $('original').classList.toggle('on', showOriginal);
-  $('source').innerHTML = icon(state.source === 'system' ? 'speaker.wave.2' : 'mic');
+  $('source').firstElementChild.dataset.symbol = state.source === 'system' ? 'speaker.wave.2' : 'mic';
   const log = $('log'), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
-  log.innerHTML = state.rows.length ? state.rows.map((r) => r.source ? (showOriginal ? `<div class="src">${esc(r.source)}</div>` : '')
+  log.innerHTML = state.rows.length ? state.rows.map((r) => r.source ? (showOriginal ? `<div class="src subheadline secondary">${esc(r.source)}</div>` : '')
     : `<div class="tr">${esc(r.translation)}</div>`).join('') : '<div class="secondary" style="padding:8px 0">Listening for speech…</div>';
   if (atEnd) log.scrollTop = log.scrollHeight;
 }
@@ -109,19 +109,15 @@ function resize() {
 
 // Controls
 $('head').addEventListener('mousedown', (e) => { if (!e.target.closest('button')) gizmate.dragWindow() });
-$('rec').addEventListener('mousedown', (e) => { if (e.target !== $('dot')) gizmate.dragWindow() });
-$('collapse').innerHTML = icon('minus');
+$('rec').addEventListener('mousedown', (e) => { if (!e.target.closest('#dot')) gizmate.dragWindow() });
 $('collapse').onclick = () => { collapsed = true; document.body.classList.add('collapsed'); resize() };
 $('rec').addEventListener('click', (e) => {
-  if (e.target === $('dot')) return state.status === 'paused' ? gizmate.live.resume() : gizmate.live.pause();
+  if (e.target.closest('#dot')) return state.status === 'paused' ? gizmate.live.resume() : gizmate.live.pause();
   collapsed = false; document.body.classList.remove('collapsed'); resize();
 });
-$('restart').innerHTML = icon('arrow.counterclockwise');
 $('restart').onclick = () => { if (active()) { gizmate.live.stop(); start() } };
 $('pause').onclick = () => state.status === 'paused' ? gizmate.live.resume() : gizmate.live.pause();
-$('stop').innerHTML = icon('stop.fill', '#ff8c8c');
 $('stop').onclick = async () => { await gizmate.live.stop(); collapsed = false; document.body.classList.remove('collapsed'); hide() };
-$('original').innerHTML = icon('text.quote');
 $('original').onclick = () => { showOriginal = !showOriginal; localStorage.setItem('original', showOriginal ? 'on' : 'off'); draw() };
 $('source').onclick = () => {
   const next = state.source === 'system' ? 'microphone' : 'system';
@@ -169,9 +165,7 @@ $('ask').addEventListener('keydown', async (e) => {
     $('summary').innerHTML = gizmate.markdown(answer);
   } catch (err) { $('summary').innerHTML = `<div class="error">${esc(err.message)}</div>` }
 });
-$('copy').innerHTML = icon('doc.on.doc');
 $('copy').onclick = async () => { await gizmate.clipboard.write($('summary').innerText); gizmate.toast('Copied') };
-$('close-side').innerHTML = icon('xmark');
 $('close-side').onclick = () => { $('side').hidden = true; resize() };
 draw();
 </script>

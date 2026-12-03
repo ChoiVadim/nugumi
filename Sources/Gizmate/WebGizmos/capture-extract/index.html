@@ -1,15 +1,14 @@
 <style>
-  body { padding: 12px; display: flex; flex-direction: column; gap: 10px; height: 100vh; }
+  body { display: flex; flex-direction: column; gap: 8px; height: 100vh; }
   .shot { position: relative; align-self: center; max-height: 58vh; border-radius: 10px; overflow: hidden; }
   .shot img { display: block; max-width: 100%; max-height: 58vh; }
-  .box { position: absolute; border: 1.5px solid rgba(110, 200, 255, .9); border-radius: 3px; cursor: pointer; }
-  .box:hover { background: rgba(110, 200, 255, .22); }
-  .head { display: flex; align-items: center; justify-content: space-between; }
-  pre { flex: 1; overflow: auto; margin: 0; user-select: text; -webkit-user-select: text; }
+  .box { position: absolute; border: 1.5px solid var(--blue); border-radius: 3px; cursor: pointer; }
+  .box:hover { background: color-mix(in srgb, var(--blue) 25%, transparent); }
+  #text { flex: 1; overflow: auto; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
 </style>
 <div class="shot" id="shot"></div>
-<div class="head"><small id="count"></small><button id="copy">Copy text</button></div>
-<pre id="text"></pre>
+<div class="row"><span class="grow secondary" id="count"></span><button class="primary" id="copy">Copy Text</button></div>
+<div class="module" id="text"></div>
 <script>
 // Drag an area of the screen; every line of text in it is read on this Mac (nothing is sent anywhere),
 // outlined on the picture, and listed below. Click a box to copy that line.

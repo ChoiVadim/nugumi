@@ -1,22 +1,24 @@
 <style>
-  body { padding: 10px; display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; overflow: hidden; }
-  #q { width: 100%; box-sizing: border-box; font-size: 16px; padding: 8px 10px; }
+  body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .search { position: relative; color: var(--label-2); }
+  .search [data-symbol] { position: absolute; left: 11px; top: 7px; font-size: 14px; }
+  #q { width: 100%; min-height: 28px; padding: 4px 14px 4px 32px; border-radius: 14px; font-size: 15px; line-height: 20px; }
   #list { flex: 1; overflow-y: auto; margin-top: 8px; }
-  .sec { font: 600 10.5px -apple-system, system-ui; color: var(--ink-3); text-transform: uppercase; letter-spacing: .05em; margin: 8px 6px 3px; }
-  .row { display: flex; align-items: center; gap: 9px; padding: 5px 8px; border-radius: 7px; cursor: default; min-height: 24px; }
-  .row.on { background: var(--fill); box-shadow: inset 0 0 0 1px var(--hairline); }
-  .row.off { opacity: .45; }
-  .row img { width: 20px; height: 20px; object-fit: contain; flex: none; }
-  .row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row .s { color: var(--ink-3); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
-  .row.on .s { color: var(--ink-2); }
-  .row.calc .t { color: var(--ink); font-size: 17px; font-weight: 600; }
-  .hint { color: var(--ink-3); font-size: 12px; padding: 8px 6px; }
-  #foot { color: var(--ink-3); font-size: 11px; padding-top: 6px; border-top: 1px solid var(--hairline); margin-top: 4px; }
+  #list .selected { background: var(--accent); color: white; }
+  #list .selected .value { color: inherit; opacity: .75; }
+  .menu-item img { width: 20px; height: 20px; object-fit: contain; }
+  .menu-item > [data-symbol] { width: 16px; height: 16px; margin: 0 2px; }
+  .menu-item .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .menu-item .value { max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .menu-item.calc .t { font-weight: 600; }
+  .menu-item.disabled img { opacity: .5; }
+  .hint { padding: 4px 8px; }
+  hr { margin: 4px 0 6px; }
 </style>
-<input id="q" placeholder="Search apps, files and menu commands, or type 2^10 or 5 km to mi" autocomplete="off" spellcheck="false">
-<div id="list"></div>
-<div id="foot">↩ run · ⌘↩ show file in Finder · ↑↓ choose · esc close</div>
+<div class="search"><span data-symbol="magnifyingglass"></span><input id="q" placeholder="Search apps, files and menu commands, or type 2^10 or 5 km to mi" autocomplete="off" spellcheck="false"></div>
+<div class="menu" id="list"></div>
+<hr>
+<div class="subheadline tertiary" id="foot">↩ run · ⌘↩ show file in Finder · ↑↓ choose · esc close</div>
 <script src="calc.js"></script>
 <script>
 // One field over the front app's menu commands, installed apps and Spotlight's files; calc.js does math and units.
@@ -45,7 +47,7 @@ function render() {
   rows = [];
   const calc = Calc.run(q);
   if (calc) rows.push({ sec: calc.kind === 'convert' ? 'Conversion' : 'Calculation', kind: 'calc', title: calc.display,
-    sub: calc.kind === 'convert' ? calc.detail : `${calc.detail} =`, icon: gizmate.symbol(calc.kind === 'convert' ? 'arrow.left.arrow.right' : 'equal', { size: 16, color: '#fff' }), copy: calc.copy });
+    sub: calc.kind === 'convert' ? calc.detail : `${calc.detail} =`, symbol: calc.kind === 'convert' ? 'arrow.left.arrow.right' : 'equal', copy: calc.copy });
   if (q) {
     for (const m of best(menus, q, (m) => m.title, 6))
       rows.push({ sec: app ? `${app.name} menu` : 'Menu', kind: 'menu', title: m.title, sub: [m.shortcut, m.path.slice(0, -1).join(' › ')].filter(Boolean).join('   '),
@@ -59,15 +61,15 @@ function render() {
   if (rows[sel]?.off) { const i = rows.findIndex((r) => !r.off); if (i >= 0) sel = i }
   let html = '', last = '';
   rows.forEach((r, i) => {
-    if (r.sec !== last) { html += `<div class="sec">${esc(r.sec)}</div>`; last = r.sec }
-    html += `<div class="row ${r.kind}${i === sel ? ' on' : ''}${r.off ? ' off' : ''}" data-i="${i}">
-      ${r.icon ? `<img src="${esc(r.icon)}" alt="">` : ''}<span class="t">${esc(r.title)}</span><span class="s">${esc(r.sub || '')}</span></div>`;
+    if (r.sec !== last) { html += `<div class="menu-section">${esc(r.sec)}</div>`; last = r.sec }
+    html += `<div class="menu-item${r.kind === 'calc' ? ' calc' : ''}${i === sel ? ' selected' : ''}${r.off ? ' disabled' : ''}" data-i="${i}">
+      ${r.symbol ? `<span data-symbol="${r.symbol}"></span>` : r.icon ? `<img src="${esc(r.icon)}" alt="">` : ''}<span class="t">${esc(r.title)}</span><span class="value">${esc(r.sub || '')}</span></div>`;
   });
-  if (!q) html = `<div class="hint">Type to search apps, files${app ? ` and ${esc(app.name)}'s menus` : ''}.<br>Math: 2^10, sqrt(2), 15% of 80, 120 + 8%.<br>Units: 5 km to mi, 70 f in c, 2 GB to MiB, 3 cups to ml.</div>`;
-  else if (!rows.length) html = `<div class="hint">${filesFor === q ? 'Nothing found.' : 'Searching…'}</div>`;
-  if (note && q) html += `<div class="hint">${esc(note)}</div>`;
+  if (!q) html = `<div class="hint secondary">Type to search apps, files${app ? ` and ${esc(app.name)}'s menus` : ''}.<br>Math: 2^10, sqrt(2), 15% of 80, 120 + 8%.<br>Units: 5 km to mi, 70 f in c, 2 GB to MiB, 3 cups to ml.</div>`;
+  else if (!rows.length) html = `<div class="hint secondary">${filesFor === q ? 'Nothing found.' : 'Searching…'}</div>`;
+  if (note && q) html += `<div class="hint secondary">${esc(note)}</div>`;
   $list.innerHTML = html;
-  $list.querySelector('.row.on')?.scrollIntoView({ block: 'nearest' });
+  $list.querySelector('.menu-item.selected')?.scrollIntoView({ block: 'nearest' });
 }
 
 function searchFiles() {
@@ -103,8 +105,8 @@ $q.addEventListener('keydown', (e) => {
   else if (e.key === 'Enter') { e.preventDefault(); run(rows[sel], e.metaKey) }
   else if (e.key === 'Escape') { e.preventDefault(); gizmate.close() }
 });
-$list.addEventListener('mousemove', (e) => { const el = e.target.closest('.row'); if (el && +el.dataset.i !== sel && !rows[+el.dataset.i].off) { sel = +el.dataset.i; render() } });
-$list.addEventListener('click', (e) => { const el = e.target.closest('.row'); if (el) run(rows[+el.dataset.i], e.metaKey) });
+$list.addEventListener('mousemove', (e) => { const el = e.target.closest('.menu-item'); if (el && +el.dataset.i !== sel && !rows[+el.dataset.i].off) { sel = +el.dataset.i; render() } });
+$list.addEventListener('click', (e) => { const el = e.target.closest('.menu-item'); if (el) run(rows[+el.dataset.i], e.metaKey) });
 
 $q.focus();
 render();

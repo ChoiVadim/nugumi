@@ -1,23 +1,13 @@
 <style>
-  body { display: flex; flex-direction: column; gap: 8px; height: 100vh; box-sizing: border-box; }
-  .list { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
-  .app { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 8px; cursor: default; }
-  .app:hover { background: var(--fill); }
-  .app img { width: 24px; height: 24px; }
-  .app .n { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .head { display: flex; align-items: center; gap: 10px; }
-  .head img { width: 36px; height: 36px; }
-  .head .t { flex: 1; min-width: 0; }
-  .head .t div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .item { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; font-size: 12px; }
-  .item:hover { background: var(--fill); }
-  .item .p { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
-  .item .s { color: var(--ink-3); font-size: 11px; white-space: nowrap; }
-  .tag { font-size: 10px; color: var(--ink-3); border: 1px solid var(--hairline); border-radius: 4px; padding: 0 4px; white-space: nowrap; }
-  .bar { display: flex; gap: 8px; align-items: center; }
-  .bar .grow { flex: 1; }
-  #go.armed { background: var(--danger); color: white; }
-  input[type=search] { width: 100%; box-sizing: border-box; }
+  body { height: 100vh; display: flex; flex-direction: column; gap: 8px; }
+  #apps, .list { flex: 1; overflow: auto; }
+  .menu-item > img { width: 20px; height: 20px; }
+  .menu-item > .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .head > img { width: 36px; height: 36px; }
+  .done > [data-symbol] { font-size: 28px; width: 36px; }
+  .head .grow > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+  .item small { white-space: nowrap; }
 </style>
 <div id="root"></div>
 <script>
@@ -40,15 +30,15 @@ const loadInstalled = async () => installed = (await gizmate.apps.installed()).f
 
 async function showPicker() {
   app = null;
-  document.body.innerHTML = '<input type="search" id="q" placeholder="Find an app to uninstall"><div class="list" id="apps"></div>';
-  if (!installed.length) { $('apps').innerHTML = '<div class="secondary">Reading your apps…</div>'; await loadInstalled() }
+  document.body.innerHTML = '<input type="search" id="q" placeholder="Find an app to uninstall"><div class="menu" id="apps"></div>';
+  if (!installed.length) { $('apps').innerHTML = '<div class="menu-item disabled">Reading your apps…</div>'; await loadInstalled() }
   const drawApps = () => {
     const q = $('q').value.trim().toLowerCase();
     const apps = installed.filter((a) => !q || a.name.toLowerCase().includes(q) || a.bundleID.toLowerCase().includes(q));
-    $('apps').innerHTML = apps.map((a) => `<div class="app" data-i="${installed.indexOf(a)}">
-      <img src="${gizmate.thumbnail(a.path, 48)}" alt=""><span class="n">${esc(a.name)}</span><small class="secondary">${esc(a.version || '')}</small></div>`).join('')
-      || '<div class="secondary">No app by that name.</div>';
-    document.querySelectorAll('.app').forEach((row) => row.onclick = () => choose(installed[Number(row.dataset.i)]));
+    $('apps').innerHTML = apps.map((a) => `<div class="menu-item" data-i="${installed.indexOf(a)}">
+      <img src="${gizmate.thumbnail(a.path, 40)}" alt=""><span class="n">${esc(a.name)}</span><span class="value">${esc(a.version || '')}</span></div>`).join('')
+      || '<div class="menu-item disabled">No app by that name.</div>';
+    document.querySelectorAll('.menu-item[data-i]').forEach((row) => row.onclick = () => choose(installed[Number(row.dataset.i)]));
   };
   $('q').oninput = drawApps;
   drawApps();
@@ -88,10 +78,10 @@ async function choose(a) {
 }
 
 function header() {
-  return `<div class="head"><img src="${gizmate.thumbnail(app.path, 72)}" alt="">
-    <div class="t"><div><b>${esc(app.name)}</b> <small class="secondary">${esc(app.version || '')}</small></div>
-    <div><small class="secondary">${esc(app.path)}${app.size != null ? ' · ' + size(app.size) : ''}</small></div></div>
-    <button class="secondary" id="change">Change</button></div>`;
+  return `<div class="row head"><img src="${gizmate.thumbnail(app.path, 72)}" alt="">
+    <div class="grow"><div><b>${esc(app.name)}</b> <small>${esc(app.version || '')}</small></div>
+    <div><small>${esc(app.path)}${app.size != null ? ' · ' + size(app.size) : ''}</small></div></div>
+    <button id="change">Change…</button></div>`;
 }
 function wireHeader() { $('change').onclick = () => { if (!busy) showPicker() } }
 
@@ -99,15 +89,15 @@ function draw(message = '') {
   const picked = found.filter((f) => f.checked);
   const total = (app.size || 0) + picked.reduce((t, f) => t + (f.size || 0), 0);
   document.body.innerHTML = `${header()}
-    <small class="secondary">${found.length ? `${found.length} item${found.length === 1 ? '' : 's'} in ~/Library. Ticked ones go to the Trash with the app.` : 'Nothing of it found in ~/Library. Only the app will go.'}</small>
-    <div class="list">${found.map((f, i) => `<label class="item" title="${esc(f.path)}">
+    <small>${found.length ? `${found.length} item${found.length === 1 ? '' : 's'} in ~/Library. Ticked ones go to the Trash with the app.` : 'Nothing of it found in ~/Library. Only the app will go.'}</small>
+    <div class="list">${found.map((f, i) => `<label class="row item" title="${esc(f.path)}">
       <input type="checkbox" data-i="${i}" ${f.checked ? 'checked' : ''} ${busy ? 'disabled' : ''}>
-      <span class="p">&lrm;~/Library/${esc(f.path.slice(LIB.length + 1))}&lrm;</span>
-      ${f.how === 'name' ? '<span class="tag" title="Matched by the app\'s name only; check it is this app\'s">by name</span>' : ''}
-      <span class="s">${size(f.size)}</span></label>`).join('')}</div>
+      <span class="p callout">&lrm;~/Library/${esc(f.path.slice(LIB.length + 1))}&lrm;</span>
+      ${f.how === 'name' ? '<small title="Matched by the app\'s name only; check it is this app\'s">by name</small>' : ''}
+      <small>${size(f.size)}</small></label>`).join('')}</div>
     ${message}
-    <div class="bar"><small class="secondary grow">${picked.length + 1} item${picked.length ? 's' : ''}${total ? ', ' + size(total) : ''}</small>
-      <button id="go" class="${armed ? 'armed' : ''}" ${busy ? 'disabled' : ''}>${busy ? 'Working…' : armed ? 'Click again to move to Trash' : 'Uninstall'}</button></div>`;
+    <div class="row"><small class="grow">${picked.length + 1} item${picked.length ? 's' : ''}${total ? ', ' + size(total) : ''}</small>
+      <button id="go"${armed ? ' class="destructive"' : ''} ${busy ? 'disabled' : ''}>${busy ? 'Working…' : armed ? 'Click Again to Move to Trash' : 'Uninstall…'}</button></div>`;
   wireHeader();
   document.querySelectorAll('input[type=checkbox]').forEach((box) => box.onchange = () => { found[Number(box.dataset.i)].checked = box.checked; armed = false; draw() });
   document.querySelectorAll('.item .p').forEach((p, i) => p.ondblclick = () => gizmate.reveal(found[i].path));
@@ -134,9 +124,10 @@ async function uninstall() {
     if (leftovers.length) try { await gizmate.fs.trash(leftovers) } catch (e) { note = ` Some files stayed: ${e.message}` }
     installed = installed.filter((a) => a.path !== app.path);
     busy = false;
-    document.body.innerHTML = `<div class="card" style="padding:10px 12px"><b>${esc(app.name)}</b> is in the Trash${leftovers.length ? ` with ${leftovers.length} item${leftovers.length === 1 ? '' : 's'} from ~/Library` : ''}.
-      <div class="secondary" style="margin-top:6px">Changed your mind? Open the Trash and use Put Back.${esc(note)}</div></div>
-      <div class="bar" style="margin-top:8px"><span class="grow"></span><button class="secondary" id="another">Another app</button><button id="done">Done</button></div>`;
+    document.body.innerHTML = `<div class="row done"><span class="secondary" data-symbol="trash"></span>
+      <div class="grow"><b>${esc(app.name)}</b> is in the Trash${leftovers.length ? ` with ${leftovers.length} item${leftovers.length === 1 ? '' : 's'} from ~/Library` : ''}.
+      <div class="subheadline secondary">Changed your mind? Open the Trash and use Put Back.${esc(note)}</div></div></div>
+      <div class="row"><span class="grow"></span><button id="another">Another App…</button><button class="primary" id="done">Done</button></div>`;
     $('another').onclick = showPicker;
     $('done').onclick = () => gizmate.close();
     gizmate.toast(`${app.name} uninstalled`);

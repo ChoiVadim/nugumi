@@ -1,53 +1,41 @@
 <style>
   html, body { height: 100%; }
-  body { padding: 10px; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; }
-  .bar { display: flex; align-items: center; gap: 6px; }
-  .tabs { flex: 1; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+  body { display: flex; flex-direction: column; gap: 8px; }
+  .bar { display: flex; align-items: center; gap: 4px; }
+  .tabs { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
-  .tab { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 140px; padding: 3px 4px 3px 10px;
-         border-radius: 999px; font-size: 12px; background: var(--card); border: 1px solid var(--hairline);
-         color: var(--ink-2); cursor: default; user-select: none; }
-  .tab.on { background: var(--accent-soft, var(--fill)); color: var(--ink); }
+  .tab { flex: none; display: inline-flex; align-items: center; gap: 2px; max-width: 140px; min-height: 20px; padding: 0 0 0 10px;
+         border-radius: 6px; user-select: none; }
+  .tab:not(.selected):hover { background: var(--fill-3); }
   .tab.lifted { opacity: .3; }
   .tab .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tab input { width: 90px; font-size: 12px; padding: 0 4px; background: transparent; border: 0; outline: none; color: var(--ink); }
-  .tab .x { width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: transparent;
-            display: grid; place-items: center; opacity: 0; flex: none; }
-  .tab:hover .x, .tab.on .x { opacity: .8; }
-  .tab .x:hover { background: var(--fill); opacity: 1; }
-  .tab .x.armed { background: var(--danger); opacity: 1; }
-  .icon-btn { flex: none; width: 26px; height: 26px; padding: 0; border-radius: 7px; background: transparent; border: 0;
-              display: grid; place-items: center; }
-  .icon-btn:hover { background: var(--fill); }
-  .icon-btn img, .tab .x img { display: block; }
-  .page { flex: 1; min-height: 0; display: flex; }
-  textarea#editor { flex: 1; width: 100%; resize: none; box-sizing: border-box; padding: 10px 12px;
-                    font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; tab-size: 2; }
-  #preview { flex: 1; overflow: auto; padding: 4px 12px 12px; box-sizing: border-box; line-height: 1.5; word-wrap: break-word; }
-  #preview:empty::before { content: 'Nothing here yet. Double-click to write.'; color: var(--ink-3); display: block; padding-top: 8px; }
-  #preview h1, #preview h2, #preview h3 { line-height: 1.25; margin: 12px 0 6px; }
-  #preview h1 { font-size: 18px; } #preview h2 { font-size: 15px; } #preview h3 { font-size: 13px; }
-  #preview p { margin: 6px 0; }
+  .tab input { width: 100px; min-height: 20px; padding: 0 6px; }
+  .tab .x { width: 20px; height: 20px; min-height: 0; padding: 0; border-radius: 50%; font-size: 9px; opacity: 0; }
+  .tab:hover .x, .tab.selected .x { opacity: .8; }
+  .tab .x:hover { opacity: 1; }
+  .tab .x.armed { background: var(--red); opacity: 1; }
+  .page { flex: 1; min-height: 0; display: flex; padding: 0; }
+  #editor { flex: 1; resize: none; padding: 12px; background: transparent; box-shadow: none; outline: none; tab-size: 2; }
+  #preview { flex: 1; overflow: auto; padding: 12px; word-wrap: break-word; }
+  #preview:empty::before { content: 'Nothing here yet. Double-click to write.'; color: var(--label-2); }
   #preview img { max-width: 100%; }
-  #preview table { border-collapse: collapse; } #preview td, #preview th { border: 1px solid var(--hairline); padding: 3px 6px; }
-  #preview code { font: 12px ui-monospace, Menlo, monospace; }
-  #preview a { color: var(--accent); }
-  .foot { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-3); }
+  #preview table { border-collapse: collapse; }
+  #preview td, #preview th { border: 1px solid var(--separator); padding: 3px 6px; }
+  .foot { display: flex; justify-content: space-between; }
 </style>
 <div class="bar">
-  <div class="tabs" id="tabs"></div>
-  <button class="icon-btn" id="add" title="New tab (⌘T)"></button>
-  <button class="icon-btn" id="mode"></button>
+  <div class="tabs"><div class="segmented" id="tabs"></div></div>
+  <button class="plain" id="add" title="New tab (⌘T)"><span data-symbol="plus"></span></button>
+  <button class="plain" id="mode"></button>
 </div>
-<div class="page card" id="page"></div>
-<div class="foot"><span id="count"></span><span id="saved"></span></div>
+<div class="module page" id="page"></div>
+<div class="foot subheadline secondary"><span id="count"></span><span id="saved"></span></div>
 <script>
 // Tabs of text that save as you type and read as Markdown. ⌘E switches a tab between writing
 // and reading (double-click the reading view to write), ⌘T adds a tab, ⌘1-9 jumps to one,
 // double-click a tab to rename it, drag tabs to reorder. Closing a tab with text takes a second click.
 const KEY = 'scratchpad';
 const $ = (id) => document.getElementById(id);
-const sym = (name, size = 13, color = '#d0d0d0') => `<img src="${gizmate.symbol(name, { size, color })}" alt="">`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const blank = () => ({ id: uid(), name: '', text: '', mode: 'edit' });
@@ -94,9 +82,9 @@ window.addEventListener('pagehide', () => { if (saveTimer) saveNow() });
 
 // MARK: drawing
 function drawTabs() {
-  $('tabs').innerHTML = state.tabs.map((t) => `<div class="tab ${t.id === state.active ? 'on' : ''}" data-id="${t.id}" draggable="${renaming !== t.id}" title="${esc(titleOf(t))}">
+  $('tabs').innerHTML = state.tabs.map((t) => `<div class="tab ${t.id === state.active ? 'selected' : ''}" data-id="${t.id}" draggable="${renaming !== t.id}" title="${esc(titleOf(t))}">
       ${renaming === t.id ? `<input value="${esc(t.name || titleOf(t))}" placeholder="Name">` : `<span class="t">${esc(titleOf(t))}</span>`}
-      <button class="x ${armed === t.id ? 'armed' : ''}" title="${armed === t.id ? 'Click again to close' : 'Close tab'}">${sym('xmark', 8, '#ffffff')}</button>
+      <button class="plain x ${armed === t.id ? 'armed' : ''}" title="${armed === t.id ? 'Click again to close' : 'Close tab'}"><span data-symbol="xmark"></span></button>
     </div>`).join('');
   for (const el of $('tabs').querySelectorAll('.tab')) {
     const id = el.dataset.id, tab = state.tabs.find((t) => t.id === id);
@@ -127,12 +115,12 @@ function drawTabs() {
       save(); drawTabs();
     };
   }
-  $('tabs').querySelector('.tab.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  $('tabs').querySelector('.tab.selected')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 }
 
 function drawPage() {
   const tab = current();
-  $('mode').innerHTML = sym(tab.mode === 'preview' ? 'pencil' : 'eye');
+  $('mode').innerHTML = `<span data-symbol="${tab.mode === 'preview' ? 'pencil' : 'eye'}"></span>`;
   $('mode').title = tab.mode === 'preview' ? 'Write (⌘E)' : 'Preview (⌘E)';
   if (tab.mode === 'preview') {
     $('page').innerHTML = `<div id="preview"></div>`;
@@ -192,7 +180,6 @@ function setMode(mode) {
   save(); drawPage();
 }
 
-$('add').innerHTML = sym('plus');
 $('add').onclick = addTab;
 $('mode').onclick = () => setMode();
 // By key position (e.code), so the shortcuts work in any keyboard layout.

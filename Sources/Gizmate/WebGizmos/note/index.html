@@ -1,39 +1,33 @@
 <style>
-  body { padding: 10px 10px 16px; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
-  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 12px;
-          background: var(--card); border: 1px solid var(--hairline); color: var(--ink-2); }
-  .chip.on { background: var(--accent-soft); color: var(--ink); }
-  .chip img { height: 12px; opacity: .9; }
-  .grow { flex: 1; }
-  .disc { width: 26px; height: 26px; padding: 0; border-radius: 50%; display: grid; place-items: center; }
-  .editor { padding: 10px; margin-bottom: 10px; display: grid; gap: 8px; }
-  .editor .row { display: flex; gap: 6px; align-items: center; }
-  .editor .row input { flex: 1; }
-  .icons { display: grid; grid-template-columns: repeat(auto-fill, 26px); gap: 4px; max-height: 108px; overflow: auto; }
-  .icons button { width: 26px; height: 26px; padding: 0; display: grid; place-items: center; background: transparent; border-color: transparent; }
-  .icons button.on { background: var(--accent-soft); border-color: var(--hairline); }
-  .icons img { height: 14px; }
-  .label { font: 600 11px -apple-system, system-ui; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; }
-  .note { padding: 8px 10px 10px; margin-bottom: 8px; position: relative; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 10px; }
+  .bar .grow { flex: 1; }
+  .bar .segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .bar .segmented::-webkit-scrollbar { display: none; }
+  .bar .segmented > button { flex: none; }
+  .editor { margin-bottom: 10px; display: grid; gap: 8px; }
+  .editor .headline { margin: 0; }
+  .icons { display: grid; grid-template-columns: repeat(auto-fill, 28px); gap: 4px; max-height: 108px; overflow: auto; }
+  .icons button { width: 28px; height: 28px; padding: 0; }
+  .note { margin-bottom: 8px; }
   .note.lifted { opacity: .25; }
   .note .top { display: flex; gap: 6px; align-items: center; cursor: grab; }
-  .note .title { flex: 1; background: transparent; border: 0; padding: 2px 0; font-weight: 600; }
-  .note textarea { width: 100%; background: transparent; border: 0; padding: 2px 0; resize: none; min-height: 34px; max-height: 260px;
-                   overflow: auto; font: 13px/1.45 -apple-system, system-ui; color: var(--ink); outline: none; }
-  .note select { background: transparent; border: 0; padding: 0 2px; color: var(--ink-3); font-size: 11px; max-width: 96px; }
-  .note .acts { display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
+  .note .title, .note textarea { background: transparent; box-shadow: none; padding: 2px 0; outline: none; }
+  .note .title { flex: 1; min-width: 0; font-weight: 600; }
+  .note textarea { display: block; width: 100%; resize: none; min-height: 34px; max-height: 260px; overflow: auto; }
+  .note select { max-width: 110px; }
+  .acts { display: flex; opacity: 0; transition: opacity .12s; }
   .note:hover .acts { opacity: 1; }
   .pics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
   .pic { position: relative; }
   .pic img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; display: block; cursor: zoom-in; }
-  .pic .x { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; padding: 0; border-radius: 50%; font-size: 10px; display: none; }
-  .pic:hover .x { display: grid; place-items: center; }
-  .icon-btn { background: transparent; border: 0; padding: 4px; border-radius: 6px; display: grid; place-items: center; }
-  .icon-btn:hover { background: var(--fill); }
-  .icon-btn img { height: 13px; }
+  .pic .x { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; font-size: 10px; display: none; }
+  .pic:hover .x { display: inline-flex; }
 </style>
-<div class="chips" id="chips"></div>
+<div class="bar">
+  <div class="segmented" id="chips"></div>
+  <button class="plain" id="new-tag"><span data-symbol="plus"></span>New Tag</button><span class="grow"></span>
+  <button class="circle" id="add" title="Add note"><span data-symbol="plus"></span></button>
+</div>
 <div id="editor"></div>
 <div id="list"></div>
 <script>
@@ -42,7 +36,6 @@
 // Notes live in Gizmate itself (prompts read them as background when Settings allows), not in this folder.
 const OTHER = '6F746865-0000-4000-8000-000000000001'; // the tag a press with no choice files under
 const $ = (id) => document.getElementById(id);
-const icon = (name, size = 13, color = '#bdbdbd') => `<img src="${gizmate.symbol(name, { size, color })}" alt="">`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 let data = { notes: [], tags: [] };
 let selected = localStorage.getItem('tag') || '';   // '' is All
@@ -76,38 +69,36 @@ function write(id, fields) {
 
 // MARK: chips and the tag editor
 function drawChips() {
-  const chip = (id, name, sym) => `<button class="chip ${selected === id ? 'on' : ''}" data-id="${id}">${icon(sym, 11)}${esc(name)}</button>`;
-  $('chips').innerHTML = chip('', 'All', 'tray.full') + data.tags.map((t) => chip(t.id, t.name, t.symbol)).join('')
-    + `<button class="chip" id="new-tag" title="New tag">${icon('plus', 11)}</button><span class="grow"></span>`
-    + `<button class="disc" id="add" title="Add note">${icon('plus', 13, '#ffffff')}</button>`;
+  const chip = (id, name, sym) => `<button class="${selected === id ? 'selected' : ''}" data-id="${id}"><span data-symbol="${esc(sym)}"></span>${esc(name)}</button>`;
+  $('chips').innerHTML = chip('', 'All', 'tray.full') + data.tags.map((t) => chip(t.id, t.name, t.symbol)).join('');
   $('chips').querySelectorAll('[data-id]').forEach((b) => {
     b.onclick = () => { selected = b.dataset.id; localStorage.setItem('tag', selected); drawChips(); drawList() };
     b.ondblclick = () => { if (b.dataset.id) { editing = b.dataset.id; drawEditor() } };
   });
-  $('new-tag').onclick = () => { editing = 'new'; drawEditor() };
-  $('add').onclick = async () => {
-    const id = await gizmate.notes.add({ title: '', text: '', tag: selected || null });
-    await refresh();
-    document.querySelector(`[data-note="${id}"] .title`)?.focus();
-  };
 }
+$('new-tag').onclick = () => { editing = 'new'; drawEditor() };
+$('add').onclick = async () => {
+  const id = await gizmate.notes.add({ title: '', text: '', tag: selected || null });
+  await refresh();
+  document.querySelector(`[data-note="${id}"] .title`)?.focus();
+};
 
 async function drawEditor() {
   if (!editing) { $('editor').innerHTML = ''; return }
   const tag = data.tags.find((t) => t.id === editing);
   let symbol = tag?.symbol || 'tag';
-  $('editor').innerHTML = `<div class="card editor">
-    <div class="label">${tag ? 'Rename tag' : 'New tag'}</div>
-    <div class="row"><input id="tag-name" placeholder="Tag name" value="${esc(tag?.name || '')}">
-      <button id="tag-save">Save</button><button class="icon-btn" id="tag-cancel" title="Cancel">${icon('xmark')}</button></div>
-    <div class="label">Ring icon</div>
-    <input id="icon-search" placeholder="Search icons">
+  $('editor').innerHTML = `<div class="module editor">
+    <div class="headline">${tag ? 'Rename tag' : 'New tag'}</div>
+    <div class="row"><input id="tag-name" class="grow" placeholder="Tag name" value="${esc(tag?.name || '')}">
+      <button id="tag-save" class="primary">Save</button><button class="plain" id="tag-cancel" title="Cancel"><span data-symbol="xmark"></span></button></div>
+    <div class="subheadline secondary">Ring icon</div>
+    <input id="icon-search" type="search" placeholder="Search icons">
     <div class="icons" id="icons"></div>
-    ${tag ? '<button id="tag-delete" class="error" style="justify-self:start">Delete tag</button>' : ''}
+    ${tag ? '<button id="tag-delete" class="destructive" style="justify-self:start">Delete Tag</button>' : ''}
   </div>`;
   const drawIcons = async (query) => {
     const names = await gizmate.symbols(query, 120);
-    $('icons').innerHTML = names.map((n) => `<button class="${n === symbol ? 'on' : ''}" data-s="${n}" title="${n}">${icon(n, 14, '#ffffff')}</button>`).join('');
+    $('icons').innerHTML = names.map((n) => `<button class="plain ${n === symbol ? 'on' : ''}" data-s="${esc(n)}" title="${esc(n)}"><span data-symbol="${esc(n)}"></span></button>`).join('');
     $('icons').querySelectorAll('button').forEach((b) => b.onclick = () => { symbol = b.dataset.s; drawIcons($('icon-search').value) });
   };
   drawIcons('');
@@ -131,24 +122,24 @@ async function drawEditor() {
 function drawList() {
   const shown = data.notes.filter((n) => !selected || n.tag === selected);
   if (!shown.length) {
-    $('list').innerHTML = `<div class="card secondary" style="padding:10px 12px">${selected ? 'Nothing filed here yet.'
+    $('list').innerHTML = `<div class="module secondary">${selected ? 'Nothing filed here yet.'
       : "No notes yet. Add one with +, or hold the ring's Note button and pick a tag to keep whatever you have selected."}</div>`;
     return;
   }
   const options = (current) => `<option value="">No tag</option>` + data.tags.map((t) =>
     `<option value="${t.id}" ${t.id === current ? 'selected' : ''}>${esc(t.name)}</option>`).join('');
-  $('list').innerHTML = shown.map((n) => `<div class="card note" data-note="${n.id}">
+  $('list').innerHTML = shown.map((n) => `<div class="module note" data-note="${n.id}">
       <div class="top" draggable="true">
         <input class="title" placeholder="Title" value="${esc(n.title)}">
         <select>${options(n.tag)}</select>
         <span class="acts">
-          <button class="icon-btn attach" title="Add a picture">${icon('paperclip')}</button>
-          <button class="icon-btn trash" title="Delete note">${icon('trash')}</button>
+          <button class="plain attach" title="Add a picture"><span data-symbol="paperclip"></span></button>
+          <button class="plain trash" title="Delete note"><span data-symbol="trash"></span></button>
         </span>
       </div>
       <textarea placeholder="Write something…" rows="1">${esc(n.text)}</textarea>
       ${n.images.length ? `<div class="pics">${n.images.map((p, i) => `<div class="pic"><img src="${gizmate.fileURL(p.thumb)}" data-i="${i}">
-        <button class="x" data-image="${p.id}" title="Remove picture">✕</button></div>`).join('')}</div>` : ''}
+        <button class="circle x" data-image="${p.id}" title="Remove picture"><span data-symbol="xmark"></span></button></div>`).join('')}</div>` : ''}
     </div>`).join('');
   for (const card of $('list').querySelectorAll('.note')) {
     const id = card.dataset.note, note = data.notes.find((n) => n.id === id);

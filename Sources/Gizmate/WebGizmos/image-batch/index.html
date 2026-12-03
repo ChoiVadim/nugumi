@@ -1,19 +1,20 @@
 <style>
-  body { display: flex; flex-direction: column; gap: 10px; height: 100vh; }
-  .bar { display: flex; gap: 8px; align-items: center; }
-  .bar input { width: 84px; }
-  .grid { flex: 1; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px; align-content: start; }
-  .cell { background: var(--card); border: 1px solid var(--hairline); border-radius: 10px; padding: 6px; font-size: 11px; color: var(--ink-2); }
-  .cell img { width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 6px; background: rgba(0,0,0,.15); }
-  .cell div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 4px; }
+  body { display: flex; flex-direction: column; gap: 8px; height: 100vh; }
+  .top { gap: 8px; }
+  .size { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  #size { width: 64px; }
+  .list { flex: 1; overflow: auto; }
+  .list .row { padding: 4px 0; }
+  .list img { width: 32px; height: 32px; object-fit: contain; flex: none; }
+  .list .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
-<div class="bar">
-  <button id="pick">Choose images…</button>
-  <span class="secondary">Longest edge</span><input id="size" type="number" min="1" max="12000" value="1200"><span class="secondary">px</span>
-  <span style="flex:1"></span><button id="go" disabled>Resize</button>
+<div class="row top">
+  <button id="pick">Choose Images…</button>
+  <span class="size"><span class="secondary">Longest edge</span><input id="size" type="number" min="1" max="12000" value="1200"><span class="secondary">px</span></span>
+  <span class="grow"></span><button class="primary" id="go" disabled>Resize</button>
 </div>
-<small id="status" class="secondary"></small>
-<div class="grid" id="grid"></div>
+<small id="status"></small>
+<div class="list" id="grid"></div>
 <script>
 // Resizes images together: each one's longest edge to the size you give, as PNG, into a new folder
 // beside the first image ("Resized <date>"), never over the originals.
@@ -23,7 +24,7 @@ const $ = (id) => document.getElementById(id);
 const name = (p) => p.split('/').pop();
 
 function show(list, note) {
-  $('grid').innerHTML = list.map((p) => `<div class="cell"><img src="${gizmate.fileURL(p)}"><div>${name(p)}</div></div>`).join('');
+  $('grid').innerHTML = list.map((p) => `<div class="row"><img src="${gizmate.thumbnail(p, 64)}" alt=""><div class="grow">${name(p)}</div></div>`).join('');
   $('status').textContent = note;
   $('go').disabled = !files.length;
 }

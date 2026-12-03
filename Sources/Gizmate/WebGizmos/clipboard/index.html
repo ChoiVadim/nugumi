@@ -1,20 +1,19 @@
 <style>
-  body { padding: 10px 10px 16px; }
-  .head { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 8px; }
-  .item { padding: 8px 10px 10px; margin-bottom: 8px; cursor: default; }
-  .item:hover { background: rgba(255,255,255,.1); }
-  .meta { display: flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: 11.5px; margin-bottom: 4px; }
-  .meta .grow { flex: 1; }
-  .acts { display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
+  .head { margin-bottom: 8px; }
+  .item { margin-bottom: 8px; padding-top: 6px; }
+  .item:hover { background: var(--fill); }
+  .meta { display: flex; align-items: center; gap: 6px; min-height: 24px; margin-bottom: 2px; }
+  .meta .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acts { display: flex; margin-right: -6px; opacity: 0; transition: opacity .12s; }
   .item:hover .acts, .pinned .acts { opacity: 1; }
-  .icon-btn { background: transparent; border: 0; padding: 3px; border-radius: 6px; display: grid; place-items: center; }
-  .icon-btn:hover { background: var(--fill); }
   .text { white-space: pre-wrap; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
   .picture { max-width: 100%; max-height: 180px; border-radius: 6px; display: block; }
   .file { display: flex; align-items: center; gap: 8px; }
-  .file img { width: 32px; height: 32px; object-fit: contain; }
+  .file img { width: 32px; height: 32px; object-fit: contain; flex: none; }
+  .file span { min-width: 0; word-break: break-all; }
+  #more { width: 100%; }
 </style>
-<div class="head"><small id="count"></small><button id="clear">Clear</button></div>
+<div class="row head"><span id="count" class="subheadline secondary grow"></span><button id="clear">Clear</button></div>
 <div id="list"></div>
 <script>
 // Everything you copy, text, pictures and files, newest first; a copy a password manager marks concealed never lands here.
@@ -23,7 +22,6 @@
 const LIMIT = 200, PAGE = 20;
 const DATA = `${gizmate.folder}/.gizmate/data`;
 const $ = (id) => document.getElementById(id);
-const icon = (name) => `<img src="${gizmate.symbol(name, { size: 12, color: '#bdbdbd' })}" alt="">`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 let items = JSON.parse(localStorage.getItem('items') || '[]');
 let shown = PAGE;
@@ -72,13 +70,13 @@ const drag = (i) => i.kind === 'image' ? `data-drag-image="${esc(i.path)}"` : i.
 function draw() {
   $('count').textContent = items.length ? `${items.length} cop${items.length === 1 ? 'y' : 'ies'}` : '';
   $('clear').hidden = !items.length;
-  if (!items.length) { $('list').innerHTML = '<div class="card secondary" style="padding:10px 12px">Nothing copied yet.</div>'; return }
-  $('list').innerHTML = items.slice(0, shown).map((i) => `<div class="card item ${i.pinned ? 'pinned' : ''}" data-id="${i.id}" ${drag(i)}>
-      <div class="meta"><span>${i.time}</span><span>·</span><span>${esc(label(i))}</span><span class="grow"></span>
-        <span class="acts"><button class="icon-btn pin" title="${i.pinned ? 'Unpin' : 'Pin to the top'}">${icon(i.pinned ? 'pin.fill' : 'pin')}</button>
-        <button class="icon-btn copy" title="Copy">${icon('doc.on.doc')}</button></span></div>
+  if (!items.length) { $('list').innerHTML = '<div class="module secondary">Nothing copied yet.</div>'; return }
+  $('list').innerHTML = items.slice(0, shown).map((i) => `<div class="module item ${i.pinned ? 'pinned' : ''}" data-id="${i.id}" ${drag(i)}>
+      <div class="meta subheadline secondary"><span>${i.time}</span><span>·</span><span class="grow">${esc(label(i))}</span>
+        <span class="acts"><button class="plain pin" title="${i.pinned ? 'Unpin' : 'Pin to the top'}"><span data-symbol="${i.pinned ? 'pin.fill' : 'pin'}"></span></button>
+        <button class="plain copy" title="Copy"><span data-symbol="doc.on.doc"></span></button></span></div>
       ${body(i)}</div>`).join('')
-    + (items.length > shown ? `<button id="more" style="width:100%">Show ${Math.min(PAGE, items.length - shown)} more</button>` : '');
+    + (items.length > shown ? `<button id="more">Show ${Math.min(PAGE, items.length - shown)} More</button>` : '');
   for (const card of $('list').querySelectorAll('.item')) {
     const item = items.find((i) => i.id === card.dataset.id);
     card.onclick = async (e) => {

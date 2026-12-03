@@ -3,7 +3,7 @@
   "icon": "eyedropper",
   "place": "ring",
   "window": false,
-  "size": [340, 200],
+  "size": [340, 180],
   "options": [
     { "label": "HEX", "icon": "number" },
     { "label": "RGB", "icon": "slider.horizontal.3" },

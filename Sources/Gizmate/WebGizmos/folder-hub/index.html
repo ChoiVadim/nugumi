@@ -1,23 +1,19 @@
 <style>
-  body { padding: 8px 10px; height: 100vh; display: flex; flex-direction: column; gap: 8px; }
-  .chips { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; overflow-x: auto; }
-  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 12px; white-space: nowrap;
-          background: var(--card); border: 1px solid var(--hairline); color: var(--ink-2); }
-  .chip.on { background: var(--accent-soft); color: var(--ink); }
-  .chip.armed { background: rgba(255,90,90,.25); color: var(--danger); }
-  .chip.drop { border-color: var(--accent); }
-  .crumb { color: var(--ink-3); font-size: 12px; }
-  .grid { flex: 1; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; align-content: start;
-          border-radius: 10px; border: 1.5px dashed transparent; }
-  .grid.drop { border-color: var(--accent); }
-  .cell { padding: 6px; border-radius: 10px; background: var(--card); border: 1px solid transparent; text-align: center; }
-  .cell.sel { background: var(--accent-soft); border-color: var(--hairline); }
-  .cell .thumb { height: 72px; display: grid; place-items: center; overflow: hidden; border-radius: 6px; }
-  .cell .thumb img, .cell .thumb video { max-width: 100%; max-height: 72px; object-fit: contain; }
-  .cell .name { font-size: 11px; margin-top: 4px; line-height: 1.25; height: 2.5em; overflow: hidden; word-break: break-word; color: var(--ink-2); }
-  .cell .size { font-size: 10px; color: var(--ink-3); }
+  body { height: 100vh; display: flex; flex-direction: column; gap: 8px; }
+  .bar { flex: none; display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .bar::-webkit-scrollbar { display: none; }
+  .bar .segmented { flex: none; }
+  .bar > [data-symbol] { font-size: 11px; color: var(--label-3); }
+  .grid { flex: 1; overflow: auto; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; align-content: start;
+          border-radius: 18px; outline: 1.5px dashed transparent; outline-offset: -1.5px; }
+  .grid.drop { outline-color: var(--accent); }
+  .cell { padding: 8px 6px 6px; text-align: center; }
+  .cell.sel { box-shadow: inset 0 0 0 2px var(--accent); }
+  .thumb { height: 72px; display: grid; place-items: center; overflow: hidden; border-radius: 6px; }
+  .thumb img, .thumb video { max-width: 100%; max-height: 72px; object-fit: contain; }
+  .name { margin-top: 4px; height: 30px; overflow: hidden; word-break: break-word; }
 </style>
-<div class="chips" id="chips"></div>
+<div class="bar" id="chips"></div>
 <div class="grid" id="grid"></div>
 <script>
 // The folders you keep on the top edge (Downloads to start), newest first. Drag files out to any app or into
@@ -36,10 +32,9 @@ const saveFolders = () => { localStorage.setItem('folders', JSON.stringify(folde
 
 function drawChips() {
   const inside = current !== root ? current.slice(root.length).split('/').filter(Boolean) : [];
-  $('chips').innerHTML = folders.map((f, i) => `<button class="chip ${f === root ? 'on' : ''} ${armed === f ? 'armed' : ''}" data-i="${i}">
-      ${armed === f ? '✕ ' : ''}${esc(name(f))}</button>`).join('')
-    + `<button class="chip" id="add" title="Add a folder">+</button>`
-    + inside.map((part, i) => `<span class="crumb">›</span><button class="chip crumb-btn" data-depth="${i}">${esc(part)}</button>`).join('');
+  $('chips').innerHTML = `<div class="segmented">${folders.map((f, i) => `<button class="${f === root ? 'selected' : ''} ${armed === f ? 'destructive' : ''}" data-i="${i}">${armed === f ? '<span data-symbol="xmark"></span>' : ''}${esc(name(f))}</button>`).join('')}</div>`
+    + `<button class="plain" id="add" title="Add a folder"><span data-symbol="plus"></span></button>`
+    + inside.map((part, i) => `<span data-symbol="chevron.right"></span><button class="plain" data-depth="${i}">${esc(part)}</button>`).join('');
   $('chips').querySelectorAll('[data-i]').forEach((chip) => {
     const folder = folders[Number(chip.dataset.i)];
     chip.onclick = () => {
@@ -74,10 +69,10 @@ async function load(keepSelection) {
 }
 
 function draw() {
-  if (!files.length) { $('grid').innerHTML = '<div class="secondary" style="padding:6px">Nothing here yet.</div>'; return }
-  $('grid').innerHTML = files.map((f, i) => `<div class="cell ${selected.has(f.path) ? 'sel' : ''}" data-i="${i}" data-drag-files="[]">
+  if (!files.length) { $('grid').innerHTML = '<div class="secondary">Nothing here yet.</div>'; return }
+  $('grid').innerHTML = files.map((f, i) => `<div class="module cell ${selected.has(f.path) ? 'sel' : ''}" data-i="${i}" data-drag-files="[]">
       <div class="thumb"><img src="${gizmate.thumbnail(f.path, 72)}" alt="" loading="lazy"></div>
-      <div class="name">${esc(f.name)}</div>${f.isDirectory ? '' : `<div class="size">${size(f.size)}</div>`}</div>`).join('');
+      <div class="name callout">${esc(f.name)}</div>${f.isDirectory ? '' : `<div class="subheadline secondary">${size(f.size)}</div>`}</div>`).join('');
   for (const cell of $('grid').querySelectorAll('.cell')) {
     const file = files[Number(cell.dataset.i)];
     // Before the drag starts: a card that is not selected drags alone, and becomes the selection.
@@ -108,8 +103,9 @@ function draw() {
 }
 const paint = () => $('grid').querySelectorAll('.cell').forEach((c) => c.classList.toggle('sel', selected.has(files[Number(c.dataset.i)].path)));
 
+// By key position (e.code), so the shortcut works in any keyboard layout.
 document.addEventListener('keydown', (e) => {
-  if (e.metaKey && e.key === 'Backspace' && selected.size) { e.preventDefault(); gizmate.fs.trash([...selected]) }
+  if (e.metaKey && e.code === 'Backspace' && selected.size) { e.preventDefault(); gizmate.fs.trash([...selected]) }
 });
 gizmate.on('dragover', ({ x }) => $('grid').classList.toggle('drop', x !== null));
 gizmate.on('drop', async ({ paths, option }) => {

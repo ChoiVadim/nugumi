@@ -1,34 +1,25 @@
 <style>
-  body { padding: 8px 10px; height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; }
-  .tabs { display: flex; gap: 6px; }
-  .tab { flex: 1; padding: 4px 0; font-size: 12px; border-radius: 999px; background: var(--card); color: var(--ink-2); border: 1px solid var(--hairline); }
-  .tab.on { background: var(--accent); color: white; }
-  .bar { display: flex; gap: 6px; }
+  body { height: 100vh; display: flex; flex-direction: column; gap: 8px; }
+  .segmented { display: flex; }
+  .bar { flex: none; }
   .bar input { flex: 1; min-width: 0; }
-  .list { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
-  .item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--card); }
-  .item .what { flex: 1; min-width: 0; }
-  .item .name, .item .desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .item .name { font-weight: 500; }
-  .item .desc { font-size: 11px; color: var(--ink-3); }
-  .tag { font-size: 10px; color: var(--ink-3); border: 1px solid var(--hairline); border-radius: 4px; padding: 0 4px; margin-left: 4px; font-weight: 400; }
-  .item button, .bar button { font-size: 11px; padding: 3px 8px; white-space: nowrap; }
-  .item .secondary { font-size: 11px; }
-  button.armed { background: var(--danger); color: white; }
-  .head { font-size: 11px; color: var(--ink-3); margin: 4px 2px 0; }
-  #console { height: 150px; margin: 0; overflow: auto; font-size: 10.5px; line-height: 1.35; white-space: pre-wrap; word-break: break-word; }
-  #console:empty, .status:empty { display: none; }
-  .status { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--ink-3); }
-  .status button { font-size: 11px; padding: 1px 6px; }
+  #list { flex: 1; overflow: auto; }
+  #list > .headline { margin: 10px 0 0; }
+  #list > .headline:first-child { margin-top: 0; }
+  .list > .row { padding: 6px 0; }
+  .row > [data-symbol] { font-size: 18px; width: 24px; }
+  .name, .detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #console { flex: none; height: 150px; margin: 0; overflow: auto; word-break: break-word; }
+  #console:empty, #status:empty { display: none; }
 </style>
-<div class="tabs">
-  <button class="tab on" data-tab="installed">Installed</button>
-  <button class="tab" data-tab="outdated">Outdated</button>
-  <button class="tab" data-tab="search">Search</button>
+<div class="segmented">
+  <button class="selected" data-tab="installed">Installed</button>
+  <button data-tab="outdated">Outdated</button>
+  <button data-tab="search">Search</button>
 </div>
-<div class="bar" id="bar"></div>
-<div class="list" id="list"><div class="secondary">Reading Homebrew.</div></div>
-<div class="status" id="status"></div>
+<div class="row bar" id="bar"></div>
+<div id="list"><div class="secondary">Reading Homebrew.</div></div>
+<div class="row" id="status"></div>
 <pre id="console"></pre>
 <script>
 // Homebrew: what is installed, what is outdated, search, and install, uninstall, upgrade with brew's output
@@ -90,22 +81,27 @@ async function search() {
 }
 
 // MARK: drawing
+// A row: the kind's symbol, the name with its version and tags, a detail line, and the trailing action.
 const isInstalled = (r) => installed.some((i) => i.kind === r.kind && (i.id === r.id || i.name === r.id.split('/').pop()));
-const kindTag = (x) => x.kind === 'cask' ? '<span class="tag">cask</span>' : '';
-const pinTag = (x) => x.pinned ? '<span class="tag">pinned</span>' : '';
+const meta = (x, ...more) => [...more, x.kind === 'cask' && 'cask', x.pinned && 'pinned'].filter(Boolean).join(' · ');
+function row(x, name, tags, detail, trailing) {
+  return `<div class="row"><span class="secondary" data-symbol="${x.kind === 'cask' ? 'macwindow' : 'shippingbox'}"></span>
+    <div class="grow"><div class="name">${esc(name)}${tags ? ` <small>${esc(tags)}</small>` : ''}</div>
+      ${detail ? `<div class="detail subheadline secondary">${esc(detail)}</div>` : ''}</div>${trailing}</div>`;
+}
 function actionButton(x, verb, label) {
-  if (job && job.target === x.id) return '<span class="secondary">running…</span>';
-  if (queue.some((j) => j.target === x.id)) return '<span class="secondary">queued</span>';
+  if (job && job.target === x.id) return '<small>Running…</small>';
+  if (queue.some((j) => j.target === x.id)) return '<small>Queued</small>';
   const sure = armed === `${verb}:${x.kind}:${x.id}`;
-  return `<button data-verb="${verb}" data-kind="${x.kind}" data-id="${esc(x.id)}" class="${sure ? 'armed' : 'secondary'}">${sure ? 'Sure?' : label}</button>`;
+  return `<button data-verb="${verb}" data-kind="${x.kind}" data-id="${esc(x.id)}"${sure ? ' class="destructive"' : ''}>${sure ? 'Sure?' : label}</button>`;
 }
 
 function drawBar() {
-  if (tab === 'installed') $('bar').innerHTML = `<input id="filter" placeholder="Filter ${installed.length} installed" value="${esc(filter)}">`;
-  else if (tab === 'outdated') $('bar').innerHTML = `<div class="secondary" style="flex:1;align-self:center;font-size:12px">${outdated.length ? `${outdated.length} outdated` : 'Everything is current'}</div>
-      <button class="secondary" data-verb="update" title="Fetch the newest formulae and casks list">brew update</button>
-      ${outdated.length ? '<button data-verb="upgrade-all">Upgrade all</button>' : ''}`;
-  else $('bar').innerHTML = `<input id="query" placeholder="Search formulae and casks" value="${esc(query)}"><button id="go">Search</button>`;
+  if (tab === 'installed') $('bar').innerHTML = `<input type="search" id="filter" placeholder="Filter ${installed.length} installed" value="${esc(filter)}">`;
+  else if (tab === 'outdated') $('bar').innerHTML = `<span class="grow secondary">${outdated.length ? `${outdated.length} outdated` : 'Everything is current'}</span>
+      <button data-verb="update" title="Fetch the newest formulae and casks list">Check for Updates</button>
+      ${outdated.length ? '<button class="primary" data-verb="upgrade-all">Upgrade All</button>' : ''}`;
+  else $('bar').innerHTML = `<input type="search" id="query" placeholder="Search formulae and casks" value="${esc(query)}"><button id="go">Search</button>`;
   if ($('filter')) $('filter').oninput = (e) => { filter = e.target.value; drawList() };
   if ($('query')) {
     $('query').oninput = (e) => { query = e.target.value };
@@ -116,40 +112,39 @@ function drawBar() {
 
 function drawList() {
   let html = readError ? `<div class="error">${esc(readError)}</div>` : '';
+  const section = (title, rows) => `<div class="headline secondary">${title} · ${rows.length}</div><div class="list">${rows.join('')}</div>`;
   if (tab === 'installed') {
     const f = filter.trim().toLowerCase();
     const rows = installed.filter((i) => !f || i.name.toLowerCase().includes(f) || (i.desc || '').toLowerCase().includes(f));
     const yours = rows.filter((i) => i.request), deps = rows.filter((i) => !i.request);
-    const row = (i) => `<div class="item"><div class="what"><div class="name">${esc(i.name)}${kindTag(i)}${pinTag(i)}
-        <span class="tag">${esc(i.version)}</span></div><div class="desc">${esc(i.desc)}</div></div>${actionButton(i, 'uninstall', 'Uninstall')}</div>`;
-    if (yours.length) html += `<div class="head">Installed by you · ${yours.length}</div>` + yours.map(row).join('');
-    if (deps.length) html += `<div class="head">Dependencies · ${deps.length}</div>` + deps.map(row).join('');
+    const line = (i) => row(i, i.name, meta(i, i.version), i.desc, actionButton(i, 'uninstall', 'Uninstall…'));
+    if (yours.length) html += section('Installed by you', yours.map(line));
+    if (deps.length) html += section('Dependencies', deps.map(line));
     if (!rows.length && !readError) html += `<div class="secondary">${installed.length ? 'Nothing matches.' : 'Reading Homebrew.'}</div>`;
   } else if (tab === 'outdated') {
-    html += outdated.map((o) => `<div class="item"><div class="what"><div class="name">${esc(o.id)}${kindTag(o)}${pinTag(o)}</div>
-        <div class="desc">${esc(o.from)} → ${esc(o.to)}</div></div>${o.pinned ? '' : actionButton(o, 'upgrade', 'Upgrade')}</div>`).join('');
+    html += `<div class="list">${outdated.map((o) => row(o, o.id, meta(o), `${o.from} → ${o.to}`,
+      o.pinned ? '' : actionButton(o, 'upgrade', 'Upgrade'))).join('')}</div>`;
   } else if (searching) html += '<div class="secondary">Searching…</div>';
   else if (results && !results.length) html += '<div class="secondary">Nothing found.</div>';
   else if (results) for (const kind of ['formula', 'cask']) {
     const rows = results.filter((r) => r.kind === kind);
-    if (rows.length) html += `<div class="head">${kind === 'cask' ? 'Casks' : 'Formulae'} · ${rows.length}</div>` + rows.map((r) =>
-      `<div class="item"><div class="what"><div class="name">${esc(r.id)}${kindTag(r)}</div></div>
-        ${isInstalled(r) ? '<span class="secondary">installed</span>' : actionButton(r, 'install', 'Install')}</div>`).join('');
+    if (rows.length) html += section(kind === 'cask' ? 'Casks' : 'Formulae', rows.map((r) =>
+      row(r, r.id, '', '', isInstalled(r) ? '<small>Installed</small>' : actionButton(r, 'install', 'Install'))));
   }
   $('list').innerHTML = html;
 }
 
 function drawStatus() {
-  if (job || queue.length) $('status').innerHTML = `<span>${job ? `Running: ${esc(job.label)}` : ''}${queue.length ? ` · ${queue.length} queued` : ''}</span>
-      ${job ? '<button class="secondary" id="stop">Stop</button>' : ''}`;
-  else $('status').innerHTML = $('console').textContent ? '<span></span><button class="tertiary" id="clear">Clear</button>' : '';
+  if (job || queue.length) $('status').innerHTML = `<span class="grow secondary">${job ? `Running: ${esc(job.label)}` : ''}${queue.length ? ` · ${queue.length} queued` : ''}</span>
+      ${job ? '<button id="stop">Stop</button>' : ''}`;
+  else $('status').innerHTML = $('console').textContent ? '<span class="grow"></span><button class="plain" id="clear">Clear</button>' : '';
   if ($('clear')) $('clear').onclick = () => { $('console').textContent = ''; drawStatus() };
   if ($('stop')) $('stop').onclick = () => job?.proc?.kill();
 }
 
 function draw() {
-  document.querySelectorAll('.tab').forEach((t) => {
-    t.classList.toggle('on', t.dataset.tab === tab);
+  document.querySelectorAll('[data-tab]').forEach((t) => {
+    t.classList.toggle('selected', t.dataset.tab === tab);
     if (t.dataset.tab === 'outdated') t.textContent = outdated.length ? `Outdated · ${outdated.length}` : 'Outdated';
   });
   const focused = document.activeElement?.id;
@@ -187,7 +182,7 @@ async function next() {
 }
 
 document.addEventListener('click', (e) => {
-  const tabButton = e.target.closest('.tab');
+  const tabButton = e.target.closest('[data-tab]');
   if (tabButton) { tab = tabButton.dataset.tab; armed = null; draw(); if (tab === 'search') $('query')?.focus(); return }
   const b = e.target.closest('button[data-verb]');
   if (!b) { if (armed) { armed = null; drawList() } return }

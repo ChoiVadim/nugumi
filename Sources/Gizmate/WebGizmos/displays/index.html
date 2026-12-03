@@ -1,30 +1,22 @@
 <style>
-  body { padding: 10px 10px 16px; }
-  .screen { padding: 10px 12px; margin-bottom: 8px; }
-  .head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
-  .head img { width: 15px; height: 15px; flex: none; }
-  .head .name { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tag { color: var(--ink-3); font-size: 11px; flex: none; }
-  .row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
-  .row > img { width: 15px; height: 15px; flex: none; opacity: .85; }
-  .row input { flex: 1; min-width: 0; accent-color: var(--accent); }
-  .pct { width: 38px; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); font-size: 12px; }
-  .note { color: var(--ink-3); font-size: 11px; margin-top: 3px; padding-left: 23px; }
+  .grid { grid-template-columns: 1fr; }
+  .head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .head .headline { flex: 1; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pct { width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+  .note { padding-left: 23px; margin-bottom: 2px; }
   .vn { padding-left: 0; margin-top: 6px; }
-  .note a { color: var(--ink-2); cursor: pointer; text-decoration: underline; }
   .error { margin-top: 6px; }
 </style>
 
-<div id="list"><div class="secondary">Looking for screens.</div></div>
+<div class="grid" id="list"><div class="secondary">Looking for screens.</div></div>
 <div class="error" id="err" hidden></div>
 
 <script>
-// One card per screen: a brightness slider and, on an external monitor, its speakers' volume (DDC).
+// One module per screen: a brightness slider and, on an external monitor, its speakers' volume (DDC).
 // Brightness is the backlight where one can be reached (the built-in screen, or a monitor that answers DDC);
 // otherwise the slider dims the picture in software, which lasts while Gizmate runs. Nothing changes until a slider moves.
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const sym = (name) => `<img src="${gizmate.symbol(name, { size: 15, color: '#d0d0d0' })}" alt="">`;
 const pct = (v) => `${Math.round(v * 100)}%`;
 const MIN_DIM = 0.1; // software dimming never goes fully black
 let screens = [];
@@ -54,13 +46,13 @@ function plan(s) {
   return { hw, bright: hw ? s.brightness : s.dim ?? 1, vol: !s.builtin && typeof s.volume === 'number' ? s.volume : null };
 }
 
-const cardHTML = (s) => `<div class="card screen" data-id="${esc(s.id)}">
-    <div class="head">${sym(s.builtin ? 'laptopcomputer' : 'display')}<span class="name">${esc(s.name)}</span>
-      <span class="tag">${[s.builtin ? 'Built-in' : 'External', s.main ? 'Main' : ''].filter(Boolean).join(' · ')}</span></div>
-    <div class="row">${sym('sun.max.fill')}<input type="range" class="b" min="0" max="100"><span class="pct bp"></span></div>
-    <div class="note bn"></div>
-    ${s.builtin ? '' : `<div class="row">${sym('speaker.wave.2.fill')}<input type="range" class="v" min="0" max="100"><span class="pct vp"></span></div>
-    <div class="note vn"></div>`}
+const cardHTML = (s) => `<div class="module screen" data-id="${esc(s.id)}">
+    <div class="head"><span data-symbol="${s.builtin ? 'laptopcomputer' : 'display'}"></span><span class="headline">${esc(s.name)}</span>
+      <span class="subheadline secondary">${[s.builtin ? 'Built-in' : 'External', s.main ? 'Main' : ''].filter(Boolean).join(' · ')}</span></div>
+    <div class="row"><span class="secondary" data-symbol="sun.max.fill"></span><input type="range" class="b grow" min="0" max="100"><span class="pct bp secondary"></span></div>
+    <div class="note bn subheadline secondary"></div>
+    ${s.builtin ? '' : `<div class="row"><span class="secondary" data-symbol="speaker.wave.2.fill"></span><input type="range" class="v grow" min="0" max="100"><span class="pct vp secondary"></span></div>
+    <div class="note vn subheadline secondary"></div>`}
   </div>`;
 
 function wire(card) {

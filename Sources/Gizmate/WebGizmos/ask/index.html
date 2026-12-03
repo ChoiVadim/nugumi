@@ -1,35 +1,28 @@
 <style>
   body { padding: 0; height: 100vh; display: flex; flex-direction: column; }
-  .top { display: flex; justify-content: flex-end; padding: 8px 10px 0; min-height: 30px; }
-  .log { flex: 1; overflow: auto; padding: 4px 14px 10px; mask-image: linear-gradient(transparent, #000 18px); }
-  .turn { margin-bottom: 22px; }
-  .q { align-self: flex-end; margin-left: 40px; background: var(--fill); border: 1px solid var(--hairline); border-radius: 14px; padding: 7px 11px;
-       white-space: pre-wrap; word-break: break-word; margin-bottom: 7px; width: fit-content; max-width: 100%; margin-left: auto; }
-  .q .shot { color: var(--ink-3); font-size: 11px; display: block; margin-top: 2px; }
-  .a { user-select: text; -webkit-user-select: text; line-height: 1.5; }
+  .top { display: flex; justify-content: flex-end; padding: 8px 8px 0; min-height: 32px; }
+  .log { flex: 1; overflow: auto; padding: 4px 12px 12px; mask-image: linear-gradient(transparent, black 16px); }
+  .turn { display: flex; flex-direction: column; gap: 8px; margin-bottom: 24px; }
+  .q { align-self: flex-end; max-width: 85%; padding: 6px 12px; white-space: pre-wrap; word-break: break-word; }
+  .shot { display: block; margin-top: 2px; }
+  .a { user-select: text; -webkit-user-select: text; }
   .a > :last-child { margin-bottom: 0; }
-  .empty { margin: 24px 18px; color: var(--ink-2); font-size: 12px; text-align: center; }
-  .empty div { color: var(--ink-3); font-size: 11.5px; margin-top: 4px; }
-  .composer { margin: 0 10px 10px; padding: 8px 10px; }
-  .composer textarea { width: 100%; background: transparent; border: 0; resize: none; outline: none; color: var(--ink);
-                       font: 13px/1.45 -apple-system, system-ui; max-height: 120px; padding: 0; }
-  .row { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
-  .row .grow { flex: 1; }
-  .toggle { background: transparent; border: 0; padding: 5px; border-radius: 7px; display: grid; place-items: center; opacity: .55; }
-  .toggle.on { opacity: 1; background: var(--fill); }
-  .send { width: 26px; height: 26px; padding: 0; border-radius: 50%; display: grid; place-items: center; }
-  .pinned { color: var(--ink-3); font-size: 11px; margin: 0 2px 4px; }
+  .empty { margin: 24px; text-align: center; }
+  .empty div { margin-top: 4px; }
+  .composer { padding: 0 12px 12px; }
+  .composer .row { gap: 8px; align-items: flex-end; }
+  #pinned { margin-bottom: 8px; }
+  #field { resize: none; min-height: 28px; max-height: 120px; padding: 6px 12px; border-radius: 14px; }
 </style>
-<div class="top"><button class="toggle" id="new" title="New chat" hidden></button></div>
+<div class="top"><button class="plain" id="new" title="New chat" hidden><span data-symbol="square.and.pencil"></span></button></div>
 <div class="log" id="log"></div>
-<div class="card composer">
-  <div class="pinned" id="pinned" hidden>Screen pinned. Draw on it, then send.</div>
-  <textarea id="field" rows="1" placeholder="Ask Gizmate"></textarea>
+<div class="composer">
+  <div class="subheadline secondary" id="pinned" hidden>Screen pinned. Draw on it, then send.</div>
   <div class="row">
-    <button class="toggle" id="camera" title="Send a screenshot with each question"></button>
-    <button class="toggle" id="pencil" title="Pin the screen and draw on it"></button>
-    <span class="grow"></span>
-    <button class="send" id="send" title="Send"></button>
+    <button class="circle" id="camera" title="Send a screenshot with each question"><span data-symbol="camera"></span></button>
+    <button class="circle" id="pencil" title="Pin the screen and draw on it"><span data-symbol="pencil.tip"></span></button>
+    <textarea class="grow" id="field" rows="1" placeholder="Ask Gizmate"></textarea>
+    <button class="circle on accent" id="send" title="Send"><span data-symbol="arrow.up"></span></button>
   </div>
 </div>
 <script>
@@ -68,7 +61,6 @@ const GUIDE = `- All coordinates (\`cx\`/\`cy\`, \`fromX\`/\`fromY\`/\`toX\`/\`t
 - Before choosing coordinates, identify the target's row/column context in \`message\` (for example: "the third item in the left sidebar, below New chat and above Artifacts") so you anchor to the correct sibling among visually similar elements.`;
 const MAX_TURNS = 20, DAY = 24 * 3600 * 1000;
 const $ = (id) => document.getElementById(id);
-const icon = (name, color = '#ffffff') => `<img src="${gizmate.symbol(name, { size: 13, color })}" alt="">`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 let saved = JSON.parse(localStorage.getItem('chat') || '{}');
 let turns = saved.at && Date.now() - saved.at < DAY ? saved.turns || [] : [];
@@ -88,15 +80,16 @@ function split(text) {
 function draw() {
   $('new').hidden = !turns.length && !pending;
   const all = [...turns, ...(pending ? [pending] : [])];
-  $('log').innerHTML = all.length ? all.map((t) => `<div class="turn"><div class="q">${esc(t.question)}${t.screen ? '<span class="shot">with your screen</span>' : ''}</div>
+  $('log').innerHTML = all.length ? all.map((t) => `<div class="turn"><div class="q module">${esc(t.question)}${t.screen ? '<span class="shot subheadline secondary">with your screen</span>' : ''}</div>
       <div class="a">${t.failure ? `<div class="error">${esc(t.failure)}</div>` : t.answer ? gizmate.markdown(t.answer)
         : `<span class="g-shimmer">${t.screen ? 'Reading your screen' : 'Thinking'}…</span>`}</div></div>`).join('')
-    : `<div class="empty">Ask about what's on your screen.<div>The camera sends a screenshot with each question. The pencil pins the screen so you can circle something first.</div></div>`;
+    : `<div class="empty secondary">Ask about what's on your screen.<div class="subheadline">The camera sends a screenshot with each question. The pencil pins the screen so you can circle something first.</div></div>`;
   $('log').scrollTop = $('log').scrollHeight;
   $('camera').classList.toggle('on', attaches);
   $('pencil').classList.toggle('on', !!pinned);
   $('pinned').hidden = !pinned;
-  $('send').innerHTML = icon(pending ? 'stop.fill' : 'arrow.up');
+  $('send').firstElementChild.dataset.symbol = pending ? 'stop.fill' : 'arrow.up';
+  $('send').title = pending ? 'Stop' : 'Send';
 }
 
 async function send() {
@@ -135,15 +128,12 @@ const fitField = () => { const f = $('field'); f.style.height = 'auto'; f.style.
 $('field').addEventListener('input', fitField);
 $('field').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send() } });
 $('send').onclick = send;
-$('camera').innerHTML = icon('camera');
 $('camera').onclick = () => { attaches = !attaches; draw() };
-$('pencil').innerHTML = icon('pencil.tip');
 $('pencil').onclick = async () => {
   if (pinned) { pinned = null; return draw() }
   const shot = await gizmate.screenshot('draw');
   pinned = shot?.path || null; draw(); $('field').focus();
 };
-$('new').innerHTML = icon('square.and.pencil', '#bdbdbd');
 $('new').onclick = () => { token++; turns = []; pending = null; save(); gizmate.annotate([]); draw() };
 // The ring button or the shortcut: open the chat and type.
 gizmate.on('press', async () => { await gizmate.show(); $('field').focus() });

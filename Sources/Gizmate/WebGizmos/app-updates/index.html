@@ -1,27 +1,19 @@
 <style>
-  body { display: flex; flex-direction: column; gap: 8px; height: 100vh; box-sizing: border-box; }
-  .bar { display: flex; gap: 8px; align-items: center; }
-  #status { flex: 1; }
-  #list { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
-  .row { display: flex; gap: 10px; align-items: center; padding: 8px 10px; margin: 0; }
-  .row > img, .row .icon { width: 28px; height: 28px; flex: none; }
-  .row .icon { display: grid; place-items: center; }
-  .row .text { flex: 1; min-width: 0; }
-  .row .name, .row small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row .name { font-weight: 500; }
-  .row small { color: var(--ink-2); display: block; }
-  .row button, .row .state { flex: none; }
-  .row .state { font-size: 12px; color: var(--ink-2); }
-  .row .state.ok { color: var(--accent); }
-  .row .state.bad { color: var(--danger); }
-  #out { max-height: 90px; overflow: auto; font-size: 11px; margin: 0; display: none; white-space: pre-wrap; }
+  body { height: 100vh; display: flex; flex-direction: column; gap: 8px; }
+  #list { flex: 1; overflow: auto; }
+  .list > .row { padding: 6px 0; }
+  .row > img { width: 28px; height: 28px; }
+  .row > [data-symbol] { font-size: 20px; width: 28px; }
+  .name, .detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .state { white-space: nowrap; }
+  #out { flex: none; max-height: 90px; overflow: auto; margin: 0; }
 </style>
-<div class="bar">
-  <span id="status" class="secondary">Checking for updates…</span>
-  <button id="all" disabled title="Updates every Homebrew app here and opens the App Store's Updates page">Update all</button>
+<div class="row">
+  <span id="status" class="grow secondary">Checking for updates…</span>
+  <button id="all" class="primary" disabled title="Updates every Homebrew app here and opens the App Store's Updates page">Update All</button>
 </div>
-<div id="list"></div>
-<pre id="out"></pre>
+<div id="list" class="list"></div>
+<pre id="out" hidden></pre>
 <script>
 // Apps with a newer version, updated when you press. check.py only reads: Homebrew casks, App Store apps
 // (Apple's lookup) and apps that update themselves through Sparkle (their feed).
@@ -35,11 +27,10 @@ const ACTION = { homebrew: 'Update', appstore: 'App Store', sparkle: 'Open' };
 let updates = [], busy = false;
 
 function row(u, i) {
-  const icon = u.path ? `<img src="${gizmate.thumbnail(u.path, 64)}">`
-    : `<span class="icon"><img src="${gizmate.symbol('terminal', { size: 20, color: 'white' })}" style="width:20px;height:20px"></span>`;
-  return `<div class="card row" id="r${i}">${icon}
-    <div class="text"><div class="name">${esc(u.name)}</div>
-      <small>${esc(u.current)} → ${esc(u.latest)} · ${SOURCE[u.source]}</small></div>
+  const icon = u.path ? `<img src="${gizmate.thumbnail(u.path, 64)}" alt="">` : '<span class="secondary" data-symbol="terminal"></span>';
+  return `<div class="row" id="r${i}">${icon}
+    <div class="grow"><div class="name">${esc(u.name)}</div>
+      <div class="detail subheadline secondary">${esc(u.current)} → ${esc(u.latest)} · ${SOURCE[u.source]}</div></div>
     <button data-i="${i}">${ACTION[u.source]}</button></div>`;
 }
 
@@ -51,14 +42,14 @@ function draw(problems = []) {
   $('all').disabled = !updates.some((u) => u.source === 'homebrew');
 }
 
-// A row's button becomes a word saying how it went.
+// A row's button becomes a word saying how it went: a checkmark when it worked, red when it failed.
 function setState(i, text, kind = '') {
   const el = document.querySelector(`#r${i} button, #r${i} .state`);
-  if (el) el.outerHTML = `<span class="state ${kind}">${esc(text)}</span>`;
+  if (el) el.outerHTML = `<span class="state ${kind === 'bad' ? 'error' : 'secondary'}">${kind === 'ok' ? '<span data-symbol="checkmark"></span> ' : ''}${esc(text)}</span>`;
 }
 
 function log(text) {
-  $('out').style.display = 'block';
+  $('out').hidden = false;
   $('out').textContent = text.trim().split('\n').slice(-40).join('\n');
   $('out').scrollTop = 1e9;
 }
