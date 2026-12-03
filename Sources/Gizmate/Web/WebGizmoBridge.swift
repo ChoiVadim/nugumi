@@ -1,4 +1,5 @@
 import AppKit
+import ScreenCaptureKit
 import UniformTypeIdentifiers
 import Vision
 import WebKit
@@ -136,8 +137,38 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             return try await interactive { () async throws -> Any in
                 switch mode {
                 case "area", "text":
+                    // ponytail: the rect is read off the drag screencapture -i saw, and kept only when its size
+                    // matches the picture's; a window picked with Space has no drag and gets no rect.
+                    var down: NSPoint?, up: NSPoint?
+                    let monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+                        if event.type == .leftMouseDown { down = NSEvent.mouseLocation } else { up = NSEvent.mouseLocation }
+                    }
+                    defer { monitor.map(NSEvent.removeMonitor) }
                     let shot = try await app.captureToolScreenshot(readingText: mode == "text")
-                    return ["path": shot.imageURL.path, "text": shot.text]
+                    var out: [String: Any] = ["path": shot.imageURL.path, "text": shot.text]
+                    if let down, let up, let rep = NSImageRep(contentsOf: shot.imageURL) {
+                        let rect = NSRect(x: min(down.x, up.x), y: min(down.y, up.y), width: abs(up.x - down.x), height: abs(up.y - down.y))
+                        let scale = NSScreen.screens.first { $0.frame.contains(down) }?.backingScaleFactor ?? 2
+                        if abs(rect.width * scale - CGFloat(rep.pixelsWide)) <= 2 * scale, abs(rect.height * scale - CGFloat(rep.pixelsHigh)) <= 2 * scale {
+                            let flipped = WindowsComponent.flipped(rect)
+                            out["rect"] = ["x": flipped.minX, "y": flipped.minY, "width": flipped.width, "height": flipped.height]
+                        }
+                    }
+                    return out
+                case "window":
+                    let window: WindowsComponent.Window
+                    if let id = a["id"] as? Int {
+                        guard let found = WindowsComponent.allWindows().first(where: { $0.id == CGWindowID(id) }) else {
+                            throw WebGizmo.Problem("screenshot: no window \(id); take ids from windows.list()")
+                        }
+                        window = found
+                    } else {
+                        guard let front = WindowsComponent.frontWindow(instance) else { throw WebGizmo.Problem("screenshot: no window in front") }
+                        window = front
+                    }
+                    let path = try await Self.captureWindow(window.id)
+                    return ["path": path, "id": Int(window.id),
+                            "rect": ["x": window.frame.minX, "y": window.frame.minY, "width": window.frame.width, "height": window.frame.height]]
                 case "screen":
                     let capture = try await app.captureWholeScreen()
                     // Remembered so annotate can draw over the screen this picture came from.
@@ -148,7 +179,7 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
                     app.gizmoCaptureProvenance.remember(image: capture.image.data, screenFrame: capture.screenFrame)
                     return ["path": try GizmateApp.writeCaptureFile(capture, prefix: "drawn").imageURL.path]
                 default:
-                    throw WebGizmo.Problem("screenshot: mode is area, text, screen, draw or drawArea")
+                    throw WebGizmo.Problem("screenshot: mode is area, text, screen, window, draw or drawArea")
                 }
             }
             } catch where ScreenshotTranslationError.isCancellation(error) || error is CancellationError {
@@ -489,6 +520,26 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
 
     /// On-device text recognition: every line with its box, as fractions of
     /// the picture from its top-left corner.
+    /// One window, without its shadow and without what covers it, at the screen's own resolution.
+    static func captureWindow(_ id: CGWindowID) async throws -> String {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        guard let window = content.windows.first(where: { $0.windowID == id }) else {
+            throw WebGizmo.Problem("screenshot: window \(id) cannot be captured (closed, or Screen Recording is off)")
+        }
+        let filter = SCContentFilter(desktopIndependentWindow: window)
+        let config = SCStreamConfiguration()
+        let scale = CGFloat(filter.pointPixelScale)
+        config.width = Int(window.frame.width * scale)
+        config.height = Int(window.frame.height * scale)
+        config.showsCursor = false
+        config.ignoreShadowsSingleWindow = true
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+            throw WebGizmo.Problem("screenshot: the window's picture could not be written")
+        }
+        return try temporary(png, ext: "png")
+    }
+
     nonisolated static func recognizeText(in url: URL) async throws -> [String: Any] {
         try await Task.detached(priority: .userInitiated) { () throws -> [String: Any] in
             guard let image = NSImage(contentsOf: url), let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {

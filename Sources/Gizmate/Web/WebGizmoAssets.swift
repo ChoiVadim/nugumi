@@ -334,7 +334,7 @@ enum WebGizmoAssets {
           write: (value) => post('clipboard.write', typeof value === 'string' ? { text: value } : value),
         },
         paste: (value) => post('paste', typeof value === 'object' && value ? value : { text: String(value) }),
-        screenshot: (mode = 'area') => post('screenshot', { mode }),
+        screenshot: (mode = 'area', options = {}) => post('screenshot', { mode, ...options }),
         ask: (prompt = '') => post('ask', { prompt: String(prompt) }),
         dictate: (options = {}) => post('dictate', options),
         pickFiles: (options = {}) => post('pickFiles', options),
@@ -800,9 +800,11 @@ enum WebGizmoAssets {
     finderSelection(): Promise<string[]>          // paths selected in Finder (or files on the clipboard)
     frontApp(): Promise<{name, bundleID, pid} | null>
     clipboard.read(): Promise<{text?, image?, file?}>   // image: path of a PNG; file: a copied file's path
-    screenshot(mode?: 'area' | 'text' | 'screen' | 'draw' | 'drawArea'): Promise<{path, text?} | null>
-        // area: the person drags a rectangle; text: same, plus the text in it (OCR);
+    screenshot(mode?: 'area' | 'text' | 'screen' | 'window' | 'draw' | 'drawArea', {id}?): Promise<{path, text?, rect?} | null>
+        // area: the person drags a rectangle; text: same, plus the text in it (OCR); rect: where the drag was
+        //   (points from the top-left of the main display; missing when they picked a window with Space);
         // screen: the display under the pointer, no interaction;
+        // window: one window (id from windows.list, default the front one), whole even if covered, no shadow, with its rect;
         // draw: the person draws on the whole screen; drawArea: drags an area, then draws. null if cancelled
     ask(prompt?): Promise<string | null>          // a one-line text box at the pointer
     dictate(): Promise<string | null>             // speech to text, returned
