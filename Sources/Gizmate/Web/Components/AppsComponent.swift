@@ -10,6 +10,7 @@ enum AppsComponent: WebGizmoComponent {
         apps: {
           running: () => post('apps.running'),
           installed: () => post('apps.installed'),
+          info: (app) => post('apps.info', { app: String(app) }),
           launch: (app) => post('apps.launch', { app: String(app) }),
           activate: (app) => post('apps.activate', { app: String(app) }),
           hide: (app) => post('apps.hide', { app: String(app) }),
@@ -25,7 +26,8 @@ enum AppsComponent: WebGizmoComponent {
     static let docs = """
     // Apps. app is a bundle ID, a pid or a path to an .app; an app's icon is gizmate.thumbnail(path)
     apps.running(): Promise<{name, bundleID, pid, path, active, hidden}[]>   // the person's apps, not background agents
-    apps.installed(): Promise<{name, bundleID, path}[]>   // /Applications, ~/Applications, /System/Applications
+    apps.installed(): Promise<{name, bundleID, path, version}[]>   // /Applications, ~/Applications, /System/Applications
+    apps.info(app): Promise<{name, bundleID, path, version, build} | null>   // any app, also one not installed (on a disk image)
     apps.launch(app); apps.activate(app); apps.hide(app); apps.quit(app, {force?})
     // The menu bar of the app in front (Accessibility). List, then press a path the list returned:
     // titles are localised, so never write one into a gizmo
@@ -45,6 +47,9 @@ enum AppsComponent: WebGizmoComponent {
             }
         case "installed":
             return await Task.detached { installed() }.value
+        case "info":
+            guard let url = appURL(call.string("app"), in: call), FileManager.default.fileExists(atPath: url.path) else { return NSNull() }
+            return describe(url.path)
         case "launch":
             guard call.acts("open \(call.string("app"))") else { return true }
             guard let url = appURL(call.string("app"), in: call) else { throw WebGizmo.Problem("apps.launch: no app \(call.string("app"))") }
@@ -81,12 +86,16 @@ enum AppsComponent: WebGizmoComponent {
             ((try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []).filter { $0.hasSuffix(".app") }.compactMap { name in
                 let path = "\(root)/\(name)"
                 guard seen.insert(path).inserted else { return nil }
-                let bundle = Bundle(path: path)
-                let title = (bundle?.localizedInfoDictionary?["CFBundleDisplayName"] ?? bundle?.infoDictionary?["CFBundleDisplayName"]
-                             ?? bundle?.infoDictionary?["CFBundleName"]) as? String
-                return ["name": title ?? String(name.dropLast(4)), "bundleID": bundle?.bundleIdentifier ?? "", "path": path]
+                return describe(path)
             }
         }.sorted { ($0["name"] as? String ?? "").localizedCaseInsensitiveCompare($1["name"] as? String ?? "") == .orderedAscending }
+    }
+
+    nonisolated private static func describe(_ path: String) -> [String: Any] {
+        let bundle = Bundle(path: path), info = bundle?.infoDictionary ?? [:]
+        let title = (bundle?.localizedInfoDictionary?["CFBundleDisplayName"] ?? info["CFBundleDisplayName"] ?? info["CFBundleName"]) as? String
+        return ["name": title ?? ((path as NSString).lastPathComponent as NSString).deletingPathExtension, "bundleID": bundle?.bundleIdentifier ?? "",
+                "path": path, "version": info["CFBundleShortVersionString"] as? String ?? "", "build": info["CFBundleVersion"] as? String ?? ""]
     }
 }
 
