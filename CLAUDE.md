@@ -50,6 +50,17 @@ longer fails for a missing enum case, because the page composes what it needs.
   `performSettingsIntent`; a refused value goes back and the reason goes to
   `.gizmate/settings-error.txt`. Keys stay write-only ("set" / "not set"), as
   `settings_apply` had them. A new setting is a field there, or the agent cannot reach it.
+- **Subscriptions run through the person's own CLI, speed first.** Decided
+  2026-12-03 with Vadim, from Leviosa's runtimes (`~/vadim/factory/leviosa-crew`,
+  `.claude/rules/runtimes.md`): Claude is one `claude --print` per call
+  (`LLM/ClaudeCLI.swift`, 1.3 to 1.8 s; not `--bare`, which cannot read a
+  subscription login; parent `ANTHROPIC_*`/`CLAUDE_*` stripped), Antigravity is
+  `agy acp` kept alive (`LLM/AntigravityCLI.swift`, text only, ~1 min an answer
+  on Google's side, never auto-assigned to a slot). Gizmate holds no Claude
+  token: Anthropic's terms allow a subscription only through Claude Code, and the
+  old OAuth impersonation is gone. Codex keeps its own login and direct HTTP
+  because it is 2x faster than `codex app-server` (1.3 s vs ~3 s). Live checks:
+  `GIZMATE_LIVE_CLI=1 swift test --filter CLIProviderLiveTests`.
 
 ## What Gizmate is
 
