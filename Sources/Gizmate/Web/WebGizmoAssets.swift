@@ -461,7 +461,7 @@ enum WebGizmoAssets {
     - `explain`, `reply`: a ring button that answers about the selection in a panel at the pointer (`gizmate.ui.answer`).
     - `rewrite`, `gen-z`: a ring button with no window that replaces the selection (`paste`, a held `toast`).
     - `summarize-page`, `summarize-chat`: a ring button only in certain apps (`apps`), with a fan of choices (`options`), wearing the app's icon.
-    - `capture`, `capture-extract`, `shot-*`: screen capture, a model looking at a picture, on-device OCR with boxes.
+    - `screenshot`, `capture`, `capture-extract`: screen capture, its modes as a fan (`options`), a model looking at a picture, on-device OCR with boxes.
     - `note`: an edge list that is also a ring button (`place` with two places, the `press` event), tags as ring choices (`setOptions`), Gizmate's notes.
     - `clipboard`: an edge that hears every copy, keeps pictures in its data folder, drags cards out, pastes into the app in front.
     - `folder-hub`: a file grid with Quick Look thumbnails, drag out, drop in, Finder's context menu, a watched folder.
@@ -511,8 +511,8 @@ enum WebGizmoAssets {
       `gizmate.setOptions([...])` replaces them from the page.
     - `apps`: bundle IDs the ring button shows in (`["com.apple.Safari"]`); left out, everywhere.
 
-    `layout.json` says which ring slot holds what (`null` a gap, `{ "folder": "Shots",
-    "icon": "camera", "items": [...] }` a folder, `"*"` every ring gizmo not named
+    `layout.json` says which ring slot holds what (`null` a gap, `{ "folder": "Work",
+    "icon": "briefcase", "items": [...] }` a folder, `"*"` every ring gizmo not named
     anywhere), the order of each edge's tabs, and `off`: gizmos taken off the ring
     and the edges, which then do not run at all, background ones included. Leave it alone unless asked:
     a new ring gizmo lands in the folder holding `"*"` while its fan has room

@@ -1,0 +1,12 @@
+{
+  "name": "Screenshot",
+  "icon": "camera",
+  "place": "ring",
+  "window": false,
+  "options": [
+    { "label": "Area", "icon": "rectangle.dashed" },
+    { "label": "Area + draw", "icon": "pencil.and.outline" },
+    { "label": "Screen + draw", "icon": "scribble" },
+    { "label": "Screen", "icon": "rectangle.inset.filled" }
+  ]
+}

@@ -4,7 +4,7 @@
     "rewrite",
     "reply",
     "ask",
-    { "folder": "Shots", "icon": "camera", "items": ["shot-area", "shot-draw", "shot-marked", "shot-screen"] },
+    "screenshot",
     "note",
     "dictate",
     { "folder": "More", "icon": "ellipsis.circle", "items": ["live", "*"] }

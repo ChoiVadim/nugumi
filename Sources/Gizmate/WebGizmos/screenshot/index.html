@@ -1,0 +1,24 @@
+<script>
+// A screenshot. The button drags an area; its fan also draws on an area, draws over the screen, or takes the
+// screen under the pointer. The picture goes to the clipboard and is kept in ~/Desktop/Screenshots.
+const MODES = { 'Area': 'area', 'Area + draw': 'drawArea', 'Screen + draw': 'draw', 'Screen': 'screen' };
+
+function stamp(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} at ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}`;
+}
+
+(async () => {
+  try {
+    const shot = await gizmate.screenshot(MODES[gizmate.option] || 'area');
+    if (!shot || !shot.path) return; // cancelled
+    const kept = await gizmate.fs.move(shot.path, `${gizmate.home}/Desktop/Screenshots/Screenshot ${stamp()}.png`);
+    await gizmate.clipboard.write({ image: kept });
+    await gizmate.toast('Copied');
+  } catch (e) {
+    await gizmate.toast(e.message || String(e));
+  } finally {
+    gizmate.close();
+  }
+})();
+</script>
