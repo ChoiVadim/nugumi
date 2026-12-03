@@ -34,11 +34,12 @@ enum WindowsComponent: WebGizmoComponent {
     windows.setFrame(id | 'front', {x?, y?, width?, height?})
     windows.snap(id | 'front', layout)            // 'left' 'right' 'top' 'bottom' (halves), 'left-third' 'center-third' 'right-third',
         // 'left-two-thirds' 'right-two-thirds', 'top-left' 'top-right' 'bottom-left' 'bottom-right', 'maximize', 'center',
-        // 'next-screen', 'previous-screen', 'restore' (the frame it had before the last snap)
+        // 'next-screen', 'previous-screen', 'restore' (where it was before it was snapped; a run of snaps undoes at once)
     """
 
-    /// Frames before a snap, so `restore` can put a window back.
-    private static var before: [CGWindowID: CGRect] = [:]
+    /// Where a window was before it was snapped, and where the last snap put it,
+    /// so `restore` undoes a run of snaps (left, then right, then full) at once.
+    private static var before: [CGWindowID: (original: CGRect, snapped: CGRect)] = [:]
 
     static func call(_ call: WebGizmoCall) async throws -> Any? {
         guard call.app.accessibilityIsTrusted() else {
@@ -86,11 +87,14 @@ enum WindowsComponent: WebGizmoComponent {
             if layout == "restore" {
                 guard let previous = before[window.id] else { throw WebGizmo.Problem("windows.snap: nothing to restore for this window") }
                 before[window.id] = nil
-                return move(window, to: previous).json
+                return move(window, to: previous.original).json
             }
             let target = try snapFrame(layout, for: window)
-            if before[window.id] == nil || layout != "maximize" { before[window.id] = window.frame }
-            return move(window, to: target).json
+            // Moved by hand since the last snap: that is the new place to come back to.
+            let kept = before[window.id].flatMap { near($0.snapped, window.frame) ? $0.original : nil }
+            let moved = move(window, to: target)
+            before[window.id] = (kept ?? window.frame, moved.frame)
+            return moved.json
         default:
             throw call.unknown()
         }
@@ -202,6 +206,10 @@ enum WindowsComponent: WebGizmoComponent {
             throw WebGizmo.Problem("windows: no window \(String(describing: id)); take ids from windows.list()")
         }
         return found
+    }
+
+    private static func near(_ a: CGRect, _ b: CGRect) -> Bool {
+        abs(a.minX - b.minX) <= 2 && abs(a.minY - b.minY) <= 2 && abs(a.width - b.width) <= 2 && abs(a.height - b.height) <= 2
     }
 
     /// Size, then place, then size again: a window moving to a smaller screen
