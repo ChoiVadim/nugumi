@@ -54,8 +54,7 @@ extension WebGizmos {
                                 return RingItem(label: choice.label, image: image) { dismiss(); press(gizmo, choice.label) }
                             }, subLayout: .fan, firesOnClick: true)
         }
-        // "*" in a folder is every ring gizmo the layout does not name: where a new one lands.
-        let unnamed = available.filter { !layout.ringIDs.contains($0.id) && !layout.off.contains($0.id) }
+        let unnamed = unnamedRingGizmos(available)
         var slots = [RingItem?](repeating: nil, count: RingLayout.slotCount)
         var restPlaced = false
         do {
@@ -65,7 +64,7 @@ extension WebGizmos {
                 case .gizmo(let id):
                     if let gizmo = byID[id] { slots[index] = item(gizmo) }
                 case .folder(let name, let icon, let ids):
-                    let inside = ids.flatMap { $0 == "*" ? unnamed : [byID[$0]].compactMap { $0 } }
+                    let inside = ringGizmos(in: ids, available: available)
                     restPlaced = restPlaced || ids.contains("*")
                     guard !inside.isEmpty else { break }
                     slots[index] = RingItem(label: name, image: RingIconKind.symbol(icon).image(), handler: {},
@@ -83,6 +82,17 @@ extension WebGizmos {
                                    subItems: Array(rest.dropFirst(direct)), subLayout: .fan)
         }
         return slots
+    }
+
+    /// "*" in a folder: every ring gizmo the layout does not name, and has not taken off. Where a new one lands.
+    func unnamedRingGizmos(_ available: [WebGizmo]) -> [WebGizmo] {
+        available.filter { !layout.ringIDs.contains($0.id) && !layout.off.contains($0.id) }
+    }
+
+    /// What a ring folder holding `ids` fans out, in order, "*" expanded.
+    func ringGizmos(in ids: [String], available: [WebGizmo]) -> [WebGizmo] {
+        let byID = Dictionary(uniqueKeysWithValues: available.map { ($0.id, $0) })
+        return ids.flatMap { $0 == "*" ? unnamedRingGizmos(available) : [byID[$0]].compactMap { $0 } }
     }
 
     private static func appIcon(_ app: NSRunningApplication?) -> NSImage {
