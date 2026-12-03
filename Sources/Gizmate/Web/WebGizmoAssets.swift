@@ -136,14 +136,16 @@ enum WebGizmoAssets {
     8. Space: 12px around anything with a background, 8px between related
        controls, 24px around bare text blocks. Align to the leading edge; indent
        for hierarchy. The panel or window already names the gizmo: no title heading.
-    9. Every control shows hover, pressed, disabled and focus (the kit does).
+    9. A ring tool's window already has Gizmate's bar (✕, name, pin): no close
+       button, title or drag handle of your own.
+    10. Every control shows hover, pressed, disabled and focus (the kit does).
        An icon-only button has a `title` attribute, its tooltip.
-    10. Words: Title Case for buttons, menu items and segments ("Charge to Full
+    11. Words: Title Case for buttons, menu items and segments ("Charge to Full
        Now"), sentence case for everything else. "…" on a button or item that asks
        for more before it acts. Never an em dash; never "translate".
-    11. A panel is a menu, a grid of modules or a list (below). Choose one and
+    12. A panel is a menu, a grid of modules or a list (below). Choose one and
        keep to it; prefer sliders, switches and pop-ups to typing.
-    12. Motion is short and only to show a change. The kit's transitions honour
+    13. Motion is short and only to show a change. The kit's transitions honour
        Reduce Motion.
 
     ## Variables
@@ -337,6 +339,7 @@ enum WebGizmoAssets {
         type: (text, options = {}) => post('type', { text: String(text), ...options }),
         openWindow: (page, options = {}) => post('openWindow', { page: String(page), ...options }),
         closeWindow: (name) => post('closeWindow', { name: String(name) }),
+        frame: () => post('frame'),
         send: (to, data) => post('send', { to: String(to), data: data ?? null }),
         transcribe: (path, options = {}) => post('transcribe', { path: String(path), ...options }),
         screenshot: (mode = 'area', options = {}) => post('screenshot', { mode, ...options }),
@@ -466,7 +469,8 @@ enum WebGizmoAssets {
           const root = el('div', 'g-answer');
           const head = el('div', 'g-head');
           const title = el('span', 'g-label', '');
-          title.textContent = label;
+          // A ring window's bar already names the tool.
+          title.textContent = window.gizmate.mode === 'run' ? '' : label;
           const tools = el('span', 'g-tools');
           const copy = el('button', 'g-icon', icons.copy); copy.title = 'Copy';
           tools.append(copy);
@@ -754,6 +758,10 @@ enum WebGizmoAssets {
         captured at the press. `"window": false` runs it with no window (it can
         still `gizmate.show()` one); call `gizmate.close()` when done.
         `"size": [w, h]` sets the window (default 360×280); `gizmate.resize` changes it.
+    Gizmate draws the window's bar (✕, the tool's name, a pin): a click elsewhere
+    closes the window unless it is pinned, and ✕, Esc and ⌘W always do, also for
+    a window `show()` opens. Draw no close button or title of your own;
+    `show({pinned: true})` opens it pinned.
       - `"left"`, `"right"`, `"top"`: a tab on that screen edge; hovering the
         edge opens the page as a panel (sides about 360×560, top 640×320 or `size`).
       - `"background"`: no tab; it may open a window of its own (`show`).
@@ -908,6 +916,7 @@ enum WebGizmoAssets {
     closeWindow(name)                             // the windows go too when the page that opened them closes or reloads
     send(to, data): Promise<true>                 // to: 'main', a window's name, or another gizmo's id (an edge or background one,
         // which has a page running); it hears on('message', ({from: {gizmo, window}, data}) => ...)
+    frame(): Promise<{x, y, width, height} | null>   // its own window, where it is now; on('frame', ...) hears it moved or resized
     hide(); close(); resize(width, height); dragWindow()   // dragWindow on mousedown moves its window
     setOptions(options); fileURL(path); thumbnail(path, size); symbol(name, opts)
     ```

@@ -10,6 +10,7 @@ enum PointerComponent: WebGizmoComponent {
     static let js = """
         pointer: {
           position: () => post('pointer.position'),
+          scroll: (dy, dx = 0) => post('pointer.scroll', { dy, dx }),
           on: (fn) => { sub('pointer', fn); post('pointer.listen').catch(() => {}); },
         },
     """
@@ -17,6 +18,7 @@ enum PointerComponent: WebGizmoComponent {
     static let docs = """
     // The pointer and the keyboard in every app (Accessibility). Points from the top-left of the main display
     pointer.position(): Promise<{x, y, screen}>
+    pointer.scroll(dy, dx?)                       // scrolls what is under the pointer by points, as a trackpad would: dy > 0 goes down the page
     pointer.on((event) => void)                   // {type: 'move' | 'down' | 'up' | 'scroll', button: 'left' | 'right' | 'other', x, y, clicks, dx?, dy?};
         // moves come at most 30 a second; clicks on Gizmate's own windows are not heard
     """
@@ -28,6 +30,12 @@ enum PointerComponent: WebGizmoComponent {
         switch call.name {
         case "position":
             return point(NSEvent.mouseLocation)
+        case "scroll":
+            guard call.acts("scroll what is under the pointer") else { return true }
+            let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+                                wheel1: Int32(-(call.number("dy") ?? 0)), wheel2: Int32(-(call.number("dx") ?? 0)), wheel3: 0)
+            event?.post(tap: .cghidEventTap)
+            return true
         case "listen":
             guard monitor == nil else { return true }
             monitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .leftMouseDown, .leftMouseUp,
@@ -79,6 +87,8 @@ enum KeysComponent: WebGizmoComponent {
         keys: {
           on: (fn) => { sub('keys', fn); post('keys.listen').catch(() => {}); },
           press: (combo, options = {}) => post('keys.press', { combo: String(combo), ...options }),
+          block: (seconds) => post('keys.block', { seconds }),
+          unblock: () => post('keys.unblock'),
         },
     """
 
@@ -90,6 +100,7 @@ enum KeysComponent: WebGizmoComponent {
     keys.press(combo, {times?}?): Promise<true>   // a shortcut or special key in the app they were in: 'cmd+shift+t', 'esc', 'tab',
         // 'up', 'pagedown', 'f5', 'cmd+a'. Letters name the key's place on a US keyboard, so it works in any layout.
         // For text use type; never to click
+    keys.block(seconds); keys.unblock()           // the keyboard, trackpad and mouse do nothing for that long (at most 60 s), to wipe them
     """
 
     private static var monitor: Any?
@@ -101,6 +112,14 @@ enum KeysComponent: WebGizmoComponent {
             monitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
                 MainActor.assumeIsolated { hear(event) }
             }
+            return true
+        case "block":
+            let seconds = min(max(call.number("seconds") ?? 10, 1), 60)
+            guard call.acts("block the keyboard and pointer for \(Int(seconds)) s") else { return true }
+            try InputBlock.start(seconds: seconds)
+            return ["until": (Date().timeIntervalSince1970 + seconds) * 1000]
+        case "unblock":
+            InputBlock.stop()
             return true
         case "press":
             let combo = call.string("combo")
@@ -177,4 +196,44 @@ enum Keyboard {
         for (index, code) in [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111].enumerated() { codes["f\(index + 1)"] = CGKeyCode(code) }
         return codes
     }()
+}
+
+/// `keys.block`: an event tap that swallows every key, click, scroll and move until its timer ends.
+/// The timer is the only way out by hand (the keyboard is what it blocks), so it never outlasts 60 s.
+@MainActor
+enum InputBlock {
+    private static var tap: CFMachPort?
+    private static var source: CFRunLoopSource?
+    private static var timer: Timer?
+
+    static func start(seconds: Double) throws {
+        stop()
+        let types: [CGEventType] = [.keyDown, .keyUp, .flagsChanged, .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp,
+                                    .otherMouseDown, .otherMouseUp, .mouseMoved, .leftMouseDragged, .rightMouseDragged, .scrollWheel]
+        let mask = types.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
+        let callback: CGEventTapCallBack = { _, type, event, _ in
+            // macOS turns a slow tap off; letting events through then is the safe side.
+            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput { return Unmanaged.passUnretained(event) }
+            return nil
+        }
+        guard let tap = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap, options: .defaultTap,
+                                          eventsOfInterest: mask, callback: callback, userInfo: nil) else {
+            throw WebGizmo.Problem("keys.block: macOS refused the event tap; Gizmate needs Accessibility")
+        }
+        let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+        self.tap = tap
+        self.source = source
+        timer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { _ in MainActor.assumeIsolated { stop() } }
+    }
+
+    static func stop() {
+        timer?.invalidate()
+        timer = nil
+        if let tap { CGEvent.tapEnable(tap: tap, enable: false); CFMachPortInvalidate(tap) }
+        if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
+        tap = nil
+        source = nil
+    }
 }

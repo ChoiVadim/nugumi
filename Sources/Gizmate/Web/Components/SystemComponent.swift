@@ -11,6 +11,7 @@ enum SystemComponent: WebGizmoComponent {
           info: () => post('system.info'),
           usage: () => post('system.usage'),
           lock: () => post('system.lock'),
+          idle: () => post('system.idle'),
           on: (type, fn) => {
             if (typeof type === 'function') { fn = type; type = null }
             sub('system', (event) => { if (!type || [].concat(type).includes(event.type)) fn(event) });
@@ -24,6 +25,7 @@ enum SystemComponent: WebGizmoComponent {
     system.usage(): Promise<{cpu, cores, memory: {total, used, app, wired, compressed, cached, swap, pressure: 'normal'|'warning'|'critical'}}>
         // cpu 0–1 over all cores since the last call (the last ¼ s on the first); memory in bytes, counted as Activity Monitor does
     system.lock()                                 // locks the screen now
+    system.idle(): Promise<number>                // seconds since the last key, click or pointer move
     system.on(type?, (event) => void)             // type, or a list of types; leave it out to hear everything:
         // 'sleep' 'wake' 'lock' 'unlock' 'screensaverStart' 'screensaverStop' 'displaySleep' 'displayWake'
         // 'appLaunched' 'appQuit' 'appActivated' {app: {name, bundleID, pid}}
@@ -33,6 +35,9 @@ enum SystemComponent: WebGizmoComponent {
 
     static func call(_ call: WebGizmoCall) async throws -> Any? {
         switch call.name {
+        case "idle":
+            // ~0 as the event type is kCGAnyInputEventType: any key, click, scroll or move.
+            return CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!)
         case "usage":
             return await Task.detached { Usage.read() }.value
         case "lock":

@@ -20,7 +20,8 @@ enum ImageComponent: WebGizmoComponent {
     static let docs = """
     // Pictures (PNG, JPEG, HEIC, TIFF, GIF, WebP and RAW in; the original is never changed)
     image.info(path): Promise<{width, height, type, frames, taken?, camera?, latitude?, longitude?}>   // pixels; taken: ms, from EXIF
-    image.convert(path, {to?: 'jpg' | 'png' | 'heic' | 'tiff' | 'gif', maxSize?, width?, quality?: 0–1, out?}?): Promise<path>
+    image.convert(path, {to?: 'jpg' | 'png' | 'heic' | 'tiff' | 'gif', maxSize?, width?, quality?: 0–1, metadata?: false, out?}?): Promise<path>
+        // keeps the photo's EXIF, camera and place unless metadata: false
         // a new file: maxSize fits the longer side, width keeps the proportions; turned upright by its EXIF;
         // out: where to write it (never overwrites, "name 2.jpg"), else a temporary folder
     image.gif(video, {start?, end?, fps?: 12, width?: 600, out?}?): Promise<path>   // part of a movie as an animated GIF that loops;
@@ -80,7 +81,13 @@ enum ImageComponent: WebGizmoComponent {
             guard let destination = CGImageDestinationCreateWithURL(target as CFURL, type.identifier as CFString, 1, nil) else {
                 throw WebGizmo.Problem("image.convert: cannot write \(ext) here")
             }
-            CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: call.number("quality") ?? 0.85] as CFDictionary)
+            // The original's EXIF, GPS and camera come along (Preview's Export keeps them too), now upright.
+            var keep: [CFString: Any] = call.args["metadata"] as? Bool == false ? [:] : properties
+            keep[kCGImagePropertyOrientation] = 1
+            if var tiff = keep[kCGImagePropertyTIFFDictionary] as? [CFString: Any] { tiff[kCGImagePropertyTIFFOrientation] = 1; keep[kCGImagePropertyTIFFDictionary] = tiff }
+            [kCGImagePropertyPixelWidth, kCGImagePropertyPixelHeight].forEach { keep.removeValue(forKey: $0) }
+            keep[kCGImageDestinationLossyCompressionQuality] = call.number("quality") ?? 0.85
+            CGImageDestinationAddImage(destination, image, keep as CFDictionary)
             guard CGImageDestinationFinalize(destination) else { throw WebGizmo.Problem("image.convert: writing \(target.path) failed") }
             return target.path
         default:

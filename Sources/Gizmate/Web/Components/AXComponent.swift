@@ -18,8 +18,9 @@ enum AXComponent: WebGizmoComponent {
     static let docs = """
     // Another app's controls (Accessibility): find them by what they are, then act. Titles are localised: match
     // what the person's app shows, or several spellings. Points from the top-left of the main display
-    ax.find({app?: bundleID | pid, role?: 'AXButton', title?, limit?}?): Promise<{ref, role, title, description, value, enabled, x, y, width, height}[]>
-        // the app in front by default, its front window first; title matches title, description or identifier, any case
+    ax.find({app?: bundleID | pid, window?: id, role?: 'AXButton', title?, limit?}?): Promise<{ref, role, title, description, placeholder, value, enabled, x, y, width, height}[]>
+        // the app in front by default, its front window first (window: only that one, an id from windows.list);
+        // title matches title, description, placeholder or identifier, any case
     ax.press(element)                             // presses it (AXPress), as a click on it would
     ax.setValue(element, text)                    // replaces a text field's contents
     ax.focused(): Promise<{ref, app, role, value, selectedText} | null>   // the control with the keyboard focus, and its whole text
@@ -39,11 +40,17 @@ enum AXComponent: WebGizmoComponent {
             let limit = call.args["limit"] as? Int ?? 50
             // The front window first, then the rest of the app: menus and other windows come later.
             var queue: [AXUIElement] = [copy(root, kAXFocusedWindowAttribute)].compactMap { $0.map { $0 as! AXUIElement } } + children(root)
+            if let id = call.args["window"] as? Int {
+                guard let window = WindowsComponent.windows(of: app).first(where: { $0.id == CGWindowID(id) }) else {
+                    throw WebGizmo.Problem("ax.find: \(app.localizedName ?? "the app") has no window \(id); take ids from windows.list")
+                }
+                queue = [window.element]
+            }
             var found: [[String: Any]] = [], seen = Set<AXUIElement>()
             while !queue.isEmpty, seen.count < 4000, found.count < limit {
                 let element = queue.removeFirst()
                 guard seen.insert(element).inserted else { continue }
-                let words = [kAXTitleAttribute, kAXDescriptionAttribute, kAXIdentifierAttribute].compactMap { (copy(element, $0) as? String)?.lowercased() }
+                let words = [kAXTitleAttribute, kAXDescriptionAttribute, kAXIdentifierAttribute, kAXPlaceholderValueAttribute].compactMap { (copy(element, $0) as? String)?.lowercased() }
                 if role == nil || copy(element, kAXRoleAttribute) as? String == role, title == nil || words.contains(where: { $0.contains(title!) }) {
                     found.append(describe(element))
                 }
@@ -120,7 +127,8 @@ enum AXComponent: WebGizmoComponent {
         if let value = copy(element, kAXSizeAttribute) { AXValueGetValue(value as! AXValue, .cgSize, &size) }
         let value = copy(element, kAXValueAttribute)
         return ["ref": ref, "role": copy(element, kAXRoleAttribute) as? String ?? "", "title": copy(element, kAXTitleAttribute) as? String ?? "",
-                "description": copy(element, kAXDescriptionAttribute) as? String ?? "", "identifier": copy(element, kAXIdentifierAttribute) as? String ?? "",
+                "description": copy(element, kAXDescriptionAttribute) as? String ?? "",
+                "placeholder": copy(element, kAXPlaceholderValueAttribute) as? String ?? "", "identifier": copy(element, kAXIdentifierAttribute) as? String ?? "",
                 "value": (value as? String).map { String($0.prefix(200)) } ?? (value as? NSNumber)?.stringValue ?? "",
                 "enabled": (copy(element, kAXEnabledAttribute) as? Bool) ?? true,
                 "x": point.x, "y": point.y, "width": size.width, "height": size.height]

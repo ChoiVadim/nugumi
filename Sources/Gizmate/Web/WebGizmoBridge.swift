@@ -501,6 +501,9 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             target.emit("message", ["from": from, "data": a["data"] ?? NSNull()])
             return true
 
+        case "frame":
+            return instance.frameJSON ?? NSNull()
+
         case "hide":
             if instance.mode == .run { instance.hidePanel() } else { instance.hideFloating() }
             return true

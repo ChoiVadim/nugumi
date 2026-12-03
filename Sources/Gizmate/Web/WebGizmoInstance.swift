@@ -5,7 +5,7 @@ import WebKit
 /// One loaded page of a web gizmo: the live page of an edge or background
 /// gizmo, a ring press, or the preview a save of a ring gizmo renders.
 @MainActor
-final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHandler, WKUIDelegate {
+final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHandler, WKUIDelegate, NSWindowDelegate {
     enum Mode: String {
         /// Edge or background: real, loaded once and kept.
         case live
@@ -124,20 +124,28 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     }
 
     func showPanel(near point: NSPoint) {
-        let panel = WebGizmoPanel(content: webView, size: gizmo.size)
+        let panel = WebGizmoPanel(content: webView, size: gizmo.size, bar: gizmo.name)
+        let size = panel.frame.size
         let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main
         let visible = screen?.visibleFrame ?? .zero
-        var origin = NSPoint(x: point.x + 12, y: point.y - gizmo.size.height - 12)
-        origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - gizmo.size.width - 8)
-        origin.y = min(max(origin.y, visible.minY + 8), visible.maxY - gizmo.size.height - 8)
+        var origin = NSPoint(x: point.x + 12, y: point.y - size.height - 12)
+        origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - size.width - 8)
+        origin.y = min(max(origin.y, visible.minY + 8), visible.maxY - size.height - 8)
         panel.setFrameOrigin(origin)
         panel.onCancel = { [weak self] in self?.close() }
         panel.makeKeyAndOrderFront(nil)
         self.panel = panel
+        closeOnClickElsewhere()
+    }
+
+    /// Every window a ring press opens closes the same way: a click anywhere
+    /// else closes it unless it is pinned; its bar's ✕, Esc and ⌘W always do.
+    /// A click that picks a screen area belongs to the gizmo asking for it.
+    private func closeOnClickElsewhere() {
+        guard clickMonitor == nil else { return }
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             Task { @MainActor in
-                // A click that picks a screen area belongs to the gizmo asking for it.
-                guard let self, self.interacting == 0 else { return }
+                guard let self, self.interacting == 0, self.panel?.pinned != true else { return }
                 self.close()
             }
         }
@@ -162,7 +170,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     func resize(_ size: NSSize) {
         guard let panel else { return }
         let top = panel.frame.maxY
-        panel.setContentSize(size)
+        panel.setContentSize(NSSize(width: size.width, height: size.height + panel.barHeight))
         panel.setFrameOrigin(NSPoint(x: panel.frame.minX, y: top - panel.frame.height))
     }
 
@@ -183,8 +191,10 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         if panel == nil {
             parking?.orderOut(nil)
             parking = nil
-            let panel = WebGizmoPanel(content: webView, size: gizmo.size, glass: glass)
+            // A ring press's window wears the same bar as the one at the pointer.
+            let panel = WebGizmoPanel(content: webView, size: gizmo.size, glass: glass, bar: mode == .run && glass ? gizmo.name : nil)
             panel.onCancel = mode == .run ? { [weak self] in self?.close() } : { [weak panel] in panel?.orderOut(nil) }
+            panel.delegate = self
             self.panel = panel
         }
         guard let panel else { return }
@@ -198,7 +208,13 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         if !panel.isVisible || options["frame"] != nil || options["at"] != nil || options["screen"] != nil {
             Self.place(panel, options)
         }
-        panel.orderFrontRegardless()
+        if mode == .run, panel.hasBar {
+            if options["pinned"] as? Bool == true { panel.pinned = true }
+            panel.makeKeyAndOrderFront(nil)
+            closeOnClickElsewhere()
+        } else {
+            panel.orderFrontRegardless()
+        }
         emit("show", [:])
     }
 
@@ -268,6 +284,16 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         WebGizmos.shared.windows(openedBy: self).forEach { $0.close() }
         onClose?()
     }
+
+    /// Its own window's frame, in points from the top-left of the main display; nil while it has none.
+    var frameJSON: [String: Any]? {
+        guard let window = panel ?? webView.window, window !== parking else { return nil }
+        let frame = WindowsComponent.flipped(window.frame)
+        return ["x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height]
+    }
+
+    nonisolated func windowDidMove(_ notification: Notification) { MainActor.assumeIsolated { frameJSON.map { emit("frame", $0) } } }
+    nonisolated func windowDidResize(_ notification: Notification) { MainActor.assumeIsolated { frameJSON.map { emit("frame", $0) } } }
 
     // MARK: - Page to app
 
@@ -415,11 +441,21 @@ final class WebGizmoPanel: NSPanel {
     var onCancel: (() -> Void)?
     /// False: the bare page, no glass and no shadow, for an overlay that draws only its marks.
     let glass: Bool
+    /// A ring tool's window carries Gizmate's bar above the page: ✕, its name, a pin.
+    static let barHeight: CGFloat = 28
+    private(set) var barHeight: CGFloat = 0
+    var hasBar: Bool { barHeight > 0 }
+    private weak var bar: WebGizmoWindowBar?
+    /// Pinned, it stays when the person clicks elsewhere; ✕, Esc and ⌘W still close it.
+    var pinned = false { didSet { bar?.refresh() } }
 
-    init(content: NSView, size: NSSize, glass: Bool = true) {
+    init(content: NSView, size: NSSize, glass: Bool = true, bar title: String? = nil) {
         self.glass = glass
+        let barHeight = glass && title != nil ? Self.barHeight : 0
+        let size = NSSize(width: size.width, height: size.height + barHeight)
         super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
+        self.barHeight = barHeight
         isFloatingPanel = true
         level = .statusBar
         isOpaque = false
@@ -445,9 +481,16 @@ final class WebGizmoPanel: NSPanel {
         glass.layer?.cornerCurve = .continuous
         glass.layer?.masksToBounds = true
         glass.autoresizingMask = [.width, .height]
-        content.frame = glass.bounds
+        content.frame = NSRect(x: 0, y: 0, width: size.width, height: size.height - barHeight)
         content.autoresizingMask = [.width, .height]
         glass.addSubview(content)
+        if let title, barHeight > 0 {
+            let bar = WebGizmoWindowBar(title: title, panel: self)
+            bar.frame = NSRect(x: 0, y: size.height - barHeight, width: size.width, height: barHeight)
+            bar.autoresizingMask = [.width, .minYMargin]
+            glass.addSubview(bar)
+            self.bar = bar
+        }
         contentView = glass
     }
 
@@ -460,4 +503,73 @@ final class WebGizmoPanel: NSPanel {
         if event.modifierFlags.contains(.command), event.keyCode == 13 { onCancel?(); return true }
         return super.performKeyEquivalent(with: event)
     }
+}
+
+/// The bar on top of every window a ring press opens, laid out as a macOS
+/// panel's: close on the leading side, the tool's name in the middle, a pin on
+/// the trailing side. Pressing the bar anywhere else moves the window.
+final class WebGizmoWindowBar: NSView {
+    private weak var panel: WebGizmoPanel?
+    private let pin = FirstClickButton()
+
+    init(title: String, panel: WebGizmoPanel) {
+        self.panel = panel
+        super.init(frame: .zero)
+        let close = FirstClickButton()
+        Self.style(close, symbol: "xmark", tip: "Close (⌘W)")
+        close.target = self
+        close.action = #selector(closeWindow)
+        pin.target = self
+        pin.action = #selector(togglePin)
+        let label = NSTextField(labelWithString: title)
+        label.font = .systemFont(ofSize: 11, weight: .semibold)
+        label.textColor = .secondaryLabelColor
+        label.lineBreakMode = .byTruncatingTail
+        for view in [close, label, pin] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            close.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            close.centerYAnchor.constraint(equalTo: centerYAnchor),
+            close.widthAnchor.constraint(equalToConstant: 20), close.heightAnchor.constraint(equalToConstant: 20),
+            pin.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            pin.centerYAnchor.constraint(equalTo: centerYAnchor),
+            pin.widthAnchor.constraint(equalToConstant: 20), pin.heightAnchor.constraint(equalToConstant: 20),
+            label.centerXAnchor.constraint(equalTo: centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.leadingAnchor.constraint(greaterThanOrEqualTo: close.trailingAnchor, constant: 8),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: pin.leadingAnchor, constant: -8),
+        ])
+        refresh()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    private static func style(_ button: NSButton, symbol: String, tip: String, tint: NSColor = .secondaryLabelColor) {
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
+        button.isBordered = false
+        button.imagePosition = .imageOnly
+        button.contentTintColor = tint
+        button.toolTip = tip
+    }
+
+    func refresh() {
+        let pinned = panel?.pinned ?? false
+        Self.style(pin, symbol: pinned ? "pin.fill" : "pin",
+                   tip: pinned ? "Pinned: stays open until you close it" : "Pin: keep open when you click elsewhere",
+                   tint: pinned ? .controlAccentColor : .secondaryLabelColor)
+    }
+
+    @objc private func closeWindow() { panel?.onCancel?() }
+    @objc private func togglePin() { panel?.pinned.toggle() }
+
+    override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// A button that acts on the click that also brings its window forward.
+private final class FirstClickButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
