@@ -42,6 +42,14 @@ enum RadialMenuLayoutPolicy {
     /// OUTSIDE the main one, clear of the inner buttons and their bubbles.
     static let outerRingRadius: CGFloat = 152
 
+    /// How many buttons one fan holds before it runs into itself: a full circle
+    /// at the first ring's spacing, less a button's width where its two ends meet.
+    static var fanCapacity: Int {
+        let chord = 2 * Double(ringRadius) * sin((45.0 * .pi / 180) / 2)
+        let step = 2 * asin(min(1, chord / (2 * Double(outerRingRadius))))
+        return Int((2 * .pi - Double(buttonDiameter / outerRingRadius)) / step) + 1
+    }
+
     /// Third orbit (sub-items of a second-layer item, e.g. the time ranges
     /// behind a picked messenger) — same ring-to-ring spacing again.
     static let thirdRingRadius: CGFloat = 226

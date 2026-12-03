@@ -94,7 +94,7 @@ extension WebGizmos {
         for (slot, ringItem) in zip(empty, rest.prefix(direct)) { slots[slot] = ringItem }
         if direct < rest.count, let last = empty.last {
             slots[last] = RingItem(label: "More", image: RingIconKind.symbol("square.grid.2x2").image(), handler: {},
-                                   subItems: Array(rest.dropFirst(direct)), subLayout: .fan)
+                                   subItems: Array(rest.dropFirst(direct).prefix(RadialMenuLayoutPolicy.fanCapacity)), subLayout: .fan)
         }
         return slots
     }
@@ -107,7 +107,29 @@ extension WebGizmos {
     /// What a ring folder holding `ids` fans out, in order, "*" expanded.
     func ringGizmos(in ids: [String], available: [WebGizmo]) -> [WebGizmo] {
         let byID = Dictionary(uniqueKeysWithValues: available.map { ($0.id, $0) })
-        return ids.flatMap { $0 == "*" ? unnamedRingGizmos(available) : [byID[$0]].compactMap { $0 } }
+        return Self.fan(ids, unnamed: unnamedRingGizmos(available).map(\.id), known: Set(byID.keys),
+                        capacity: RadialMenuLayoutPolicy.fanCapacity).compactMap { byID[$0] }
+    }
+
+    /// A folder's fan: the gizmos it names, then "*" filling only the room left,
+    /// so a full fan never runs buttons over each other. Those that do not fit
+    /// wait off the ring.
+    nonisolated static func fan(_ ids: [String], unnamed: [String], known: Set<String>, capacity: Int) -> [String] {
+        var room = max(0, capacity - ids.filter { $0 != "*" && known.contains($0) }.count)
+        let expanded = ids.flatMap { id -> [String] in
+            guard id == "*" else { return known.contains(id) ? [id] : [] }
+            defer { room = 0 }
+            return Array(unnamed.prefix(room))
+        }
+        return Array(expanded.prefix(capacity))
+    }
+
+    /// A ring gizmo "*" would hold but its folder has no room for: the reason it is on no ring.
+    func ringFanIsFull(for gizmo: WebGizmo) -> Bool {
+        let all = gizmos.values.filter(\.onRing).sorted { $0.name < $1.name }
+        guard gizmo.onRing, unnamedRingGizmos(all).contains(where: { $0.id == gizmo.id }),
+              let folder = layout.ring.first(where: { $0.ids.contains("*") }) else { return false }
+        return !ringGizmos(in: folder.ids, available: all).contains { $0.id == gizmo.id }
     }
 
     private static func appIcon(_ app: NSRunningApplication?) -> NSImage {

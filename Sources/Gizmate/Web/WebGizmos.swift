@@ -203,6 +203,9 @@ final class WebGizmos: ObservableObject {
         options[id] = (try? Data(contentsOf: gizmo.optionsFile)).flatMap { try? JSONDecoder().decode([WebGizmo.Option].self, from: $0) }
         let places = WebGizmo.Place.allCases.filter(gizmo.places.contains).map(\.rawValue).joined(separator: ", ")
         WebGizmoInstance.writeLog(gizmo.log, fresh: true, "Loaded \(gizmo.name) (place: \(places))")
+        if ringFanIsFull(for: gizmo) {
+            WebGizmoInstance.writeLog(gizmo.log, fresh: false, "Not on the ring: the folder holding \"*\" is full (\(RadialMenuLayoutPolicy.fanCapacity) buttons). Name it in a ring slot or folder in layout.json, or take another off")
+        }
         if !gizmo.resident {
             let preview = WebGizmoInstance(gizmo: gizmo, mode: .preview, storage: storage(gizmo))
             preview.selection = Self.testInputs(gizmo)["selection"] as? String ?? WebGizmoAssets.sampleSelection

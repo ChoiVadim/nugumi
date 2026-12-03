@@ -90,4 +90,14 @@ private extension WebGizmoLayout.RingEntry {
         guard case .folder(let name, let icon, _) = self else { return self }
         return .folder(name: name, icon: icon, items: items)
     }
+
+    /// A fan holds what fits; "*" fills only the room its named gizmos leave, so buttons never overlap.
+    func testAFullFanLeavesTheRestOffTheRing() {
+        XCTAssertEqual(RadialMenuLayoutPolicy.fanCapacity, 16) // README says 16
+        let unnamed = (1...20).map { "g\($0)" }
+        let fan = WebGizmos.fan(["live", "*"], unnamed: unnamed, known: Set(unnamed + ["live"]), capacity: 16)
+        XCTAssertEqual(fan.count, 16)
+        XCTAssertEqual(fan.prefix(2), ["live", "g1"])
+        XCTAssertEqual(WebGizmos.fan(["a", "*", "b"], unnamed: ["x", "y"], known: ["a", "b", "x", "y"], capacity: 3), ["a", "x", "b"])
+    }
 }
