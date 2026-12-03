@@ -104,6 +104,18 @@ final class WebGizmoLayoutTests: XCTestCase {
         XCTAssertEqual(layout.ring[7], .folder(name: "More", icon: "ellipsis.circle", items: ["live", "*", "explain", "port-manager"]))
         XCTAssertEqual(layout.off, [])
     }
+
+    /// The Tools page's switch: off takes a gizmo off the ring and the edges, on lets its own place bring it back.
+    func testSwitchingAGizmoOffTakesItEverywhereOffAndOnBringsItBack() throws {
+        var layout = try shipped()
+        layout.setOn("explain", false, slotCount: 8)
+        layout.setOn("ask", false, slotCount: 8)
+        XCTAssertEqual(layout.ring[0], .empty)
+        XCTAssertEqual(layout.left, [])
+        XCTAssertEqual(layout.off, ["explain", "ask"])
+        layout.setOn("ask", true, slotCount: 8)
+        XCTAssertEqual(layout.off, ["explain"])
+    }
 }
 
 

@@ -259,6 +259,16 @@ struct WebGizmoLayout: Codable, Equatable {
         ring = slots
     }
 
+    /// The Tools page's switch. Off takes a gizmo off the ring and every edge
+    /// and puts it in `off`; on takes it out of `off`, and its own `place`
+    /// brings it back (`"*"` on the ring, the end of its edge, the background).
+    mutating func setOn(_ id: String, _ on: Bool, slotCount: Int) {
+        guard !on else { return off.removeAll { $0 == id } }
+        ring = (0..<slotCount).map { $0 < ring.count ? ring[$0] : .empty }.map { $0.without([id]) }
+        for edge in DockEdge.allCases { setIDs(ids(on: edge).filter { $0 != id }, on: edge) }
+        if !off.contains(id) { off.append(id) }
+    }
+
     /// Puts a gizmo last in the folder in ring slot `slot`: out of any other
     /// place on the ring, and out of `off`.
     mutating func addToFolder(_ id: String, at slot: Int, slotCount: Int) {

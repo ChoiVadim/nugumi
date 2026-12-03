@@ -10,10 +10,10 @@ final class MainWindowNavigationTests: XCTestCase {
         XCTAssertEqual(MainWindowSection.home.rawValue, "home")
     }
 
-    /// The root sidebar is exactly the three places, in this order. Home stays
+    /// The root sidebar is exactly the places, in this order. Home stays
     /// first: it is the front door.
-    func testPrimaryIsTheThreePlaces() {
-        XCTAssertEqual(MainWindowSection.primary, [.home, .ring, .edges])
+    func testPrimaryIsThePlaces() {
+        XCTAssertEqual(MainWindowSection.primary, [.home, .ring, .edges, .tools])
     }
 
     /// Every case has to answer both, or the sidebar renders a blank row.

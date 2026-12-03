@@ -8,6 +8,7 @@ struct DetailRouter: View {
         case .home: HomeSection()
         case .ring: RingPage()
         case .edges: EdgesPage()
+        case .tools: ToolsPage()
         case .general: GeneralPage()
         case .models: ModelsPage()
         case .providers: ProvidersPage()

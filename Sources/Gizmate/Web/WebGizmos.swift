@@ -227,7 +227,7 @@ final class WebGizmos: ObservableObject {
 
     /// A resident runs, unless the layout took it off and no edge still shows it:
     /// then it has nowhere to be seen, and its page would only spend.
-    private func runs(_ gizmo: WebGizmo) -> Bool {
+    func runs(_ gizmo: WebGizmo) -> Bool {
         gizmo.resident && (!layout.off.contains(gizmo.id) || DockEdge.allCases.contains { layout.ids(on: $0).contains(gizmo.id) })
     }
 

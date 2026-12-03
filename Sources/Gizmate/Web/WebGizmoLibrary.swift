@@ -124,6 +124,33 @@ extension WebGizmos {
         return Array(expanded.prefix(capacity))
     }
 
+    /// Where a gizmo is now, in the words the Tools page shows: "Ring › More",
+    /// "Right edge", "Background". Empty when it is nowhere.
+    func places(of gizmo: WebGizmo) -> [String] {
+        var out: [String] = []
+        if gizmo.onRing {
+            let all = gizmos.values.filter(\.onRing).sorted { $0.name < $1.name }
+            for entry in layout.ring {
+                switch entry {
+                case .gizmo(let id) where id == gizmo.id: out.append("Ring")
+                case .folder(let name, _, let ids) where ringGizmos(in: ids, available: all).contains { $0.id == gizmo.id }:
+                    out.append("Ring › \(name)")
+                default: break
+                }
+            }
+            if out.isEmpty, unnamedRingGizmos(all).contains(where: { $0.id == gizmo.id }) {
+                // Unnamed and not off: "*" holds it, or with no "*" anywhere a free slot does.
+                let starred = layout.ring.contains { $0.ids.contains("*") }
+                out.append(!starred ? "Ring" : ringFanIsFull(for: gizmo) ? "Not on the ring: its folder is full" : "Ring")
+            }
+        }
+        for edge in DockEdge.allCases where edgeIDs(edge).contains(gizmo.id) {
+            out.append(["left": "Left edge", "right": "Right edge", "top": "Top edge"][edge.rawValue] ?? edge.rawValue)
+        }
+        if gizmo.places.contains(.background), runs(gizmo) { out.append("Background") }
+        return out
+    }
+
     /// A ring gizmo "*" would hold but its folder has no room for: the reason it is on no ring.
     func ringFanIsFull(for gizmo: WebGizmo) -> Bool {
         let all = gizmos.values.filter(\.onRing).sorted { $0.name < $1.name }

@@ -90,7 +90,7 @@ and nothing should be built that brings them back.
   - `LLM/`: model clients, the CLI runtimes and model discovery.
   - `Ring/`: the radial menu and its geometry.
   - `Dock/`: the edge docks.
-  - `MainWindow/`: Home, Ring, Edges and the settings pages.
+  - `MainWindow/`: Home, Ring, Edges, Tools and the settings pages.
   - `Selection/`, `Panels/`, `Ask/`, `Live/`, `Archive/`: the selection reader, the floating button and Voice, Ask's overlays, the realtime session, and the chat readers.
 - Distribution: signed `.app` and universal DMG from `Scripts/build-app-bundle.sh`; in-app updates through Sparkle 2.9.1.
 - Renamed twice ("Yaku", then "Nugumi", then "Gizmate"), and Gizmate took a new bundle ID, so it installs beside Nugumi rather than updating it.

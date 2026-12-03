@@ -530,6 +530,13 @@ the page. Content wider than its panel is a layout bug, never a scroll.
   instead of quietly discarding it, and a drop onto an occupied top rail evicts
   the occupant to the middle rather than refusing: a rail that silently
   declines a drop is indistinguishable from one that doesn't work.
+- **Tools lists every gizmo once, with where it is and one switch.** Ring and
+  Edges are pictures of places, so a gizmo that is in neither (one switched
+  off, and every background one) was on no page at all. The row states the
+  real place ("Ring › More", "Right edge", "Background", "Off"), and the switch
+  is `off` in `layout.json`: off takes the gizmo off the ring and every edge,
+  on lets its own `place` bring it back, so the three pages and the agent never
+  disagree.
 - **One tool never configures itself in the main window.** A tool's own
   settings live in its own panel, beside what they change; a second view onto
   the same settings elsewhere is two places to keep in sync. A settings card

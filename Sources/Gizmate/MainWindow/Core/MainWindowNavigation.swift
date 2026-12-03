@@ -42,8 +42,8 @@ struct SettingsGroup: Identifiable {
 /// stable, though, and worth not renaming gratuitously — if the selection is
 /// ever persisted, that costs a migration only for whichever case moved.
 enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
-    // The three places.
-    case home, ring, edges
+    // The places.
+    case home, ring, edges, tools
     // Settings pages — Gizmate itself.
     case general, models, providers, shortcuts
     // Settings pages — how it sounds.
@@ -54,7 +54,7 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
     var id: String { rawValue }
 
     /// The root sidebar, in order. Home stays first: it is the front door.
-    static let primary: [MainWindowSection] = [.home, .ring, .edges]
+    static let primary: [MainWindowSection] = [.home, .ring, .edges, .tools]
 
     /// The settings sidebar, in order. Grouping is data here rather than
     /// layout in the view so a test can check that every case is listed
@@ -74,6 +74,7 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
         case .home: return "Home"
         case .ring: return "Ring"
         case .edges: return "Edges"
+        case .tools: return "Tools"
         case .general: return "General"
         case .models: return "Models"
         case .providers: return "Providers"
@@ -92,6 +93,7 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
         case .home: return "house"
         case .ring: return "circle.grid.cross"
         case .edges: return "rectangle.lefthalf.inset.filled"
+        case .tools: return "square.grid.2x2"
         case .general: return "slider.horizontal.3"
         case .models: return "cpu"
         case .providers: return "key"
