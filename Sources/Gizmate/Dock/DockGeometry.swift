@@ -315,7 +315,8 @@ enum DockGeometry {
     static func contentInsets(for edge: DockEdge) -> NSEdgeInsets {
         let r = inverseCornerRadius
         switch edge {
-        case .top: return NSEdgeInsets(top: 0, left: r, bottom: 0, right: r)
+        // The top panel is a plain rounded surface with no flare to keep clear of.
+        case .top: return NSEdgeInsets()
         case .left, .right: return NSEdgeInsets(top: r, left: 0, bottom: r, right: 0)
         }
     }
@@ -422,11 +423,11 @@ enum DockGeometry {
                 auxLeft: auxLeft,
                 auxRight: auxRight
             )
-            // Shares the notch's top edge so the panel reads as the notch
-            // growing, not as a window appearing beneath it.
+            // Hangs just under the menu bar and the notch, the gap a side panel
+            // keeps from its rail, so nothing of it sits behind the housing.
             var x = notch.midX - width / 2
             x = min(max(x, screenFrame.minX), screenFrame.maxX - width)
-            return NSRect(x: x, y: screenFrame.maxY - height, width: width, height: height)
+            return NSRect(x: x, y: screenFrame.maxY - menuBarHeight - topStripGap - height, width: width, height: height)
         case .left, .right:
             let x = edge == .left ? screenFrame.minX : screenFrame.maxX - width
             var y = screenFrame.midY - height / 2

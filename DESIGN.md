@@ -339,9 +339,9 @@ the page. Content wider than its panel is a layout bug, never a scroll.
 
 - **Square the corners that meet the screen edge, and flare them inward.** A
   rounded corner flush against the bezel reads as a gap.
-  `DockGeometry.panelPath` (the notch) and `DockGeometry.toolbarPath` (a side
-  toolbar) build the concave shape and `GlassHostView(cornerPath:)` takes it as
-  a mask. `CALayer.cornerRadius` can only round outward, so a concave corner
+  `DockGeometry.toolbarPath` (a side toolbar) builds the concave shape and
+  `GlassHostView(cornerPath:)` takes it as a mask. The top panel does not touch
+  its bezel (§11), so it is rounded on all four corners. `CALayer.cornerRadius` can only round outward, so a concave corner
   needs a path.
 - **No window shadow.** macOS pairs a shadow with a thin light rim, and on a
   panel hugging the bezel that rim reads as a border along the screen edge.
@@ -349,9 +349,10 @@ the page. Content wider than its panel is a layout bug, never a scroll.
   off-screen is what makes a panel read as coming out of the edge rather than
   being placed on top of it; retracting into the same edge — accelerating out,
   the mirror of the decelerating arrival — is what keeps it one thing moving
-  instead of two effects sharing an edge. Every dock leaves that way and a side
-  dock also arrives that way; the top dock fades in at its final frame, because
-  translating the whole shelf made a hover feel late. What makes the exit safe
+  instead of two effects sharing an edge. Every dock arrives and leaves that
+  way, the top one downward. The top dock once faded in at its final frame
+  because translating the whole shelf felt late; Vadim preferred it to come
+  down out of its edge the way the sides come out of theirs. What makes the exit safe
   is that it is a pure _translation_: liquid glass takes its shape from the
   model frame and teleports on frame-one of a resizing close, so a shrink still
   pops a disc at the centre, but a window that only moves carries its glass
@@ -446,15 +447,12 @@ the page. Content wider than its panel is a layout bug, never a scroll.
   takes the rest, and nothing negotiates. Reach for a stack when the
   arrangement is genuinely a list; two views whose sizes you already know is
   not that.
-- **A top dock keeps the notch's height clear, and grows to pay for it.** The
-  panel starts at `screenFrame.maxY` on purpose, so it reads as the notch
-  growing rather than as a window appearing beneath it — which puts its first
-  menu-bar-height points physically behind the housing on a notched Mac.
-  Content there isn't dim or clipped, it is invisible. The inset belongs to
-  `EdgeDockController.topContentInset` rather than to any one view: every top
-  resident pays the same toll, and a resident that padded itself would leave
-  the next one to rediscover the notch. The inset is added to the panel's
-  height as well as to its content, so a top dock still gets its full height.
+- **A top dock hangs below the notch, not behind it.** It is a rounded surface
+  8pt under the menu bar and the housing (`DockGeometry.topStripGap`, the gap a
+  side panel keeps from its rail), so none of it is out of sight. It used to
+  start at `screenFrame.maxY` to read as the notch growing, which put its first
+  menu-bar-height points physically behind the housing and made every top
+  resident pay a content inset for points nobody could see.
 - **A top dock is as tall as its resident asks.** `DockItem.preferredTopHeight`
   lets a resident answer at the width its content will get (a web gizmo answers
   with the height of its `size` in `gizmo.json`), and `EdgeDockController` puts
@@ -604,10 +602,12 @@ the page. Content wider than its panel is a layout bug, never a scroll.
 Every edge draws on the HUD material with one dark tint, black at 42%, shared
 by the toolbar and the content: separate Liquid Glass views adapted differently
 to a narrow toolbar and a large pane, so the two read as different materials.
-Only the toolbar has a black-to-glass gradient from the bezel inward
-(`EdgeGlassShadeView`). Content and toolbar are separate surfaces with an 8pt
-transparent gap. Side panels request 440 × 520pt, clamped to the display, with
-12pt corners. Keep the original tab treatment and keep its icons at the same
+The side toolbars have a black-to-glass gradient from the bezel inward
+(`EdgeGlassShadeView`); the top has no toolbar, so its one surface carries the
+same gradient from the top down. Content and toolbar are separate surfaces with
+an 8pt transparent gap. Side panels request 440 × 520pt, clamped to the display,
+with 12pt corners; the top panel is 620pt wide, as tall as its resident asks,
+with 12pt corners too. Keep the original tab treatment and keep its icons at the same
 screen coordinates in peek and expanded states. The side surface begins at the
 visible body top of the toolbar (6pt below its flare frame) and extends
 downward, clamped to the visible screen. Side toolbars use the original curved

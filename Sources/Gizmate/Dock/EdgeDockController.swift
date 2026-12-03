@@ -137,20 +137,6 @@ final class EdgeDockController {
         return DockGeometry.screen(under: NSEvent.mouseLocation) ?? NSScreen.main
     }
 
-    /// What a top dock has to keep clear at its own top edge.
-    ///
-    /// The panel deliberately starts at `screenFrame.maxY` so it reads as the
-    /// notch growing rather than as a window appearing under it
-    /// (`DockGeometry.expandedFrame`) — which means its first menu-bar-height
-    /// points are physically behind the housing on a notched Mac. Content
-    /// there isn't dim or clipped, it is simply not visible, and the folder
-    /// hub's chips landed in exactly that strip. Zero for the side docks,
-    /// which have no such overlap to pay for.
-    private var topContentInset: CGFloat {
-        guard edge == .top, let screen = activeScreen else { return 0 }
-        return DockGeometry.menuBarHeight(of: screen)
-    }
-
     init(edge: DockEdge, store: DockStore) {
         self.edge = edge
         self.store = store
@@ -594,10 +580,7 @@ final class EdgeDockController {
                 height = preferred(width - insets.left - insets.right - margins) + margins
                     + (isPinned(item.id) ? DockDragHandle.width : 0)
             }
-            // The notch's height is added to the panel rather than taken out
-            // of it, so a top dock still gets its full height of content.
-            let size = NSSize(width: width, height: height + topContentInset
-                              + (edge == .top ? DockGeometry.topStripGap : 0))
+            let size = NSSize(width: width, height: height)
             let frame = edge == .top
                 ? DockGeometry.expandedFrame(edge, contentSize: size, on: screen)
                 : DockGeometry.sideExpandedFrame(edge: edge, contentSize: size, tabCount: items.count,
@@ -728,7 +711,9 @@ final class EdgeDockController {
             materialAppearance: NSAppearance(named: .darkAqua)
         )
         tintEdgeBackdrop(surface.contentView)
-        if toolbar { addEdgeShade(to: surface.contentView) }
+        // The side rails darken from their bezel inward; the top panel, which
+        // has no rail, darkens from the top down.
+        if toolbar || edge == .top { addEdgeShade(to: surface.contentView) }
         view.translatesAutoresizingMaskIntoConstraints = false
         surface.contentView.addSubview(view)
         NSLayoutConstraint.activate([
@@ -792,17 +777,14 @@ final class EdgeDockController {
         let margin = (panel.contentView as? DockContentView)?.shadowMargin ?? 0
         let frame = frame.insetBy(dx: -margin, dy: -margin)
         if !animateFrame {
-            // Top hover opens the whole resident, like clicking a side tab.
-            // Give it the same short fade at its final geometry; translating
-            // the entire shelf (and its shadow margin) makes hover feel late.
-            // Side strips still emerge from their bezel.
-            panel.setFrame(edge == .top ? frame : DockGeometry.offscreenFrame(frame, for: edge), display: false)
+            // Every edge arrives out of its own bezel, the top one downward.
+            panel.setFrame(DockGeometry.offscreenFrame(frame, for: edge), display: false)
             panel.alphaValue = 0
         }
         panel.contentView?.layoutSubtreeIfNeeded()
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = animateFrame ? 0.2 : (edge == .top ? 0.08 : 0.16)
+            context.duration = animateFrame ? 0.2 : 0.16
             // Decelerating rather than `.easeOut`: the panel arrives from
             // off-screen at speed and settles, which reads as coming out of the
             // bezel instead of being placed there.
@@ -863,11 +845,10 @@ final class EdgeDockController {
         let dockEdge = edge
         let host = GlassHostView(
             frame: hostBounds,
-            cornerRadius: edge == .top ? DockGeometry.panelCornerRadius : (isTabStrip ? DockGeometry.toolbarCornerRadius : 12),
+            cornerRadius: isTabStrip ? DockGeometry.toolbarCornerRadius : 12,
             tintColor: nil,
             style: .regular,
-            cornerPath: edge == .top ? { DockGeometry.panelPath(for: dockEdge, in: $0) }
-                : (isTabStrip ? { DockGeometry.toolbarPath(for: dockEdge, in: $0) } : nil),
+            cornerPath: isTabStrip ? { DockGeometry.toolbarPath(for: dockEdge, in: $0) } : nil,
             liquidGlass: false,
             transparent: separateSurfaces,
             materialAppearance: NSAppearance(named: .darkAqua)
@@ -882,13 +863,12 @@ final class EdgeDockController {
         if !separateSurfaces { tintEdgeBackdrop(host.contentView) }
         if isTabStrip { addEdgeShade(to: host.contentView) }
 
-        // Keep the content off the flare — the shape pulls in by
-        // `inverseCornerRadius` on the bezel side — and, at the top, off the
-        // notch as well.
+        // Keep the content off the flare: the shape pulls in by
+        // `inverseCornerRadius` on the bezel side.
         let insets = isTabStrip && edge != .top
             ? NSEdgeInsets(top: DockGeometry.toolbarInset, left: 0, bottom: DockGeometry.toolbarInset, right: 0)
             : DockGeometry.contentInsets(for: edge)
-        let topInset = insets.top + (isTabStrip ? 0 : topContentInset + (edge == .top ? DockGeometry.topStripGap : 0))
+        let topInset = insets.top
         // The handle owns a column, and the content starts after it. It used to
         // be an overlay pinned on top of the content, which meant its hit area
         // ate clicks aimed at the panel underneath and its tooltip appeared in
