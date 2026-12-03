@@ -43,6 +43,8 @@ struct WebGizmo: Equatable {
     let apps: [String]
     /// Web pages the ring button shows on (a host, or host/path with *); empty is everywhere.
     var sites: [String] = []
+    /// File types its Finder Quick Action takes (["*"]: any file); empty is none (`FinderActions`).
+    var finder: [String] = []
 
     /// Whether `sites` lets the button show on a page at `url` (nil: not a browser, or its address unknown).
     func showsOn(_ url: URL?) -> Bool {
@@ -75,6 +77,16 @@ struct WebGizmo: Equatable {
         var options: [Option]?
         var apps: [String]?
         var sites: [String]?
+        var finder: FinderTypes?
+    }
+
+    /// `"finder": true` (any file) or `"finder": ["pdf", "heic"]`.
+    private struct FinderTypes: Decodable {
+        let types: [String]
+        init(from decoder: Decoder) throws {
+            let value = try decoder.singleValueContainer()
+            if let all = try? value.decode(Bool.self) { types = all ? ["*"] : [] } else { types = try value.decode([String].self) }
+        }
     }
 
     /// `"place": "ring"` or `"place": ["ring", "left"]`.
@@ -116,6 +128,7 @@ struct WebGizmo: Equatable {
         var gizmo = WebGizmo(id: id, folder: folder, name: raw.name, icon: icon, iconIsFrontApp: raw.icon == "frontApp",
                              places: places, window: raw.window ?? true, size: size, options: raw.options ?? [], apps: raw.apps ?? [])
         gizmo.sites = raw.sites ?? []
+        gizmo.finder = raw.finder?.types ?? []
         return gizmo
     }
 

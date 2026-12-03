@@ -115,7 +115,7 @@ final class WebGizmos: ObservableObject {
     /// ours is on screen, so the read goes to the app the person was in. A
     /// resident hears it as a `press` event on the page it already has; any
     /// other gizmo gets a fresh page.
-    func press(_ gizmo: WebGizmo, option: String? = nil, armedText: String = "", extra: [String: Any] = [:]) {
+    func press(_ gizmo: WebGizmo, option: String? = nil, armedText: String = "", extra: [String: Any] = [:], files: [String] = []) {
         guard let app else { return }
         let front = NSWorkspace.shared.frontmostApplication
         let source = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
@@ -134,6 +134,7 @@ final class WebGizmos: ObservableObject {
             instance.selection = selection
             instance.source = source
             instance.option = option
+            instance.files = files
             self.keep(instance)
             instance.load()
             if gizmo.window { instance.showPanel(near: NSEvent.mouseLocation) } else { instance.park() }
@@ -149,7 +150,9 @@ final class WebGizmos: ObservableObject {
         let query = Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { $1 })
         switch url.host {
         case "run":
-            press(gizmo, option: query["option"], armedText: query["text"] ?? "", extra: ["url": url.absoluteString, "query": query])
+            let files = (query["files"] ?? "").split(separator: "\n").map(String.init)
+            press(gizmo, option: query["option"], armedText: query["text"] ?? "", extra: ["url": url.absoluteString, "query": query, "files": files],
+                  files: files)
             return true
         case "show":
             if gizmo.edge != nil { return show(gizmo) }
@@ -337,6 +340,7 @@ final class WebGizmos: ObservableObject {
 
     private func rebuildDocks() {
         revision += 1
+        FinderActions.sync(gizmos.values.filter { !layout.off.contains($0.id) })
         app?.dockControllers.forEach { $0.rebuild() }
     }
 

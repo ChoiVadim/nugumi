@@ -26,6 +26,8 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     /// What a ring press captured: the selection and the app it came from.
     var selection = ""
     var source: NSRunningApplication?
+    /// Files a Finder Quick Action handed this press: what `finderSelection()` returns.
+    var files: [String] = []
     /// The ring choice a press was made with.
     var option: String?
     /// Events the page asked for with `gizmate.on`: "clipboard", "notes", "drop".

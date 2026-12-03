@@ -765,6 +765,10 @@ enum WebGizmoAssets {
       (or the press event's `option`). Pressing the button itself gives null.
       `gizmate.setOptions([...])` replaces them from the page.
     - `apps`: bundle IDs the ring button shows in (`["com.apple.Safari"]`); left out, everywhere.
+    - `finder`: `true`, or file extensions (`["pdf", "heic"]`): Gizmate puts the gizmo in Finder's
+      right-click menu (Quick Actions) for those files; picking it presses the gizmo, and
+      `finderSelection()` (a resident: the press event's `files`) gives the files. Never write a
+      Quick Action or anything in ~/Library/Services yourself.
     - `sites`: web pages the ring button shows on, in any browser `browser.tabs` reads: a host
       (`"github.com"`, its subdomains too) or a host and path with `*` (`"github.com/*/pull/*"`).
 

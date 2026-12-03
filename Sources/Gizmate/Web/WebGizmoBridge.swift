@@ -76,6 +76,7 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
 
         case "finderSelection":
             if preview { return test["files"] ?? [] }
+            if !instance.files.isEmpty { return instance.files }
             return ToolContext.readFiles().map(\.path)
 
         case "frontApp":
