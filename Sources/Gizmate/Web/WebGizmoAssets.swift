@@ -49,6 +49,19 @@ enum WebGizmoAssets {
       and look at <gizmo>/.gizmate/preview.png. Fix every error before saying it works.
     - layout.json is the person's arrangement of the ring and the edges. Change it
       only when asked to move something. To remove a tool, delete its folder.
+    - settings.json is every Gizmate setting, the same values the Settings pages
+      show: general, languages, models (slot fast/standard/deep: model and
+      thinking; `available` lists the models that work now), providers, shortcuts
+      (each gizmo's key by its id, and the app's own `ring`, `invisibility`,
+      `writingLanguage`; written like ⌃⌥E, ⌥Space, ⌘⌘ for a double tap, Mouse 4,
+      3-finger tap; null for none), style per app category, apps per category
+      (bundle IDs), aboutYou, dictionary, snippets. "Use that model", "add this
+      about me", "give Explain ⌃E" mean editing it. Saving applies it at once and
+      Gizmate rewrites it with what it took; a value it refused goes back, and the
+      reason is in .gizmate/settings-error.txt, so read that after every save.
+      A provider says "set" or "not set": write an API key in place of the status
+      to add one, and the file goes back to "set". Subscriptions (openAICodex,
+      anthropicClaudeCode) sign in on the Providers page and take no key.
     - Do not edit README.md, AGENTS.md or the skills: Gizmate rewrites them.
       Anything worth remembering goes in CLAUDE.md.
     - Gizmate has no chat of its own and nothing here should add one: you are the chat.
@@ -436,6 +449,7 @@ enum WebGizmoAssets {
       test.json           optional: the inputs a preview uses (below)
       .gizmate/           written by Gizmate: log.txt, preview.png, storage.json, data/
     ~/Gizmos/layout.json  the person's arrangement of the ring and the edges
+    ~/Gizmos/settings.json  every Gizmate setting, two-way (AGENTS.md says how)
     ```
 
     ## Learn from the shipped tools

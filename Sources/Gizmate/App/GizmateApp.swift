@@ -253,6 +253,7 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         syncAppClassifierOverrides()
         startDocks()
         WebGizmos.shared.start(app: self)
+        SettingsFile.shared.start(app: self)
         setupBootstrap()
         // Refresh the API-key providers' + Claude Code model catalogs and the
         // ChatGPT/Codex catalog (best-effort, cached). Codex previously only

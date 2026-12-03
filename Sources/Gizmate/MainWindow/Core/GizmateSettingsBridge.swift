@@ -87,6 +87,8 @@ final class GizmateSettingsBridge: ObservableObject {
         guard let host else { return }
         settings = host.makeSettingsSnapshot()
         bootstrap = host.bootstrapState
+        // Keys and engines live outside UserDefaults; this is where they change.
+        SettingsFile.shared.scheduleWrite()
     }
 
     /// The one way a Ring panel goes away — every panel routes its Save, Cancel,

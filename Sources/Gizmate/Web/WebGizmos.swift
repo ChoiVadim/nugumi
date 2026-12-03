@@ -273,6 +273,7 @@ final class WebGizmos: ObservableObject {
             let parts = resolved.dropFirst(prefix.count).split(separator: "/").map(String.init)
             guard let id = parts.first, !id.hasPrefix(".") else { continue }
             if id == "layout.json" { loadLayout(); rebuildDocks(); continue }
+            if id == "settings.json" { SettingsFile.shared.fileChanged(); continue }
             // README.md, AGENTS.md, CLAUDE.md and the like sit beside the gizmos, not in one.
             if id.contains(".") { continue }
             // Our own log, storage and preview must not reload the gizmo that wrote them.

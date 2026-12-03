@@ -379,7 +379,7 @@ enum ShortcutKeyFormatter {
         return characters?.lowercased() ?? ""
     }
 
-    private static let displayNames: [UInt32: String] = [
+    static let displayNames: [UInt32: String] = [
         UInt32(kVK_Return): "Return",
         UInt32(kVK_Tab): "Tab",
         UInt32(kVK_Space): "Space",
