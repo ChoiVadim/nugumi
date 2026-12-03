@@ -15,7 +15,7 @@ enum BrowserComponent: WebGizmoComponent {
     """
 
     static let docs = """
-    // Browser tabs: Safari, Chrome, Arc, Brave, Edge, Vivaldi, Opera, Chromium, whichever are running (macOS asks once each; Firefox cannot be read)
+    // Browser tabs: Safari, Chrome, Arc, Aside, Brave, Edge, Vivaldi, Opera, Chromium, whichever are running (macOS asks once each; Firefox cannot be read)
     browser.tabs({app?: bundleID}?): Promise<{app, bundleID, window, index, title, url, active}[]>   // window by window, front first
     browser.focus(tab); browser.close(tabs)       // a tab or tabs as browser.tabs gave them
     """
@@ -24,7 +24,7 @@ enum BrowserComponent: WebGizmoComponent {
     static let browsers: [(id: String, name: String)] = [
         ("com.apple.Safari", "Safari"), ("com.google.Chrome", "Google Chrome"), ("company.thebrowser.Browser", "Arc"),
         ("com.brave.Browser", "Brave Browser"), ("com.microsoft.edgemac", "Microsoft Edge"), ("com.vivaldi.Vivaldi", "Vivaldi"),
-        ("com.operasoftware.Opera", "Opera"), ("org.chromium.Chromium", "Chromium"),
+        ("com.operasoftware.Opera", "Opera"), ("org.chromium.Chromium", "Chromium"), ("at.studio.AsideBrowser", "Aside"),
     ]
 
     static func call(_ call: WebGizmoCall) async throws -> Any? {

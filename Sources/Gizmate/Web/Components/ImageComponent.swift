@@ -58,8 +58,10 @@ enum ImageComponent: WebGizmoComponent {
             let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
             var longest = max(properties[kCGImagePropertyPixelWidth] as? Int ?? 0, properties[kCGImagePropertyPixelHeight] as? Int ?? 0)
             if let size = call.args["maxSize"] as? Int { longest = min(longest, size) }
-            if let width = call.number("width"), let w = properties[kCGImagePropertyPixelWidth] as? Double,
-               let h = properties[kCGImagePropertyPixelHeight] as? Double, w > 0 {
+            if let width = call.number("width"), var w = properties[kCGImagePropertyPixelWidth] as? Double,
+               var h = properties[kCGImagePropertyPixelHeight] as? Double, w > 0 {
+                // width is of the picture as seen, upright: a photo stored sideways swaps its sides first.
+                if properties[kCGImagePropertyOrientation] as? Int ?? 1 >= 5 { swap(&w, &h) }
                 longest = Int(width * max(w, h) / w)
             }
             // The thumbnail path scales and applies the EXIF turn in one go, at any size up to the original.

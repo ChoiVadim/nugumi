@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -139,8 +140,11 @@ def main():
     with ThreadPoolExecutor(int(os.environ.get("JOBS", 4))) as pool:
         list(pool.map(run, [cases[s] for s in wanted]))
     # A preview that lands after a case's gizmo moved out recreates its .gizmate folder.
-    for slug in wanted:
-        shutil.rmtree(os.path.join(GIZMOS, "eval-" + slug), ignore_errors=True)
+    # Twice: Gizmate can log "Not loaded" into a folder halfway through being deleted, which recreates it.
+    for attempt in range(2):
+        for slug in wanted:
+            shutil.rmtree(os.path.join(GIZMOS, "eval-" + slug), ignore_errors=True)
+        time.sleep(2)
 
 
 if __name__ == "__main__":
