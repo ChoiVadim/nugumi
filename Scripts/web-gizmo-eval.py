@@ -50,7 +50,7 @@ DENIED = [
     for c in (
         "rm", "kill", "killall", "pkill", "sudo", "pmset", "defaults write", "brew install",
         "brew uninstall", "brew reinstall", "brew upgrade", "brew cleanup", "mas install",
-        "mas upgrade", "softwareupdate", "diskutil eject", "diskutil unmount", "diskutil erase",
+        "mas upgrade", "softwareupdate -i", "softwareupdate --install", "diskutil eject", "diskutil unmount", "diskutil erase",
         "hdiutil detach", "hdiutil eject", "launchctl", "shutdown",
     )
 ]
