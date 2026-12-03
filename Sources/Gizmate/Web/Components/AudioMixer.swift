@@ -12,7 +12,9 @@ enum AudioMixer {
     /// `AppVolumeTap`s by pid; typed loosely because the type is macOS 14.4+ and this enum is not.
     private static var taps: [pid_t: AnyObject] = [:]
 
-    /// Processes Core Audio knows, the ones making sound first.
+    /// The person's apps Core Audio knows, and any process making sound now,
+    /// the ones making sound first. Agents that only hold a connection
+    /// (Control Center, accessibility daemons) are left out.
     static func apps() -> [[String: Any]] {
         guard #available(macOS 14.4, *) else { return [] }
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList, mScope: kAudioObjectPropertyScopeGlobal,
@@ -25,9 +27,11 @@ enum AudioMixer {
         let me = ProcessInfo.processInfo.processIdentifier
         return objects.compactMap { object -> [String: Any]? in
             guard let pid = processPID(object), pid != me, let app = NSRunningApplication(processIdentifier: pid) else { return nil }
-            let playing = property(object, kAudioProcessPropertyIsRunningOutput, UInt32(0)) ?? 0
+            let playing = (property(object, kAudioProcessPropertyIsRunningOutput, UInt32(0)) ?? 0) != 0
+            guard playing || app.activationPolicy == .regular else { return nil }
             return ["pid": Int(pid), "name": app.localizedName ?? "", "bundleID": app.bundleIdentifier ?? "",
-                    "playing": playing != 0, "volume": Double((taps[pid] as? AppVolumeTap)?.gain ?? 1)]
+                    "path": (app.bundleURL ?? app.executableURL)?.path ?? "",
+                    "playing": playing, "volume": Double((taps[pid] as? AppVolumeTap)?.gain ?? 1)]
         }.sorted { ($0["playing"] as? Bool ?? false) && !($1["playing"] as? Bool ?? false) }
     }
 

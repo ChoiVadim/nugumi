@@ -29,12 +29,15 @@ enum AudioComponent: WebGizmoComponent {
     audio.setDefault(uid, kind?); audio.volume({uid?, kind?}?): Promise<{volume, muted}>
     audio.setVolume(0–1, {uid?, kind?}?); audio.setMuted(bool, {uid?, kind?}?)
     audio.muteMicrophones(bool?): Promise<{muted, devices, unconfirmed: [name]}>   // every input: mute switch and level 0; false puts levels back
-    audio.on((event) => void)                     // {type: 'devices' | 'defaultOutput' | 'defaultInput'} when devices come, go or change
-    audio.apps(): Promise<{pid, name, bundleID, playing, volume}[]>   // apps that use sound, the ones playing first
+    audio.on((event) => void)                     // {type: 'devices' | 'defaultOutput' | 'defaultInput'} when devices come, go or change;
+        // {type: 'volume', uid, input} when a device's volume or mute changes, from anywhere
+    audio.apps(): Promise<{pid, name, bundleID, path, playing, volume}[]>   // apps that use sound, playing first; icon: thumbnail(path)
     audio.setAppVolume(app, 0–2)                  // one app's own volume: bundle ID or pid; 1 as it is, 0 silent, 2 twice as loud (macOS 14.4+)
     """
 
     private static var listening = false
+    /// Devices whose volume and mute are listened to.
+    private static var watched: Set<AudioDeviceID> = []
     /// Input levels before a microphone mute, to put back.
     private static var levelsBeforeMute: [AudioDeviceID: Float32] = [:]
 
@@ -118,7 +121,28 @@ enum AudioComponent: WebGizmoComponent {
             AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main) { _, _ in
                 MainActor.assumeIsolated {
                     if type == "defaultOutput" { AudioMixer.outputChanged() }
+                    if type == "devices" { watchLevels() }
                     WebGizmos.shared.broadcast("audio", ["type": type])
+                }
+            }
+        }
+        watchLevels()
+    }
+
+    /// Every device's volume and mute, both ways, so a slider or a mute icon
+    /// follows a change made with the keyboard or in System Settings.
+    private static func watchLevels() {
+        for device in CoreAudioDevice.all() where !watched.contains(device.id) {
+            watched.insert(device.id)
+            let uid = device.uid
+            for input in [false, true] {
+                for selector in [kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyMute] {
+                    var address = AudioObjectPropertyAddress(mSelector: selector, mScope: input ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput,
+                                                             mElement: kAudioObjectPropertyElementMain)
+                    guard AudioObjectHasProperty(device.id, &address) else { continue }
+                    AudioObjectAddPropertyListenerBlock(device.id, &address, .main) { _, _ in
+                        MainActor.assumeIsolated { WebGizmos.shared.broadcast("audio", ["type": "volume", "uid": uid, "input": input]) }
+                    }
                 }
             }
         }
