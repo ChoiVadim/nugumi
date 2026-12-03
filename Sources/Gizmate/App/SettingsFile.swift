@@ -36,8 +36,10 @@ final class SettingsFile {
         self.app = app
         write()
         // Every page stores its values in UserDefaults, so one notification hears them all.
-        observers.append(NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.scheduleWrite() }
+        // Heard on the writer's thread and passed on: with queue .main, a background
+        // write would wait for the main thread, which deadlocked against model discovery's lock.
+        observers.append(NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { [weak self] _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.scheduleWrite() } }
         })
         // A gizmo added or removed adds or removes its key.
         observers.append(WebGizmos.shared.$revision.sink { [weak self] _ in self?.scheduleWrite() })
