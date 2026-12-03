@@ -18,7 +18,7 @@
 </style>
 <div id="rows"><div class="secondary">Reading this Mac.</div></div>
 <script>
-// Temperatures, fans, battery health and memory, read every 2 s while the panel is open and once at
+// Temperatures, fans, battery health, memory and the startup disk, read every 2 s while the panel is open and once at
 // start so it opens on numbers. The last two minutes of each temperature are drawn as a line.
 const INTERVAL = 2000, KEEP = 60;
 const history = { cpu: [], gpu: [] };
@@ -81,6 +81,14 @@ function memoryCard(m) {
     <div class="stack">${stack}</div><div class="legend">${legend}</div></div>`;
 }
 
+function diskCard(volumes) {
+  const d = volumes.find((v) => v.root);
+  if (!d) return card('Disk', '–', 'No startup disk reported');
+  const used = d.total - d.available, f = used / d.total;
+  return card('Disk', `${gb(used)} <span class="detail">of ${gb(d.total)}</span>`, `${gb(d.available)} free on ${esc(d.name)}`,
+    meter(f, f > 0.95 ? 'bad' : f > 0.85 ? 'warn' : ''));
+}
+
 const failed = (what, r) => `<div class="card row"><span class="name">${what}</span><div class="error">${esc(r.reason?.message || r.reason)}</div></div>`;
 
 let reading = false, timer = null;
@@ -89,11 +97,12 @@ async function read(first = false) {
   if (reading || (document.hidden && !first)) return;
   reading = true;
   try {
-    const [sensors, battery, usage] = await Promise.allSettled([gizmate.sensors.read(), gizmate.power.battery(), gizmate.system.usage()]);
+    const [sensors, battery, usage, volumes] = await Promise.allSettled([gizmate.sensors.read(), gizmate.power.battery(), gizmate.system.usage(), gizmate.volumes.list()]);
     document.getElementById('rows').innerHTML = [
       sensors.value ? `<div class="pair">${tempCard('CPU', 'cpu', sensors.value.cpu)}${tempCard('GPU', 'gpu', sensors.value.gpu)}</div>${fansCard(sensors.value.fans)}` : failed('Sensors', sensors),
       battery.value ? batteryCard(battery.value) : failed('Battery', battery),
       usage.value ? memoryCard(usage.value.memory) : failed('Memory', usage),
+      volumes.value ? diskCard(volumes.value) : failed('Disk', volumes),
     ].join('');
   } finally {
     reading = false;
