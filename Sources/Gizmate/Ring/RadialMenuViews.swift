@@ -84,11 +84,9 @@ final class RadialMenuButtonView: NSView {
         CursorTrackingView.attach(.pointingHand, to: self)
     }
 
-    private let circleView = NSVisualEffectView()
-    /// Liquid Glass backing (NSGlassEffectView) when the OS has it; the class
-    /// is resolved by name at runtime because the release SDK predates the
-    /// symbol (same constraint as GlassHostView). nil → circleView fallback.
-    private var liquidGlassView: NSView?
+    /// What swells: a plain view around the glass. The glass itself is never
+    /// given a transform of its own, only carried by this one's.
+    private let discView = NSView()
     private let iconView = NSImageView()
     /// The fill that inverts the picked disc, under the icon and inside
     /// whichever glass backs the circle. Its own view rather than
@@ -96,24 +94,19 @@ final class RadialMenuButtonView: NSView {
     /// neither path needs a runtime KVC probe — and because inverting means
     /// covering the material, not tinting it.
     ///
-    /// An `NSBox` specifically, because it holds a live `NSColor` and resolves
-    /// it at draw time. A layer's `backgroundColor` takes a `CGColor`, which
-    /// FREEZES a dynamic system colour against whatever appearance was current
-    /// when it was read — and the app pins `NSApp.appearance` to darkAqua while
-    /// this panel pins itself to the SYSTEM one, so a disc built before it
-    /// joins the panel froze the dark palette and painted white-on-white on a
-    /// light-mode Mac. The box also repaints itself if the system theme flips
-    /// while the ring is open, which the frozen colour could not.
-    private let fillView: NSBox = {
-        let box = NSBox()
-        box.boxType = .custom
-        box.borderWidth = 0
-        box.titlePosition = .noTitle
-        box.fillColor = .labelColor
-        return box
-    }()
+    /// It resolves `labelColor` in `updateLayer`, which AppKit runs under the
+    /// view's own appearance and again whenever that changes. Reading the
+    /// `CGColor` anywhere else FREEZES a dynamic system colour against
+    /// whatever appearance was current at the time, and the app pins
+    /// `NSApp.appearance` to darkAqua while this panel pins itself to the
+    /// SYSTEM one, so a disc built before it joins the panel froze the dark
+    /// palette and painted white-on-white on a light-mode Mac.
+    private let fillView = RingDiscFillView()
 
-    /// Runtime-only NSGlassEffectView factory. KVC keys are guarded by
+    /// Liquid Glass backing (NSGlassEffectView) when the OS has it; the class
+    /// is resolved by name at runtime because the release SDK predates the
+    /// symbol (same constraint as GlassHostView). nil means the frosted
+    /// fallback. KVC keys are guarded by
     /// responds checks so a future rename degrades to the fallback glass
     /// instead of throwing.
     private static func makeLiquidGlass(diameter: CGFloat) -> (glass: NSView, content: NSView)? {
@@ -137,12 +130,14 @@ final class RadialMenuButtonView: NSView {
         // Content (tint overlay + icon) goes inside whichever glass backs the
         // circle: Liquid Glass on macOS 26+, the frosted effect view before.
         let contentHost: NSView
+        discView.frame = bounds
+        addSubview(discView)
         if let liquid = Self.makeLiquidGlass(diameter: diameter) {
             liquid.glass.frame = bounds
-            addSubview(liquid.glass)
-            liquidGlassView = liquid.glass
+            discView.addSubview(liquid.glass)
             contentHost = liquid.content
         } else {
+            let circleView = NSVisualEffectView()
             circleView.material = .hudWindow
             circleView.state = .active
             circleView.blendingMode = .behindWindow
@@ -150,13 +145,12 @@ final class RadialMenuButtonView: NSView {
             circleView.layer?.cornerRadius = diameter / 2
             circleView.layer?.masksToBounds = true
             circleView.frame = bounds
-            addSubview(circleView)
+            discView.addSubview(circleView)
             contentHost = circleView
         }
 
         fillView.frame = contentHost.bounds
         fillView.autoresizingMask = [.width, .height]
-        fillView.cornerRadius = diameter / 2
         fillView.alphaValue = 0
         contentHost.addSubview(fillView)
 
@@ -219,32 +213,151 @@ final class RadialMenuButtonView: NSView {
         iconView.contentTintColor = on ? .textBackgroundColor : .labelColor
     }
 
+    /// A springy size bump of the glass disc, as a transform. The glyph is
+    /// scaled back by the same amount, so it stays the size it was drawn at
+    /// and only the disc swells. No frame moves: see `RingMotion`.
     private func applyHighlight(_ on: Bool) {
-        // A springy size bump of the glass disc itself. Only the CHILD's frame
-        // moves; the root frame belongs to the ring's fan/collapse animations,
-        // so the bump can never fight them (bounds stays the fixed diameter).
-        let diameter = RadialMenuLayoutPolicy.buttonDiameter
-        let scaled = on ? diameter * 1.16 : diameter
-        let inset = (diameter - scaled) / 2
-        let target = NSRect(x: inset, y: inset, width: scaled, height: scaled)
-        let glass = liquidGlassView ?? circleView
-        // Keep the disc a true circle: the corner radius doesn't animate with
-        // the frame, but a 3-4pt radius jump on a growing circle is invisible.
-        if let liquidGlassView {
-            if liquidGlassView.responds(to: NSSelectorFromString("setCornerRadius:")) {
-                liquidGlassView.setValue(NSNumber(value: Double(scaled / 2)), forKey: "cornerRadius")
-            }
-        } else {
-            circleView.layer?.cornerRadius = scaled / 2
+        guard on != swollen else { return }
+        swollen = on
+        let scale: CGFloat = on ? 1.16 : 1
+        discView.layer?.ringAnimate(
+            "ringSwell", from: .scale(on ? 1 : 1.16, of: discView.layer), to: .scale(scale, of: discView.layer),
+            holds: on, duration: RingMotion.out, timing: RingMotion.spring
+        )
+        iconView.layer?.ringAnimate(
+            "ringSwell", from: .scale(on ? 1 : 1 / 1.16, of: iconView.layer), to: .scale(1 / scale, of: iconView.layer),
+            holds: on, duration: RingMotion.out, timing: RingMotion.spring
+        )
+    }
+
+    private var swollen = false
+    private var flight = 0
+
+    /// Flies the button between `parked` (an offset from where it lives, where
+    /// its parent or the ring's center is) and its own place, fading as it
+    /// goes. Out and visible when `landing`; back and gone otherwise, and
+    /// hidden once it has arrived. Either can interrupt the other mid-flight.
+    func fly(landing: Bool, parked: CGPoint, animated: Bool = true) {
+        flight += 1
+        let token = flight
+        if landing { isHidden = false }
+        alphaValue = landing ? 1 : 0
+        guard animated, let layer else {
+            layer?.removeAnimation(forKey: "ringFlight")
+            if !landing { isHidden = true }
+            return
         }
-        // The fill autoresizes with the glass but its radius does not, and a
-        // circle grown 16% with the old radius is visibly a rounded square.
-        fillView.cornerRadius = scaled / 2
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.22
-            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.34, 1.45, 0.5, 1)
-            glass.animator().frame = target
+        let away = CATransform3DMakeTranslation(parked.x, parked.y, 0)
+        layer.ringAnimate(
+            "ringFlight",
+            from: landing ? away : CATransform3DIdentity, to: landing ? CATransform3DIdentity : away,
+            opacity: (landing ? 0 : 1, landing ? 1 : 0),
+            duration: landing ? RingMotion.out : RingMotion.back,
+            timing: landing ? RingMotion.spring : RingMotion.easeIn
+        ) { [weak self] finished in
+            guard let self, finished, !landing, self.flight == token else { return }
+            self.isHidden = true
         }
+    }
+}
+
+/// The solid disc that covers a picked button's glass.
+private final class RingDiscFillView: NSView {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+    }
+
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.backgroundColor = NSColor.labelColor.cgColor
+        layer?.cornerRadius = bounds.height / 2
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}
+
+/// How the ring moves, in one place.
+///
+/// Every motion is a Core Animation transform or opacity on a layer whose view
+/// stays where it was built. `animator().frame` looks the same and is not:
+/// AppKit steps a frame animation on the main thread, once per refresh, and
+/// lays out the whole window each step, and a glass view re-renders its shape
+/// from every new frame. Sweeping the ring that way kept the window server at
+/// half a core. A transform is handed to the render server once and costs the
+/// app nothing after that.
+enum RingMotion {
+    static let out: CFTimeInterval = 0.22
+    static let back: CFTimeInterval = 0.15
+    /// The same springy overshoot as the bar's hover scale.
+    static let spring = CAMediaTimingFunction(controlPoints: 0.34, 1.45, 0.5, 1)
+    static let easeIn = CAMediaTimingFunction(name: .easeIn)
+    /// `GIZMATE_RING_DEBUG_SLOW=10` stretches every motion, to catch one mid-flight in a screenshot.
+    static let slowdown = ProcessInfo.processInfo.environment["GIZMATE_RING_DEBUG_SLOW"].flatMap(Double.init) ?? 1
+}
+
+private final class RingAnimationEnd: NSObject, CAAnimationDelegate {
+    let done: (Bool) -> Void
+    init(_ done: @escaping (Bool) -> Void) { self.done = done }
+    func animationDidStop(_ anim: CAAnimation, finished flag: Bool) { done(flag) }
+}
+
+extension CATransform3D {
+    /// A scale about the middle of `layer`, wherever AppKit put its anchor.
+    static func scale(_ scale: CGFloat, of layer: CALayer?) -> CATransform3D {
+        guard let layer else { return CATransform3DIdentity }
+        let x = layer.bounds.width * (0.5 - layer.anchorPoint.x) * (1 - scale)
+        let y = layer.bounds.height * (0.5 - layer.anchorPoint.y) * (1 - scale)
+        return CATransform3DMakeAffineTransform(CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: x, ty: y))
+    }
+}
+
+extension CALayer {
+    /// One transform (and opacity) animation under `key`, starting from where
+    /// the layer is on screen when one is already running, so a new motion
+    /// takes over an old one without a jump. The layer's own transform is
+    /// never written: AppKit owns it and resets it. A motion that `holds`
+    /// stays on the layer at its end value instead.
+    func ringAnimate(
+        _ key: String,
+        from resting: CATransform3D,
+        to target: CATransform3D,
+        opacity: (from: Float, to: Float)? = nil,
+        holds: Bool = false,
+        duration: CFTimeInterval,
+        timing: CAMediaTimingFunction,
+        completion: ((Bool) -> Void)? = nil
+    ) {
+        let live = animation(forKey: key) != nil ? presentation() : nil
+        let move = CABasicAnimation(keyPath: "transform")
+        move.fromValue = live?.transform ?? resting
+        move.toValue = target
+        var parts: [CAAnimation] = [move]
+        if let opacity {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = live?.opacity ?? opacity.from
+            fade.toValue = opacity.to
+            parts.append(fade)
+        }
+        let group = CAAnimationGroup()
+        group.animations = parts
+        group.duration = duration * RingMotion.slowdown
+        group.timingFunction = timing
+        if holds {
+            group.fillMode = .forwards
+            group.isRemovedOnCompletion = false
+        }
+        if let completion { group.delegate = RingAnimationEnd(completion) }
+        add(group, forKey: key)
     }
 }
 

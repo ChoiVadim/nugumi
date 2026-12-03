@@ -18,7 +18,9 @@ extension GizmateApp {
 
     /// The ring at the pointer, from the quick-menu shortcut. A second press closes it.
     @MainActor
-    func toggleQuickMenuRing() {
+    func toggleQuickMenuRing(at point: NSPoint? = nil) {
+        RingDebug.begin("quick menu")
+        if point == nil { RingDebug.holdsOpen = false }
         if let quickMenuButton {
             GizmateLog.ring.notice("ring: closing the open ring")
             quickMenuButton.closeMenu()
@@ -26,7 +28,7 @@ extension GizmateApp {
         }
         // While the recorder is capturing, a mouse-button press is input for the field.
         guard shortcutRecorderWindowController == nil else { return }
-        let cursor = NSEvent.mouseLocation
+        let cursor = point ?? NSEvent.mouseLocation
         let offsetX = 5 + AskGizmateFloatingTargetPresentationPolicy.buttonSize / 2
         let offsetY = AskGizmateFloatingTargetPresentationPolicy.buttonSize / 2 + 5
         let button = FloatingTranslateButtonController(screenPoint: NSPoint(x: cursor.x - offsetX, y: cursor.y + offsetY),
@@ -36,7 +38,9 @@ extension GizmateApp {
             self?.quickMenuButton = nil
         }
         quickMenuButton = button
+        RingDebug.mark("hub built")
         button.show()
+        RingDebug.mark("hub shown")
         button.openMenu()
     }
 

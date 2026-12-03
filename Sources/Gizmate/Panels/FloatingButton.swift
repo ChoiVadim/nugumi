@@ -71,6 +71,24 @@ final class FloatingTranslateButtonController {
         buttonView.enableHoverScaling()
     }
 
+    private static var warmed = false
+
+    /// Builds, a moment after launch, what the first ring of a session would
+    /// otherwise build under the press: the brand mark's mask (a walk over
+    /// the whole artwork, 110 ms of the 300 the first open used to take) and
+    /// the glass. A ring that is never shown costs nothing to throw away. Not
+    /// the real slots: reading those asks the front browser for its address,
+    /// which is not a question to put to it at launch.
+    static func warmUp() {
+        guard !warmed else { return }
+        warmed = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            _ = BrandMark.templateImage(height: 18)
+            let slots = [RingItem.symbol("circle", label: "Warm", handler: {})]
+            _ = RadialActionMenuController(centeredOn: .zero, ignoring: nil, slots: slots, onDismiss: {})
+        }
+    }
+
     private var followMonitors: [Any] = []
     private var followTicker: Timer?
     private var followTarget: NSPoint?
@@ -204,10 +222,12 @@ final class FloatingTranslateButtonController {
         // gizmo, and for the quick menu that teardown drops the app's only
         // reference to this controller.
         let text = selectedText
+        RingDebug.mark("toggleRadialMenu")
         let slots = WebGizmos.shared.ringSlots(
             press: { gizmo, option in WebGizmos.shared.press(gizmo, option: option, armedText: text) },
             dismiss: { [weak self] in self?.menuDidClose() }
         )
+        RingDebug.mark("slots built")
         let menu = RadialActionMenuController(
             centeredOn: buttonCenterInScreen(),
             ignoring: panel,
@@ -221,6 +241,7 @@ final class FloatingTranslateButtonController {
             self?.buttonView.setCloseHovered(hovered)
         }
         radialMenu = menu
+        RingDebug.mark("controller built")
         menu.show()
         buttonView.setMenuOpen(true)
     }

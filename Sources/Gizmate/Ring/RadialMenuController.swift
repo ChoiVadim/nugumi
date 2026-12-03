@@ -82,8 +82,12 @@ final class RadialActionMenuController {
         var children: [Int: Orbit] = [:]
     }
 
-    /// Orbits owned by first-ring buttons, keyed by slot index.
+    /// Orbits owned by first-ring buttons, keyed by slot index. Built after
+    /// the ring's first frame, or the moment one is pointed at: see `orbit(at:)`.
     private var orbits: [Int: Orbit] = [:]
+    /// Holds the buttons; the callouts live in `bubbleHost` above them all.
+    private let container: RadialMenuBackdropView
+    private let bubbleHost: NSView
     /// Which first-ring orbit is open, and which of its buttons has opened a
     /// further one. Only one of each at a time, as before.
     private var openOrbitSlot: Int?
@@ -100,6 +104,9 @@ final class RadialActionMenuController {
     private var inverted: RadialMenuButtonView?
     private var dismissMonitors: [Any] = []
     private var didClose = false
+    /// `GIZMATE_RING_DEBUG` only: a made-up pointer, and the frame meter.
+    private var debugCursor: CGPoint?
+    private let frameMeter = RingFrameMeter()
 
     init(
         centeredOn anchor: NSPoint,
@@ -133,9 +140,14 @@ final class RadialActionMenuController {
         let systemIsDark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
         panel.appearance = NSAppearance(named: systemIsDark ? .darkAqua : .aqua)
 
-        let container = RadialMenuBackdropView(
+        container = RadialMenuBackdropView(
             frame: NSRect(origin: .zero, size: frame.size)
         )
+        // One layer tree for the whole ring, so every motion is the render server's.
+        container.wantsLayer = true
+        bubbleHost = NSView(frame: container.bounds)
+        container.addSubview(bubbleHost)
+        let container = self.container
         container.onClick = { [weak self] in self?.activatePick() }
         container.onDismissClick = { [weak self] in self?.dismiss() }
         container.onCenterHoverChange = { [weak self] hovered in
@@ -162,18 +174,7 @@ final class RadialActionMenuController {
                 x: panelCenter.x + offset.x - button.frame.width / 2,
                 y: panelCenter.y + offset.y - button.frame.height / 2
             ))
-            container.addSubview(button)
-
-            if item.expandsOnHover {
-                orbits[slotIndex] = buildOrbit(
-                    for: item,
-                    parent: button,
-                    parentOffset: offset,
-                    depth: 1,
-                    panelCenter: panelCenter,
-                    container: container
-                )
-            }
+            container.addSubview(button, positioned: .below, relativeTo: bubbleHost)
 
             // An expandable parent gets no callout: its own orbit fans out into
             // exactly the space the callout would occupy. An empty label means
@@ -184,8 +185,7 @@ final class RadialActionMenuController {
                 : makeBubble(
                     for: item,
                     at: offset,
-                    buttonFrame: button.frame,
-                    in: container
+                    buttonFrame: button.frame
                 )
             ringButtons.append(RingButton(
                 slotIndex: slotIndex,
@@ -196,34 +196,90 @@ final class RadialActionMenuController {
             ))
         }
 
-        // Batch every button's NSGlassEffectView into one backdrop pass via
-        // NSGlassEffectContainerView (resolved by name — see GlassHostView).
-        // Standalone glass views each capture the backdrop on their own,
-        // asynchronously: buttons came up as darker placeholders and snapped
-        // to real glass seconds later, one by one.
-        if let containerCls = NSClassFromString("NSGlassEffectContainerView") as? NSView.Type {
-            let glassGroup = containerCls.init(frame: NSRect(origin: .zero, size: frame.size))
-            if glassGroup.responds(to: NSSelectorFromString("setContentView:")) {
-                glassGroup.setValue(container, forKey: "contentView")
-                panel.contentView = glassGroup
-            } else {
-                panel.contentView = container
-            }
-        } else {
-            panel.contentView = container
-        }
+        // The discs are each their own glass, deliberately not gathered into
+        // an NSGlassEffectContainerView: a container draws every disc where
+        // its view's frame says it is and ignores the layer transforms the
+        // ring moves by (see `RingMotion`), so the glass stood still while
+        // its glyph flew out to it.
+        panel.contentView = container
     }
 
     func show() {
+        RingDebug.mark("show")
         panel.orderFrontRegardless()
         animateButtonsIn()
         installDismissMonitors()
+        warmOrbits()
+        guard RingDebug.enabled else { return }
+        RingDebug.current = self
+        RingDebug.mark("ordered front: \(RingDebug.viewCount(panel.contentView)) views")
+        frameMeter.start(in: panel.contentView ?? NSView())
+        DispatchQueue.main.async { RingDebug.mark("first turn after show (first frame committed)") }
+    }
+
+    /// `GIZMATE_RING_DEBUG` only: rests a made-up pointer on the next ring button.
+    func debugPointAtNext() {
+        guard RingDebug.enabled, !didClose, !ringButtons.isEmpty else { return }
+        debugPointed = (debugPointed + 1) % ringButtons.count
+        debugCursor = ringButtons[debugPointed].offset
+        refreshPick()
+    }
+
+    private var debugPointed = -1
+
+    /// `GIZMATE_RING_DEBUG` only: walks a made-up pointer twice round the ring,
+    /// then into each folder and along its fan, one step per display refresh.
+    func debugSweep() {
+        guard RingDebug.enabled, !didClose, frameMeter.onFrame == nil else { return }
+        var path: [CGPoint] = []
+        let ring = RadialMenuLayoutPolicy.ringRadius
+        for step in 0..<160 {
+            let angle = Double(step) / 80 * 2 * .pi
+            path.append(CGPoint(x: ring * cos(angle), y: ring * sin(angle)))
+        }
+        for parent in ringButtons {
+            guard let orbit = orbit(at: parent.slotIndex) else { continue }
+            path += Array(repeating: parent.offset, count: 50)
+            for _ in 0..<2 {
+                for (from, to) in zip(orbit.offsets, orbit.offsets.dropFirst()) {
+                    path += (0..<8).map { step in
+                        let t = CGFloat(step) / 8
+                        return CGPoint(x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t)
+                    }
+                }
+            }
+            path += Array(repeating: orbit.offsets.last ?? parent.offset, count: 20)
+        }
+        path += Array(repeating: ringButtons.first?.offset ?? .zero, count: 60)
+        RingDebug.report("before sweep")
+        frameMeter.stop("before sweep")
+        frameMeter.start(in: panel.contentView ?? NSView())
+        NSLog("ring-debug sweep begins: %d steps", path.count)
+        var step = 0
+        frameMeter.onFrame = { [weak self] in
+            guard let self, !self.didClose else { return }
+            guard step < path.count else {
+                self.debugCursor = nil
+                self.frameMeter.onFrame = nil
+                self.frameMeter.stop("sweep")
+                RingDebug.report("sweep")
+                NSLog("ring-debug sweep ends")
+                self.frameMeter.start(in: self.panel.contentView ?? NSView())
+                return
+            }
+            self.debugCursor = path[step]
+            step += 1
+            self.refreshPick()
+        }
     }
 
     func close() {
         guard !didClose else { return }
         didClose = true
         removeDismissMonitors()
+        frameMeter.onFrame = nil
+        frameMeter.stop("open")
+        RingDebug.report("open")
         // Dissolve in place — no frame animation at all. NSGlassEffectView
         // renders its shape from the MODEL frame, so any flight toward the
         // center makes the stacked glass pop up there as a full-opacity disc
@@ -258,6 +314,31 @@ final class RadialActionMenuController {
 
     // MARK: - Hover-revealed orbits (sticky)
 
+    /// The orbit behind first-ring slot `slot`, built the first time it is
+    /// asked for. A ring with two folders holds some forty buttons and only
+    /// eight of them are in its first frame, so the rest are not built before
+    /// that frame: `warmOrbits` builds them right after it, one orbit a turn,
+    /// and pointing at a folder sooner than that builds its orbit on the spot.
+    private func orbit(at slot: Int) -> Orbit? {
+        if let built = orbits[slot] { return built }
+        guard let parent = ringButtons.first(where: { $0.slotIndex == slot }), parent.item.expandsOnHover else { return nil }
+        let built = RingDebug.measure("buildOrbit") {
+            buildOrbit(for: parent.item, parent: parent.view, parentOffset: parent.offset, depth: 1)
+        }
+        orbits[slot] = built
+        return built
+    }
+
+    private func warmOrbits() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.didClose,
+                  let next = self.ringButtons.first(where: { $0.item.expandsOnHover && self.orbits[$0.slotIndex] == nil })
+            else { return }
+            _ = self.orbit(at: next.slotIndex)
+            self.warmOrbits()
+        }
+    }
+
     /// Builds one orbit's buttons, hidden and parked on their parent, plus the
     /// orbits any of them own in turn. `depth` picks the radius: 1 is the orbit
     /// outside the ring, 2 the one outside that.
@@ -265,9 +346,7 @@ final class RadialActionMenuController {
         for item: RingItem,
         parent: RadialMenuButtonView,
         parentOffset: CGPoint,
-        depth: Int,
-        panelCenter: NSPoint,
-        container: NSView
+        depth: Int
     ) -> Orbit {
         let radius = depth == 1
             ? RadialMenuLayoutPolicy.outerRingRadius
@@ -313,7 +392,7 @@ final class RadialActionMenuController {
             orbit.items.append(sub)
             subButton.isHidden = true
             subButton.alphaValue = 0
-            container.addSubview(subButton)
+            container.addSubview(subButton, positioned: .below, relativeTo: bubbleHost)
             orbit.buttons.append(subButton)
             // An expandable sub gets no callout: its own orbit fans out into
             // exactly the space the callout would occupy.
@@ -323,8 +402,7 @@ final class RadialActionMenuController {
                     : makeBubble(
                         for: sub,
                         at: entry.offset,
-                        buttonFrame: subButton.frame,
-                        in: container
+                        buttonFrame: subButton.frame
                     )
             )
 
@@ -333,9 +411,7 @@ final class RadialActionMenuController {
                     for: sub,
                     parent: subButton,
                     parentOffset: entry.offset,
-                    depth: depth + 1,
-                    panelCenter: panelCenter,
-                    container: container
+                    depth: depth + 1
                 )
             }
         }
@@ -363,6 +439,7 @@ final class RadialActionMenuController {
     /// panel that is never key only through the monitors, and those carry
     /// screen coordinates.
     private var cursorOffset: CGPoint {
+        if let debugCursor { return debugCursor }
         let location = NSEvent.mouseLocation
         return CGPoint(
             x: location.x - panel.frame.minX - panelCenter.x,
@@ -378,10 +455,12 @@ final class RadialActionMenuController {
     /// bound is the layer count, not a guess.
     private func refreshPick() {
         guard !didClose else { return }
-        for _ in 0..<3 {
-            let next = RadialMenuLayoutPolicy.angularPick(cursor: cursorOffset, layers: liveLayers)
-            guard next?.layer != pick?.layer || next?.index != pick?.index else { return }
-            apply(next)
+        RingDebug.measure("refreshPick") {
+            for _ in 0..<3 {
+                let next = RadialMenuLayoutPolicy.angularPick(cursor: cursorOffset, layers: liveLayers)
+                guard next?.layer != pick?.layer || next?.index != pick?.index else { return }
+                RingDebug.measure("apply") { apply(next) }
+            }
         }
     }
 
@@ -398,8 +477,8 @@ final class RadialActionMenuController {
                 // Pointing at an expandable parent reveals its orbit; pointing
                 // at any other ring button puts away whatever was open. That is
                 // still the only thing besides picking that closes one.
-                let slot = ringButtons[next.index].slotIndex
-                requestOrbit(orbits[slot] != nil ? slot : nil)
+                let button = ringButtons[next.index]
+                requestOrbit(button.item.expandsOnHover ? button.slotIndex : nil)
             case 1:
                 // Back in the open orbit: whatever change was waiting is off.
                 pendingOrbit?.cancel()
@@ -504,7 +583,7 @@ final class RadialActionMenuController {
         // orbit and clicking runs the default. Note is usually inside the More
         // folder, so that exception is the path its click actually takes.
         let expands = pick.layer == 0
-            ? orbits[ringButtons[pick.index].slotIndex] != nil
+            ? item.expandsOnHover
             : layer.children[pick.index] != nil
         guard !expands || item.firesOnClick else { return }
         finish(with: item)
@@ -545,7 +624,7 @@ final class RadialActionMenuController {
     }
 
     private func showOrbit(_ slotIndex: Int) {
-        guard !didClose, openOrbitSlot != slotIndex, let orbit = orbits[slotIndex] else { return }
+        guard !didClose, openOrbitSlot != slotIndex, let orbit = orbit(at: slotIndex) else { return }
         // Only one orbit at a time: whatever was open collapses first.
         hideOrbit()
         openOrbitSlot = slotIndex
@@ -557,8 +636,7 @@ final class RadialActionMenuController {
     private func makeBubble(
         for item: RingItem,
         at offset: CGPoint,
-        buttonFrame: NSRect,
-        in container: NSView
+        buttonFrame: NSRect
     ) -> RadialMenuLabelBubbleView? {
         guard !item.label.isEmpty else { return nil }
         let placement = RadialMenuLayoutPolicy.labelPlacement(for: offset)
@@ -569,7 +647,7 @@ final class RadialActionMenuController {
             bubbleSize: bubble.frame.size
         ))
         bubble.alphaValue = 0
-        container.addSubview(bubble)
+        bubbleHost.addSubview(bubble)
         return bubble
     }
 
@@ -613,86 +691,35 @@ final class RadialActionMenuController {
         refreshHighlights()
     }
 
-    /// Springs the orbit out of its parent button — the same feel and timing as
+    /// Springs the orbit out of its parent button, the same feel and timing as
     /// the ring itself opening.
     ///
-    /// Staged over two CA transactions: an animation scheduled in the same
-    /// commit that unhides a layer is skipped outright, which used to make the
-    /// reveal pop in fully settled while the collapse animated fine.
-    ///
     /// Nothing is gated on the fly-out finishing. Selection reads the direction
-    /// a button lives in, not the frame it currently occupies, so a button
-    /// crossing under the cursor mid-flight cannot steal the pick — which is
-    /// what the old hover tracking had to be suspended to prevent.
+    /// a button lives in, not where it is drawn, so a button crossing under the
+    /// cursor mid-flight cannot steal the pick.
     private func reveal(_ orbit: Orbit) {
+        RingDebug.count("reveal")
         for (sub, target) in zip(orbit.buttons, orbit.targets) {
-            sub.frame = NSRect(
-                x: orbit.origin.x - target.width / 2,
-                y: orbit.origin.y - target.height / 2,
-                width: target.width,
-                height: target.height
-            )
-            sub.isHidden = false
-            sub.alphaValue = 0
-        }
-        DispatchQueue.main.async { [weak self] in
-            guard let self, !self.didClose else { return }
-            for (sub, target) in zip(orbit.buttons, orbit.targets) {
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0.22
-                    context.timingFunction = CAMediaTimingFunction(controlPoints: 0.34, 1.45, 0.5, 1)
-                    sub.animator().frame = target
-                    sub.animator().alphaValue = 1
-                }
-            }
+            sub.fly(landing: true, parked: CGPoint(x: orbit.origin.x - target.midX, y: orbit.origin.y - target.midY))
         }
     }
 
-    /// Collapse back INTO the parent button, mirroring the ring's own close.
-    /// Highlights are not touched here — `refreshHighlights` owns every one of
-    /// them, and it runs right after, once the open-orbit state is settled.
+    /// Collapse back INTO the parent button. Highlights are not touched here:
+    /// `refreshHighlights` owns every one of them, and it runs right after,
+    /// once the open-orbit state is settled.
     private func collapse(_ orbit: Orbit) {
+        RingDebug.count("collapse")
         // The callouts go with the orbit. Letting one ride out the collapse
         // leaves a label naming a button that is no longer on screen.
         for bubble in orbit.bubbles { Self.fade(bubble, to: false) }
         for (sub, target) in zip(orbit.buttons, orbit.targets) {
-            NSAnimationContext.runAnimationGroup({ context in
-                context.duration = 0.15
-                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
-                sub.animator().frame = NSRect(
-                    x: orbit.origin.x - target.width / 2,
-                    y: orbit.origin.y - target.height / 2,
-                    width: target.width,
-                    height: target.height
-                )
-                sub.animator().alphaValue = 0
-            }, completionHandler: { [weak sub] in
-                sub?.isHidden = true
-                sub?.frame = target   // reset for the next reveal
-            })
+            sub.fly(landing: false, parked: CGPoint(x: orbit.origin.x - target.midX, y: orbit.origin.y - target.midY))
         }
     }
 
     private func animateButtonsIn() {
-        guard let container = panel.contentView else { return }
-        for button in ringButtons.map(\.view) {
-            let target = button.frame
-            button.frame = NSRect(
-                x: container.bounds.midX - target.width / 2,
-                y: container.bounds.midY - target.height / 2,
-                width: target.width,
-                height: target.height
-            )
-            button.alphaValue = 0
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.22
-                // Same springy overshoot as the bar's hover scale.
-                context.timingFunction = CAMediaTimingFunction(
-                    controlPoints: 0.34, 1.45, 0.5, 1
-                )
-                button.animator().frame = target
-                button.animator().alphaValue = 1
-            }
+        for button in ringButtons {
+            button.view.fly(landing: true, parked: CGPoint(x: -button.offset.x, y: -button.offset.y))
         }
     }
 
@@ -720,7 +747,10 @@ final class RadialActionMenuController {
         monitors.append(NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown]
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.dismiss() }
+            Task { @MainActor [weak self] in
+                guard !RingDebug.holdsOpen else { return }
+                self?.dismiss()
+            }
         })
         monitors.append(NSEvent.addLocalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown]
@@ -739,7 +769,10 @@ final class RadialActionMenuController {
         })
         monitors.append(NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard event.keyCode == UInt16(kVK_Escape) else { return }
-            Task { @MainActor [weak self] in self?.dismiss() }
+            Task { @MainActor [weak self] in
+                guard !RingDebug.holdsOpen else { return }
+                self?.dismiss()
+            }
         })
         dismissMonitors = monitors.compactMap { $0 }
     }

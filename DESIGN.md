@@ -229,6 +229,35 @@ pointer drifting a little inward lost it too. Now the change waits 0.3 s
 pointer is back in the orbit. Opening an orbit when none is open stays
 instant: that is pointing, not passing.
 
+**The ring moves by transforms, never by frames.** The fly-out, a fan leaving
+its folder, the collapse back and the swell of a picked disc are each one Core
+Animation transform (with opacity) on a layer whose view stays where it was
+built (`RingMotion`, `RadialMenuButtonView.fly`). `animator().frame` draws the
+same thing and is not the same thing: AppKit steps a frame animation on the main
+thread once per refresh and lays out the whole window on every step (439 of the
+533 samples under `NSAnimationManager performAnimations:`, in a window of 523
+views), so every motion cost the app 13 to 18% of a core and stuttered whenever
+the main thread had anything else to do, a web gizmo or a timer. A transform is
+handed to the render server once. Three things follow from it:
+
+- The layer's own `transform` is never written, because AppKit owns it. A motion
+  is an explicit animation from where the layer is on screen now, so a new one
+  takes over an old one mid-flight; a state that lasts (the swell) is an
+  animation left on the layer at its end value.
+- The discs are standalone glass, not children of one
+  `NSGlassEffectContainerView`. A container draws each disc where its view's
+  frame is and ignores layer transforms: the glass stood at the end of the
+  flight while the glyph flew out to it. The swell goes on a plain view around
+  the glass, never on the glass.
+- Only what the first frame shows is built before it. The ring builds its eight
+  discs, shows them, and builds each folder's fan in the turns after (or the
+  moment one is pointed at); the first ring of a session is warmed a moment
+  after launch (`FloatingTranslateButtonController.warmUp`). Press to first
+  frame went from 62 to 73 ms (220 to 300 ms the first time) to about 25 to 37.
+
+`GIZMATE_RING_DEBUG=1` prints these numbers and takes `notifyutil` orders to
+open, point and sweep without real input (`RingDebug.swift`).
+
 The corollary is stronger than the feature: **one input decides, and every
 highlight is derived from it.** The discs used to carry a hover tint of their
 own beside the controller's `setHighlighted`, with a `suppressHoverTint` flag
@@ -339,6 +368,10 @@ the page. Content wider than its panel is a layout bug, never a scroll.
   model frame and teleports on frame one of a closing animation, popping a disc
   at the panel's centre. Opening may animate a frame; closing fades in place and
   orders out. This cost the ring a rewrite.
+- **Glass that moves is moved by an ancestor's transform.** A standalone glass
+  view follows the transform and opacity of the layers above it. Inside an
+  `NSGlassEffectContainerView` it does not: the container draws from frames.
+  The ring's discs are standalone for that reason (§6).
 - **No glass inside glass.** A panel is one glass surface; controls on it are
   drawn with tint, not with their own material.
 - **Buttons on glass are tint-only — no plate.** A filled rounded rect on glass

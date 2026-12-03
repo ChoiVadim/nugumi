@@ -18,6 +18,9 @@ extension GizmateApp {
     }
 
     func setupGlobalHotKeys() {
+        // Here because this is where the ring gets its key: the first press should not pay for a cold start.
+        FloatingTranslateButtonController.warmUp()
+        RingDebug.install { [weak self] point in self?.toggleQuickMenuRing(at: point) }
         GlobalShortcutStore.migrateRetiredSelectionShortcut()
         globalHotKeys.forEach { $0.unregister() }
         globalHotKeys.removeAll()
