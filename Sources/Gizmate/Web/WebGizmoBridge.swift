@@ -127,6 +127,35 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             }
             return true
 
+        case "type":
+            // Key by key, each carrying its own character, so the layout in use does not matter.
+            let text = string("text")
+            guard acts("type \(text.count) characters into the front app") else { return true }
+            guard let target = Self.frontApp(instance) else { throw WebGizmo.Problem("type: no app to type into") }
+            instance.hidePanel()
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier != target.processIdentifier {
+                target.activate()
+                try await Task.sleep(for: .milliseconds(250))
+            }
+            let source = CGEventSource(stateID: .hidSystemState)
+            func key(_ code: CGKeyCode, _ characters: [UniChar] = []) {
+                for down in [true, false] {
+                    let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
+                    if !characters.isEmpty { event?.keyboardSetUnicodeString(stringLength: characters.count, unicodeString: characters) }
+                    event?.flags = []
+                    event?.post(tap: .cghidEventTap)
+                }
+            }
+            for character in text {
+                switch character {
+                case "\n", "\r\n", "\r": key(36)
+                case "\t": key(48)
+                default: key(0, Array(String(character).utf16))
+                }
+                try await Task.sleep(for: .milliseconds(4))
+            }
+            return true
+
         case "screenshot":
             let mode = a["mode"] as? String ?? "area"
             if preview {
@@ -639,7 +668,7 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
         }
     }
 
-    private static let `private`: Set<String> = ["selection", "clipboard.read", "fs.read", "ask", "dictate", "notes.list",
+    private static let `private`: Set<String> = ["ax.find", "ax.focused", "selection", "clipboard.read", "fs.read", "ask", "dictate", "notes.list",
                                                   "context", "readChat", "readPage", "ocr", "text.clean", "text.unwrap"]
 
     static func shape(_ value: Any?) -> String {

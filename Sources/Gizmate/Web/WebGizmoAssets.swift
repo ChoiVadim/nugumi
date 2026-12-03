@@ -334,6 +334,7 @@ enum WebGizmoAssets {
           write: (value) => post('clipboard.write', typeof value === 'string' ? { text: value } : value),
         },
         paste: (value) => post('paste', typeof value === 'object' && value ? value : { text: String(value) }),
+        type: (text) => post('type', { text: String(text) }),
         screenshot: (mode = 'area', options = {}) => post('screenshot', { mode, ...options }),
         ask: (prompt = '') => post('ask', { prompt: String(prompt) }),
         dictate: (options = {}) => post('dictate', options),
@@ -823,6 +824,8 @@ enum WebGizmoAssets {
 
     // Doing things for the person
     paste(text | {image: path}): Promise<true>    // into the app they were in, replacing its selection
+    type(text): Promise<true>                     // types it into that app key by key, in any keyboard layout: for a field that
+        // refuses paste or an app that reads keys; paste is faster for anything else
     clipboard.write(text | {text} | {image: path | dataURL}): Promise<true>
     toast(text, {held?}?): Promise<true>          // a word at the pointer ("Copied"); toast(null) ends a held one
     notify(title, body?): Promise<true>
@@ -899,8 +902,10 @@ enum WebGizmoAssets {
 
     Another app: `exec('osascript -e ...')` for apps with a scripting dictionary
     (Music, Finder, Safari, Mail, Calendar, Reminders, System Events'
-    appearance). macOS asks the person once per app. Never script clicks or
-    keystrokes.
+    appearance). macOS asks the person once per app. To act in an app with no
+    dictionary, press its controls with `ax.find` and `ax.press` and type with
+    `type`; never click at screen coordinates or send keystrokes through System
+    Events.
 
     ## Check your work: read .gizmate after every save
 
