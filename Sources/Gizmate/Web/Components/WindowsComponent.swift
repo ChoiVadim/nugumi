@@ -28,7 +28,8 @@ enum WindowsComponent: WebGizmoComponent {
 
     static let docs = """
     // Windows (Accessibility). Points from the top-left of the main display; id is the window's number.
-    windows.list({app?: bundleID, minimized?: bool}?): Promise<{id, title, app, bundleID, pid, x, y, width, height, minimized, screen}[]>   // front to back
+    windows.list({app?: bundleID, minimized?: bool}?): Promise<{id, title, app, bundleID, pid, x, y, width, height, minimized, screen, kind, resizable}[]>
+        // front to back; kind: 'standard' or 'dialog' (an alert, a sheet, a settings panel); resizable: false for a fixed size
     windows.front(): Promise<window | null>       // the person's front window, never Gizmate's
     windows.screens(): Promise<{id, name, x, y, width, height, visible: {x, y, width, height}, scale, main}[]>
     windows.focus(id); windows.minimize(id); windows.close(id)
@@ -118,17 +119,26 @@ enum WindowsComponent: WebGizmoComponent {
         let title: String
         let frame: CGRect
         let minimized: Bool
+        /// A dialog (a sheet, an alert, a settings panel) rather than a document window; one whose size is fixed.
+        var dialog = false
+        var resizable = true
 
         @MainActor var json: [String: Any] {
             ["id": Int(id), "title": title, "app": app, "bundleID": bundleID, "pid": Int(pid),
              "x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height,
-             "minimized": minimized, "screen": WindowsComponent.screenIndex(containing: frame)]
+             "minimized": minimized, "screen": WindowsComponent.screenIndex(containing: frame),
+             "kind": dialog ? "dialog" : "standard", "resizable": resizable]
         }
     }
 
     private static func copy(_ element: AXUIElement, _ attribute: String) -> AnyObject? {
         var value: AnyObject?
         return AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success ? value : nil
+    }
+
+    nonisolated static func settable(_ element: AXUIElement, _ attribute: String) -> Bool {
+        var settable: DarwinBoolean = false
+        return AXUIElementIsAttributeSettable(element, attribute as CFString, &settable) == .success && settable.boolValue
     }
 
     static func window(_ element: AXUIElement, app: NSRunningApplication) -> Window? {
@@ -140,9 +150,12 @@ enum WindowsComponent: WebGizmoComponent {
         var origin = CGPoint.zero, size = CGSize.zero
         if let value = copy(element, kAXPositionAttribute) { AXValueGetValue(value as! AXValue, .cgPoint, &origin) }
         if let value = copy(element, kAXSizeAttribute) { AXValueGetValue(value as! AXValue, .cgSize, &size) }
-        return Window(id: id, element: element, pid: app.processIdentifier, app: app.localizedName ?? "",
-                      bundleID: app.bundleIdentifier ?? "", title: copy(element, kAXTitleAttribute) as? String ?? "",
-                      frame: CGRect(origin: origin, size: size), minimized: copy(element, kAXMinimizedAttribute) as? Bool ?? false)
+        var window = Window(id: id, element: element, pid: app.processIdentifier, app: app.localizedName ?? "",
+                            bundleID: app.bundleIdentifier ?? "", title: copy(element, kAXTitleAttribute) as? String ?? "",
+                            frame: CGRect(origin: origin, size: size), minimized: copy(element, kAXMinimizedAttribute) as? Bool ?? false)
+        window.dialog = subrole == kAXDialogSubrole as String
+        window.resizable = settable(element, kAXSizeAttribute)
+        return window
     }
 
     static func windows(of app: NSRunningApplication) -> [Window] {
@@ -182,9 +195,12 @@ enum WindowsComponent: WebGizmoComponent {
                 var origin = CGPoint.zero, extent = CGSize.zero
                 if let pos { AXValueGetValue(pos as! AXValue, .cgPoint, &origin) }
                 if let size { AXValueGetValue(size as! AXValue, .cgSize, &extent) }
-                found.append(Window(id: id, element: el, pid: app.processIdentifier, app: app.localizedName ?? "",
+                var window = Window(id: id, element: el, pid: app.processIdentifier, app: app.localizedName ?? "",
                                     bundleID: app.bundleIdentifier ?? "", title: title as? String ?? "",
-                                    frame: CGRect(origin: origin, size: extent), minimized: min as? Bool ?? false))
+                                    frame: CGRect(origin: origin, size: extent), minimized: min as? Bool ?? false)
+                window.dialog = sub == kAXDialogSubrole as String
+                window.resizable = settable(el, kAXSizeAttribute)
+                found.append(window)
             }
         }
         let stack = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [])
