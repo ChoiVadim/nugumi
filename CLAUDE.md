@@ -27,6 +27,12 @@ and nothing should be built that brings them back.
     displays, media, menu bar, recorder, sensors, power, processes).
 
   A capability a request lacks becomes a new call there, never a special case in one gizmo.
+- **The look is macOS's own** (Vadim, 2026-12-03; Control Center and a menu bar
+  extra's menu are the reference). Gizmos are built from the kit in
+  `WebGizmoAssets.css` (AppKit's Dark Mode values, the person's accent passed in
+  as `--accent`), and `~/Gizmos/DESIGN.md` (`WebGizmoAssets.design`) is the guide
+  an agent builds from. The main window follows System Settings through
+  `FlowTheme`'s AppKit colours and native controls. DESIGN.md §1-§3 say why.
 - **Prompts live in the gizmos.** Explain, Reply, Rewrite, Gen Z, Summarize,
   Ask and Live carry their prompts in their own `index.html`, to be edited.
 - **The shipped tools are the agent's examples.** They live in
