@@ -74,10 +74,29 @@ final class WebGizmos: ObservableObject {
         dockItems(on: edge).map { String($0.id.dropFirst("web.".count)) }
     }
 
-    /// Ring gizmos for the app the person is in now.
-    func ringGizmos(frontBundleID: String?) -> [WebGizmo] {
-        gizmos.values.filter { $0.onRing && ($0.apps.isEmpty || $0.apps.contains(frontBundleID ?? "")) }
-            .sorted { $0.name < $1.name }
+    /// Ring gizmos for the app, and the page, the person is in now. The page's address is read only
+    /// when some gizmo names `sites`, so a ring without one opens as fast as ever.
+    func ringGizmos(front: NSRunningApplication?) -> [WebGizmo] {
+        let candidates = gizmos.values.filter { $0.onRing && ($0.apps.isEmpty || $0.apps.contains(front?.bundleIdentifier ?? "")) }
+        let url = candidates.contains { !$0.sites.isEmpty } ? Self.pageURL(front) : nil
+        return candidates.filter { $0.showsOn(url) }.sorted { $0.name < $1.name }
+    }
+
+    /// The front browser window's address: its AXDocument (Safari and the Chromium browsers, ~20 ms),
+    /// else the browser's own dictionary (Arc gives no AXDocument).
+    static func pageURL(_ app: NSRunningApplication?) -> URL? {
+        guard let app, let id = app.bundleIdentifier, BrowserComponent.browsers.contains(where: { $0.id == id }) else { return nil }
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, 0.2)
+        var window: CFTypeRef?, document: CFTypeRef?
+        if AXUIElementCopyAttributeValue(element, kAXFocusedWindowAttribute as CFString, &window) == .success, let window,
+           AXUIElementCopyAttributeValue(window as! AXUIElement, kAXDocumentAttribute as CFString, &document) == .success,
+           let address = document as? String, let url = URL(string: address) {
+            return url
+        }
+        let tab = id == "com.apple.Safari" ? "current tab" : "active tab"
+        let script = NSAppleScript(source: "tell application id \"\(id)\" to get URL of \(tab) of front window")
+        return script?.executeAndReturnError(nil).stringValue.flatMap(URL.init(string:))
     }
 
     func ringOptions(_ gizmo: WebGizmo) -> [WebGizmo.Option] {

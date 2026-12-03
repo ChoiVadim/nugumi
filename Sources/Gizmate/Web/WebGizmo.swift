@@ -41,6 +41,20 @@ struct WebGizmo: Equatable {
     let options: [Option]
     /// Bundle IDs the ring button shows in; empty is everywhere.
     let apps: [String]
+    /// Web pages the ring button shows on (a host, or host/path with *); empty is everywhere.
+    var sites: [String] = []
+
+    /// Whether `sites` lets the button show on a page at `url` (nil: not a browser, or its address unknown).
+    func showsOn(_ url: URL?) -> Bool {
+        guard !sites.isEmpty else { return true }
+        guard let url, let host = url.host()?.lowercased() else { return false }
+        let bare = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        return sites.contains { site in
+            let pattern = site.lowercased().replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: "")
+            guard pattern.contains("/") else { return bare == pattern || bare.hasSuffix("." + pattern) }
+            return fnmatch(pattern, bare + url.path(), 0) == 0
+        }
+    }
 
     var edge: DockEdge? {
         [Place.left, .right, .top].first(where: places.contains).flatMap { DockEdge(rawValue: $0.rawValue) }
@@ -60,6 +74,7 @@ struct WebGizmo: Equatable {
         var size: [Double]?
         var options: [Option]?
         var apps: [String]?
+        var sites: [String]?
     }
 
     /// `"place": "ring"` or `"place": ["ring", "left"]`.
@@ -98,8 +113,10 @@ struct WebGizmo: Equatable {
         let ringOnly = places.isDisjoint(with: [.left, .right, .top, .background])
         let defaultSize = ringOnly ? NSSize(width: 360, height: 280) : edge
         let size = raw.size.flatMap { $0.count == 2 ? NSSize(width: max(160, $0[0]), height: max(80, $0[1])) : nil } ?? defaultSize
-        return WebGizmo(id: id, folder: folder, name: raw.name, icon: icon, iconIsFrontApp: raw.icon == "frontApp",
-                        places: places, window: raw.window ?? true, size: size, options: raw.options ?? [], apps: raw.apps ?? [])
+        var gizmo = WebGizmo(id: id, folder: folder, name: raw.name, icon: icon, iconIsFrontApp: raw.icon == "frontApp",
+                             places: places, window: raw.window ?? true, size: size, options: raw.options ?? [], apps: raw.apps ?? [])
+        gizmo.sites = raw.sites ?? []
+        return gizmo
     }
 
     struct Problem: LocalizedError { let errorDescription: String?; init(_ s: String) { errorDescription = s } }

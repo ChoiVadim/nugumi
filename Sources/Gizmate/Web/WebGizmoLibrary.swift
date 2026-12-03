@@ -57,7 +57,7 @@ extension WebGizmos {
     func ringSlots(press: @escaping (WebGizmo, String?) -> Void, dismiss: @escaping () -> Void) -> [RingItem?] {
         let front = NSWorkspace.shared.frontmostApplication
         let frontApp = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
-        let available = ringGizmos(frontBundleID: frontApp?.bundleIdentifier)
+        let available = ringGizmos(front: frontApp)
         let byID = Dictionary(uniqueKeysWithValues: available.map { ($0.id, $0) })
         func item(_ gizmo: WebGizmo) -> RingItem {
             let image = gizmo.iconIsFrontApp ? Self.appIcon(frontApp) : gizmo.icon.image()
