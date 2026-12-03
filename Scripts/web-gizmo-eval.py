@@ -138,6 +138,9 @@ def main():
     wanted = sys.argv[1:] or list(cases)
     with ThreadPoolExecutor(int(os.environ.get("JOBS", 4))) as pool:
         list(pool.map(run, [cases[s] for s in wanted]))
+    # A preview that lands after a case's gizmo moved out recreates its .gizmate folder.
+    for slug in wanted:
+        shutil.rmtree(os.path.join(GIZMOS, "eval-" + slug), ignore_errors=True)
 
 
 if __name__ == "__main__":
