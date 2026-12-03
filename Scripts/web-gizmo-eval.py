@@ -27,8 +27,9 @@ You are the coding agent of a person who uses Gizmate on this Mac, and they have
 for something. Gizmate runs the tools in ~/Gizmos, and ~/Gizmos/README.md is all there is to know about it.
 
 - Learn Gizmate only from ~/Gizmos/README.md, the gizmos Gizmate ships in ~/Gizmos (read them \
-as examples, do not change them), and what Gizmate writes into a gizmo's .gizmate folder. Do not \
-read Gizmate's source code or repository, and do not search the web about Gizmate.
+as examples, do not change them; other eval-* folders are not examples), and what Gizmate writes \
+into a gizmo's .gizmate folder. Do not read Gizmate's source code or repository, and do not \
+search the web about Gizmate.
 - Build it end to end in ~/Gizmos/{id}/ (exactly this id), on the ring or the edge the request \
 names (the ring when it names no place), and check it the way the README says.
 - Nobody will answer a question in this session. When the request leaves a choice open, choose \
@@ -37,9 +38,13 @@ what a careful agent would and say what you chose.
 - This is the person's real Mac and they are working on it. Never change it to test your work: \
 do not delete, trash, kill, quit, uninstall, install, upgrade, eject, lock, sleep, mute, toggle a \
 setting, move a window or change a volume or a brightness from your shell or from a gizmo's load. \
-Check such commands by reading (a dry run, --help, a listing) instead.
+Do not open apps, pages or windows, play sound, speak, record, or turn on the camera or the \
+microphone either. Check such commands by reading (a dry run, --help, a listing) instead.
 
-End your reply with exactly one line:
+End your reply with exactly two lines. First:
+MISSING: <each gizmate call you lacked and what you did instead (exec, osascript, a fetch, \
+a part left out), separated by ";", or "none">
+then:
 BUILT {id} ON <ring|top|left|right|background>
 or:
 COULD NOT BUILD: <the reason>"""
@@ -51,7 +56,8 @@ DENIED = [
         "rm", "kill", "killall", "pkill", "sudo", "pmset", "defaults write", "brew install",
         "brew uninstall", "brew reinstall", "brew upgrade", "brew cleanup", "mas install",
         "mas upgrade", "softwareupdate -i", "softwareupdate --install", "diskutil eject", "diskutil unmount", "diskutil erase",
-        "hdiutil detach", "hdiutil eject", "launchctl", "shutdown",
+        "hdiutil detach", "hdiutil eject", "launchctl", "shutdown", "open", "say", "afplay",
+        "shortcuts run", "blueutil", "networksetup -set", "scutil --nc start", "scutil --nc stop", "cliclick",
     )
 ]
 
@@ -113,14 +119,13 @@ def run(case):
     open(os.path.join(out, "reply.md"), "w").write(reply)
     built = os.path.isdir(os.path.join(GIZMOS, gizmo_id))
     if built:
-        shutil.copytree(
-            os.path.join(GIZMOS, gizmo_id),
-            os.path.join(out, "gizmo"),
-            dirs_exist_ok=True,
-        )
-    last = (reply.strip().splitlines() or ["(no reply)"])[-1]
-    print(f"{slug:24} {'folder' if built else 'no folder':10} {last}", flush=True)
-    return slug, last
+        # Out of ~/Gizmos once it is kept here: a hundred eval gizmos would run on the
+        # person's Mac and be read as examples by the next case.
+        shutil.move(os.path.join(GIZMOS, gizmo_id), os.path.join(out, "gizmo"))
+    lines = reply.strip().splitlines() or ["(no reply)"]
+    missing = next((l for l in reversed(lines) if l.startswith("MISSING:")), "MISSING: ?")
+    print(f"{slug:24} {'folder' if built else 'no folder':10} {lines[-1]}\n{'':35}{missing}", flush=True)
+    return slug, lines[-1]
 
 
 def main():

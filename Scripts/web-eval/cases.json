@@ -129,6 +129,906 @@
       "id": "eval.dmg-installer",
       "request": "When I open a .dmg with an app inside, offer to install it into Applications.",
       "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.voice-memo-transcript",
+      "request": "Drop an audio file or a voice memo on an edge and get its transcript, which I can copy.",
+      "from": "gap list 2026-12-03",
+      "area": "ai"
+    },
+    {
+      "id": "eval.video-subtitles",
+      "request": "Make .srt subtitles for the video selected in Finder and save them next to it.",
+      "from": "Raycast Store",
+      "area": "ai"
+    },
+    {
+      "id": "eval.meeting-notes",
+      "request": "Record my meeting, the call's sound and my microphone, then give me a summary and a list of action items.",
+      "from": "Setapp",
+      "area": "ai"
+    },
+    {
+      "id": "eval.image-from-text",
+      "request": "A ring button that makes a picture from the text I selected and lets me drag it out.",
+      "from": "Raycast Store",
+      "area": "ai"
+    },
+    {
+      "id": "eval.remove-background",
+      "request": "Remove the background from the image I copied and put the result back on the clipboard.",
+      "from": "Setapp",
+      "area": "ai"
+    },
+    {
+      "id": "eval.notes-meaning-search",
+      "request": "Search my Gizmate notes by meaning, not only by words, from an edge.",
+      "from": "gap list 2026-12-03",
+      "area": "ai"
+    },
+    {
+      "id": "eval.documents-meaning-search",
+      "request": "Find a document in my Documents folder by describing what is in it.",
+      "from": "Raycast Store",
+      "area": "ai"
+    },
+    {
+      "id": "eval.meeting-slot-finder",
+      "request": "I type '30 min with Sam next week, mornings' and get free slots from my calendar, then it creates the event I pick.",
+      "from": "Raycast Store",
+      "area": "ai"
+    },
+    {
+      "id": "eval.mail-triage",
+      "request": "Look at my unread Mail and sort it into reply today, read later and ignore, with a one-line reason for each.",
+      "from": "Raycast Store",
+      "area": "ai"
+    },
+    {
+      "id": "eval.web-answer",
+      "request": "A ring button that answers the question I selected from current web search results, with links to the sources.",
+      "from": "Raycast Store",
+      "area": "ai"
+    },
+    {
+      "id": "eval.error-to-agent",
+      "request": "A ring button that sends the selected error message to Claude Code in my current project folder and shows what it says.",
+      "from": "gap list 2026-12-03",
+      "area": "ai"
+    },
+    {
+      "id": "eval.table-to-csv",
+      "request": "Turn a screenshot of a table into CSV I can paste into Numbers.",
+      "from": "Raycast Store",
+      "area": "ai"
+    },
+    {
+      "id": "eval.signature-to-contact",
+      "request": "Select an email signature and add that person to my Contacts.",
+      "from": "Alfred workflows",
+      "area": "ai"
+    },
+    {
+      "id": "eval.receipt-log",
+      "request": "Take a screenshot of a receipt and append its date, shop and total to a CSV of my expenses.",
+      "from": "Setapp",
+      "area": "ai"
+    },
+    {
+      "id": "eval.read-aloud",
+      "request": "Read the selected text aloud in a natural voice, with a button to stop.",
+      "from": "Raycast Store",
+      "area": "ai"
+    },
+    {
+      "id": "eval.pdf-chat",
+      "request": "Pick a PDF and ask questions about it in a chat on the right edge.",
+      "from": "Setapp",
+      "area": "ai"
+    },
+    {
+      "id": "eval.youtube-summary",
+      "request": "Paste a YouTube link and get a summary of the video.",
+      "from": "Raycast Store",
+      "area": "ai"
+    },
+    {
+      "id": "eval.commit-message",
+      "request": "Write a git commit message for the changes in the repo open in my terminal and copy it.",
+      "from": "Raycast Store",
+      "area": "ai"
+    },
+    {
+      "id": "eval.flashcards",
+      "request": "Save the selected word with its meaning as a flashcard and quiz me from the left edge.",
+      "from": "Setapp",
+      "area": "ai"
+    },
+    {
+      "id": "eval.voice-command",
+      "request": "Say a command like 'open Slack', 'dark mode' or 'next song' and have it done.",
+      "from": "BetterTouchTool",
+      "area": "ai"
+    },
+    {
+      "id": "eval.finder-heic-jpg",
+      "request": "When I right-click images in Finder, let me convert them to JPG.",
+      "from": "Alfred workflows",
+      "area": "trigger"
+    },
+    {
+      "id": "eval.finder-compress-pdf",
+      "request": "Compress a PDF from Finder's right-click menu.",
+      "from": "Alfred workflows",
+      "area": "trigger"
+    },
+    {
+      "id": "eval.shortcuts-rewrite",
+      "request": "Let me run the Rewrite tool from the Shortcuts app and from a Stream Deck button.",
+      "from": "gap list 2026-12-03",
+      "area": "trigger"
+    },
+    {
+      "id": "eval.terminal-notify",
+      "request": "Make a tool I can start from Terminal with a command, which shows a notification with the text I pass.",
+      "from": "Hammerspoon",
+      "area": "trigger"
+    },
+    {
+      "id": "eval.airdrop-selected",
+      "request": "A ring button that AirDrops the file selected in Finder to my iPhone.",
+      "from": "Raycast Store",
+      "area": "trigger"
+    },
+    {
+      "id": "eval.stretch-reminder",
+      "request": "Remind me to stretch every hour with a notification that has Done and Snooze 10 min buttons.",
+      "from": "Setapp",
+      "area": "trigger"
+    },
+    {
+      "id": "eval.downloads-sorter",
+      "request": "Sort new files in Downloads into folders by type as they arrive.",
+      "from": "Alfred workflows",
+      "area": "trigger"
+    },
+    {
+      "id": "eval.tracking-number",
+      "request": "When I copy a parcel tracking number, show where the package is.",
+      "from": "Raycast Store",
+      "area": "trigger"
+    },
+    {
+      "id": "eval.zoom-dnd",
+      "request": "When I open Zoom, turn on Do Not Disturb, and turn it off when Zoom quits.",
+      "from": "Hammerspoon",
+      "area": "trigger"
+    },
+    {
+      "id": "eval.standup-reminder",
+      "request": "At 18:00 on weekdays, open a small window where I write my daily standup note, saved to my notes.",
+      "from": "Setapp",
+      "area": "trigger"
+    },
+    {
+      "id": "eval.morning-brief",
+      "request": "When my Mac wakes up in the morning, show today's calendar and the weather in a window.",
+      "from": "Setapp",
+      "area": "trigger"
+    },
+    {
+      "id": "eval.share-menu-summarize",
+      "request": "Add a Summarize item to Safari's Share menu.",
+      "from": "gap list 2026-12-03",
+      "area": "trigger"
+    },
+    {
+      "id": "eval.hot-corner-scratchpad",
+      "request": "Open my scratchpad when I push the pointer into the top-left corner of the screen.",
+      "from": "BetterTouchTool",
+      "area": "trigger"
+    },
+    {
+      "id": "eval.sd-card-import",
+      "request": "When I put in my camera's SD card, copy the new photos into Pictures/Imports by date.",
+      "from": "Hammerspoon",
+      "area": "trigger"
+    },
+    {
+      "id": "eval.airpods-volume",
+      "request": "When my AirPods connect, set the volume to 40%.",
+      "from": "Hammerspoon",
+      "area": "trigger"
+    },
+    {
+      "id": "eval.todoist-add",
+      "request": "Add the selected text as a task in Todoist.",
+      "from": "Raycast Store",
+      "area": "service"
+    },
+    {
+      "id": "eval.notion-reading-list",
+      "request": "Save the page I am reading into my Notion reading list database.",
+      "from": "Raycast Store",
+      "area": "service"
+    },
+    {
+      "id": "eval.linear-issues",
+      "request": "Show my open Linear issues on the right edge.",
+      "from": "Raycast Store",
+      "area": "service"
+    },
+    {
+      "id": "eval.github-reviews",
+      "request": "Show the GitHub pull requests waiting for my review on an edge, and notify me of new ones.",
+      "from": "Raycast Store",
+      "area": "service"
+    },
+    {
+      "id": "eval.google-calendar-today",
+      "request": "Show today's events from my Google Calendar (not the Mac's Calendar app) on the top edge.",
+      "from": "Raycast Store",
+      "area": "service"
+    },
+    {
+      "id": "eval.spotify-like",
+      "request": "Like the song playing on Spotify and add it to a playlist I choose.",
+      "from": "Raycast Store",
+      "area": "service"
+    },
+    {
+      "id": "eval.slack-status",
+      "request": "Set my Slack status from the ring: Lunch, Focus, In a meeting.",
+      "from": "Raycast Store",
+      "area": "service"
+    },
+    {
+      "id": "eval.gmail-unread",
+      "request": "The number of unread Gmail messages in my menu bar.",
+      "from": "Setapp",
+      "area": "service"
+    },
+    {
+      "id": "eval.currency-convert",
+      "request": "Convert the selected amount of money to won, dollars and rubles at today's rate.",
+      "from": "Alfred workflows",
+      "area": "service"
+    },
+    {
+      "id": "eval.stock-ticker",
+      "request": "AAPL and NVDA prices in my menu bar, updated every few minutes.",
+      "from": "Setapp",
+      "area": "service"
+    },
+    {
+      "id": "eval.gist-upload",
+      "request": "Upload the selected code as a secret GitHub gist and copy the link.",
+      "from": "Raycast Store",
+      "area": "service"
+    },
+    {
+      "id": "eval.screenshot-upload",
+      "request": "Upload an area screenshot to my Cloudflare R2 bucket and copy its public link.",
+      "from": "Setapp",
+      "area": "service"
+    },
+    {
+      "id": "eval.password-keychain",
+      "request": "Generate a strong password, copy it, and save it in my Keychain under the site I name.",
+      "from": "Alfred workflows",
+      "area": "service"
+    },
+    {
+      "id": "eval.weather-here",
+      "request": "The weather where I am, on the top edge.",
+      "from": "Raycast Store",
+      "area": "service"
+    },
+    {
+      "id": "eval.lyrics",
+      "request": "Show the lyrics of the song that is playing.",
+      "from": "Setapp",
+      "area": "service"
+    },
+    {
+      "id": "eval.pin-screenshot",
+      "request": "Take a screenshot of an area and keep it floating on top of everything while I work.",
+      "from": "Setapp",
+      "area": "window"
+    },
+    {
+      "id": "eval.pomodoro-float",
+      "request": "A small floating Pomodoro timer that stays on top of all windows, even full-screen apps.",
+      "from": "Setapp",
+      "area": "window"
+    },
+    {
+      "id": "eval.teleprompter",
+      "request": "A teleprompter that scrolls my script just under the camera at the top of the screen, and lets clicks pass through.",
+      "from": "Setapp",
+      "area": "window"
+    },
+    {
+      "id": "eval.screen-ruler",
+      "request": "A ruler I can lay over the screen to measure the pixels between things.",
+      "from": "Setapp",
+      "area": "window"
+    },
+    {
+      "id": "eval.cursor-highlight",
+      "request": "Highlight my cursor with a yellow circle and show my clicks while I present.",
+      "from": "Setapp",
+      "area": "window"
+    },
+    {
+      "id": "eval.focus-dimmer",
+      "request": "Dim everything except the window I am working in.",
+      "from": "Setapp",
+      "area": "window"
+    },
+    {
+      "id": "eval.grid-overlay",
+      "request": "Show a 12-column design grid over the whole screen; clicks pass through it.",
+      "from": "Setapp",
+      "area": "window"
+    },
+    {
+      "id": "eval.world-clock-menubar",
+      "request": "A world clock in the menu bar that opens a small panel with the time in Seoul, Moscow and New York when I click it.",
+      "from": "Setapp",
+      "area": "window"
+    },
+    {
+      "id": "eval.mini-player",
+      "request": "A floating mini player for Spotify that I can drag anywhere and that stays on top.",
+      "from": "Setapp",
+      "area": "window"
+    },
+    {
+      "id": "eval.desktop-stickies",
+      "request": "Sticky notes that sit on my desktop as small windows.",
+      "from": "Setapp",
+      "area": "window"
+    },
+    {
+      "id": "eval.live-captions",
+      "request": "Live captions of the sound playing on my Mac along the bottom of the screen.",
+      "from": "Setapp",
+      "area": "window"
+    },
+    {
+      "id": "eval.camera-mirror",
+      "request": "A small camera mirror so I can check how I look before a call.",
+      "from": "Setapp",
+      "area": "window"
+    },
+    {
+      "id": "eval.break-screen",
+      "request": "Every 50 minutes, cover the screen with a gentle break screen for 5 minutes that I can skip.",
+      "from": "Setapp",
+      "area": "window"
+    },
+    {
+      "id": "eval.proofread-field",
+      "request": "Check the grammar of everything I have written in the text field I am typing in, not only a selection.",
+      "from": "gap list 2026-12-03",
+      "area": "context"
+    },
+    {
+      "id": "eval.field-word-count",
+      "request": "Show the word and character count of the text field I am in.",
+      "from": "BetterTouchTool",
+      "area": "context"
+    },
+    {
+      "id": "eval.tabs-to-note",
+      "request": "Save all my open browser tabs as a list of links in a note.",
+      "from": "Raycast Store",
+      "area": "context"
+    },
+    {
+      "id": "eval.github-pr-summary",
+      "request": "A ring button that shows up only on github.com pull request pages and summarizes the pull request.",
+      "from": "Raycast Store",
+      "area": "context"
+    },
+    {
+      "id": "eval.markdown-link",
+      "request": "Copy the current browser page as a Markdown link, [title](url).",
+      "from": "Alfred workflows",
+      "area": "context"
+    },
+    {
+      "id": "eval.slack-thread-summary",
+      "request": "Summarize the Slack thread I am looking at.",
+      "from": "Raycast Store",
+      "area": "context"
+    },
+    {
+      "id": "eval.whatsapp-reply",
+      "request": "Suggest a reply to the last messages in WhatsApp.",
+      "from": "gap list 2026-12-03",
+      "area": "context"
+    },
+    {
+      "id": "eval.wrong-layout",
+      "request": "Fix text I typed in the wrong keyboard layout, like 'ghbdtn' instead of 'привет', for the selection.",
+      "from": "gap list 2026-12-03",
+      "area": "context"
+    },
+    {
+      "id": "eval.layout-per-app",
+      "request": "Switch to the Korean keyboard layout whenever I am in KakaoTalk, and back to English everywhere else.",
+      "from": "Hammerspoon",
+      "area": "context"
+    },
+    {
+      "id": "eval.layout-indicator",
+      "request": "Show the current keyboard layout big in the middle of the screen when it changes.",
+      "from": "Hammerspoon",
+      "area": "context"
+    },
+    {
+      "id": "eval.wifi-panel",
+      "request": "Show the Wi-Fi network I am on, its signal strength and the networks nearby on an edge.",
+      "from": "Setapp",
+      "area": "context"
+    },
+    {
+      "id": "eval.bluetooth-battery",
+      "request": "Show the battery of my AirPods, Magic Mouse and keyboard in the menu bar.",
+      "from": "Setapp",
+      "area": "context"
+    },
+    {
+      "id": "eval.airpods-connect",
+      "request": "A ring button that connects or disconnects my AirPods.",
+      "from": "Setapp",
+      "area": "context"
+    },
+    {
+      "id": "eval.dnd-toggle",
+      "request": "Toggle Do Not Disturb from the ring, with a menu bar icon while it is on.",
+      "from": "Raycast Store",
+      "area": "context"
+    },
+    {
+      "id": "eval.recent-photos",
+      "request": "Show my last 20 photos from the Photos library on an edge so I can drag them into a chat.",
+      "from": "gap list 2026-12-03",
+      "area": "context"
+    },
+    {
+      "id": "eval.copy-as-markdown",
+      "request": "Copy the selected formatted text from a web page as Markdown.",
+      "from": "Raycast Store",
+      "area": "context"
+    },
+    {
+      "id": "eval.sunrise-sunset",
+      "request": "Show sunrise and sunset times for where I am.",
+      "from": "Raycast Store",
+      "area": "context"
+    },
+    {
+      "id": "eval.app-shortcuts",
+      "request": "Show the keyboard shortcuts of the app I am in, like CheatSheet.",
+      "from": "Setapp",
+      "area": "context"
+    },
+    {
+      "id": "eval.summarize-window",
+      "request": "Summarize whatever is in the front window, in any app.",
+      "from": "gap list 2026-12-03",
+      "area": "context"
+    },
+    {
+      "id": "eval.window-switcher",
+      "request": "Show my open windows as thumbnails and switch to the one I click.",
+      "from": "Setapp",
+      "area": "context"
+    },
+    {
+      "id": "eval.time-tracker",
+      "request": "Track how much time I spend in each app and window title today and show a chart on an edge.",
+      "from": "Setapp",
+      "area": "event"
+    },
+    {
+      "id": "eval.auto-tile",
+      "request": "Automatically tile new windows side by side as they open.",
+      "from": "Hammerspoon",
+      "area": "event"
+    },
+    {
+      "id": "eval.zoom-second-screen",
+      "request": "Always move Zoom's meeting window to my second display when it opens.",
+      "from": "Hammerspoon",
+      "area": "event"
+    },
+    {
+      "id": "eval.typing-stats",
+      "request": "Count how many words I type each day and show it in the menu bar.",
+      "from": "Setapp",
+      "area": "event"
+    },
+    {
+      "id": "eval.text-expander",
+      "request": "Expand my snippets as I type: ';mail' becomes my email address and ';addr' my home address.",
+      "from": "Setapp",
+      "area": "event"
+    },
+    {
+      "id": "eval.away-pause-music",
+      "request": "Pause my music when I step away from the Mac for 5 minutes and resume when I am back.",
+      "from": "Hammerspoon",
+      "area": "event"
+    },
+    {
+      "id": "eval.monitor-arrange",
+      "request": "When I connect my external monitor, move Slack and Mail onto it.",
+      "from": "Hammerspoon",
+      "area": "event"
+    },
+    {
+      "id": "eval.keystroke-overlay",
+      "request": "Show the keys I press on screen while I record a tutorial.",
+      "from": "Setapp",
+      "area": "event"
+    },
+    {
+      "id": "eval.keyboard-clean",
+      "request": "Lock the keyboard and trackpad for 30 seconds so I can wipe them.",
+      "from": "Setapp",
+      "area": "event"
+    },
+    {
+      "id": "eval.zoom-join",
+      "request": "When a Zoom meeting from my calendar starts, open it and click Join with Computer Audio.",
+      "from": "BetterTouchTool",
+      "area": "automation"
+    },
+    {
+      "id": "eval.form-fill",
+      "request": "Fill the web form in front of me with my name, email and phone number.",
+      "from": "Alfred workflows",
+      "area": "automation"
+    },
+    {
+      "id": "eval.macro-record",
+      "request": "Record a sequence of clicks and keys and replay it with one button.",
+      "from": "BetterTouchTool",
+      "area": "automation"
+    },
+    {
+      "id": "eval.finder-path-bar",
+      "request": "Turn Finder's path bar and status bar on or off from the ring.",
+      "from": "Alfred workflows",
+      "area": "automation"
+    },
+    {
+      "id": "eval.quit-all-apps",
+      "request": "Quit every app except Finder and Terminal with one press, after asking me.",
+      "from": "Raycast Store",
+      "area": "automation"
+    },
+    {
+      "id": "eval.safari-duplicate-tabs",
+      "request": "Close duplicate tabs in Safari.",
+      "from": "Raycast Store",
+      "area": "automation"
+    },
+    {
+      "id": "eval.type-clipboard",
+      "request": "Type what I copied as keystrokes into a field that blocks pasting.",
+      "from": "Alfred workflows",
+      "area": "automation"
+    },
+    {
+      "id": "eval.imessage-send",
+      "request": "Send the selected text to a contact I pick on iMessage.",
+      "from": "Alfred workflows",
+      "area": "automation"
+    },
+    {
+      "id": "eval.screenshot-to-shelf",
+      "request": "Every screenshot I take with Gizmate's Screenshot also lands on my Shelf.",
+      "from": "gap list 2026-12-03",
+      "area": "between"
+    },
+    {
+      "id": "eval.todo-ring-and-edge",
+      "request": "A todo list on the left edge, and a ring button that adds the selection to that same list.",
+      "from": "gap list 2026-12-03",
+      "area": "between"
+    },
+    {
+      "id": "eval.top-dashboard",
+      "request": "A top-edge dashboard with my next event, the song that is playing and the battery.",
+      "from": "Setapp",
+      "area": "between"
+    },
+    {
+      "id": "eval.all-notifications",
+      "request": "Show the notifications from every app in one searchable list on an edge.",
+      "from": "gap list 2026-12-03",
+      "area": "wall"
+    },
+    {
+      "id": "eval.spaces-switch",
+      "request": "Switch between my desktops (Spaces) from the ring and move the front window to desktop 2.",
+      "from": "Hammerspoon",
+      "area": "wall"
+    },
+    {
+      "id": "eval.night-shift",
+      "request": "A ring button that turns Night Shift on and off.",
+      "from": "BetterTouchTool",
+      "area": "wall"
+    },
+    {
+      "id": "eval.notes-on-top",
+      "request": "Keep the Notes app's window always on top of other windows.",
+      "from": "Setapp",
+      "area": "wall"
+    },
+    {
+      "id": "eval.caps-lock-remap",
+      "request": "Make Caps Lock act as Escape when tapped and as Control when held.",
+      "from": "Hammerspoon",
+      "area": "wall"
+    },
+    {
+      "id": "eval.imessage-search",
+      "request": "Search all my iMessage history from an edge.",
+      "from": "Alfred workflows",
+      "area": "wall"
+    },
+    {
+      "id": "eval.battery-limit",
+      "request": "Stop charging my MacBook at 80%.",
+      "from": "Setapp",
+      "area": "wall"
+    },
+    {
+      "id": "eval.site-blocker",
+      "request": "Block distracting sites during my focus hours, 9 to 12.",
+      "from": "Setapp",
+      "area": "wall"
+    },
+    {
+      "id": "eval.emoji-search",
+      "request": "Search emoji by name and paste the one I pick.",
+      "from": "Raycast Store",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.calculator-units",
+      "request": "Type math or conversions like '5 ft to cm' or '100 usd to krw' and copy the result.",
+      "from": "Raycast Store",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.json-format",
+      "request": "Format or minify the JSON I selected and paste it back.",
+      "from": "Raycast Store",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.encode-decode",
+      "request": "Encode or decode the selected text as Base64 or URL encoding, or decode a JWT.",
+      "from": "Raycast Store",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.regex-tester",
+      "request": "A regex tester on an edge that highlights matches as I type.",
+      "from": "Raycast Store",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.case-convert",
+      "request": "Change the selected text to camelCase, snake_case, Title Case or UPPER CASE.",
+      "from": "Alfred workflows",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.define-word",
+      "request": "Show the definition of the selected word from the Mac's Dictionary.",
+      "from": "Alfred workflows",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.contrast-check",
+      "request": "Pick two colors on screen and tell me their WCAG contrast ratio.",
+      "from": "Setapp",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.image-resize",
+      "request": "Resize the images selected in Finder to 1080 px wide.",
+      "from": "Alfred workflows",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.image-compress",
+      "request": "Compress the PNG and JPG files I drop on an edge.",
+      "from": "Setapp",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.video-to-gif",
+      "request": "Turn a short screen recording I pick into a GIF.",
+      "from": "Setapp",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.pdf-merge",
+      "request": "Merge the PDFs selected in Finder into one file.",
+      "from": "Alfred workflows",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.searchable-pdf",
+      "request": "Make a scanned PDF searchable.",
+      "from": "Setapp",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.batch-rename",
+      "request": "Rename the files selected in Finder with a pattern like Trip-001.jpg.",
+      "from": "Alfred workflows",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.duplicate-files",
+      "request": "Find duplicate files in my Downloads folder and let me trash them.",
+      "from": "Setapp",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.biggest-files",
+      "request": "Show the 20 biggest files in my home folder.",
+      "from": "Setapp",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.ssh-hosts",
+      "request": "List the hosts in my ~/.ssh/config and open a terminal session to the one I pick.",
+      "from": "Raycast Store",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.dirty-repos",
+      "request": "Show my local git repos that have uncommitted changes.",
+      "from": "Raycast Store",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.docker-containers",
+      "request": "Show my running Docker containers and let me stop or restart one.",
+      "from": "Raycast Store",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.dark-mode-sun",
+      "request": "Switch to dark mode at sunset and back to light at sunrise.",
+      "from": "Setapp",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.daily-wallpaper",
+      "request": "Set a new wallpaper from Unsplash every morning.",
+      "from": "Setapp",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.quick-timer",
+      "request": "A quick timer from the ring, 5, 10 or 25 minutes, with a sound when it ends.",
+      "from": "Raycast Store",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.habit-tracker",
+      "request": "A habit tracker on the left edge with a checkbox per habit per day.",
+      "from": "Setapp",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.daily-journal",
+      "request": "A daily journal on an edge that saves one Markdown file per day into Documents/Journal.",
+      "from": "Setapp",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.read-later",
+      "request": "Save the current browser page to a read-later list on the right edge.",
+      "from": "Raycast Store",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.bookmarks-search",
+      "request": "Search my Safari and Chrome bookmarks from the ring.",
+      "from": "Alfred workflows",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.browser-history",
+      "request": "Search my Chrome history from the ring.",
+      "from": "Alfred workflows",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.link-qr",
+      "request": "Show the copied link as a QR code so I can scan it with my phone.",
+      "from": "Raycast Store",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.print-duplex",
+      "request": "Print the files selected in Finder in black and white, on both sides.",
+      "from": "Alfred workflows",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.vpn-toggle",
+      "request": "Connect or disconnect my VPN from the ring.",
+      "from": "Raycast Store",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.display-resolution",
+      "request": "Switch my external monitor between 1080p and 1440p from the ring.",
+      "from": "Setapp",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.screenshot-beautify",
+      "request": "Put an area screenshot on a gradient background with rounded corners and a shadow, ready to post.",
+      "from": "Setapp",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.scrolling-capture",
+      "request": "Capture a whole long web page as one image.",
+      "from": "Setapp",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.window-screenshot",
+      "request": "Screenshot only the front window, without its shadow.",
+      "from": "Setapp",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.gif-recorder",
+      "request": "Record an area of the screen straight to a GIF.",
+      "from": "Setapp",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.network-by-app",
+      "request": "Show which apps are using the network right now and how much.",
+      "from": "Setapp",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.login-items",
+      "request": "Show my login items and launch agents and let me turn one off.",
+      "from": "Setapp",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.ru-quick-note",
+      "request": "Сделай кнопку на кольце, которая сохраняет выделенный текст в заметку с тегом «Идеи».",
+      "from": "gap list 2026-12-03",
+      "area": "everyday"
+    },
+    {
+      "id": "eval.ko-romanize",
+      "request": "선택한 한국어 문장의 로마자 표기와 뜻을 보여주는 버튼을 만들어줘.",
+      "from": "gap list 2026-12-03",
+      "area": "everyday"
     }
   ]
 }
