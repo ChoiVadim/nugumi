@@ -929,9 +929,9 @@ enum WebGizmoAssets {
     Another app: `exec('osascript -e ...')` for apps with a scripting dictionary
     (Music, Finder, Safari, Mail, Calendar, Reminders, System Events'
     appearance). macOS asks the person once per app. To act in an app with no
-    dictionary, press its controls with `ax.find` and `ax.press` and type with
-    `type`; never click at screen coordinates or send keystrokes through System
-    Events.
+    dictionary, press its controls with `ax.find` and `ax.press`, type with
+    `type` and send shortcuts with `keys.press`; never click at screen
+    coordinates or send keystrokes through System Events.
 
     ## Check your work: read .gizmate after every save
 

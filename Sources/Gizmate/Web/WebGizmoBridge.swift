@@ -143,31 +143,16 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             let text = string("text")
             guard acts("type \(text.count) characters into the front app") else { return true }
             guard text.count + (a["backspaces"] as? Int ?? 0) > 0 else { return true }
-            guard let target = Self.frontApp(instance) else { throw WebGizmo.Problem("type: no app to type into") }
-            instance.hidePanel()
-            if NSWorkspace.shared.frontmostApplication?.processIdentifier != target.processIdentifier {
-                target.activate()
-                try await Task.sleep(for: .milliseconds(250))
-            }
-            let source = CGEventSource(stateID: .hidSystemState)
-            let backspaces = a["backspaces"] as? Int ?? 0
-            func key(_ code: CGKeyCode, _ characters: [UniChar] = []) {
-                for down in [true, false] {
-                    let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
-                    if !characters.isEmpty { event?.keyboardSetUnicodeString(stringLength: characters.count, unicodeString: characters) }
-                    event?.flags = []
-                    event?.post(tap: .cghidEventTap)
-                }
-            }
-            for _ in 0..<max(backspaces, 0) {
-                key(51)
+            try await Keyboard.bringForward(instance)
+            for _ in 0..<max(a["backspaces"] as? Int ?? 0, 0) {
+                Keyboard.key(51)
                 try await Task.sleep(for: .milliseconds(4))
             }
             for character in text {
                 switch character {
-                case "\n", "\r\n", "\r": key(36)
-                case "\t": key(48)
-                default: key(0, Array(String(character).utf16))
+                case "\n", "\r\n", "\r": Keyboard.key(36)
+                case "\t": Keyboard.key(48)
+                default: Keyboard.key(0, characters: Array(String(character).utf16))
                 }
                 try await Task.sleep(for: .milliseconds(4))
             }
