@@ -228,6 +228,10 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
         if let raw = ProcessInfo.processInfo.environment["GIZMATE_OPEN_WINDOW"], let section = MainWindowSection(rawValue: raw) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.presentMainWindow(section: section) }
         }
+        // And GIZMATE_OPEN_URL=gizmate://run/<id> presses a gizmo once its library has loaded.
+        if let raw = ProcessInfo.processInfo.environment["GIZMATE_OPEN_URL"], let url = URL(string: raw) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { WebGizmos.shared.openURL(url) }
+        }
         if ProcessInfo.processInfo.environment["GIZMATE_FIRST_RUN"] == "1" {
             for key in [
                 "mainWindowAutoShownV1",

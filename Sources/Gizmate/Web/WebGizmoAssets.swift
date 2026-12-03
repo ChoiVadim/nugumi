@@ -758,10 +758,10 @@ enum WebGizmoAssets {
         captured at the press. `"window": false` runs it with no window (it can
         still `gizmate.show()` one); call `gizmate.close()` when done.
         `"size": [w, h]` sets the window (default 360×280); `gizmate.resize` changes it.
-    Gizmate draws the window's bar (✕, the tool's name, a pin): a click elsewhere
-    closes the window unless it is pinned, and ✕, Esc and ⌘W always do, also for
-    a window `show()` opens. Draw no close button or title of your own;
-    `show({pinned: true})` opens it pinned.
+        Gizmate draws the window's bar (✕, the tool's name, a pin): a click elsewhere
+        closes the window unless it is pinned, and ✕, Esc and ⌘W always do, also for
+        a window `show()` opens. Draw no close button or title of your own;
+        `show({pinned: true})` opens it pinned.
       - `"left"`, `"right"`, `"top"`: a tab on that screen edge; hovering the
         edge opens the page as a panel (sides about 360×560, top 640×320 or `size`).
       - `"background"`: no tab; it may open a window of its own (`show`).

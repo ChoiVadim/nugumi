@@ -608,6 +608,14 @@ the page. Content wider than its panel is a layout bug, never a scroll.
   the feedback. Leaving the chip disarms it, so an armed chip can't be stranded
   red with no way out but deletion. One route to an irreversible action is
   enough.
+- **Every window a ring press opens closes the same way.** It wears Gizmate's
+  bar, drawn as a macOS panel's: ✕ on the leading side, the tool's name in the
+  middle, a pin on the trailing side, and pressing the bar moves the window
+  (`WebGizmoWindowBar`). A click anywhere else closes it unless it is pinned;
+  ✕, Esc and ⌘W always do. This holds for the window at the pointer and for one
+  a gizmo opens with `show()`, which used to stay until Esc and had no ✕, so a
+  window that was not key could not be closed at all. ⌘Q is not one of them: on
+  a Mac it quits the app.
 - **Every hosting view in a non-key panel takes the first click.** A dock is
   a `.nonactivatingPanel` that opens on hover, so its window is not key when
   the first click lands, and AppKit asks the view under it whether it wants
