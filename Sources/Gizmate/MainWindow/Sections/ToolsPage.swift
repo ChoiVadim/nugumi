@@ -5,10 +5,39 @@ import SwiftUI
 /// seen and turned on. Writes `~/Gizmos/layout.json`, as Ring and Edges do.
 struct ToolsPage: View {
     @ObservedObject private var library = WebGizmos.shared
+    @State private var kind: Kind = .all
+
+    /// What a tool is, by where it can live. A gizmo with two places is under
+    /// both (Note is a ring button and an edge tab). A new kind of place is a
+    /// new case here, and the page shows it.
+    enum Kind: String, CaseIterable {
+        case all = "All", ring = "Ring", edges = "Edges", background = "Background"
+
+        func holds(_ gizmo: WebGizmo) -> Bool {
+            switch self {
+            case .all: return true
+            case .ring: return gizmo.onRing
+            case .edges: return gizmo.edge != nil
+            case .background: return gizmo.places.contains(.background)
+            }
+        }
+
+        var about: String {
+            switch self {
+            case .all: return "Every tool in ~/Gizmos."
+            case .ring: return "Buttons on the ring that opens under the pointer."
+            case .edges: return "Tabs on the screen's edges that open into a panel."
+            case .background: return "Tools that run with no window: they watch, warn or sit in the menu bar."
+            }
+        }
+    }
 
     private var gizmos: [WebGizmo] {
-        library.gizmos.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        library.gizmos.values.filter(kind.holds)
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
+
+    private func count(_ kind: Kind) -> Int { library.gizmos.values.filter(kind.holds).count }
 
     var body: some View {
         let _ = library.revision
@@ -17,8 +46,19 @@ struct ToolsPage: View {
             subtitle: "Everything your agent made, and the ones Gizmate ships. Off takes a tool off the ring and the edges; it stays in ~/Gizmos.",
             accessory: SecondaryButton(title: "Show in Finder") { NSWorkspace.shared.open(library.root) }
         ) {
+            VStack(alignment: .leading, spacing: 8) {
+                PillPicker(options: Kind.allCases, selection: $kind) { "\($0.rawValue) \(count($0))" }
+                Text(kind.about)
+                    .font(.system(size: 11))
+                    .foregroundStyle(FlowTheme.inkSecondary)
+            }
             SubCard {
                 VStack(spacing: 14) {
+                    if gizmos.isEmpty {
+                        Text("No tools of this kind yet. Ask your agent on Home for one.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(FlowTheme.inkSecondary)
+                    }
                     ForEach(Array(gizmos.enumerated()), id: \.element.id) { index, gizmo in
                         if index > 0 { Divider().background(FlowTheme.hairline) }
                         row(gizmo)
