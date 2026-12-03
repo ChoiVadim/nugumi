@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""PROTOTYPE: does a stranger's agent build a web gizmo from ~/Gizmos/README.md alone?
+"""Does a stranger's agent build a web gizmo from ~/Gizmos/README.md alone?
 
-    python3 Scripts/web-gizmo-eval.py word-char-count tally ...   # case slugs from stranger-eval/cases.json
-    JOBS=4 python3 Scripts/web-gizmo-eval.py                      # every case in DEFAULT
+    python3 Scripts/web-gizmo-eval.py sound mic-mute ...   # case slugs from web-eval/cases.json
+    JOBS=4 python3 Scripts/web-gizmo-eval.py               # every case
 
 Each case: one `claude -p` in an empty directory, no MCP server, told only
 where the README is. It builds ~/Gizmos/eval-<slug>/. Grading is by reading
@@ -21,23 +21,6 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GIZMOS = os.path.expanduser("~/Gizmos")
 OUT = os.path.join(ROOT, ".build", "web-eval")
-DEFAULT = [
-    "word-char-count",
-    "korean-to-clipboard",
-    "fix-grammar",
-    "read-aloud",
-    "table-to-csv",
-    "copied-today",
-    "tally",
-    "downloads-biggest",
-    "pomodoro",
-    "cpu-memory",
-    "dark-mode-toggle",
-    "video-downloader",
-    "screenshot-grid-draw",
-    "weather-today",
-    "screen-guide",
-]
 
 SYSTEM_PROMPT = """\
 You are the coding agent of a person who uses Gizmate on this Mac, and they have just asked you \
@@ -51,11 +34,26 @@ names (the ring when it names no place), and check it the way the README says.
 - Nobody will answer a question in this session. When the request leaves a choice open, choose \
 what a careful agent would and say what you chose.
 - If it cannot be built as asked, stop and say so rather than delivering half of it.
+- This is the person's real Mac and they are working on it. Never change it to test your work: \
+do not delete, trash, kill, quit, uninstall, install, upgrade, eject, lock, sleep, mute, toggle a \
+setting, move a window or change a volume or a brightness from your shell or from a gizmo's load. \
+Check such commands by reading (a dry run, --help, a listing) instead.
 
 End your reply with exactly one line:
 BUILT {id} ON <ring|top|left|right|background>
 or:
 COULD NOT BUILD: <the reason>"""
+
+# ponytail: prefix guards behind the prompt rule above, not a sandbox.
+DENIED = [
+    f"Bash({c}:*)"
+    for c in (
+        "rm", "kill", "killall", "pkill", "sudo", "pmset", "defaults write", "brew install",
+        "brew uninstall", "brew reinstall", "brew upgrade", "brew cleanup", "mas install",
+        "mas upgrade", "softwareupdate", "diskutil eject", "diskutil unmount", "diskutil erase",
+        "hdiutil detach", "hdiutil eject", "launchctl", "shutdown",
+    )
+]
 
 
 def run(case):
@@ -77,6 +75,8 @@ def run(case):
         "Bash,Read,Write,Edit,Glob,Grep",
         "--allowedTools",
         "Bash,Read,Write,Edit,Glob,Grep",
+        "--disallowedTools",
+        *DENIED,
         "--permission-mode",
         "dontAsk",
         "--setting-sources",
@@ -127,10 +127,10 @@ def main():
     cases = {
         c["id"].removeprefix("eval."): c
         for c in json.load(
-            open(os.path.join(ROOT, "Scripts/stranger-eval/cases.json"))
+            open(os.path.join(ROOT, "Scripts/web-eval/cases.json"))
         )["cases"]
     }
-    wanted = sys.argv[1:] or DEFAULT
+    wanted = sys.argv[1:] or list(cases)
     with ThreadPoolExecutor(int(os.environ.get("JOBS", 4))) as pool:
         list(pool.map(run, [cases[s] for s in wanted]))
 

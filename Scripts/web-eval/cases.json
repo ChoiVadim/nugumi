@@ -1,0 +1,134 @@
+{
+  "cases": [
+    {
+      "id": "eval.window-layout",
+      "request": "Put a button on my ring that snaps the front window to the left half, the right half, a third or full screen, and can put it back.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.sound",
+      "request": "An edge panel for sound: pick my output and input device, the volume, and a separate volume for each app.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.mic-mute",
+      "request": "A ring button that mutes every microphone, with an icon in the menu bar while I'm muted.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.system-monitor",
+      "request": "Show CPU and GPU temperatures, fan speed, battery health and memory on an edge, live.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.alerts",
+      "request": "Warn me when the Mac runs hot for a while, the battery gets low or the disk is almost full.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.menubar-readouts",
+      "request": "Put the CPU temperature and the battery percent in my menu bar.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.quick-toggles",
+      "request": "A panel of quick toggles: dark mode, hidden files, desktop icons, empty the Trash, eject disks, lock the screen, put the display to sleep.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.keep-awake",
+      "request": "A ring button that keeps my Mac awake for 30 minutes, an hour or until I turn it off, with a menu bar icon while it's on.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.displays",
+      "request": "An edge panel with a brightness slider for each of my screens, the external monitors too, and their speaker volume.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.now-playing",
+      "request": "Show what's playing in Music or Spotify on the top edge, with the cover and play, pause, next and previous.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.command-bar",
+      "request": "A launcher on the ring: search my apps and files, run a menu command of the app I'm in, and do quick math and unit conversions.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.color-picker",
+      "request": "A color picker on the ring that copies the color as HEX, RGB or HSL and remembers the last few.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.qr-from-screen",
+      "request": "Read a QR code from an area of my screen and open or copy what's in it.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.screen-recorder",
+      "request": "Record my screen with sound from the ring, and save it to Movies.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.network",
+      "request": "An edge panel with my IP address, live network traffic and a speed test button.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.port-manager",
+      "request": "Show which apps are listening on network ports and let me stop one.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.homebrew",
+      "request": "Manage Homebrew from an edge: what's installed and outdated, search, install, uninstall and upgrade, with the output as it runs.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.app-updates",
+      "request": "Show which of my apps have updates and let me update them.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.uninstaller",
+      "request": "Uninstall an app together with the files it left in Library.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.cleaner",
+      "request": "Show how much space caches, logs, Xcode DerivedData and old screenshots take, and clear them when I press.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.clean-url",
+      "request": "When I copy a link, remove its tracking parameters.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.paste-plain",
+      "request": "A ring button that pastes what I copied as plain text, without formatting.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.shelf",
+      "request": "A shelf on an edge where I can drop files or text and drag them out later.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.scratchpad",
+      "request": "A scratchpad on an edge with tabs, that saves itself and shows Markdown.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.ai-usage",
+      "request": "Show how much I've used Claude Code, Codex and Cursor lately, from their local logs.",
+      "from": "vorssaint feature list"
+    },
+    {
+      "id": "eval.dmg-installer",
+      "request": "When I open a .dmg with an app inside, offer to install it into Applications.",
+      "from": "vorssaint feature list"
+    }
+  ]
+}
