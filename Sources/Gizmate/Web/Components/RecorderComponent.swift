@@ -20,9 +20,27 @@ enum RecorderComponent: WebGizmoComponent {
     recorder.start({display?: id | 'pointer', window?: id, area?: {x, y, width, height}, systemAudio?, microphone?, cursor?, fps?}?)
         // default: the screen under the pointer, the Mac's sound on, the microphone off, 30 fps;
         // window: an id from windows.list(); area: points from the top-left of the main display (from a screenshot('area') rect or windows)
+        // audioOnly: true records only sound (the Mac's, the microphone's or both) and stop() gives an .m4a of them mixed
     recorder.stop(): Promise<{path, seconds}>     // a .mov with video, the Mac's sound and the microphone as separate tracks; move it where it belongs
     recorder.status(): Promise<{recording, seconds}>
     """
+
+    /// The sound tracks of a recording, mixed into an .m4a beside it; the movie goes.
+    static func sound(of movie: URL) async throws -> URL {
+        let asset = AVURLAsset(url: movie)
+        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
+            throw WebGizmo.Problem("recorder.stop: the recording has no sound to keep")
+        }
+        let out = movie.deletingPathExtension().appendingPathExtension("m4a")
+        session.outputURL = out
+        session.outputFileType = .m4a
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in session.exportAsynchronously { done.resume() } }
+        guard session.status == .completed else {
+            throw WebGizmo.Problem("recorder.stop: keeping the sound failed: \(session.error?.localizedDescription ?? "unknown")")
+        }
+        try? FileManager.default.removeItem(at: movie)
+        return out
+    }
 
     static func call(_ call: WebGizmoCall) async throws -> Any? {
         guard #available(macOS 15.0, *) else { throw WebGizmo.Problem("recorder: screen recording with sound needs macOS 15 or later") }
@@ -38,7 +56,8 @@ enum RecorderComponent: WebGizmoComponent {
             guard let recorder = call.instance.recorder as? ScreenRecorder else { throw WebGizmo.Problem("recorder.stop: nothing is recording") }
             call.instance.recorder = nil
             let (url, seconds) = try await recorder.stop()
-            return ["path": url.path, "seconds": seconds]
+            guard recorder.audioOnly else { return ["path": url.path, "seconds": seconds] }
+            return ["path": try await Self.sound(of: url).path, "seconds": seconds]
         case "status":
             let recorder = call.instance.recorder as? ScreenRecorder
             return ["recording": recorder != nil, "seconds": recorder.map { Date().timeIntervalSince($0.started) } ?? 0]
@@ -51,6 +70,7 @@ enum RecorderComponent: WebGizmoComponent {
 @available(macOS 15.0, *)
 final class ScreenRecorder: NSObject, SCStreamDelegate, SCRecordingOutputDelegate {
     private var stream: SCStream?
+    private(set) var audioOnly = false
     private var finished: CheckedContinuation<Void, Error>?
     private(set) var started = Date()
     let url = FileManager.default.temporaryDirectory.appending(path: "gizmate-recording-\(UUID().uuidString).mov")
@@ -91,6 +111,15 @@ final class ScreenRecorder: NSObject, SCStreamDelegate, SCRecordingOutputDelegat
             }
             configuration.width = Int(size.width * scale)
             configuration.height = Int(size.height * scale)
+        }
+        // ponytail: sound alone still rides on a 64-pixel, one-frame-a-second video, dropped at stop (2 pixels
+        // records no sound at all); an
+        // SCStream audio output written with AVAssetWriter would skip the video if this ever costs too much.
+        if args["audioOnly"] as? Bool == true {
+            audioOnly = true
+            configuration.width = 64
+            configuration.height = 64
+            configuration.minimumFrameInterval = CMTime(value: 1, timescale: 1)
         }
         let output = SCRecordingOutputConfiguration()
         output.outputURL = url

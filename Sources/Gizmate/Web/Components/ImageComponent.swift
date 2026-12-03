@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import ImageIO
 import UniformTypeIdentifiers
 
@@ -12,6 +13,7 @@ enum ImageComponent: WebGizmoComponent {
         image: {
           info: (path) => post('image.info', { path: String(path) }),
           convert: (path, options = {}) => post('image.convert', { path: String(path), ...options }),
+          gif: (video, options = {}) => post('image.gif', { path: String(video), ...options }),
         },
     """
 
@@ -21,10 +23,13 @@ enum ImageComponent: WebGizmoComponent {
     image.convert(path, {to?: 'jpg' | 'png' | 'heic' | 'tiff' | 'gif', maxSize?, width?, quality?: 0–1, out?}?): Promise<path>
         // a new file: maxSize fits the longer side, width keeps the proportions; turned upright by its EXIF;
         // out: where to write it (never overwrites, "name 2.jpg"), else a temporary folder
+    image.gif(video, {start?, end?, fps?: 12, width?: 600, out?}?): Promise<path>   // part of a movie as an animated GIF that loops;
+        // start and end in seconds (default the whole movie, at most 30 s of it)
     """
 
     static func call(_ call: WebGizmoCall) async throws -> Any? {
         let url = WebGizmoBridge.url(call.string("path"), in: call.instance.gizmo)
+        if call.name == "gif" { return try await gif(call, url) }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(source) > 0 else {
             throw WebGizmo.Problem("image.\(call.name): \(url.path) is not a picture")
         }
@@ -81,6 +86,34 @@ enum ImageComponent: WebGizmoComponent {
         default:
             throw call.unknown()
         }
+    }
+
+    private static func gif(_ call: WebGizmoCall, _ url: URL) async throws -> Any? {
+        let asset = AVURLAsset(url: url)
+        guard let length = try? await asset.load(.duration).seconds else { throw WebGizmo.Problem("image.gif: \(url.lastPathComponent) is not a movie this Mac can open") }
+        guard length.isFinite, length > 0 else { throw WebGizmo.Problem("image.gif: \(url.lastPathComponent) is not a movie") }
+        let start = max(call.number("start") ?? 0, 0), end = min(call.number("end") ?? length, length, start + 30)
+        let fps = min(max(call.number("fps") ?? 12, 1), 30)
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: call.number("width") ?? 600, height: 0)
+        let tolerance = CMTime(seconds: 0.5 / fps, preferredTimescale: 600)
+        generator.requestedTimeToleranceBefore = tolerance
+        generator.requestedTimeToleranceAfter = tolerance
+        let times = stride(from: start, to: end, by: 1 / fps).map { CMTime(seconds: $0, preferredTimescale: 600) }
+        guard !times.isEmpty else { throw WebGizmo.Problem("image.gif: end comes before start") }
+        guard let target = try output(call, name: url.deletingPathExtension().lastPathComponent + ".gif") else { return call.string("out") }
+        guard let destination = CGImageDestinationCreateWithURL(target as CFURL, UTType.gif.identifier as CFString, times.count, nil) else {
+            throw WebGizmo.Problem("image.gif: cannot write \(target.path)")
+        }
+        CGImageDestinationSetProperties(destination, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+        let frame = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 1 / fps]] as CFDictionary
+        for time in times {
+            let image = try await generator.image(at: time).image
+            CGImageDestinationAddImage(destination, image, frame)
+        }
+        guard CGImageDestinationFinalize(destination) else { throw WebGizmo.Problem("image.gif: writing \(target.path) failed") }
+        return target.path
     }
 
     /// Where a new file goes: `out` (a folder, or a file name; never over an existing file), else a fresh

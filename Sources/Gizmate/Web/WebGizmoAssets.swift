@@ -837,7 +837,7 @@ enum WebGizmoAssets {
     type(text, {backspaces?}?): Promise<true>     // types it into that app key by key, in any keyboard layout: for a field that
         // refuses paste or an app that reads keys; paste is faster for anything else. backspaces: deletes that many
         // characters before the caret first (a snippet replacing its trigger, heard with keys.on)
-    clipboard.write(text | {text} | {image: path | dataURL}): Promise<true>
+    clipboard.write(text | {text} | {image: path | dataURL} | {file: path | paths}): Promise<true>   // file: the file itself, as Finder copies it
     toast(text, {held?}?): Promise<true>          // a word at the pointer ("Copied"); toast(null) ends a held one
     notify(title, body?): Promise<true>
     speak(text, {language?: 'ko-KR', rate?: 'slow' | 'normal' | 'fast'}?): Promise<true>

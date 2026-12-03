@@ -95,7 +95,12 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
         case "clipboard.write":
             guard acts("clipboard.write") else { return true }
             let board = NSPasteboard.general
-            if let image = a["image"] as? String {
+            if let file = a["file"] {
+                // A file itself, as Finder's Copy makes it: pastes as the file (an animated GIF stays animated).
+                let urls = ((file as? [String]) ?? [file as? String ?? ""]).map { Self.url($0, in: instance.gizmo) as NSURL }
+                board.clearContents()
+                board.writeObjects(urls)
+            } else if let image = a["image"] as? String {
                 let data = try Self.bytes(image)
                 guard let bitmap = NSBitmapImageRep(data: data), let png = bitmap.representation(using: .png, properties: [:]) else {
                     throw WebGizmo.Problem("clipboard.write: \(image.prefix(80)) is not an image")
