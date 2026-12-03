@@ -222,9 +222,10 @@ final class WebGizmos: ObservableObject {
         rebuildDocks()
     }
 
-    /// A resident runs, unless it lives only in the background and the layout took it off.
+    /// A resident runs, unless the layout took it off and no edge still shows it:
+    /// then it has nowhere to be seen, and its page would only spend.
     private func runs(_ gizmo: WebGizmo) -> Bool {
-        gizmo.resident && !(gizmo.places == [.background] && layout.off.contains(gizmo.id))
+        gizmo.resident && (!layout.off.contains(gizmo.id) || DockEdge.allCases.contains { layout.ids(on: $0).contains(gizmo.id) })
     }
 
     static func testInputs(_ gizmo: WebGizmo) -> [String: Any] {
@@ -281,7 +282,7 @@ final class WebGizmos: ObservableObject {
             guard let id = parts.first, !id.hasPrefix(".") else { continue }
             if id == "layout.json" {
                 loadLayout(); rebuildDocks()
-                // A background gizmo put in or taken out of off starts or stops.
+                // A gizmo put in or taken out of off starts or stops.
                 pending.formUnion(gizmos.values.filter { $0.resident && runs($0) != (live[$0.id] != nil) }.map(\.id))
                 continue
             }
