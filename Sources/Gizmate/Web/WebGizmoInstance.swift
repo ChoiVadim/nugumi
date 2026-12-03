@@ -157,29 +157,64 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         panel?.orderOut(nil)
     }
 
-    /// A resident with no edge, shown in a window of its own that stays until
-    /// it hides itself or Esc: `at` is "pointer" or "bottomRight".
-    func showFloating(at place: String) {
+    /// A window of the gizmo's own (a resident with no edge, or a ring press
+    /// asking for more than its window at the pointer), shaped by `show({...})`:
+    /// where it sits, its level, glass or bare page, clicks taken or passed through.
+    /// It stays until it hides itself or Esc. A placement given again moves it.
+    func showFloating(_ options: [String: Any]) {
+        let glass = options["glass"] as? Bool ?? true
+        if let panel, panel.glass != glass {
+            panel.close()
+            self.panel = nil
+        }
         if panel == nil {
             parking?.orderOut(nil)
             parking = nil
-            let panel = WebGizmoPanel(content: webView, size: gizmo.size)
-            panel.onCancel = { [weak panel] in panel?.orderOut(nil) }
+            let panel = WebGizmoPanel(content: webView, size: gizmo.size, glass: glass)
+            panel.onCancel = mode == .run ? { [weak self] in self?.close() } : { [weak panel] in panel?.orderOut(nil) }
             self.panel = panel
         }
         guard let panel else { return }
-        if !panel.isVisible {
-            let point = NSEvent.mouseLocation
-            let visible = (NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main)?.visibleFrame ?? .zero
-            let size = panel.frame.size
-            var origin = place == "bottomRight" ? NSPoint(x: visible.maxX - size.width - 20, y: visible.minY + 20)
-                : NSPoint(x: point.x + 12, y: point.y - size.height - 12)
-            origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - size.width - 8)
-            origin.y = min(max(origin.y, visible.minY + 8), visible.maxY - size.height - 8)
-            panel.setFrameOrigin(origin)
+        panel.level = switch options["level"] as? String {
+        case "overlay": .screenSaver
+        case "desktop": NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+        case "normal": .normal
+        default: .statusBar
+        }
+        panel.ignoresMouseEvents = options["clickThrough"] as? Bool ?? false
+        if !panel.isVisible || options["frame"] != nil || options["at"] != nil || options["screen"] != nil {
+            Self.place(panel, options)
         }
         panel.orderFrontRegardless()
         emit("show", [:])
+    }
+
+    private static func place(_ panel: NSPanel, _ options: [String: Any]) {
+        let screens = NSScreen.screens, pointer = NSEvent.mouseLocation
+        guard let screen = (options["screen"] as? Int).flatMap({ screens.indices.contains($0) ? screens[$0] : nil })
+                ?? screens.first(where: { $0.frame.contains(pointer) }) ?? NSScreen.main else { return }
+        if options["frame"] as? String == "screen" {
+            return panel.setFrame(screen.frame, display: true)
+        }
+        if let frame = options["frame"] as? [String: Any] {
+            // Points from the top-left of the main display, as windows.list gives them; flipping is its own inverse.
+            let now = WindowsComponent.flipped(panel.frame)
+            func value(_ key: String, _ fallback: CGFloat) -> CGFloat { (frame[key] as? NSNumber).map { CGFloat($0.doubleValue) } ?? fallback }
+            let rect = CGRect(x: value("x", now.minX), y: value("y", now.minY), width: value("width", now.width), height: value("height", now.height))
+            return panel.setFrame(WindowsComponent.flipped(rect), display: true)
+        }
+        let visible = screen.visibleFrame, size = panel.frame.size
+        let at = options["at"] as? String ?? "pointer"
+        var origin = switch at {
+        case "bottomRight": NSPoint(x: visible.maxX - size.width - 20, y: visible.minY + 20)
+        case "center": NSPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2)
+        case "top": NSPoint(x: visible.midX - size.width / 2, y: visible.maxY - size.height - 8)
+        case "bottom": NSPoint(x: visible.midX - size.width / 2, y: visible.minY + 20)
+        default: NSPoint(x: pointer.x + 12, y: pointer.y - size.height - 12)
+        }
+        origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - size.width - 8)
+        origin.y = min(max(origin.y, visible.minY + 8), visible.maxY - size.height - 8)
+        panel.setFrameOrigin(origin)
     }
 
     func hideFloating() {
@@ -350,8 +385,11 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
 /// A ring press's window, at the pointer, on the same dark glass as the edges.
 final class WebGizmoPanel: NSPanel {
     var onCancel: (() -> Void)?
+    /// False: the bare page, no glass and no shadow, for an overlay that draws only its marks.
+    let glass: Bool
 
-    init(content: NSView, size: NSSize) {
+    init(content: NSView, size: NSSize, glass: Bool = true) {
+        self.glass = glass
         super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         isFloatingPanel = true
@@ -363,6 +401,13 @@ final class WebGizmoPanel: NSPanel {
         isReleasedWhenClosed = false
         appearance = NSAppearance(named: .darkAqua)
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        guard glass else {
+            hasShadow = false
+            content.frame = NSRect(origin: .zero, size: size)
+            content.autoresizingMask = [.width, .height]
+            contentView = content
+            return
+        }
         let glass = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
         glass.material = .hudWindow
         glass.blendingMode = .behindWindow

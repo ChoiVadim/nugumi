@@ -591,6 +591,7 @@ enum WebGizmoAssets {
       outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 1px; }
     :where(button.primary) { background: var(--accent); color: #fff; box-shadow: none; }
     :where(button.primary:hover) { background: color-mix(in srgb, var(--accent) 85%, #fff); }
+    :where(button.primary:disabled, button.circle:disabled) { background: var(--fill-3); color: var(--label-3); }
     :where(button.destructive) { color: var(--red); }
     :where(button.plain) { background: transparent; box-shadow: none; padding: 0 6px; }
     :where(button.plain:hover) { background: var(--fill); }
@@ -865,7 +866,13 @@ enum WebGizmoAssets {
     on('notes', ({notes, tags}) => void)          // Gizmate's notes changed, by anyone
     on('drop', ({paths, x, y, option}) => void); on('dragover', ({x, y}) => void)  // files dropped on the page
     on('live', (event) => void)
-    show({at?: 'pointer' | 'bottomRight'}?): Promise<true>   // an edge panel opens; a background gizmo gets a window
+    show(options?): Promise<true>                 // an edge panel opens; a background gizmo, or a ring press, gets a window of its own:
+        // at: 'pointer' (default) 'bottomRight' 'center' 'top' 'bottom', on the screen under the pointer or on screen: id (windows.screens);
+        // frame: {x?, y?, width?, height?} in points from the top-left of the main display, or 'screen' to cover the whole screen;
+        // level: 'top' (default: over other apps, full-screen ones too) 'overlay' (over the menu bar and the Dock too)
+        //   'desktop' (on the desktop, under every window) 'normal' (an ordinary window);
+        // clickThrough: true passes clicks to what is under it; glass: false draws only the page, for a transparent overlay.
+        // It is on every Space. show() again with a place moves it
     hide(); close(); resize(width, height); dragWindow()   // dragWindow on mousedown moves its window
     setOptions(options); fileURL(path); thumbnail(path, size); symbol(name, opts)
     ```

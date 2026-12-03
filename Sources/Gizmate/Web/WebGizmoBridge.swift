@@ -375,8 +375,8 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
         case "show":
             // A preview renders off screen; a window of its own would land on the person's screen with no way to close it.
             guard acts("show a window") else { return true }
-            if instance.mode == .run { instance.showIfHidden(); return true }
-            if instance.gizmo.edge == nil { instance.showFloating(at: a["at"] as? String ?? "pointer"); return true }
+            if instance.mode == .run, a.isEmpty { instance.showIfHidden(); return true }
+            if instance.gizmo.edge == nil || instance.mode == .run { instance.showFloating(a); return true }
             return WebGizmos.shared.show(instance.gizmo)
 
         case "hide":
