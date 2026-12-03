@@ -142,10 +142,13 @@ enum ImageComponent: WebGizmoComponent {
         var keep = images.map { (top: 0, bottom: down ? $0.height : $0.width) }
         if down {
             let fixed = call.args["overlap"] as? Int
-            let rows = fixed == nil ? images.map(rowHashes) : []
+            let pixels = fixed == nil ? images.map(Pixels.init) : []
             for index in 1..<images.count {
                 if let fixed { keep[index].top = min(fixed, images[index].height); continue }
-                if let (cut, from) = seam(rows[index - 1], after: keep[index - 1].top, rows[index]) {
+                // Only the columns that scrolled: a sidebar or a scroll bar that stays put would match no row.
+                let (a, b) = (pixels[index - 1], pixels[index])
+                let columns = a.moving(against: b)
+                if let (cut, from) = seam(a.rowHashes(columns), after: keep[index - 1].top, b.rowHashes(columns)) {
                     keep[index - 1].bottom = cut
                     keep[index].top = from
                 }
@@ -179,21 +182,41 @@ enum ImageComponent: WebGizmoComponent {
         return target.path
     }
 
-    /// A hash per row of a picture, over its middle columns (a scroll bar or an edge can differ between shots).
-    private static func rowHashes(_ image: CGImage) -> [UInt64] {
-        let width = image.width, height = image.height
-        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-              let data = context.data else { return [] }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        let bytes = data.bindMemory(to: UInt8.self, capacity: width * height * 4)
-        return (0..<height).map { row in
-            var hash: UInt64 = 0xcbf29ce484222325
-            for x in stride(from: width / 10, to: width * 85 / 100, by: 2) {
-                let at = (row * width + x) * 4
-                for channel in 0..<3 { hash = (hash ^ UInt64(bytes[at + channel])) &* 0x100000001b3 }
+    /// A picture's pixels, to find where two scrolled screenshots overlap.
+    private struct Pixels {
+        let width: Int, height: Int, bytes: [UInt8]
+
+        init(_ image: CGImage) {
+            width = image.width
+            height = image.height
+            var bytes = [UInt8](repeating: 0, count: width * height * 4)
+            bytes.withUnsafeMutableBytes { buffer in
+                CGContext(data: buffer.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                          space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+                    .draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
             }
-            return hash
+            self.bytes = bytes
+        }
+
+        func pixel(_ x: Int, _ y: Int) -> UInt32 {
+            let at = (y * width + x) * 4
+            return UInt32(bytes[at]) | UInt32(bytes[at + 1]) << 8 | UInt32(bytes[at + 2]) << 16
+        }
+
+        /// Every other column that differs from `other` at the same place in more than one sampled row in 20:
+        /// what scrolled, leaving out what stayed put.
+        func moving(against other: Pixels) -> [Int] {
+            let w = min(width, other.width), h = min(height, other.height)
+            let rows = Array(stride(from: 0, to: h, by: 4))
+            return stride(from: 0, to: w, by: 2).filter { x in
+                rows.filter { pixel(x, $0) != other.pixel(x, $0) }.count * 20 > rows.count
+            }
+        }
+
+        func rowHashes(_ columns: [Int]) -> [UInt64] {
+            (0..<height).map { row in
+                columns.reduce(UInt64(0xcbf29ce484222325)) { ($0 ^ UInt64(pixel($1, row))) &* 0x100000001b3 }
+            }
         }
     }
 
