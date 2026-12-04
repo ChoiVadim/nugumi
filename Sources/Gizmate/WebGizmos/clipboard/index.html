@@ -18,17 +18,21 @@
 <script>
 // Everything you copy, text, pictures and files, newest first; a copy a password manager marks concealed never lands here.
 // Press a card to paste it where you are typing, drag it out, pin it to the top, or copy it again.
-// Pictures are kept in this gizmo's .gizmate/data; text and file paths in its localStorage.
+// Pictures are kept in this gizmo's .gizmate/data, and so are files copied out of a temp folder;
+// text and file paths in its localStorage.
 const LIMIT = 200, PAGE = 20;
 const DATA = `${gizmate.folder}/.gizmate/data`;
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 let items = JSON.parse(localStorage.getItem('items') || '[]');
 let shown = PAGE;
 
 const save = () => localStorage.setItem('items', JSON.stringify(items));
 const hashText = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return 't' + (h >>> 0).toString(36) + s.length };
 const time = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const ours = (i) => i.kind === 'image' || i.kept;
+// Deletes what a card kept: a picture's file, or the folder a file was kept in.
+const forget = (i) => ours(i) && gizmate.exec(i.kept ? 'rm -rf "$(dirname "$1")"' : 'rm -f "$1"', { args: [i.path] });
 
 async function record(copy) {
   let item;
@@ -39,18 +43,26 @@ async function record(copy) {
     if (run.code !== 0) return console.error('could not keep a copied picture', run.stderr);
     item = { id, kind: 'image', path: kept, hash: 'i' + run.stdout.trim() };
   } else if (copy.file) {
-    item = { id: crypto.randomUUID(), kind: 'file', path: copy.file, hash: 'f' + copy.file };
+    const id = crypto.randomUUID();
+    item = { id, kind: 'file', path: copy.file, hash: 'f' + copy.file };
+    // An app that copies a file out of its temp folder (Telegram, a browser) deletes it within
+    // minutes, and the card would drag and paste nothing. A clone costs no space until one changes.
+    if (/^\/(private\/)?(var\/folders|tmp)\//.test(copy.file)) {
+      item.path = `${DATA}/${id}/${copy.file.split('/').pop()}`; item.kept = true;
+      const run = await gizmate.exec('mkdir -p "$(dirname "$2")" && { cp -cR "$1" "$2" 2>/dev/null || cp -R "$1" "$2"; }', { args: [copy.file, item.path] });
+      if (run.code !== 0) return console.error('could not keep a copied file', run.stderr);
+    }
   } else if (copy.text && copy.text.trim()) {
     item = { id: crypto.randomUUID(), kind: 'text', text: copy.text, hash: hashText(copy.text) };
   } else return;
   // A copy seen before moves to the top rather than repeating, and keeps its pin.
   const seen = items.find((i) => i.hash === item.hash);
-  if (seen && seen.kind === 'image' && item.kind === 'image') { gizmate.fs.trash(item.path).catch(() => {}); item.path = seen.path }
+  if (seen && ours(seen) && ours(item)) { forget(item); item.path = seen.path }
   items = items.filter((i) => i.hash !== item.hash);
   item.time = time(); item.pinned = !!seen?.pinned;
   items.unshift(item);
   const pinned = items.filter((i) => i.pinned), rest = items.filter((i) => !i.pinned);
-  for (const gone of rest.splice(LIMIT)) if (gone.kind === 'image') gizmate.exec('rm -f "$1"', { args: [gone.path] });
+  rest.splice(LIMIT).forEach(forget);
   items = [...pinned, ...rest];
   save(); draw();
 }
@@ -98,7 +110,7 @@ function draw() {
 }
 
 $('clear').onclick = () => {
-  for (const i of items) if (i.kind === 'image') gizmate.exec('rm -f "$1"', { args: [i.path] });
+  items.forEach(forget);
   items = []; save(); draw();
 };
 gizmate.on('show', () => { shown = PAGE; draw() });

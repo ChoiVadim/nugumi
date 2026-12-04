@@ -42,7 +42,10 @@ final class WebGizmoView: WKWebView {
             return item
         }
         if let image = armed.image, let picture = NSImage(contentsOf: image) {
-            let item = NSDraggingItem(pasteboardWriter: picture)
+            // The picture's file, shown as the picture: Finder, browsers and chats
+            // take a file, and bare image data (what an NSImage writes) only a few
+            // editors take, so a picture dragged as one landed nowhere.
+            let item = NSDraggingItem(pasteboardWriter: image as NSURL)
             let side: CGFloat = 64, scale = side / max(picture.size.width, picture.size.height, 1)
             item.setDraggingFrame(NSRect(x: at.x - 32, y: at.y - 32, width: picture.size.width * scale, height: picture.size.height * scale), contents: picture)
             items.append(item)
