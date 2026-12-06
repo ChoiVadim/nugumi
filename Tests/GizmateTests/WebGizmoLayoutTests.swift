@@ -116,6 +116,48 @@ final class WebGizmoLayoutTests: XCTestCase {
         layout.setOn("ask", true, slotCount: 8)
         XCTAssertEqual(layout.off, ["explain"])
     }
+
+    // MARK: The desktop
+
+    /// Where a desktop window stands survives a write and a read, and an old layout without it still reads.
+    func testDesktopSpotsRoundTrip() throws {
+        var layout = try shipped()
+        XCTAssertEqual(layout.desktop, [:])
+        layout.desktop["todo"] = .init(x: 80, y: 120, width: 300, height: 380)
+        layout.desktop["pets/rex"] = .init(x: 10, y: 10, width: 130, height: 140, onTop: true)
+        let read = try JSONDecoder().decode(WebGizmoLayout.self, from: JSONEncoder().encode(layout))
+        XCTAssertEqual(read.desktop, layout.desktop)
+    }
+
+    /// Switched off and on again, a widget comes back where it stood.
+    func testSwitchingADesktopGizmoOffKeepsItsSpot() throws {
+        var layout = try shipped()
+        layout.desktop["todo"] = .init(x: 80, y: 120, width: 300, height: 380)
+        layout.setOn("todo", false, slotCount: 8)
+        XCTAssertEqual(layout.off, ["todo"])
+        layout.setOn("todo", true, slotCount: 8)
+        XCTAssertEqual(layout.desktop["todo"]?.x, 80)
+    }
+
+    private func load(_ manifest: String) throws -> WebGizmo {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "desk-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(manifest.utf8).write(to: folder.appending(path: "gizmo.json"))
+        try Data("<p>hi</p>".utf8).write(to: folder.appending(path: "index.html"))
+        return try WebGizmo.load(id: "w", folder: folder)
+    }
+
+    /// A desktop gizmo is resident and may drop its glass; it is not also on an edge.
+    func testDesktopPlace() throws {
+        let pet = try load(#"{"name": "Pet", "place": ["desktop", "ring"], "glass": false}"#)
+        XCTAssertTrue(pet.resident)
+        XCTAssertTrue(pet.onDesktop)
+        XCTAssertTrue(pet.onRing)
+        XCTAssertFalse(pet.glass)
+        XCTAssertNil(pet.edge)
+        XCTAssertTrue(try load(#"{"name": "Todo", "place": "desktop"}"#).glass)
+        XCTAssertThrowsError(try load(#"{"name": "Both", "place": ["desktop", "left"]}"#))
+    }
 }
 
 

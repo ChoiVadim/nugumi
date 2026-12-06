@@ -5,7 +5,7 @@ import AppKit
 /// (WebGizmoBridge) is the Mac. The shipped tools are folders of the same
 /// kind (`Sources/Gizmate/WebGizmos/`), seeded once and then the person's.
 struct WebGizmo: Equatable {
-    enum Place: String, CaseIterable { case ring, left, right, top, background }
+    enum Place: String, CaseIterable { case ring, left, right, top, background, desktop }
 
     /// One choice in the fan around a ring button: `"Week"`, or `{ "label": "Work", "icon": "briefcase" }`.
     struct Option: Codable, Equatable {
@@ -41,6 +41,8 @@ struct WebGizmo: Equatable {
     let options: [Option]
     /// Bundle IDs the ring button shows in; empty is everywhere.
     let apps: [String]
+    /// False: a desktop gizmo with no glass behind it, only what the page draws (a character).
+    var glass = true
     /// Web pages the ring button shows on (a host, or host/path with *); empty is everywhere.
     var sites: [String] = []
     /// File types its Finder Quick Action takes (["*"]: any file); empty is none (`FinderActions`).
@@ -62,7 +64,8 @@ struct WebGizmo: Equatable {
         [Place.left, .right, .top].first(where: places.contains).flatMap { DockEdge(rawValue: $0.rawValue) }
     }
     /// One page loaded for as long as Gizmate runs; a ring press is an event to it.
-    var resident: Bool { edge != nil || places.contains(.background) }
+    var resident: Bool { edge != nil || places.contains(.background) || onDesktop }
+    var onDesktop: Bool { places.contains(.desktop) }
     var onRing: Bool { places.contains(.ring) }
     var log: URL { folder.appending(path: ".gizmate/log.txt") }
     var storage: URL { folder.appending(path: ".gizmate/storage.json") }
@@ -78,6 +81,7 @@ struct WebGizmo: Equatable {
         var apps: [String]?
         var sites: [String]?
         var finder: FinderTypes?
+        var glass: Bool?
     }
 
     /// `"finder": true` (any file) or `"finder": ["pdf", "heic"]`.
@@ -105,11 +109,14 @@ struct WebGizmo: Equatable {
         var places = Set<Place>()
         for value in raw.place.values {
             guard let place = Place(rawValue: value) else {
-                throw Problem("gizmo.json: place takes ring, left, right, top, background, or a list of them (got \"\(value)\")")
+                throw Problem("gizmo.json: place takes ring, left, right, top, background, desktop, or a list of them (got \"\(value)\")")
             }
             places.insert(place)
         }
         guard places.intersection([.left, .right, .top]).count <= 1 else { throw Problem("gizmo.json: a gizmo lives on one edge at most") }
+        guard !(places.contains(.desktop) && places.intersection([.left, .right, .top]).count > 0) else {
+            throw Problem("gizmo.json: a gizmo is on the desktop or on an edge, not both (one page cannot be in two places)")
+        }
         guard !places.isEmpty else { throw Problem("gizmo.json: place is empty") }
         guard FileManager.default.fileExists(atPath: folder.appending(path: "index.html").path) else { throw Problem("index.html is missing") }
         let icon: RingIconKind
@@ -122,13 +129,14 @@ struct WebGizmo: Equatable {
             icon = .symbol("sparkles")
         }
         let edge = places.contains(.top) ? NSSize(width: 640, height: 320) : NSSize(width: 360, height: 560)
-        let ringOnly = places.isDisjoint(with: [.left, .right, .top, .background])
+        let ringOnly = places.isDisjoint(with: [.left, .right, .top, .background, .desktop])
         let defaultSize = ringOnly ? NSSize(width: 360, height: 280) : edge
         let size = raw.size.flatMap { $0.count == 2 ? NSSize(width: max(160, $0[0]), height: max(80, $0[1])) : nil } ?? defaultSize
         var gizmo = WebGizmo(id: id, folder: folder, name: raw.name, icon: icon, iconIsFrontApp: raw.icon == "frontApp",
                              places: places, window: raw.window ?? true, size: size, options: raw.options ?? [], apps: raw.apps ?? [])
         gizmo.sites = raw.sites ?? []
         gizmo.finder = raw.finder?.types ?? []
+        gizmo.glass = raw.glass ?? true
         return gizmo
     }
 
@@ -192,8 +200,17 @@ struct WebGizmoLayout: Codable, Equatable {
     var right: [String] = []
     var top: [String] = []
     var off: [String] = []
+    /// Where each desktop window stands, by gizmo id (`"todo"`) or gizmo id and window name (`"pets/rex"`).
+    var desktop: [String: DesktopSpot] = [:]
 
-    private enum CodingKeys: String, CodingKey { case ring, left, right, top, off }
+    /// A desktop window's frame, in points from the top-left of the main display, and whether the
+    /// person keeps it over every window instead of on the desktop.
+    struct DesktopSpot: Codable, Equatable {
+        var x: Double, y: Double, width: Double, height: Double
+        var onTop: Bool?
+    }
+
+    private enum CodingKeys: String, CodingKey { case ring, left, right, top, off, desktop }
 
     init() {}
 
@@ -204,6 +221,7 @@ struct WebGizmoLayout: Codable, Equatable {
         right = try container.decodeIfPresent([String].self, forKey: .right) ?? []
         top = try container.decodeIfPresent([String].self, forKey: .top) ?? []
         off = try container.decodeIfPresent([String].self, forKey: .off) ?? []
+        desktop = try container.decodeIfPresent([String: DesktopSpot].self, forKey: .desktop) ?? [:]
     }
 
     func encode(to encoder: Encoder) throws {
@@ -213,6 +231,7 @@ struct WebGizmoLayout: Codable, Equatable {
         try container.encode(right, forKey: .right)
         try container.encode(top, forKey: .top)
         if !off.isEmpty { try container.encode(off, forKey: .off) }
+        if !desktop.isEmpty { try container.encode(desktop, forKey: .desktop) }
     }
 
     func ids(on edge: DockEdge) -> [String] {

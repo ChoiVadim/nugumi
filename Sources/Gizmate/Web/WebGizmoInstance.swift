@@ -183,7 +183,9 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     /// where it sits, its level, glass or bare page, clicks taken or passed through.
     /// It stays until it hides itself or Esc. A placement given again moves it.
     func showFloating(_ options: [String: Any]) {
-        let glass = options["glass"] as? Bool ?? true
+        let key = desktopKey
+        let spot = key.flatMap { WebGizmos.shared.layout.desktop[$0] }
+        let glass = options["glass"] as? Bool ?? (key == nil || gizmo.glass)
         if let panel, panel.glass != glass {
             panel.close()
             self.panel = nil
@@ -193,18 +195,28 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
             parking = nil
             // A ring press's window wears the same bar as the one at the pointer.
             let panel = WebGizmoPanel(content: webView, size: gizmo.size, glass: glass, bar: mode == .run && glass ? gizmo.name : nil)
-            panel.onCancel = mode == .run ? { [weak self] in self?.close() } : { [weak panel] in panel?.orderOut(nil) }
+            // A desktop window stays put like a widget: Esc does not send it away.
+            panel.onCancel = key != nil ? nil : mode == .run ? { [weak self] in self?.close() } : { [weak panel] in panel?.orderOut(nil) }
             panel.delegate = self
             self.panel = panel
         }
         guard let panel else { return }
-        panel.level = switch options["level"] as? String {
+        panel.level = switch options["level"] as? String ?? (key == nil ? nil : spot?.onTop == true ? "top" : "desktop") {
         case "overlay": .screenSaver
-        case "desktop": NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+        case "desktop": Self.desktopLevel
         case "normal": .normal
         default: .statusBar
         }
+        if key != nil {
+            // Like a widget: stays through Show Desktop and Mission Control, on every Space.
+            panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
+            webView.menuItems = { [weak self] in self?.desktopMenu() ?? [] }
+        }
         panel.ignoresMouseEvents = options["clickThrough"] as? Bool ?? false
+        var options = options
+        if key != nil, !panel.isVisible, options["frame"] == nil, options["at"] == nil {
+            if let spot { options["frame"] = ["x": spot.x, "y": spot.y, "width": spot.width, "height": spot.height] } else { options["at"] = "center" }
+        }
         if !panel.isVisible || options["frame"] != nil || options["at"] != nil || options["screen"] != nil {
             Self.place(panel, options)
         }
@@ -216,6 +228,42 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
             panel.orderFrontRegardless()
         }
         emit("show", [:])
+    }
+
+    static let desktopLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+
+    /// A desktop gizmo's window, or one it opened: its key in layout.json's `desktop`.
+    var desktopKey: String? {
+        guard mode == .live, gizmo.onDesktop else { return nil }
+        return windowName.map { "\(gizmo.id)/\($0)" } ?? gizmo.id
+    }
+
+    /// layout.json changed (the person's menu, the Edges page, an agent): the window follows it.
+    func applyDesktopSpot() {
+        // Never while the person is dragging it: an older write's echo would pull it back.
+        guard let key = desktopKey, let panel, panel.isVisible, NSEvent.pressedMouseButtons & 1 == 0,
+              let spot = WebGizmos.shared.layout.desktop[key] else { return }
+        panel.level = spot.onTop == true ? .statusBar : Self.desktopLevel
+        let rect = WindowsComponent.flipped(CGRect(x: spot.x, y: spot.y, width: spot.width, height: spot.height))
+        if panel.frame.integral != rect.integral { panel.setFrame(rect, display: true) }
+    }
+
+    private func desktopMenu() -> [NSMenuItem] {
+        guard let key = desktopKey else { return [] }
+        let library = WebGizmos.shared
+        let onTop = library.layout.desktop[key]?.onTop == true
+        var items: [NSMenuItem] = [ActionMenuItem("Keep on Top", checked: onTop) { [weak self] in
+            guard let self, let frame = self.frameJSON else { return }
+            library.setDesktopSpot(key, frame: frame, onTop: !onTop)
+        }]
+        if windowName == nil {
+            items.append(ActionMenuItem("Remove from Desktop") { [gizmo] in
+                var layout = library.layout
+                layout.setOn(gizmo.id, false, slotCount: RingLayout.slotCount)
+                library.updateLayout(layout)
+            })
+        }
+        return items
     }
 
     private static func place(_ panel: NSPanel, _ options: [String: Any]) {
@@ -292,8 +340,14 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         return ["x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height]
     }
 
-    nonisolated func windowDidMove(_ notification: Notification) { MainActor.assumeIsolated { frameJSON.map { emit("frame", $0) } } }
-    nonisolated func windowDidResize(_ notification: Notification) { MainActor.assumeIsolated { frameJSON.map { emit("frame", $0) } } }
+    nonisolated func windowDidMove(_ notification: Notification) { MainActor.assumeIsolated { framed() } }
+    nonisolated func windowDidResize(_ notification: Notification) { MainActor.assumeIsolated { framed() } }
+
+    private func framed() {
+        guard let frame = frameJSON else { return }
+        emit("frame", frame)
+        if let key = desktopKey { WebGizmos.shared.setDesktopSpot(key, frame: frame) }
+    }
 
     // MARK: - Page to app
 

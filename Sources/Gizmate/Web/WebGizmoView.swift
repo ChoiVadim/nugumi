@@ -14,6 +14,15 @@ final class WebGizmoView: WKWebView {
     private var downPoint: NSPoint?
     /// For `gizmate.dragWindow()`: moving a window needs the mouse-down that started it.
     private(set) var lastMouseDown: NSEvent?
+    /// Gizmate's own items at the top of the page's right-click menu (a desktop window's Keep on Top).
+    var menuItems: (() -> [NSMenuItem])?
+
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        guard let items = menuItems?(), !items.isEmpty else { return }
+        menu.insertItem(.separator(), at: 0)
+        items.reversed().forEach { menu.insertItem($0, at: 0) }
+    }
 
     override func mouseDown(with event: NSEvent) {
         downPoint = event.locationInWindow
@@ -104,4 +113,20 @@ extension WebGizmoView: NSDraggingSource {
         // Never .move: dragging a file out of a gizmo leaves it where it was.
         context == .outsideApplication ? [.copy, .link, .generic] : .copy
     }
+}
+
+/// A menu item that runs a closure: the menu keeps the item, the item is its own target.
+final class ActionMenuItem: NSMenuItem {
+    private let handler: () -> Void
+
+    init(_ title: String, checked: Bool = false, _ handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(run), keyEquivalent: "")
+        target = self
+        state = checked ? .on : .off
+    }
+
+    required init(coder: NSCoder) { fatalError("not from a nib") }
+
+    @objc private func run() { handler() }
 }

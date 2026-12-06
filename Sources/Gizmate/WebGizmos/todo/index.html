@@ -1,0 +1,91 @@
+<style>
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; gap: 8px; }
+  .head { display: flex; align-items: center; justify-content: space-between; }
+  .list { flex: 1; min-height: 0; overflow: auto; }
+  .row { gap: 8px; }
+  .row.done .text { color: var(--label-3); text-decoration: line-through; }
+  .text { flex: 1; min-width: 0; outline: none; word-break: break-word; }
+  .files { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .file { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 6px; border-radius: 6px;
+          background: var(--fill-3); cursor: default; }
+  .file img { width: 14px; height: 14px; }
+  .file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 160px; }
+  .x { opacity: 0; }
+  .row:hover .x { opacity: .7; }
+  .row.over { background: var(--fill-3); border-radius: 8px; }
+  .empty { color: var(--label-2); padding: 8px 0; }
+  body.over { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 12px; }
+</style>
+<div class="head">
+  <div class="headline">Todo</div>
+  <span class="subheadline secondary numeric" id="left"></span>
+</div>
+<input id="add" placeholder="New task, then Return">
+<div class="list" id="list"></div>
+<script>
+// A list on the desktop. Return adds a task, a click on its text edits it, the box ticks it.
+// Drop files on a task to attach them (drag them back out, click to Quick Look); dropped
+// anywhere else they become a task of their own. The empty space moves the widget.
+const KEY = 'todo';
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+let tasks = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || [] } catch { return [] } })();
+const save = () => { localStorage.setItem(KEY, JSON.stringify(tasks)); draw() };
+const name = (p) => p.split('/').pop();
+
+function draw() {
+  $('left').textContent = tasks.filter((t) => !t.done).length ? `${tasks.filter((t) => !t.done).length} left` : '';
+  $('list').innerHTML = tasks.length ? tasks.map((t, i) => `
+    <div class="row${t.done ? ' done' : ''}" data-i="${i}">
+      <input type="checkbox" ${t.done ? 'checked' : ''}>
+      <div class="grow">
+        <div class="text" contenteditable="plaintext-only">${esc(t.text)}</div>
+        ${t.files?.length ? `<div class="files">${t.files.map((f, j) => `
+          <span class="file" data-j="${j}" data-drag-files='${esc(JSON.stringify([f]))}' title="${esc(f)}">
+            <img src="${gizmate.thumbnail(f, 32)}"><span>${esc(name(f))}</span></span>`).join('')}</div>` : ''}
+      </div>
+      <button class="plain x" title="Delete"><span data-symbol="xmark"></span></button>
+    </div>`).join('') : '<div class="empty">Nothing to do. Drop files here to make a task of them.</div>';
+}
+
+$('add').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.isComposing || !e.target.value.trim()) return;
+  tasks.push({ text: e.target.value.trim(), done: false, files: [] });
+  e.target.value = '';
+  save();
+});
+
+$('list').addEventListener('click', (e) => {
+  const row = e.target.closest('.row'); if (!row) return;
+  const t = tasks[row.dataset.i];
+  if (e.target.matches('input[type=checkbox]')) { t.done = e.target.checked; save() }
+  else if (e.target.closest('.x')) { tasks.splice(row.dataset.i, 1); save() }
+  else if (e.target.closest('.file')) gizmate.quickLook(t.files, +e.target.closest('.file').dataset.j);
+});
+
+$('list').addEventListener('focusout', (e) => {
+  if (!e.target.matches('.text')) return;
+  const t = tasks[e.target.closest('.row').dataset.i];
+  const text = e.target.textContent.trim();
+  if (text && text !== t.text) { t.text = text; save() }
+});
+$('list').addEventListener('keydown', (e) => { if (e.target.matches('.text') && e.key === 'Enter') { e.preventDefault(); e.target.blur() } });
+
+// Which row is under a drop point (x, y in the page).
+const rowAt = (x, y) => document.elementFromPoint(x, y)?.closest('.row[data-i]');
+gizmate.on('dragover', ({ x, y }) => {
+  document.querySelectorAll('.row.over').forEach((r) => r.classList.remove('over'));
+  const row = x == null ? null : rowAt(x, y);
+  row?.classList.add('over');
+  document.body.classList.toggle('over', x != null && !row);
+});
+gizmate.on('drop', ({ paths, x, y }) => {
+  const row = rowAt(x, y);
+  if (row) { const t = tasks[row.dataset.i]; t.files = [...new Set([...(t.files || []), ...paths])] }
+  else tasks.push({ text: paths.length === 1 ? name(paths[0]) : `${paths.length} files`, done: false, files: paths });
+  save();
+});
+
+draw();
+</script>

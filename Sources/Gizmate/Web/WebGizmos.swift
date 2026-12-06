@@ -19,6 +19,7 @@ final class WebGizmos: ObservableObject {
     private var stream: FSEventStreamRef?
     private var pending: Set<String> = []
     private var settle: DispatchWorkItem?
+    private var spotWrite: DispatchWorkItem?
     private var storages: [String: [String: String]] = [:]
     private var options: [String: [WebGizmo.Option]] = [:]
     private let clipboard = ClipboardWatcher()
@@ -300,11 +301,18 @@ final class WebGizmos: ObservableObject {
             WebGizmoInstance.writeLog(gizmo.log, fresh: false, "Off: layout.json's off names it, so it does not run")
         } else {
             let instance = live[id] ?? WebGizmoInstance(gizmo: gizmo, mode: .live, storage: storage(gizmo))
+            let wasOnDesktop = instance.gizmo.onDesktop && live[id] != nil
             instance.gizmo = gizmo
             live[id] = instance
-            // Visible while it loads, so a page that works only when seen draws its picture.
-            instance.park()
-            instance.load()
+            if gizmo.onDesktop {
+                instance.load()
+                instance.showFloating([:])
+            } else {
+                if wasOnDesktop { instance.hideFloating() }
+                // Visible while it loads, so a page that works only when seen draws its picture.
+                instance.park()
+                instance.load()
+            }
         }
         rebuildDocks()
     }
@@ -336,6 +344,29 @@ final class WebGizmos: ObservableObject {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         try? encoder.encode(next).write(to: root.appending(path: "layout.json"), options: .atomic)
         rebuildDocks()
+    }
+
+    /// A desktop window moved, or the person changed Keep on Top: remembered in layout.json,
+    /// written once the drag has stopped for a moment.
+    func setDesktopSpot(_ key: String, frame: [String: Any], onTop: Bool? = nil) {
+        func number(_ name: String) -> Double { (frame[name] as? NSNumber)?.doubleValue ?? 0 }
+        var next = layout
+        let spot = WebGizmoLayout.DesktopSpot(x: number("x").rounded(), y: number("y").rounded(),
+                                               width: number("width").rounded(), height: number("height").rounded(),
+                                               onTop: onTop ?? layout.desktop[key]?.onTop)
+        guard next.desktop[key] != spot else { return }
+        next.desktop[key] = spot
+        layout = next
+        spotWrite?.cancel()
+        let write = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            // Set again: the echo of an earlier write may have reloaded an older layout meanwhile.
+            self.layout.desktop[key] = spot
+            self.updateLayout(self.layout)
+            self.allInstances.forEach { $0.applyDesktopSpot() }
+        }
+        spotWrite = write
+        DispatchQueue.main.asyncAfter(deadline: .now() + (onTop == nil ? 0.5 : 0), execute: write)
     }
 
     private func rebuildDocks() {
@@ -370,6 +401,7 @@ final class WebGizmos: ObservableObject {
             guard let id = parts.first, !id.hasPrefix(".") else { continue }
             if id == "layout.json" {
                 loadLayout(); rebuildDocks()
+                allInstances.forEach { $0.applyDesktopSpot() }
                 // A gizmo put in or taken out of off starts or stops.
                 pending.formUnion(gizmos.values.filter { $0.resident && runs($0) != (live[$0.id] != nil) }.map(\.id))
                 continue

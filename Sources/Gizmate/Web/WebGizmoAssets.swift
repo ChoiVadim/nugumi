@@ -36,7 +36,7 @@ enum WebGizmoAssets {
 
     - Every folder here is a gizmo: a button on the ring (the menu that opens under
       the pointer over selected text, or with a shortcut), a tab on a screen edge,
-      or something running in the background. A gizmo is plain web code over
+      a widget on the desktop, or something running in the background. A gizmo is plain web code over
       `window.gizmate`, which is the Mac: the selection, the screen, the person's
       models, their notes, files, the clipboard. README.md is the whole API, how a
       gizmo is placed and how to check it. Read it before building or changing one.
@@ -75,7 +75,7 @@ enum WebGizmoAssets {
     static let skill = #"""
     ---
     name: gizmo
-    description: Build a new Gizmate tool (a gizmo on the ring, a screen edge or in the background) or change, fix, restyle or check one in ~/Gizmos. Use for any request to make, edit or debug a Mac tool, button, panel or edge widget here.
+    description: Build a new Gizmate tool (a gizmo on the ring, a screen edge, the desktop or in the background) or change, fix, restyle or check one in ~/Gizmos. Use for any request to make, edit or debug a Mac tool, button, panel, edge or desktop widget here.
     ---
 
     # Building or changing a gizmo
@@ -437,6 +437,16 @@ enum WebGizmoAssets {
                           text: el.dataset.dragText ?? null, image: el.dataset.dragImage ?? null });
       });
 
+      // A desktop window moves by its empty space (the page itself, its padding) or by any element
+      // with data-move, like a widget; controls, text and the rest stay the page's own.
+      if (window.gizmate.places.includes('desktop') && window.gizmate.mode === 'live') {
+        document.addEventListener('mousedown', (e) => {
+          if (e.button !== 0 || e.defaultPrevented) return;
+          const t = e.target;
+          if (t === document.documentElement || t === document.body || (t.closest && t.closest('[data-move]'))) post('dragWindow');
+        });
+      }
+
       // UI components: the app's own pieces, the same in every gizmo.
       const icons = {
         copy: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5" y="5" width="8.5" height="8.5" rx="2"/><path d="M3 10.5V4a1.5 1.5 0 0 1 1.5-1.5H10"/></svg>',
@@ -726,6 +736,7 @@ enum WebGizmoAssets {
     - `folder-hub`: a file grid with Quick Look thumbnails, drag out, drop in, Finder's context menu, a watched folder.
     - `ask`: a chat on an edge that sends the screen and draws its answer on it (`screenshot`, `annotate`).
     - `live`: a floating window of its own, streaming audio translation, a window you drag by its header.
+    - `todo`, `desk-pet`: desktop widgets: a list on glass that takes files dropped on it, and a character with no glass (`"glass": false`) you throw around.
     - `image-batch`, `dictate`: files picked in a panel and processed with `exec`; dictation typed into the app.
     - `window-layout`, `paste-plain`: a ring button with no window that acts on the app in front, its fan picking how (`windows.snap`, `paste`).
     - `keep-awake`, `mic-mute`, `screen-recorder`: a ring button whose effect outlives the press (ring and background, the `press` event), with a menu bar item while it is on.
@@ -765,7 +776,17 @@ enum WebGizmoAssets {
       - `"left"`, `"right"`, `"top"`: a tab on that screen edge; hovering the
         edge opens the page as a panel (sides about 360×560, top 640×320 or `size`).
       - `"background"`: no tab; it may open a window of its own (`show`).
-      A gizmo with an edge or background is **resident**: its page is loaded once,
+      - `"desktop"`: a widget on the desktop, under every window and above the icons,
+        on every Space, staying through Show Desktop. It shows itself when Gizmate
+        starts, at `size` (default 360×560), centred the first time. The person moves
+        it by its empty space, or by any element with `data-move` (give a character
+        `data-move` on itself); Gizmate remembers where (layout.json's `desktop`).
+        Its right-click menu has Keep on Top (over every window, full-screen apps
+        too) and Remove from Desktop. `"glass": false` in gizmo.json drops the glass
+        behind it: only what the page draws is seen, for a character or a sticker.
+        Esc does not close it. Windows it opens with `openWindow` live on the desktop
+        too and are remembered by name. Not together with an edge.
+      A gizmo with an edge, background or desktop is **resident**: its page is loaded once,
       when Gizmate starts and on every save, and keeps running while closed
       (timers, listeners, fetches). If it is also on the ring, a press does not
       load a new page: the resident page hears a `press` event.
@@ -784,7 +805,10 @@ enum WebGizmoAssets {
     `layout.json` says which ring slot holds what (`null` a gap, `{ "folder": "Work",
     "icon": "briefcase", "items": [...] }` a folder, `"*"` every ring gizmo not named
     anywhere), the order of each edge's tabs, and `off`: gizmos taken off the ring
-    and the edges, which then do not run at all, background ones included. Leave it alone unless asked:
+    and the edges, which then do not run at all, background and desktop ones included,
+    and `desktop`: each desktop window's `{x, y, width, height, onTop?}` by gizmo id
+    (`"todo"`) or id and window name (`"pets/rex"`), in points from the top-left of the main
+    display; write one to move a widget, `onTop: true` keeps it over every window. Leave it alone unless asked:
     a new ring gizmo lands in the folder holding `"*"` while its fan has room
     (a fan holds 16), a new edge gizmo at the end of its edge.
 

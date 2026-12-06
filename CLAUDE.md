@@ -12,7 +12,7 @@ manifests, the MCP server, the Python worker and the closed catalog are gone,
 and nothing should be built that brings them back.
 
 - **A gizmo is a folder of web code.** `~/Gizmos/<id>/` holds `gizmo.json`
-  (name, icon, place: ring/left/right/top/background or a list, options, apps)
+  (name, icon, place: ring/left/right/top/background/desktop or a list, options, apps)
   and `index.html`. It runs in a WKWebView with `window.gizmate` as the Mac
   (`Sources/Gizmate/Web/`). Every tool is one, the shipped ones included. A
   request never fails for a missing enum case, because the page composes what
