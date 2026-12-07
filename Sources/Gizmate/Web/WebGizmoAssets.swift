@@ -917,7 +917,9 @@ enum WebGizmoAssets {
     toast(text, {held?}?): Promise<true>          // a word at the pointer ("Copied"); toast(null) ends a held one
     notify(title, body?): Promise<true>
     speak(text, {language?: 'ko-KR', rate?: 'slow' | 'normal' | 'fast'}?): Promise<true>
-    open(urlOrPath, {app?: bundleID | path}?): Promise<boolean>; reveal(path): Promise<true>; quickLook(paths, index?): Promise<true>
+    open(urlOrPath, {app?: bundleID | path, args?}?): Promise<boolean>; reveal(path): Promise<true>; quickLook(paths, index?): Promise<true>
+    // args: launch arguments, which start a new copy of the app as `open -na` does, urlOrPath going last:
+    // open(url, {app: 'com.google.Chrome', args: ['--profile-directory=Profile 1']}) opens it in that Chrome profile
     fileMenu(paths): Promise<boolean>             // Finder's menu: Open With, Get Info, Rename, Trash...
     annotate(marks, {screenshot}): Promise<number> // draws over the real screen a screenshot('screen'|'draw'|'drawArea') came from;
         // marks: {type: 'ellipse'|'rect', cx, cy, w, h} | {type: 'arrow', fromX, fromY, toX, toY} | {type: 'label', x, y, text},

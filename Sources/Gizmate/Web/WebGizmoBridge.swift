@@ -274,6 +274,20 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             if target.hasPrefix("gizmate://"), let url = URL(string: target) { return WebGizmos.shared.openURL(url) }
             let url = target.contains("://") || target.hasPrefix("mailto:") ? URL(string: target) : Self.url(target, in: instance.gizmo)
             guard let url else { throw WebGizmo.Problem("open: \(target) is not a URL or a path") }
+            if let args = a["args"] as? [Any] {
+                // Launch arguments reach only a starting app, so this is `open -na`: the target, unless it is
+                // the app, goes last, as Chrome takes a URL (and hands both to the window already running).
+                let app = a["app"] as? String
+                guard let appURL = app.map({ $0.hasSuffix(".app") ? Self.url($0, in: instance.gizmo) : NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) })
+                        ?? (url.pathExtension == "app" ? url : nil) else {
+                    throw WebGizmo.Problem("open: args needs app, or an .app to open")
+                }
+                let configuration = NSWorkspace.OpenConfiguration()
+                configuration.createsNewApplicationInstance = true
+                configuration.arguments = args.map { "\($0)" } + (url == appURL ? [] : [url.isFileURL ? url.path : url.absoluteString])
+                _ = try await NSWorkspace.shared.openApplication(at: appURL, configuration: configuration)
+                return true
+            }
             if let app = a["app"] as? String {
                 // With a chosen app: a bundle ID or a path to an .app.
                 guard let appURL = app.hasSuffix(".app") ? Self.url(app, in: instance.gizmo) : NSWorkspace.shared.urlForApplication(withBundleIdentifier: app) else {
