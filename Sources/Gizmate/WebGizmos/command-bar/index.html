@@ -69,6 +69,7 @@ function render() {
   else if (!rows.length) html = `<div class="hint secondary">${filesFor === q ? 'Nothing found.' : 'Searching…'}</div>`;
   if (note && q) html += `<div class="hint secondary">${esc(note)}</div>`;
   $list.innerHTML = html;
+  gizmate.ui.fit({ max: 380 });
   $list.querySelector('.menu-item.selected')?.scrollIntoView({ block: 'nearest' });
 }
 

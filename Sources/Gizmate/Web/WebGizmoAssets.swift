@@ -151,8 +151,9 @@ enum WebGizmoAssets {
     13. Motion is short and only to show a change. The kit's transitions honour
        Reduce Motion.
     14. Size the gizmo to what it shows. A ring window takes `size` from
-       gizmo.json: make it as tall as its usual content, and `gizmate.resize`
-       when a result is shorter or longer, so no window stands half empty. An
+       gizmo.json: make it as tall as its usual content, and call
+       `gizmate.ui.fit()` after every draw, so the window is as tall as what it
+       shows and never stands half empty. An
        edge panel has the dock's size (a side 360×514, the top 596 wide and
        `size` tall): a list scrolls inside it, anything shorter sits at the top.
     15. Nothing yet is said in words, not drawn as a card: one `.empty` line
@@ -477,14 +478,22 @@ enum WebGizmoAssets {
       };
       const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html != null) n.innerHTML = html; return n };
       const fit = (() => {
-        let queued = false;
-        return () => {
-          if (queued || gizmate.preview) return; queued = true;
-          requestAnimationFrame(() => {
+        let queued = false, cap = 540;
+        return (options = {}) => {
+          if (options.max) cap = options.max;
+          if (queued) return; queued = true;
+          // A timer, not requestAnimationFrame: a preview's page is off screen and gets no frames.
+          setTimeout(() => {
             queued = false;
-            const h = Math.min(540, Math.max(120, Math.ceil(document.documentElement.scrollHeight)));
-            gizmate.resize(window.innerWidth, h).catch(() => {});
-          });
+            // What the page holds, not what the window is: scrollHeight is never less than the
+            // window, so the body is laid out at its content's height for the reading. A list
+            // that scrolls counts whole, and the cap is what makes it scroll.
+            const body = document.body, was = body.style.height;
+            body.style.height = 'max-content';
+            const h = Math.ceil(body.getBoundingClientRect().height);
+            body.style.height = was;
+            gizmate.resize(window.innerWidth, Math.min(cap, Math.max(120, h))).catch(() => {});
+          }, 0);
         };
       })();
       window.gizmate.ui = {
@@ -927,6 +936,8 @@ enum WebGizmoAssets {
     markdown(text): string                        // model Markdown as HTML, synchronous
     ui.answer({label?, loading?, run: (onText) => Promise<string>, followUp?: (instruction, previous, onText) => Promise<string>,
                replace?, empty?})                 // the result panel Explain uses: streams, Copy, ⌘C, Replace, follow-up field
+    ui.fit({max?}?)                               // makes the window as tall as the page's content, up to max (540): call it
+                                                  // after every draw; past max a `flex: 1; overflow: auto` list scrolls
 
     // Anything else
     exec(command, {args?, cwd?, stdin?, env?, timeout?, readOnly?}?): Promise<{code, stdout, stderr}>

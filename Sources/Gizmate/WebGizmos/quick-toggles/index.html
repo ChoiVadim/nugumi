@@ -17,6 +17,7 @@ let busy = false;
 function say(text, error = false) {
   $('msg').className = 'subheadline ' + (error ? 'error' : 'secondary');
   $('msg').textContent = text;
+  gizmate.ui.fit();
 }
 
 // A Finder setting; one never set is Finder's default.
@@ -65,6 +66,7 @@ function draw() {
   }).join('');
   // Disk names go in as text, never as HTML.
   all.forEach((t, i) => { $('grid').children[i].querySelector('.value').textContent = t.sub });
+  gizmate.ui.fit();
 }
 
 async function sh(command, args = []) {

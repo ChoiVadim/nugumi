@@ -27,6 +27,7 @@ function show(list, note) {
   $('grid').innerHTML = list.map((p) => `<div class="row"><img src="${gizmate.thumbnail(p, 64)}" alt=""><div class="grow">${name(p)}</div></div>`).join('');
   $('status').textContent = note;
   $('go').disabled = !files.length;
+  gizmate.ui.fit();
 }
 function choose(paths) {
   files = paths.filter((p) => /\.(png|jpe?g|heic|gif|tiff?|bmp|webp)$/i.test(p)).slice(0, 100);

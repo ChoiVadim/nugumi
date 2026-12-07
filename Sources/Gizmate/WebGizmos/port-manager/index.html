@@ -74,7 +74,7 @@ function draw() {
     const verb = forcing.has(p.pid) ? 'Force Stop' : 'Stop';
     const actions = busy.has(p.pid) ? '<small>Stopping…</small>'
       : confirming === p.pid ? `<button class="destructive" data-act="${forcing.has(p.pid) ? 'kill' : 'stop'}" data-pid="${p.pid}">${verb} ${esc(p.name)}?</button><button data-act="cancel">Cancel</button>`
-      : `<button data-act="ask" data-pid="${p.pid}">${verb}…</button>`;
+      : `<button${forcing.has(p.pid) ? '' : ' class="reveal"'} data-act="ask" data-pid="${p.pid}">${verb}…</button>`;
     const ports = p.ports.map((x) => `<span title="${esc([...x.hosts].join(', '))}">${x.port}${x.open ? ' <span data-symbol="globe"></span>' : ''}</span>`).join(', ');
     return `<div class="row" title="${esc(p.path)}">
       ${icon}

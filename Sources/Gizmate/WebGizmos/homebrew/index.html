@@ -92,7 +92,7 @@ function actionButton(x, verb, label) {
   if (job && job.target === x.id) return '<small>Running…</small>';
   if (queue.some((j) => j.target === x.id)) return '<small>Queued</small>';
   const sure = armed === `${verb}:${x.kind}:${x.id}`;
-  return `<button data-verb="${verb}" data-kind="${x.kind}" data-id="${esc(x.id)}"${sure ? ' class="destructive"' : ''}>${sure ? 'Sure?' : label}</button>`;
+  return `<button data-verb="${verb}" data-kind="${x.kind}" data-id="${esc(x.id)}"${sure ? ' class="destructive"' : verb === 'uninstall' ? ' class="reveal"' : ''}>${sure ? 'Sure?' : label}</button>`;
 }
 
 function drawBar() {

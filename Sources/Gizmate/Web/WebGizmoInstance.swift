@@ -168,7 +168,11 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     }
 
     func resize(_ size: NSSize) {
-        guard let panel else { return }
+        guard let panel else {
+            // A preview has no panel: its parked page takes the size, so preview.png shows the window a press opens.
+            if mode == .preview, let parking { parking.setContentSize(size); webView.frame = NSRect(origin: .zero, size: size) }
+            return
+        }
         let top = panel.frame.maxY
         panel.setContentSize(NSSize(width: size.width, height: size.height + panel.barHeight))
         panel.setFrameOrigin(NSPoint(x: panel.frame.minX, y: top - panel.frame.height))
