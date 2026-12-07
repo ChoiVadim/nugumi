@@ -25,9 +25,10 @@ enum CalendarComponent: WebGizmoComponent {
 
     static let docs = """
     // Calendar, Reminders, Contacts (macOS asks once; the packaged app only). Times: ms since 1970
-    calendar.events({from?, to?, calendars?: [id]}?): Promise<{id, title, start, end, allDay, location, notes, calendar, color, url, meeting, status}[]>
+    calendar.events({from?, to?, calendars?: [id]}?): Promise<{id, title, start, end, allDay, location, notes, calendar, color, url, meeting, status, organizer, attendees}[]>
         // default: today; meeting: the Zoom, Meet, Teams or Webex link found in the event; status: the person's answer
-        // ('accepted' 'declined' 'tentative' 'pending'), null when they are not invited (their own event)
+        // ('accepted' 'declined' 'tentative' 'pending'), null when they are not invited (their own event);
+        // attendees: [{name, email, status, me}] as invited, organizer: {name, email} or null
     calendar.calendars(): Promise<{id, title, color, writable}[]>
     calendar.create({title, start, end?, allDay?, location?, notes?, calendar?: id}): Promise<id>   // end defaults to an hour after start
     reminders.list({list?: id, completed?: bool}?): Promise<{id, title, notes, due, completed, list, priority}[]>
@@ -76,7 +77,10 @@ enum CalendarComponent: WebGizmoComponent {
                  "allDay": event.isAllDay, "location": event.location ?? "", "notes": event.notes ?? "",
                  "calendar": event.calendar.title, "color": hex(event.calendar.cgColor), "url": event.url?.absoluteString ?? "",
                  "meeting": meetingLink(in: [event.url?.absoluteString, event.location, event.notes]) ?? NSNull(),
-                 "status": status(event.attendees?.first(where: \.isCurrentUser)?.participantStatus) ?? NSNull()] as [String: Any]
+                 "status": status(event.attendees?.first(where: \.isCurrentUser)?.participantStatus) ?? NSNull(),
+                 "organizer": event.organizer.map { ["name": $0.name ?? "", "email": email($0)] } ?? NSNull(),
+                 "attendees": (event.attendees ?? []).map { ["name": $0.name ?? "", "email": email($0),
+                                                             "status": status($0.participantStatus) ?? NSNull(), "me": $0.isCurrentUser] as [String: Any] }] as [String: Any]
             }
         default: // create
             guard let start = date(call.args["start"]) else { throw WebGizmo.Problem("calendar.create: start is required (ms since 1970)") }
@@ -148,6 +152,12 @@ enum CalendarComponent: WebGizmoComponent {
             if let range = text.range(of: pattern, options: .regularExpression) { return String(text[range]) }
         }
         return nil
+    }
+
+    /// A participant's address, from their mailto: URL; "" for the urn: ones some servers give.
+    private static func email(_ participant: EKParticipant) -> String {
+        let url = participant.url.absoluteString
+        return url.lowercased().hasPrefix("mailto:") ? String(url.dropFirst(7)).removingPercentEncoding ?? "" : ""
     }
 
     private static func status(_ status: EKParticipantStatus?) -> String? {
