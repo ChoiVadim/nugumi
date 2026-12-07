@@ -14,6 +14,7 @@ enum AppsComponent: WebGizmoComponent {
           launch: (app) => post('apps.launch', { app: String(app) }),
           activate: (app) => post('apps.activate', { app: String(app) }),
           hide: (app) => post('apps.hide', { app: String(app) }),
+          unhide: (app) => post('apps.unhide', { app: String(app) }),
           quit: (app, options = {}) => post('apps.quit', { app: String(app), ...options }),
         },
         menus: {
@@ -28,7 +29,7 @@ enum AppsComponent: WebGizmoComponent {
     apps.running(): Promise<{name, bundleID, pid, path, active, hidden}[]>   // the person's apps, not background agents
     apps.installed(): Promise<{name, bundleID, path, version}[]>   // /Applications, ~/Applications, /System/Applications
     apps.info(app): Promise<{name, bundleID, path, version, build} | null>   // any app, also one not installed (on a disk image)
-    apps.launch(app); apps.activate(app); apps.hide(app); apps.quit(app, {force?})
+    apps.launch(app); apps.activate(app); apps.hide(app); apps.unhide(app); apps.quit(app, {force?})
     // The menu bar of the app in front (Accessibility). List, then press a path the list returned:
     // titles are localised, so never write one into a gizmo
     menus.list({depth?}?): Promise<{path: [title], title, shortcut, enabled}[]>
@@ -56,12 +57,13 @@ enum AppsComponent: WebGizmoComponent {
             guard let url = appURL(call.string("app"), in: call) else { throw WebGizmo.Problem("apps.launch: no app \(call.string("app"))") }
             _ = try await NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
             return true
-        case "activate", "hide", "quit":
+        case "activate", "hide", "unhide", "quit":
             guard let app = running(call.string("app")) else { throw WebGizmo.Problem("apps.\(call.name): \(call.string("app")) is not running") }
             guard call.acts("\(call.name) \(app.localizedName ?? "")") else { return true }
             switch call.name {
             case "activate": return app.activate()
             case "hide": return app.hide()
+            case "unhide": return app.unhide()
             default: return call.bool("force") == true ? app.forceTerminate() : app.terminate()
             }
         default:

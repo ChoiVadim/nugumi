@@ -19,6 +19,7 @@ enum CalendarComponent: WebGizmoComponent {
           lists: () => post('reminders.lists'),
           create: (reminder) => post('reminders.create', reminder),
           complete: (id, done = true) => post('reminders.complete', { id, done }),
+          update: (id, changes) => post('reminders.update', { ...changes, id }),
         },
         contacts: { search: (query) => post('contacts.search', { query: String(query) }), me: () => post('contacts.me') },
     """
@@ -31,8 +32,9 @@ enum CalendarComponent: WebGizmoComponent {
         // attendees: [{name, email, status, me}] as invited, organizer: {name, email} or null
     calendar.calendars(): Promise<{id, title, color, writable}[]>
     calendar.create({title, start, end?, allDay?, location?, notes?, calendar?: id}): Promise<id>   // end defaults to an hour after start
-    reminders.list({list?: id, completed?: bool}?): Promise<{id, title, notes, due, completed, list, priority}[]>
+    reminders.list({list?: id, completed?: bool}?): Promise<{id, title, notes, due, completed, completedAt, list, priority}[]>
     reminders.lists(); reminders.create({title, due?, notes?, list?: id, priority?}): Promise<id>; reminders.complete(id, done?)
+    reminders.update(id, {title?, due?, notes?, list?: id, priority?}): Promise<true>   // only what is given changes; due: null clears it
     contacts.search(query): Promise<{id, name, organization, phones: [{label, number}], emails: [{label, address}],
         addresses: [{label, street, city, postalCode, country}], birthday?}[]>
     contacts.me(): Promise<contact | null>        // the person's own card (Contacts › Card › Make This My Card)
@@ -116,7 +118,7 @@ enum CalendarComponent: WebGizmoComponent {
             }
             return found.map { reminder in
                 ["id": reminder.calendarItemIdentifier, "title": reminder.title ?? "", "notes": reminder.notes ?? "",
-                 "due": ms(reminder.dueDateComponents?.date), "completed": reminder.isCompleted,
+                 "due": ms(reminder.dueDateComponents?.date), "completed": reminder.isCompleted, "completedAt": ms(reminder.completionDate),
                  "list": reminder.calendar.title, "priority": reminder.priority] as [String: Any]
             }
         case "create":
@@ -132,6 +134,27 @@ enum CalendarComponent: WebGizmoComponent {
             reminder.calendar = (call.args["list"] as? String).flatMap { store.calendar(withIdentifier: $0) } ?? store.defaultCalendarForNewReminders()
             try store.save(reminder, commit: true)
             return reminder.calendarItemIdentifier
+        case "update":
+            guard call.acts("change a reminder") else { return true }
+            guard let reminder = store.calendarItem(withIdentifier: call.string("id")) as? EKReminder else { throw WebGizmo.Problem("reminders.update: no reminder \(call.string("id"))") }
+            if let title = call.args["title"] as? String { reminder.title = title }
+            if let notes = call.args["notes"] as? String { reminder.notes = notes }
+            if let priority = call.number("priority") { reminder.priority = Int(priority) }
+            if let list = call.args["list"] as? String {
+                guard let calendar = store.calendar(withIdentifier: list) else { throw WebGizmo.Problem("reminders.update: no list \(list)") }
+                reminder.calendar = calendar
+            }
+            if call.args.keys.contains("due") {
+                // The alarm follows the due time, as create sets them together.
+                reminder.alarms?.forEach(reminder.removeAlarm)
+                reminder.dueDateComponents = nil
+                if let due = date(call.args["due"]) {
+                    reminder.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: due)
+                    reminder.addAlarm(EKAlarm(absoluteDate: due))
+                }
+            }
+            try store.save(reminder, commit: true)
+            return true
         case "complete":
             guard call.acts("mark a reminder done") else { return true }
             guard let reminder = store.calendarItem(withIdentifier: call.string("id")) as? EKReminder else { throw WebGizmo.Problem("reminders.complete: no reminder \(call.string("id"))") }
