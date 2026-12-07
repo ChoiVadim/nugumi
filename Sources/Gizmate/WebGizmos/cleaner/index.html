@@ -1,7 +1,4 @@
 <style>
-  .list > .row > [data-symbol] { font-size: 17px; width: 20px; }
-  .list .subheadline { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .size { font-variant-numeric: tabular-nums; }
   .list > .row > button { min-width: 58px; }
   #total { margin-top: 8px; }
 </style>
@@ -10,6 +7,7 @@
 <script>
 // What caches, logs, Xcode's DerivedData and old screenshots take; Clear empties one, only when pressed.
 // The three folders are emptied for good by clean.sh (the folder stays); old screenshots go to the Trash.
+gizmate.ui.fit();
 const LIB = `${gizmate.home}/Library`;
 const items = [
   { id: 'caches', name: 'Caches', symbol: 'archivebox', folder: `${LIB}/Caches`, where: '~/Library/Caches' },
@@ -27,13 +25,13 @@ const bytes = (n) => {
 
 $('rows').innerHTML = items.map((it) => `<div class="row">
   <span data-symbol="${it.symbol}"></span>
-  <div class="grow"><div>${it.name}</div><div class="subheadline secondary" id="where-${it.id}" title="${it.where}">${it.where}</div></div>
-  <span class="size secondary" id="size-${it.id}">…</span>
+  <div class="grow"><div>${it.name}</div><div class="subheadline secondary truncate" id="where-${it.id}" title="${it.where}">${it.where}</div></div>
+  <span class="value" id="size-${it.id}">…</span>
   <button id="btn-${it.id}" disabled>Clear</button></div>`).join('');
 
 function problem(it, message) {
   const where = $(`where-${it.id}`);
-  where.textContent = message; where.title = message; where.className = 'subheadline error';
+  where.textContent = message; where.title = message; where.className = 'subheadline error truncate';
 }
 
 async function measure(it) {

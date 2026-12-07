@@ -5,7 +5,7 @@
   .g-chart, .segments { margin-top: 8px; }
   .module > .subheadline, .module > .secondary { margin-top: 6px; }
 </style>
-<div id="app" class="column"><div class="secondary">Reading local logs.</div></div>
+<div id="app" class="column"><div class="empty">Reading local logs…</div></div>
 <script>
 // How much Claude Code, Codex and Cursor were used, from the logs they keep on this Mac (usage.py).
 // The button is the last 30 days, its fan Today, Week, Month or 90 days. The last answer is kept
@@ -14,6 +14,7 @@ const days = { 'Today': 1, 'Week': 7, 'Month': 30, '90 days': 90 }[gizmate.optio
 const COLORS = { claude: 'var(--orange)', codex: 'var(--green)', cursor: 'var(--blue)' };
 const LAST = `${gizmate.folder}/.gizmate/data/last.json`;
 const app = document.getElementById('app');
+gizmate.ui.fit();
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function big(n) {
@@ -77,7 +78,7 @@ function draw(r, note) {
     const last = JSON.parse(await gizmate.fs.read(LAST));
     if (last.days === days) { draw(last, 'Updating…'); shown = true }
   }
-  if (!shown) app.innerHTML = '<div class="secondary">Reading local logs. The first time takes about half a minute.</div>';
+  if (!shown) app.innerHTML = '<div class="empty">Reading local logs… The first time takes about half a minute.</div>';
   try {
     const run = await gizmate.exec('uv run --quiet usage.py "$1"', { args: [String(days)], timeout: 600, readOnly: true });
     if (run.code !== 0) throw new Error(run.stderr.trim().split('\n').pop() || 'usage.py failed');

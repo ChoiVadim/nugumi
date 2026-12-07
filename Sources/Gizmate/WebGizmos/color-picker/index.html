@@ -22,6 +22,7 @@
 // Picks a color anywhere on screen with the system eyedropper and copies it as HEX, RGB or HSL.
 // A fan choice copies in that format and goes; the button itself copies in the last format used
 // and opens a panel with all three (click one, or press 1, 2, 3) and the last 10 colors picked.
+gizmate.ui.fit();
 const FORMATS = ['HEX', 'RGB', 'HSL'];
 const $ = (id) => document.getElementById(id);
 const recent = () => { try { return JSON.parse(localStorage.getItem('recent')) || [] } catch { return [] } };

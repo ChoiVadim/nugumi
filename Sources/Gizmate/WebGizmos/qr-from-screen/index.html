@@ -1,6 +1,6 @@
 <style>
   .list > .row { align-items: flex-start; }
-  .list > .row > [data-symbol] { font-size: 17px; margin-top: 2px; }
+  .list > .row > [data-symbol] { margin-top: 2px; }
   .list > .row > button { margin-top: 1px; }
   .payload { word-break: break-all; max-height: 48px; overflow: auto; user-select: text; -webkit-user-select: text; }
 </style>
@@ -41,8 +41,8 @@ async function choose(codes) {
     row.append(button('Copy', () => copy(payload)));
     document.getElementById('list').append(row);
   }
+  gizmate.ui.fit({ max: 480 });
   await gizmate.show();
-  await gizmate.resize(360, Math.min(480, Math.ceil(document.getElementById('list').getBoundingClientRect().height) + 24));
 }
 
 (async () => {

@@ -172,11 +172,12 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     }
 
     func resize(_ size: NSSize) {
-        asked = size
+        // A docked page is the dock's size; only a window keeps what its page asks for.
+        if gizmo.edge == nil { asked = size }
         guard let panel else {
             // No window yet: the parked page takes the size, so preview.png shows the window that
             // will open, and `showPanel`/`showFloating` open it at `windowSize`. A docked page is the dock's.
-            if gizmo.edge == nil, let parking, webView.window === parking { parking.setContentSize(size); webView.frame = NSRect(origin: .zero, size: size) }
+            if asked == size, let parking, webView.window === parking { parking.setContentSize(size); webView.frame = NSRect(origin: .zero, size: size) }
             return
         }
         let top = panel.frame.maxY

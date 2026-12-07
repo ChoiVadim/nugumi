@@ -1,8 +1,6 @@
 <style>
   body { height: 100vh; display: flex; flex-direction: column; gap: 8px; }
   #list { flex: 1; overflow: auto; }
-  .row > [data-symbol] { font-size: 20px; width: 28px; }
-  .name, .detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .state { white-space: nowrap; }
   #out { flex: none; max-height: 90px; overflow: auto; margin: 0; }
 </style>
@@ -20,6 +18,7 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const LAST = `${gizmate.folder}/.gizmate/data/last.json`;
+gizmate.ui.fit({ max: 500 });
 const SOURCE = { homebrew: 'Homebrew', appstore: 'App Store', sparkle: 'its own updater' };
 const ACTION = { homebrew: 'Update', appstore: 'App Store', sparkle: 'Open' };
 let updates = [], busy = false;
@@ -27,15 +26,15 @@ let updates = [], busy = false;
 function row(u, i) {
   const icon = u.path ? `<img src="${gizmate.thumbnail(u.path, 64)}" alt="">` : '<span class="secondary" data-symbol="terminal"></span>';
   return `<div class="row" id="r${i}">${icon}
-    <div class="grow"><div class="name">${esc(u.name)}</div>
-      <div class="detail subheadline secondary">${esc(u.current)} → ${esc(u.latest)} · ${SOURCE[u.source]}</div></div>
+    <div class="grow"><div class="truncate">${esc(u.name)}</div>
+      <div class="truncate subheadline secondary">${esc(u.current)} → ${esc(u.latest)} · ${SOURCE[u.source]}</div></div>
     <button data-i="${i}">${ACTION[u.source]}</button></div>`;
 }
 
 function draw(problems = []) {
-  $('list').innerHTML = updates.map(row).join('');
+  $('list').innerHTML = updates.map(row).join('') || '<div class="empty">Every app is up to date.</div>';
   const n = updates.length;
-  $('status').textContent = n ? `${n} update${n === 1 ? '' : 's'} available` : 'Everything is up to date.';
+  $('status').textContent = n ? `${n} update${n === 1 ? '' : 's'} available` : '';
   if (problems.length) $('status').textContent += ` (could not check ${problems.map((p) => p.split(':')[0]).join(', ')})`;
   $('all').disabled = !updates.some((u) => u.source === 'homebrew');
 }

@@ -61,7 +61,7 @@ function render() {
       ${r.symbol ? `<span data-symbol="${r.symbol}"></span>` : r.icon ? `<img src="${esc(r.icon)}" alt="">` : ''}<span class="t">${esc(r.title)}</span><span class="value">${esc(r.sub || '')}</span></div>`;
   });
   if (!q) html = `<div class="hint secondary">Type to search apps, files${app ? ` and ${esc(app.name)}'s menus` : ''}.<br>Math: 2^10, sqrt(2), 15% of 80, 120 + 8%.<br>Units: 5 km to mi, 70 f in c, 2 GB to MiB, 3 cups to ml.</div>`;
-  else if (!rows.length) html = `<div class="hint secondary">${filesFor === q ? 'Nothing found.' : 'Searching…'}</div>`;
+  else if (!rows.length) html = `<div class="empty">${filesFor === q ? 'Nothing found.' : 'Searching…'}</div>`;
   if (note && q) html += `<div class="hint secondary">${esc(note)}</div>`;
   $list.innerHTML = html;
   gizmate.ui.fit({ max: 380 });

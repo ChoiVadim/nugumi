@@ -153,12 +153,17 @@ enum WebGizmoAssets {
        Reduce Motion.
     14. Size the gizmo to what it shows. A ring window takes `size` from
        gizmo.json: make it as tall as its usual content, and call
-       `gizmate.ui.fit()` after every draw, so the window is as tall as what it
-       shows and never stands half empty. An
+       `gizmate.ui.fit()` once when the script starts: from then on the window
+       is as tall as what the page shows and never stands half empty. An
        edge panel has the dock's size (a side 360×514, the top 596 wide and
        `size` tall): a list scrolls inside it, anything shorter sits at the top.
     15. Nothing yet is said in words, not drawn as a card: one `.empty` line
-       that names the next step ("Nothing copied yet."). No empty module.
+       that names the next step ("Nothing copied yet."). No empty module. While
+       the page reads, the same line says what it is reading ("Reading
+       Homebrew…"), and the content replaces it.
+    18. A row in a `.list` starts with its icon: an `<img>` (28px) for a file
+       or an app, an SF Symbol (18px in a 28px column) otherwise, so names line
+       up down the list whatever the icon. Leave both sizes to the kit.
     16. A button that every row repeats (a delete ✕, a pin) is `.reveal`: it
        shows when the row is pointed at. A row's one real action stays visible.
     17. Numbers that change are `.numeric`; a figure at the end of a row is
@@ -511,9 +516,17 @@ enum WebGizmoAssets {
       };
       const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html != null) n.innerHTML = html; return n };
       const fit = (() => {
-        let queued = false, cap = 540;
-        return (options = {}) => {
+        let queued = false, cap = 540, following = false;
+        const fit = (options = {}) => {
           if (options.max) cap = options.max;
+          // Called once, it follows the page: a draw, a row shown or hidden, a picture loaded.
+          // Not `style`, which it changes itself while measuring.
+          if (!following) {
+            following = true;
+            new MutationObserver(() => fit()).observe(document.body, { childList: true, subtree: true, characterData: true,
+              attributes: true, attributeFilter: ['class', 'hidden', 'open', 'src', 'value'] });
+            document.addEventListener('load', () => fit(), true);
+          }
           if (queued) return; queued = true;
           // A timer, not requestAnimationFrame: a preview's page is off screen and gets no frames.
           setTimeout(() => {
@@ -528,6 +541,7 @@ enum WebGizmoAssets {
             gizmate.resize(window.innerWidth, Math.min(cap, Math.max(64, h))).catch(() => {});
           }, 0);
         };
+        return fit;
       })();
       window.gizmate.ui = {
         icon: (name) => icons[name] || '',
@@ -757,6 +771,8 @@ enum WebGizmoAssets {
     :where(.row) { display: flex; align-items: center; gap: 10px; min-height: 28px; }
     :where(.row > .grow, .row > .fill) { flex: 1; min-width: 0; }
     :where(.row > img) { width: 28px; height: 28px; flex: none; object-fit: contain; }
+    :where(.list > .row > [data-symbol]:first-child) { font-size: 18px; width: 28px; }
+    :where(.menu-item > img) { width: 20px; height: 20px; flex: none; object-fit: contain; }
     :where(.row > .value) { min-width: 44px; text-align: right; color: var(--label-2); font-variant-numeric: tabular-nums; }
     :where(.list > * + *) { border-top: 1px solid var(--separator); }
     :where(.list > .row) { padding: 6px 0; }
@@ -1019,8 +1035,8 @@ enum WebGizmoAssets {
                replace?, empty?})                 // the result panel Explain uses: streams, Copy, ⌘C, Replace, follow-up field
     ui.chart({type?: 'line' | 'bars', series: [{values, color?}], height?, slots?, min?, max?, titles?}): string
                                                   // a small chart as markup: bars for counts, lines over time (DESIGN.md)
-    ui.fit({max?}?)                               // makes the window as tall as the page's content, up to max (540): call it
-                                                  // after every draw; past max a `flex: 1; overflow: auto` list scrolls
+    ui.fit({max?}?)                               // makes the window as tall as the page's content, up to max (540), and keeps
+                                                  // it so as the page changes: call it once; past max a `flex: 1; overflow: auto` list scrolls
 
     // Anything else
     exec(command, {args?, cwd?, stdin?, env?, timeout?, readOnly?}?): Promise<{code, stdout, stderr}>

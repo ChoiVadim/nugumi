@@ -5,7 +5,7 @@
   .error { margin-top: 6px; }
 </style>
 
-<div class="column" id="list"><div class="secondary">Looking for screens.</div></div>
+<div class="column" id="list"><div class="empty">Looking for screens…</div></div>
 <div class="error" id="err" hidden></div>
 
 <script>
@@ -73,7 +73,7 @@ function wire(card) {
 
 function draw() {
   const box = $('list');
-  if (!screens.length) { box.dataset.keys = ''; box.innerHTML = '<div class="secondary">No screens found.</div>'; return }
+  if (!screens.length) { box.dataset.keys = ''; box.innerHTML = '<div class="empty">No screens found.</div>'; return }
   const keys = screens.map((s) => s.id + ':' + s.name).join('|');
   if (box.dataset.keys !== keys) {
     box.dataset.keys = keys;

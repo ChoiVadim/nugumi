@@ -1,8 +1,6 @@
 <style>
   body { height: 100vh; display: flex; flex-direction: column; gap: 8px; }
   #list { flex: 1; overflow: auto; }
-  .row > [data-symbol] { font-size: 20px; width: 28px; }
-  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .detail > span { white-space: nowrap; }
   .actions { display: flex; gap: 8px; flex: none; }
 </style>
@@ -12,6 +10,7 @@
 <script>
 // Your programs that listen on a TCP port (lsof without root sees no system daemons); a globe marks a port open to the network.
 // Stop asks once, then quits an app as ⌘Q does or sends anything else SIGTERM; if it lives on, Force Stop kills it.
+gizmate.ui.fit({ max: 440 });
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let procs = [], confirming = null, forcing = new Set(), busy = new Set();
@@ -68,7 +67,7 @@ function draw() {
   const portCount = procs.reduce((n, p) => n + p.ports.length, 0);
   $('status').innerHTML = procs.length
     ? `${procs.length} program${procs.length === 1 ? '' : 's'} listening on ${portCount} port${portCount === 1 ? '' : 's'}. <span data-symbol="globe"></span> marks one reachable from the network.`
-    : 'Nothing of yours is listening on a TCP port.';
+    : '';
   $('list').innerHTML = shown.map((p) => {
     const icon = p.bundlePath ? `<img src="${gizmate.thumbnail(p.bundlePath, 56)}" alt="">` : `<span class="secondary" data-symbol="${p.system ? 'gearshape' : 'terminal'}"></span>`;
     const verb = forcing.has(p.pid) ? 'Force Stop' : 'Stop';
@@ -79,12 +78,12 @@ function draw() {
     return `<div class="row" title="${esc(p.path)}">
       ${icon}
       <div class="grow">
-        <div class="name">${esc(p.name)}</div>
+        <div class="truncate">${esc(p.name)}</div>
         <div class="detail subheadline secondary">Port${p.ports.length === 1 ? '' : 's'} ${ports} · <span>PID ${p.pid}</span>${p.system ? ' · macOS service, may restart' : ''}</div>
       </div>
       <div class="actions">${actions}</div>
     </div>`;
-  }).join('');
+  }).join('') || `<div class="empty">${procs.length ? 'Nothing matches.' : 'Nothing of yours is listening on a TCP port.'}</div>`;
 }
 
 async function refresh() {

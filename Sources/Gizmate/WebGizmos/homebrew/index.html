@@ -6,8 +6,6 @@
   #list { flex: 1; overflow: auto; }
   #list > .headline { margin: 10px 0 0; }
   #list > .headline:first-child { margin-top: 0; }
-  .row > [data-symbol] { font-size: 18px; width: 24px; }
-  .name, .detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #console { flex: none; height: 150px; margin: 0; overflow: auto; word-break: break-word; }
   #console:empty, #status:empty { display: none; }
 </style>
@@ -17,7 +15,7 @@
   <button data-tab="search">Search</button>
 </div>
 <div class="row bar" id="bar"></div>
-<div id="list"><div class="secondary">Reading Homebrew.</div></div>
+<div id="list"><div class="empty">Reading Homebrew…</div></div>
 <div class="row" id="status"></div>
 <pre id="console"></pre>
 <script>
@@ -85,8 +83,8 @@ const isInstalled = (r) => installed.some((i) => i.kind === r.kind && (i.id === 
 const meta = (x, ...more) => [...more, x.kind === 'cask' && 'cask', x.pinned && 'pinned'].filter(Boolean).join(' · ');
 function row(x, name, tags, detail, trailing) {
   return `<div class="row"><span class="secondary" data-symbol="${x.kind === 'cask' ? 'macwindow' : 'shippingbox'}"></span>
-    <div class="grow"><div class="name">${esc(name)}${tags ? ` <small>${esc(tags)}</small>` : ''}</div>
-      ${detail ? `<div class="detail subheadline secondary">${esc(detail)}</div>` : ''}</div>${trailing}</div>`;
+    <div class="grow"><div class="truncate">${esc(name)}${tags ? ` <small>${esc(tags)}</small>` : ''}</div>
+      ${detail ? `<div class="truncate subheadline secondary">${esc(detail)}</div>` : ''}</div>${trailing}</div>`;
 }
 function actionButton(x, verb, label) {
   if (job && job.target === x.id) return '<small>Running…</small>';
@@ -119,12 +117,12 @@ function drawList() {
     const line = (i) => row(i, i.name, meta(i, i.version), i.desc, actionButton(i, 'uninstall', 'Uninstall…'));
     if (yours.length) html += section('Installed by you', yours.map(line));
     if (deps.length) html += section('Dependencies', deps.map(line));
-    if (!rows.length && !readError) html += `<div class="secondary">${installed.length ? 'Nothing matches.' : 'Reading Homebrew.'}</div>`;
+    if (!rows.length && !readError) html += `<div class="empty">${installed.length ? 'Nothing matches.' : 'Reading Homebrew…'}</div>`;
   } else if (tab === 'outdated') {
     html += `<div class="list">${outdated.map((o) => row(o, o.id, meta(o), `${o.from} → ${o.to}`,
       o.pinned ? '' : actionButton(o, 'upgrade', 'Upgrade'))).join('')}</div>`;
-  } else if (searching) html += '<div class="secondary">Searching…</div>';
-  else if (results && !results.length) html += '<div class="secondary">Nothing found.</div>';
+  } else if (searching) html += '<div class="empty">Searching…</div>';
+  else if (results && !results.length) html += '<div class="empty">Nothing found.</div>';
   else if (results) for (const kind of ['formula', 'cask']) {
     const rows = results.filter((r) => r.kind === kind);
     if (rows.length) html += section(kind === 'cask' ? 'Casks' : 'Formulae', rows.map((r) =>

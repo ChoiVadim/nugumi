@@ -1,14 +1,12 @@
 <style>
   body { overflow: hidden; }
   .head { cursor: grab; }
-  #title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .list > .row { align-items: flex-start; padding: 8px 0; }
   .row > img { width: 40px; height: 40px; }
-  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   .actions:empty { display: none; }
 </style>
-<div class="row head" id="head"><span class="grow secondary" id="title">Disk image</span>
+<div class="row head" id="head"><span class="grow secondary truncate" id="title">Disk image</span>
   <button class="plain" id="close" title="Not now"><span data-symbol="xmark"></span></button></div>
 <div class="list" id="list"></div>
 <script>
@@ -86,13 +84,13 @@ function draw() {
     <div class="row">
       <img src="${gizmate.thumbnail(e.src, 80)}" alt="">
       <div class="grow">
-        <div class="name"><b>${esc(e.info?.name || e.file.replace(/\.app$/i, ''))}</b></div>
+        <div class="truncate"><b>${esc(e.info?.name || e.file.replace(/\.app$/i, ''))}</b></div>
         <div class="subheadline ${e.state === 'failed' ? 'error' : 'secondary'}">${describe(e)}</div>
         <div class="actions">${buttons(e, i)}</div>
       </div>
     </div>`).join('');
 }
-const fit = () => gizmate.resize(340, Math.min(560, 52 + entries.length * 110));
+const fit = () => gizmate.ui.fit({ max: 560 });
 function remove(entry) { entries = entries.filter((e) => e !== entry); draw(); entries.length ? fit() : gizmate.hide() }
 
 // The app being replaced may be running: quit it (the person pressed Replace) and wait.

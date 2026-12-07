@@ -69,7 +69,7 @@ async function load(keepSelection) {
 }
 
 function draw() {
-  if (!files.length) { $('grid').innerHTML = '<div class="secondary">Nothing here yet.</div>'; return }
+  if (!files.length) { $('grid').innerHTML = '<div class="empty">Nothing here yet.</div>'; return }
   $('grid').innerHTML = files.map((f, i) => `<div class="module cell ${selected.has(f.path) ? 'sel' : ''}" data-i="${i}" data-drag-files="[]">
       <div class="thumb"><img src="${gizmate.thumbnail(f.path, 72)}" alt="" loading="lazy"></div>
       <div class="name callout">${esc(f.name)}</div>${f.isDirectory ? '' : `<div class="subheadline secondary">${size(f.size)}</div>`}</div>`).join('');
