@@ -525,7 +525,7 @@ enum WebGizmoAssets {
             body.style.height = 'max-content';
             const h = Math.ceil(body.getBoundingClientRect().height);
             body.style.height = was;
-            gizmate.resize(window.innerWidth, Math.min(cap, Math.max(120, h))).catch(() => {});
+            gizmate.resize(window.innerWidth, Math.min(cap, Math.max(64, h))).catch(() => {});
           }, 0);
         };
       })();

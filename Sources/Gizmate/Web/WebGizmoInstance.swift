@@ -16,6 +16,10 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     }
 
     var gizmo: WebGizmo
+    /// The size its window opens at: `size` from gizmo.json until the page asks for another
+    /// (`resize`, `ui.fit`). Kept, because a page often asks before it has a window.
+    private var asked: NSSize?
+    private var windowSize: NSSize { asked ?? gizmo.size }
     let mode: Mode
     /// A second window of a gizmo (`gizmate.openWindow`): its name, the page it shows, and the page that opened it.
     /// It keeps no localStorage of its own, so it cannot write over the main page's.
@@ -124,7 +128,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     }
 
     func showPanel(near point: NSPoint) {
-        let panel = WebGizmoPanel(content: webView, size: gizmo.size, bar: gizmo.name)
+        let panel = WebGizmoPanel(content: webView, size: windowSize, bar: gizmo.name)
         let size = panel.frame.size
         let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main
         let visible = screen?.visibleFrame ?? .zero
@@ -154,13 +158,13 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     /// Hidden but rendered, so timers run and a snapshot has pixels.
     func park() {
         guard webView.window == nil || webView.window === parking else { return }
-        let window = parking ?? NSWindow(contentRect: NSRect(x: -30000, y: -30000, width: gizmo.size.width, height: gizmo.size.height),
+        let window = parking ?? NSWindow(contentRect: NSRect(x: -30000, y: -30000, width: windowSize.width, height: windowSize.height),
                                          styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         window.ignoresMouseEvents = true
-        webView.frame = NSRect(origin: .zero, size: gizmo.size)
+        webView.frame = NSRect(origin: .zero, size: windowSize)
         window.contentView = webView
         window.setFrameOrigin(NSPoint(x: -30000, y: -30000))
         window.orderFrontRegardless()
@@ -168,9 +172,11 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     }
 
     func resize(_ size: NSSize) {
+        asked = size
         guard let panel else {
-            // A preview has no panel: its parked page takes the size, so preview.png shows the window a press opens.
-            if mode == .preview, let parking { parking.setContentSize(size); webView.frame = NSRect(origin: .zero, size: size) }
+            // No window yet: the parked page takes the size, so preview.png shows the window that
+            // will open, and `showPanel`/`showFloating` open it at `windowSize`. A docked page is the dock's.
+            if gizmo.edge == nil, let parking, webView.window === parking { parking.setContentSize(size); webView.frame = NSRect(origin: .zero, size: size) }
             return
         }
         let top = panel.frame.maxY
@@ -198,7 +204,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
             parking?.orderOut(nil)
             parking = nil
             // A ring press's window wears the same bar as the one at the pointer.
-            let panel = WebGizmoPanel(content: webView, size: gizmo.size, glass: glass, bar: mode == .run && glass ? gizmo.name : nil)
+            let panel = WebGizmoPanel(content: webView, size: windowSize, glass: glass, bar: mode == .run && glass ? gizmo.name : nil)
             // A desktop window stays put like a widget: Esc does not send it away.
             panel.onCancel = key != nil ? nil : mode == .run ? { [weak self] in self?.close() } : { [weak panel] in panel?.orderOut(nil) }
             panel.delegate = self
