@@ -1,13 +1,9 @@
 <style>
-  #panel { display: grid; gap: 10px; }
   .tile { cursor: pointer; }
   .tile > div { min-width: 0; }
   .tile .value { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-  .top .headline { margin: 0; }
   .figures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
   .figures .title { margin: 0; }
-  .num { font-variant-numeric: tabular-nums; }
   #chart svg { display: block; width: 100%; height: 56px; margin-bottom: 8px; }
   #chart polyline { fill: none; stroke-width: 1.5; }
   .down { color: var(--blue); stroke: var(--blue); }
@@ -16,32 +12,32 @@
   #err { margin-top: 8px; }
 </style>
 
-<div id="panel">
+<div id="panel" class="column">
   <div class="module tile" id="public-tile" title="Public IP, click to copy">
     <button class="circle large" id="public-icon"><span data-symbol="globe"></span></button>
-    <div><div class="name num" id="public">…</div><div class="value" id="where">Public IP</div></div>
+    <div><div class="name numeric" id="public">…</div><div class="value" id="where">Public IP</div></div>
   </div>
   <div class="module tile" id="local-tile" title="Local IP, click to copy">
     <button class="circle large" id="local-icon"><span data-symbol="network"></span></button>
-    <div><div class="name num" id="local">…</div><div class="value" id="iface">Local IP</div></div>
+    <div><div class="name numeric" id="local">…</div><div class="value" id="iface">Local IP</div></div>
   </div>
 
   <div class="module">
     <div class="headline">Traffic</div>
     <div class="figures">
-      <div><div class="title num" id="down">–</div><div class="subheadline secondary"><span class="down" data-symbol="arrow.down"></span> Download</div></div>
-      <div><div class="title num" id="up">–</div><div class="subheadline secondary"><span class="up" data-symbol="arrow.up"></span> Upload</div></div>
+      <div><div class="title numeric" id="down">–</div><div class="subheadline secondary"><span class="down" data-symbol="arrow.down"></span> Download</div></div>
+      <div><div class="title numeric" id="up">–</div><div class="subheadline secondary"><span class="up" data-symbol="arrow.up"></span> Upload</div></div>
     </div>
     <div id="chart"></div>
-    <div class="subheadline secondary num" id="totals"></div>
+    <div class="subheadline secondary numeric" id="totals"></div>
   </div>
 
   <div class="module">
-    <div class="top"><div class="headline">Speed test</div><span class="subheadline secondary" id="when"></span></div>
+    <div class="spread"><div class="headline">Speed test</div><span class="subheadline secondary" id="when"></span></div>
     <div class="figures">
-      <div><div class="title num" id="sdown">–</div><div class="subheadline secondary"><span class="down" data-symbol="arrow.down"></span> Download</div></div>
-      <div><div class="title num" id="sup">–</div><div class="subheadline secondary"><span class="up" data-symbol="arrow.up"></span> Upload</div></div>
-      <div><div class="title num" id="sping">–</div><div class="subheadline secondary">Ping</div></div>
+      <div><div class="title numeric" id="sdown">–</div><div class="subheadline secondary"><span class="down" data-symbol="arrow.down"></span> Download</div></div>
+      <div><div class="title numeric" id="sup">–</div><div class="subheadline secondary"><span class="up" data-symbol="arrow.up"></span> Upload</div></div>
+      <div><div class="title numeric" id="sping">–</div><div class="subheadline secondary">Ping</div></div>
     </div>
     <button id="test">Run Speed Test</button>
     <div class="error" id="err" hidden></div>

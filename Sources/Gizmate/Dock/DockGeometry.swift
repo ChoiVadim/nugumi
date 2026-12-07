@@ -301,17 +301,21 @@ enum DockGeometry {
         return path
     }
 
-    /// The margin a resident's own view sits inside, on every side.
-    ///
-    /// The panel owns it, not the tool. Notes and the folder hub each carried
-    /// their own `.padding(14)`, which worked exactly as long as every resident
-    /// was written by hand: the first generated gizmo to dock had no reason to
-    /// know the number and drew its cards flush against the glass. A margin that
-    /// each tool has to remember is a margin the next tool will not have.
-    ///
-    /// It is 14 because that is what the two hand-written residents already
-    /// used, so nothing anyone is looking at moves.
-    static let contentMargin: CGFloat = 14
+    /// The dock's own margin around a resident: none. Every resident is a gizmo
+    /// page now, and the kit gives its body 12pt of padding, the same gutter a
+    /// ring window has. While this was 14 a docked page sat 26pt off the glass
+    /// and 12pt off it in a window, so one gizmo looked like two designs.
+    static let contentMargin: CGFloat = 0
+
+    /// A side panel, and the page inside it: the panel less the tab rail and
+    /// its gap, and less the rail's flare at the top. `WebGizmo`'s default size
+    /// is this, so `.gizmate/preview.png` is drawn at the size the panel shows.
+    static let sidePanelSize = NSSize(width: 414, height: 520)
+    static let sideContentSize = NSSize(width: sidePanelSize.width - sideTabWidth - stripPadding - 8,
+                                        height: sidePanelSize.height - toolbarFlare)
+    /// The top panel's page: 620 less the flare's clearance on each side.
+    static let topPanelWidth: CGFloat = 620
+    static let topContentWidth: CGFloat = topPanelWidth - 2 * inverseCornerRadius
 
     /// How far a dock's content must stay clear of the bezel side, so it never
     /// lands under a flare.

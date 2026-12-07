@@ -1,14 +1,11 @@
 <style>
-  .grid { grid-template-columns: 1fr; }
   .head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
   .head .headline { flex: 1; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pct { width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
-  .note { padding-left: 23px; margin-bottom: 2px; }
-  .vn { padding-left: 0; margin-top: 6px; }
+  .note { margin: 2px 0; }
   .error { margin-top: 6px; }
 </style>
 
-<div class="grid" id="list"><div class="secondary">Looking for screens.</div></div>
+<div class="column" id="list"><div class="secondary">Looking for screens.</div></div>
 <div class="error" id="err" hidden></div>
 
 <script>
@@ -49,9 +46,9 @@ function plan(s) {
 const cardHTML = (s) => `<div class="module screen" data-id="${esc(s.id)}">
     <div class="head"><span data-symbol="${s.builtin ? 'laptopcomputer' : 'display'}"></span><span class="headline">${esc(s.name)}</span>
       <span class="subheadline secondary">${[s.builtin ? 'Built-in' : 'External', s.main ? 'Main' : ''].filter(Boolean).join(' · ')}</span></div>
-    <div class="row"><span class="secondary" data-symbol="sun.max.fill"></span><input type="range" class="b grow" min="0" max="100"><span class="pct bp secondary"></span></div>
+    <div class="row"><span class="secondary" data-symbol="sun.max.fill"></span><input type="range" class="b grow" min="0" max="100"><span class="value bp"></span></div>
     <div class="note bn subheadline secondary"></div>
-    ${s.builtin ? '' : `<div class="row"><span class="secondary" data-symbol="speaker.wave.2.fill"></span><input type="range" class="v grow" min="0" max="100"><span class="pct vp secondary"></span></div>
+    ${s.builtin ? '' : `<div class="row"><span class="secondary" data-symbol="speaker.wave.2.fill"></span><input type="range" class="v grow" min="0" max="100"><span class="value vp"></span></div>
     <div class="note vn subheadline secondary"></div>`}
   </div>`;
 

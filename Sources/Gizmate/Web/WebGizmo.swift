@@ -128,12 +128,16 @@ struct WebGizmo: Equatable {
         } else {
             icon = .symbol("sparkles")
         }
-        let edge = places.contains(.top) ? NSSize(width: 640, height: 320) : NSSize(width: 360, height: 560)
+        let edge = places.contains(.top) ? NSSize(width: DockGeometry.topContentWidth, height: 320) : DockGeometry.sideContentSize
         let ringOnly = places.isDisjoint(with: [.left, .right, .top, .background, .desktop])
         let defaultSize = ringOnly ? NSSize(width: 360, height: 280) : edge
         let size = raw.size.flatMap { $0.count == 2 ? NSSize(width: max(160, $0[0]), height: max(80, $0[1])) : nil } ?? defaultSize
+        // A panel on an edge has the dock's size, whatever `size` asks (the top keeps its height):
+        // the preview is drawn at it, so what the agent checks is what the person sees.
+        let docked = places.contains(.top) ? NSSize(width: DockGeometry.topContentWidth, height: size.height)
+            : !places.isDisjoint(with: [.left, .right]) ? DockGeometry.sideContentSize : size
         var gizmo = WebGizmo(id: id, folder: folder, name: raw.name, icon: icon, iconIsFrontApp: raw.icon == "frontApp",
-                             places: places, window: raw.window ?? true, size: size, options: raw.options ?? [], apps: raw.apps ?? [])
+                             places: places, window: raw.window ?? true, size: docked, options: raw.options ?? [], apps: raw.apps ?? [])
         gizmo.sites = raw.sites ?? []
         gizmo.finder = raw.finder?.types ?? []
         gizmo.glass = raw.glass ?? true

@@ -7,7 +7,6 @@
   .shot { display: block; margin-top: 2px; }
   .a { user-select: text; -webkit-user-select: text; }
   .a > :last-child { margin-bottom: 0; }
-  .empty { margin: 24px; text-align: center; }
   .empty div { margin-top: 4px; }
   .composer { padding: 0 12px 12px; }
   .composer .row { gap: 8px; align-items: flex-end; }
@@ -83,7 +82,7 @@ function draw() {
   $('log').innerHTML = all.length ? all.map((t) => `<div class="turn"><div class="q module">${esc(t.question)}${t.screen ? '<span class="shot subheadline secondary">with your screen</span>' : ''}</div>
       <div class="a">${t.failure ? `<div class="error">${esc(t.failure)}</div>` : t.answer ? gizmate.markdown(t.answer)
         : `<span class="g-shimmer">${t.screen ? 'Reading your screen' : 'Thinking'}…</span>`}</div></div>`).join('')
-    : `<div class="empty secondary">Ask about what's on your screen.<div class="subheadline">The camera sends a screenshot with each question. The pencil pins the screen so you can circle something first.</div></div>`;
+    : `<div class="empty">Ask about what's on your screen.<div class="subheadline">The camera sends a screenshot with each question. The pencil pins the screen so you can circle something first.</div></div>`;
   $('log').scrollTop = $('log').scrollHeight;
   $('camera').classList.toggle('on', attaches);
   $('pencil').classList.toggle('on', !!pinned);

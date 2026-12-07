@@ -1,7 +1,4 @@
 <style>
-  #app { display: grid; gap: 10px; }
-  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-  .top .headline { margin: 0; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 6px; vertical-align: 1px; }
   .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 8px; }
   .stats .title { margin: 0; }
@@ -12,7 +9,7 @@
   .share i { display: block; height: 100%; background: var(--c); }
   .module > .subheadline, .module > .secondary { margin-top: 6px; }
 </style>
-<div id="app"><div class="secondary">Reading local logs.</div></div>
+<div id="app" class="column"><div class="secondary">Reading local logs.</div></div>
 <script>
 // How much Claude Code, Codex and Cursor were used, from the logs they keep on this Mac (usage.py).
 // The button is the last 30 days, its fan Today, Week, Month or 90 days. The last answer is kept
@@ -49,7 +46,7 @@ const stat = (value, label, title = '') =>
 function card(tool) {
   const open = `<div class="module" style="--c:${COLORS[tool.id]}">`;
   const name = `<div class="headline"><span class="dot"></span>${esc(tool.name)}</div>`;
-  const top = (detail) => `<div class="top">${name}<span class="subheadline secondary">${detail}</span></div>`;
+  const top = (detail) => `<div class="spread">${name}<span class="subheadline secondary">${detail}</span></div>`;
   if (!tool.found) return `${open}${top('')}<div class="secondary">No local logs on this Mac.</div></div>`;
   if (tool.error) return `${open}${top('')}<div class="error">${esc(tool.error)}</div></div>`;
   if (!(tool.minutes || tool.prompts || tool.tokens)) return `${open}${top(tool.lastDay ? `last used ${dayLabel(tool.lastDay)}` : 'never used')}
@@ -74,7 +71,7 @@ function draw(r, note) {
   const share = total ? `<div class="share" title="Share of active time">${r.tools.filter((t) => t.minutes).map((t) =>
     `<i style="width:${(t.minutes / total) * 100}%;--c:${COLORS[t.id]}" title="${esc(t.name)}: ${Math.round((t.minutes / total) * 100)}%"></i>`).join('')}</div>` : '';
   const span = r.from === r.to ? dayLabel(r.to) : `${dayLabel(r.from)} – ${dayLabel(r.to)}`;
-  app.innerHTML = `<div class="module"><div class="top"><div class="headline">${r.days === 1 ? 'Today' : `Last ${r.days} days`}</div>
+  app.innerHTML = `<div class="module"><div class="spread"><div class="headline">${r.days === 1 ? 'Today' : `Last ${r.days} days`}</div>
     <span class="subheadline secondary" id="note">${note || span}</span></div>${share}</div>
     ${r.tools.map(card).join('')}`;
 }

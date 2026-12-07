@@ -15,8 +15,7 @@
   .note .title { flex: 1; min-width: 0; font-weight: 600; }
   .note textarea { display: block; width: 100%; resize: none; min-height: 34px; max-height: 260px; overflow: auto; }
   .note select { max-width: 110px; }
-  .acts { display: flex; opacity: 0; transition: opacity .12s; }
-  .note:hover .acts { opacity: 1; }
+  .acts { display: flex; }
   .pics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
   .pic { position: relative; }
   .pic img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; display: block; cursor: zoom-in; }
@@ -122,7 +121,7 @@ async function drawEditor() {
 function drawList() {
   const shown = data.notes.filter((n) => !selected || n.tag === selected);
   if (!shown.length) {
-    $('list').innerHTML = `<div class="module secondary">${selected ? 'Nothing filed here yet.'
+    $('list').innerHTML = `<div class="empty">${selected ? 'Nothing filed here yet.'
       : "No notes yet. Add one with +, or hold the ring's Note button and pick a tag to keep whatever you have selected."}</div>`;
     return;
   }
@@ -132,7 +131,7 @@ function drawList() {
       <div class="top" draggable="true">
         <input class="title" placeholder="Title" value="${esc(n.title)}">
         <select>${options(n.tag)}</select>
-        <span class="acts">
+        <span class="acts reveal">
           <button class="plain attach" title="Add a picture"><span data-symbol="paperclip"></span></button>
           <button class="plain trash" title="Delete note"><span data-symbol="trash"></span></button>
         </span>

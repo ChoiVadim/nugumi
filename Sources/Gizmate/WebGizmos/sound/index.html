@@ -1,24 +1,21 @@
 <style>
-  .grid { grid-template-columns: 1fr; }
-  .head { display: flex; justify-content: space-between; align-items: baseline; }
-  .head .secondary { font-weight: 400; }
+  .spread .secondary { font-weight: 400; }
   select { width: 100%; margin-bottom: 4px; }
-  .pct { width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
-  .list > .row { padding: 6px 0; align-items: flex-start; }
+  .list > .row { align-items: flex-start; }
   .list .icon { width: 24px; height: 24px; margin-top: 4px; }
   .list .name { display: flex; align-items: center; gap: 6px; }
   .list .name > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .list .grow > .row { min-height: 24px; }
 </style>
 
-<div class="grid">
+<div class="column">
   <div class="module">
     <div class="headline">Output</div>
     <select id="out"></select>
     <div class="row" id="outSlide">
       <button class="plain" id="outMute"><span data-symbol="speaker.wave.3.fill"></span></button>
       <input type="range" class="grow" id="outVol" min="0" max="100">
-      <span class="pct secondary" id="outPct"></span>
+      <span class="value" id="outPct"></span>
     </div>
     <div class="subheadline secondary" id="outNote" hidden>This device sets its own volume.</div>
   </div>
@@ -29,13 +26,13 @@
     <div class="row" id="inSlide">
       <button class="plain" id="inMute"><span data-symbol="mic.fill"></span></button>
       <input type="range" class="grow" id="inVol" min="0" max="100">
-      <span class="pct secondary" id="inPct"></span>
+      <span class="value" id="inPct"></span>
     </div>
     <div class="subheadline secondary" id="inNote" hidden>This device sets its own input level.</div>
   </div>
 
   <div class="module">
-    <div class="headline head"><span>Apps</span><span class="secondary">0–200%</span></div>
+    <div class="headline spread"><span>Apps</span><span class="secondary">0–200%</span></div>
     <div class="list" id="apps"><div class="secondary">Looking for apps that use sound.</div></div>
   </div>
 </div>
@@ -130,7 +127,7 @@ function drawApps() {
         ${a.path ? `<img class="icon" src="${gizmate.thumbnail(a.path, 48)}" alt="">` : '<span class="icon secondary" data-symbol="app"></span>'}
         <div class="grow">
           <div class="name"><span>${esc(a.name)}</span><span class="playing secondary" data-symbol="speaker.wave.2.fill" title="Playing"></span></div>
-          <div class="row"><input type="range" class="grow" min="0" max="200"><span class="pct secondary"></span>
+          <div class="row"><input type="range" class="grow" min="0" max="200"><span class="value"></span>
             <button class="plain" title="Back to 100%"><span data-symbol="arrow.counterclockwise"></span></button></div>
         </div></div>`).join('');
     box.querySelectorAll(':scope > .row').forEach((row, i) => {
@@ -138,7 +135,7 @@ function drawApps() {
       const slider = row.querySelector('input'), reset = row.querySelector('button');
       const set = (v) => {
         slider.value = v * 100;
-        row.querySelector('.pct').textContent = pct(v);
+        row.querySelector('.value').textContent = pct(v);
         reset.style.visibility = v === 1 ? 'hidden' : 'visible';
         send(key, () => gizmate.audio.setAppVolume(target, v));
       };
@@ -149,7 +146,7 @@ function drawApps() {
   apps.forEach((a, i) => {
     const row = box.children[i], slider = row.querySelector('input');
     if (dragging !== slider) slider.value = Math.round(a.volume * 100);
-    row.querySelector('.pct').textContent = pct(slider.value / 100);
+    row.querySelector('.value').textContent = pct(slider.value / 100);
     row.querySelector('button').style.visibility = Math.abs(a.volume - 1) < 0.005 ? 'hidden' : 'visible';
     row.querySelector('.playing').hidden = !a.playing;
   });

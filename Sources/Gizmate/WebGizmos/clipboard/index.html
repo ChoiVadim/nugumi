@@ -4,8 +4,8 @@
   .item:hover { background: var(--fill); }
   .meta { display: flex; align-items: center; gap: 6px; min-height: 24px; margin-bottom: 2px; }
   .meta .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .acts { display: flex; margin-right: -6px; opacity: 0; transition: opacity .12s; }
-  .item:hover .acts, .pinned .acts { opacity: 1; }
+  .acts { display: flex; margin-right: -6px; }
+  .pinned .acts { opacity: 1; }
   .text { white-space: pre-wrap; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
   .picture { max-width: 100%; max-height: 180px; border-radius: 6px; display: block; }
   .file { display: flex; align-items: center; gap: 8px; }
@@ -82,10 +82,10 @@ const drag = (i) => i.kind === 'image' ? `data-drag-image="${esc(i.path)}"` : i.
 function draw() {
   $('count').textContent = items.length ? `${items.length} cop${items.length === 1 ? 'y' : 'ies'}` : '';
   $('clear').hidden = !items.length;
-  if (!items.length) { $('list').innerHTML = '<div class="module secondary">Nothing copied yet.</div>'; return }
+  if (!items.length) { $('list').innerHTML = '<div class="empty">Nothing copied yet.</div>'; return }
   $('list').innerHTML = items.slice(0, shown).map((i) => `<div class="module item ${i.pinned ? 'pinned' : ''}" data-id="${i.id}" ${drag(i)}>
       <div class="meta subheadline secondary"><span>${i.time}</span><span>·</span><span class="grow">${esc(label(i))}</span>
-        <span class="acts"><button class="plain pin" title="${i.pinned ? 'Unpin' : 'Pin to the top'}"><span data-symbol="${i.pinned ? 'pin.fill' : 'pin'}"></span></button>
+        <span class="acts reveal"><button class="plain pin" title="${i.pinned ? 'Unpin' : 'Pin to the top'}"><span data-symbol="${i.pinned ? 'pin.fill' : 'pin'}"></span></button>
         <button class="plain copy" title="Copy"><span data-symbol="doc.on.doc"></span></button></span></div>
       ${body(i)}</div>`).join('')
     + (items.length > shown ? `<button id="more">Show ${Math.min(PAGE, items.length - shown)} More</button>` : '');

@@ -133,9 +133,12 @@ enum WebGizmoAssets {
        on state. No emoji, no icon fonts, no drawn SVG for something SF Symbols has.
     7. One control size per panel: 24px controls (28px with `.large`), rows of 24
        to 28px, never a target under 20px.
-    8. Space: 12px around anything with a background, 8px between related
-       controls, 24px around bare text blocks. Align to the leading edge; indent
-       for hierarchy. The panel or window already names the gizmo: no title heading.
+    8. Space: the page's own 12px padding is the only gutter, the same in a ring
+       window, an edge panel and a widget, so never add an outer margin or wrap
+       the page in a card. Inside: 12px in a module, 10px between modules, 8px
+       between related controls. Everything starts at the same leading edge; a
+       note under a control is not indented. The panel or window already names
+       the gizmo: no title heading.
     9. A ring tool's window already has Gizmate's bar (✕, name, pin): no close
        button, title or drag handle of your own.
     10. Every control shows hover, pressed, disabled and focus (the kit does).
@@ -147,6 +150,17 @@ enum WebGizmoAssets {
        keep to it; prefer sliders, switches and pop-ups to typing.
     13. Motion is short and only to show a change. The kit's transitions honour
        Reduce Motion.
+    14. Size the gizmo to what it shows. A ring window takes `size` from
+       gizmo.json: make it as tall as its usual content, and `gizmate.resize`
+       when a result is shorter or longer, so no window stands half empty. An
+       edge panel has the dock's size (a side 360×514, the top 596 wide and
+       `size` tall): a list scrolls inside it, anything shorter sits at the top.
+    15. Nothing yet is said in words, not drawn as a card: one `.empty` line
+       that names the next step ("Nothing copied yet."). No empty module.
+    16. A button that every row repeats (a delete ✕, a pin) is `.reveal`: it
+       shows when the row is pointed at. A row's one real action stays visible.
+    17. Numbers that change are `.numeric`; a figure at the end of a row is
+       `.value`, so percentages line up down the panel.
 
     ## Variables
 
@@ -206,8 +220,13 @@ enum WebGizmoAssets {
 
     Text classes: `.title` `.headline` `.callout` `.subheadline` `.caption`,
     `.secondary` `.tertiary` `.error`, and `.numeric` for numbers that change in
-    place (steady digit widths). Layout: `.row` (a line of things, `.grow`
-    takes the rest), `.grid`, `.list`, `.tile`.
+    place (steady digit widths), `.truncate` for one line that may be cut,
+    `.empty` for a panel with nothing in it yet. Layout: `.row` (a line of
+    things: `.grow` takes the rest, an `<img>` is 28px, `.value` is the figure
+    at its end), `.column` (modules one under another), `.grid` (modules side by
+    side), `.list` (rows with a separator, 6px above and below), `.tile`,
+    `.spread` (a name at one end and its value at the other, as a module's top
+    line), `.reveal` (shown when its row or module is pointed at).
 
     ## The three kinds of panel
 
@@ -215,7 +234,9 @@ enum WebGizmoAssets {
       `.menu-section` headings, `.menu-item` rows and `<hr>` between groups. Like
       the Battery menu. Items act on a click; a chosen option shows a filled disc.
     - **A grid of modules** (several controls at once): `.grid` of `.module`s, as
-      Control Center. A module is one thing: a toggle tile, a slider, a player.
+      Control Center, or `.column` when each takes the whole width. A module is
+      one thing: a toggle tile, a slider, a player. Its top line is a `.spread`
+      of a `.headline` and its value.
     - **A list** (files, apps, results): `.list` of `.row`s, each with its icon
       (`gizmate.thumbnail(path)` for files and apps, `data-symbol` otherwise), a name
       and a secondary detail, and at most one or two buttons at the trailing end.
@@ -673,7 +694,17 @@ enum WebGizmoAssets {
     :where(.grid) { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
     :where(.row) { display: flex; align-items: center; gap: 10px; min-height: 28px; }
     :where(.row > .grow, .row > .fill) { flex: 1; min-width: 0; }
+    :where(.row > img) { width: 28px; height: 28px; flex: none; object-fit: contain; }
+    :where(.row > .value) { min-width: 44px; text-align: right; color: var(--label-2); font-variant-numeric: tabular-nums; }
     :where(.list > * + *) { border-top: 1px solid var(--separator); }
+    :where(.list > .row) { padding: 6px 0; }
+    :where(.column) { display: grid; gap: 10px; }
+    :where(.spread) { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    :where(.spread > *) { margin: 0; }
+    :where(.truncate) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    :where(.empty) { padding: 24px 12px; text-align: center; color: var(--label-2); }
+    :where(.reveal) { opacity: 0; transition: opacity .12s; }
+    :where(.row:hover, .module:hover, .menu-item:hover) :where(.reveal), :where(.reveal:focus-within) { opacity: 1; }
     :where(.menu) { display: flex; flex-direction: column; margin: 0 -8px; }
     :where(.menu-title) { display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
       font-weight: 700; padding: 4px 8px; }
@@ -774,11 +805,12 @@ enum WebGizmoAssets {
         a window `show()` opens. Draw no close button or title of your own;
         `show({pinned: true})` opens it pinned.
       - `"left"`, `"right"`, `"top"`: a tab on that screen edge; hovering the
-        edge opens the page as a panel (sides about 360×560, top 640×320 or `size`).
+        edge opens the page as a panel: a side is 360×514, the top 596 wide and as
+        tall as `size` says (320 otherwise). `size` cannot change those widths.
       - `"background"`: no tab; it may open a window of its own (`show`).
       - `"desktop"`: a widget on the desktop, under every window and above the icons,
         on every Space, staying through Show Desktop. It shows itself when Gizmate
-        starts, at `size` (default 360×560), centred the first time. The person moves
+        starts, at `size` (default 360×514), centred the first time. The person moves
         it by its empty space, or by any element with `data-move` (give a character
         `data-move` on itself); Gizmate remembers where (layout.json's `desktop`).
         Its right-click menu has Keep on Top (over every window, full-screen apps

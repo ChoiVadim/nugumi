@@ -462,11 +462,12 @@ the page. Content wider than its panel is a layout bug, never a scroll.
   the middle of the text. It is a gutter now — a column down the inner edge of a
   side dock, a bar across the bottom of the notch — and `install` insets the
   content past it, so the two cannot disagree about who owns those points.
-- **The panel holds its contents off the glass.**
-  `DockGeometry.contentMargin` is that margin, applied once by
-  `EdgeDockController` around whatever the active item draws, so every
-  resident starts from the same inset. It wraps the resident alone: the tab rail hugs the bezel on purpose and the
-  drag handle owns a gutter of its own, so neither may inherit it.
+- **The page holds itself off the glass; the panel adds nothing.** Every
+  resident is a gizmo page, and the kit gives its body 12pt of padding, the
+  same gutter a ring window and a desktop widget have.
+  `DockGeometry.contentMargin` is 0 for that reason: while it was 14, a docked
+  page sat 26pt off the glass and the same page sat 12pt off it in a window, so
+  one gizmo read as two designs. One gutter, owned by the kit, in every place.
 - **A full-bleed subview of an animated panel gets its frame set on every
   resize.** Not an autoresizing mask, and not constraints either — both were
   tried and both failed here, for different reasons. A mask drops its deltas
@@ -674,8 +675,9 @@ to a narrow toolbar and a large pane, so the two read as different materials.
 The side toolbars have a black-to-glass gradient from the bezel inward
 (`EdgeGlassShadeView`); the top has no toolbar, so its one surface carries the
 same gradient from the top down. Content and toolbar are separate surfaces with
-an 8pt transparent gap. Side panels request 440 × 520pt, clamped to the display,
-with 12pt corners; the top panel is 620pt wide (and a 64pt column of round
+an 8pt transparent gap. Side panels request 414 × 520pt, clamped to the display
+(a 360 × 514pt page, `DockGeometry.sideContentSize`),
+with 12pt corners; the top panel is 620pt wide, a 596pt page (and a 64pt column of round
 buttons each side when it holds several), as tall as its resident asks, flush
 with the bezel and rounded below. Keep the original tab treatment and keep its icons at the same
 screen coordinates in peek and expanded states. The side surface begins at the
@@ -685,6 +687,12 @@ bezel flare with compact sizing, 15pt icons, 40pt square buttons, 6pt
 horizontal active-plate clearance and 9pt vertical frame insets (6pt visible
 clearance after the flare and plate inset), and a light active plate with a
 dark icon. Peek and expanded toolbars share these metrics.
+
+A gizmo's `size` is the size its place really gives it. `WebGizmo` sets a
+docked gizmo's size to the dock's own (`sideContentSize`, `topContentWidth`),
+so `.gizmate/preview.png`, which is drawn at `size`, shows what the panel
+shows. Before, a side page was previewed 560pt tall and shown 486pt, and a top
+page asked for 720pt and got 568: the agent checked a picture nobody saw.
 
 A docked gizmo page is transparent and sits on that surface. The top edge has
 no toolbar: its surface opens directly on hover, onto the tool used last. Side edges keep their toolbar

@@ -1,9 +1,6 @@
 <style>
   .grid { grid-template-columns: 1fr 1fr; }
   .wide { grid-column: span 2; }
-  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-  .top > * { margin: 0; }
-  .num { font-variant-numeric: tabular-nums; }
   .detail { margin-top: 2px; }
   progress, .stack { margin-top: 8px; }
   progress.warn::-webkit-progress-value { background: var(--orange); }
@@ -36,8 +33,8 @@ function line(values, color) {
 
 // A module: its name, the reading that matters, a line of detail, then a meter or a line.
 function card(name, value, detail, extra = '', wide = true) {
-  return `<div class="module${wide ? ' wide' : ''}"><div class="top"><span class="headline">${name}</span><span class="title num">${value}</span></div>
-    ${detail ? `<div class="detail subheadline secondary num">${detail}</div>` : ''}${extra}</div>`;
+  return `<div class="module${wide ? ' wide' : ''}"><div class="spread"><span class="headline">${name}</span><span class="title numeric">${value}</span></div>
+    ${detail ? `<div class="detail subheadline secondary numeric">${detail}</div>` : ''}${extra}</div>`;
 }
 
 function tempCard(label, key, value) {
@@ -51,8 +48,8 @@ function fansCard(fans) {
   if (!fans?.length) return card('Fans', '–', 'This Mac reports no fans');
   const rows = fans.map((f) => {
     const span = f.max > f.min && f.rpm > 0 ? (f.rpm - f.min) / (f.max - f.min) : 0;
-    return `<div class="fan"><div class="top subheadline"><span class="secondary">Fan ${f.index + 1} · ${Math.round(f.min)}–${Math.round(f.max)} rpm</span>
-      <span class="num">${Math.round(f.rpm)} rpm</span></div>${meter(span)}</div>`;
+    return `<div class="fan"><div class="spread subheadline"><span class="secondary">Fan ${f.index + 1} · ${Math.round(f.min)}–${Math.round(f.max)} rpm</span>
+      <span class="numeric">${Math.round(f.rpm)} rpm</span></div>${meter(span)}</div>`;
   }).join('');
   const total = fans.reduce((a, f) => a + f.rpm, 0);
   return card('Fans', total > 0 ? Math.round(total / fans.length) + ' rpm' : 'Off', '', rows);
@@ -77,9 +74,9 @@ function memoryCard(m) {
   const stack = parts.map(([, v, c]) => `<i style="width:${(v / m.total) * 100}%;background:${c}"></i>`).join('');
   const legend = parts.map(([n, v, c]) => `<span><b style="background:${c}"></b>${n} ${gb(v)}</span>`).join('');
   const tint = { warning: 'var(--orange)', critical: 'var(--red)' }[m.pressure] || '';
-  return `<div class="module wide"><div class="top"><span class="headline">Memory</span><span class="title num">${of(gb(m.used), gb(m.total))}</span></div>
-    <div class="detail subheadline secondary num" style="color:${tint}">Pressure ${esc(m.pressure)} · swap ${gb(m.swap || 0)}</div>
-    <div class="stack">${stack}</div><div class="legend subheadline secondary num">${legend}</div></div>`;
+  return `<div class="module wide"><div class="spread"><span class="headline">Memory</span><span class="title numeric">${of(gb(m.used), gb(m.total))}</span></div>
+    <div class="detail subheadline secondary numeric" style="color:${tint}">Pressure ${esc(m.pressure)} · swap ${gb(m.swap || 0)}</div>
+    <div class="stack">${stack}</div><div class="legend subheadline secondary numeric">${legend}</div></div>`;
 }
 
 function diskCard(volumes) {

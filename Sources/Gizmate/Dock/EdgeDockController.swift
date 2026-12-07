@@ -582,8 +582,8 @@ final class EdgeDockController {
             if edge == .top { lastTopItemID = item.id }
             // A top panel holding several tools wears their round buttons beside it.
             let topColumns = edge == .top && items.count > 1 ? 2 * DockGeometry.topTabColumn : 0
-            let width: CGFloat = edge == .top ? 620 + topColumns : 440
-            var height: CGFloat = edge == .top ? 300 : 520
+            let width: CGFloat = edge == .top ? DockGeometry.topPanelWidth + topColumns : DockGeometry.sidePanelSize.width
+            var height: CGFloat = edge == .top ? 300 : DockGeometry.sidePanelSize.height
             if edge == .top, let preferred = item.preferredTopHeight {
                 // The resident is asked at the width its content will get, and
                 // everything `install` and `margined` take off the panel around
