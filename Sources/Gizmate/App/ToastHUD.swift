@@ -54,7 +54,7 @@ final class ToastHUD {
             display: true
         )
         label.frame.origin = NSPoint(x: padding.width, y: padding.height)
-        (panel.contentView?.layer)?.cornerRadius = size.height / 2
+        (panel.contentView as? NSVisualEffectView)?.roundCorners(size.height / 2)
 
         // A held toast is shown again as its text changes (a run's percent),
         // so only one not already up fades in.

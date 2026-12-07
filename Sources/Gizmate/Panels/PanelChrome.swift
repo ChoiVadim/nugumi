@@ -33,6 +33,35 @@ extension NSScreen {
     }
 }
 
+extension NSVisualEffectView {
+    /// Rounds the glass for the window server as well as for the layer.
+    ///
+    /// `layer.cornerRadius` rounds what the view draws, but a behind-window
+    /// material still tells the window server its whole rectangle is there, so
+    /// a window with a system shadow got a square shadow around rounded glass:
+    /// over a light page every rounded window showed white square corners.
+    /// `maskImage` is the shape the window server reads, for the blur and the
+    /// shadow. `continuous` is the layer's squircle curve, which the mask
+    /// follows to within a point; never for a circle, which it would pinch.
+    func roundCorners(_ radius: CGFloat, continuous: Bool = false) {
+        wantsLayer = true
+        layer?.cornerRadius = radius
+        layer?.cornerCurve = continuous ? .continuous : .circular
+        layer?.masksToBounds = true
+        guard radius > 0 else { maskImage = nil; return }
+        let side = 2 * radius + 1
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        maskImage = image
+        window?.invalidateShadow()
+    }
+}
+
 enum GlassHostStyle {
     case regular
     case clear
@@ -64,13 +93,11 @@ final class ClampedCornerEffectView: NSVisualEffectView {
     private func applyShape(size: NSSize) {
         guard let cornerPath else {
             layer?.mask = nil
-            layer?.cornerRadius = min(
-                desiredCornerRadius,
-                min(size.width, size.height) / 2
-            )
+            roundCorners(min(desiredCornerRadius, min(size.width, size.height) / 2))
             return
         }
         layer?.cornerRadius = 0
+        maskImage = nil
         shapeMask.path = cornerPath(CGRect(origin: .zero, size: size))
         layer?.mask = shapeMask
     }

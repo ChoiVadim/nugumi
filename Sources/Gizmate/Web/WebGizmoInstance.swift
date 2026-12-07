@@ -547,10 +547,7 @@ final class WebGizmoPanel: NSPanel {
         glass.material = .hudWindow
         glass.blendingMode = .behindWindow
         glass.state = .active
-        glass.wantsLayer = true
-        glass.layer?.cornerRadius = 14
-        glass.layer?.cornerCurve = .continuous
-        glass.layer?.masksToBounds = true
+        glass.roundCorners(14, continuous: true)
         glass.autoresizingMask = [.width, .height]
         content.frame = NSRect(x: 0, y: 0, width: size.width, height: size.height - barHeight)
         content.autoresizingMask = [.width, .height]

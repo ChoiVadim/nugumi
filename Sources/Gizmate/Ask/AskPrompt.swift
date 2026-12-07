@@ -249,9 +249,7 @@ final class AskPromptController: NSObject, NSWindowDelegate, NSTextFieldDelegate
         glass.state = .active
         glass.appearance = NSAppearance(named: .darkAqua)
         glass.autoresizingMask = [.width, .height]
-        glass.wantsLayer = true
-        glass.layer?.cornerRadius = layout.cornerRadius
-        glass.layer?.masksToBounds = true
+        glass.roundCorners(layout.cornerRadius)
         glass.layer?.borderColor = NSColor.white.withAlphaComponent(0.12).cgColor
         glass.layer?.borderWidth = 1
         rootView.addSubview(glass)
