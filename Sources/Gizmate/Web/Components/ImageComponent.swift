@@ -20,7 +20,8 @@ enum ImageComponent: WebGizmoComponent {
 
     static let docs = """
     // Pictures (PNG, JPEG, HEIC, TIFF, GIF, WebP and RAW in; the original is never changed)
-    image.info(path): Promise<{width, height, type, frames, taken?, camera?, latitude?, longitude?}>   // pixels; taken: ms, from EXIF
+    image.info(path): Promise<{width, height, type, frames, taken?, camera?, lens?, exposure?, aperture?, iso?, focalLength?, latitude?, longitude?}>
+        // pixels; from EXIF: taken in ms, exposure in seconds (0.004 is 1/250), aperture the f-number, focalLength in mm
     image.convert(path, {to?: 'jpg' | 'png' | 'heic' | 'tiff' | 'gif', maxSize?, width?, quality?: 0–1, metadata?: false, out?}?): Promise<path>
         // keeps the photo's EXIF, camera and place unless metadata: false
         // a new file: maxSize fits the longer side, width keeps the proportions; turned upright by its EXIF;
@@ -57,6 +58,11 @@ enum ImageComponent: WebGizmoComponent {
                 if let date = format.date(from: taken) { out["taken"] = date.timeIntervalSince1970 * 1000 }
             }
             if let model = tiff[kCGImagePropertyTIFFModel] as? String { out["camera"] = model }
+            if let lens = exif[kCGImagePropertyExifLensModel] as? String { out["lens"] = lens }
+            if let exposure = exif[kCGImagePropertyExifExposureTime] as? Double { out["exposure"] = exposure }
+            if let aperture = exif[kCGImagePropertyExifFNumber] as? Double { out["aperture"] = aperture }
+            if let iso = (exif[kCGImagePropertyExifISOSpeedRatings] as? [Int])?.first { out["iso"] = iso }
+            if let focal = exif[kCGImagePropertyExifFocalLength] as? Double { out["focalLength"] = focal }
             if let lat = gps[kCGImagePropertyGPSLatitude] as? Double, let lon = gps[kCGImagePropertyGPSLongitude] as? Double {
                 out["latitude"] = gps[kCGImagePropertyGPSLatitudeRef] as? String == "S" ? -lat : lat
                 out["longitude"] = gps[kCGImagePropertyGPSLongitudeRef] as? String == "W" ? -lon : lon

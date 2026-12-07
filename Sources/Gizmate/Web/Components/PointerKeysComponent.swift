@@ -95,7 +95,8 @@ enum KeysComponent: WebGizmoComponent {
     static let docs = """
     keys.on((event) => void)                      // every key pressed in another app: {type: 'down', key, code, modifiers: ['cmd' 'shift' 'alt' 'ctrl' 'fn'], repeat},
         // and {type: 'modifiers', modifiers} when a modifier alone goes down or up. key is the character it typed in the
-        // layout in use, code the physical key (keyCode: match shortcuts by code). Password fields are never heard.
+        // layout in use, code the physical key's keyCode number, the same in every layout (9 is V: ⌘V is code 9
+        // with 'cmd'); match shortcuts by code. Password fields are never heard.
         // Keystrokes stay in the page: never store or send them anywhere
     keys.press(combo, {times?}?): Promise<true>   // a shortcut or special key in the app they were in: 'cmd+shift+t', 'esc', 'tab',
         // 'up', 'pagedown', 'f5', 'cmd+a'. Letters name the key's place on a US keyboard, so it works in any layout.

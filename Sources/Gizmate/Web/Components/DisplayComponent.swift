@@ -20,7 +20,8 @@ enum DisplayComponent: WebGizmoComponent {
 
     static let docs = """
     // Displays. id from display.list(); values 0–1
-    display.list(): Promise<{id, name, builtin, main, brightness?, volume?, dim, ddc}[]>   // brightness, volume: what the screen reports (built-in, or a monitor that answers DDC)
+    display.list(): Promise<{id, screen, name, builtin, main, brightness?, volume?, dim, ddc}[]>   // brightness, volume: what the screen reports (built-in, or a monitor that answers DDC)
+        // id is the display's own number; screen is its id in windows.screens(), toast and openWindow
     display.setBrightness(id, value)              // built-in screen, or a DDC monitor's own backlight
     display.dim(id, value)                        // any screen, in software, on top of its brightness: 1 is normal; lasts while Gizmate runs
     display.setVolume(id, value); display.setMuted(id, bool)   // a monitor's own speakers, over DDC
@@ -72,9 +73,9 @@ enum DisplayComponent: WebGizmoComponent {
         let fraction = { (reading: (current: UInt16, max: UInt16)?) in reading.flatMap { $0.max > 0 ? Double($0.current) / Double($0.max) : nil } }
         let levels = services.mapValues { (brightness: fraction(DDC.read($0, vcp: 0x10)), volume: fraction(DDC.read($0, vcp: 0x62))) }
         return DispatchQueue.main.sync {
-            NSScreen.screens.compactMap { screen -> [String: Any]? in
+            NSScreen.screens.enumerated().compactMap { index, screen -> [String: Any]? in
                 guard let id = screen.displayID else { return nil }
-                var out: [String: Any] = ["id": Int(id), "name": screen.localizedName, "builtin": CGDisplayIsBuiltin(id) != 0,
+                var out: [String: Any] = ["id": Int(id), "screen": index, "name": screen.localizedName, "builtin": CGDisplayIsBuiltin(id) != 0,
                                           "main": CGDisplayIsMain(id) != 0, "dim": dims[id] ?? 1, "ddc": services[id] != nil]
                 if CGDisplayIsBuiltin(id) != 0, let get = DisplayServices.get {
                     var level: Float = 0
