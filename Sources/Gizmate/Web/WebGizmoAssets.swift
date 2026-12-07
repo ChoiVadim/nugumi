@@ -981,7 +981,8 @@ enum WebGizmoAssets {
         // frame: {x?, y?, width?, height?} in points from the top-left of the main display, or 'screen' to cover the whole screen;
         // level: 'top' (default: over other apps, full-screen ones too) 'overlay' (over the menu bar and the Dock too)
         //   'desktop' (on the desktop, under every window) 'normal' (an ordinary window);
-        // clickThrough: true passes clicks to what is under it; glass: false draws only the page, for a transparent overlay.
+        // clickThrough: true passes clicks to what is under it; glass: false draws only the page, for a transparent overlay;
+        // private: true keeps it out of screen sharing, recordings and screenshots, so only the person sees it.
         // It is on every Space. show() again with a place moves it
     openWindow(page, {name?, ...show's options}?): Promise<name>   // another window of this gizmo: page is an .html in its folder
         // ('note.html?id=3'), with every gizmate call; again with the same name moves it. A sticky per note, a cover per screen.

@@ -202,9 +202,11 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
             // A desktop window stays put like a widget: Esc does not send it away.
             panel.onCancel = key != nil ? nil : mode == .run ? { [weak self] in self?.close() } : { [weak panel] in panel?.orderOut(nil) }
             panel.delegate = self
+            InvisibilityState.apply(to: panel)
             self.panel = panel
         }
         guard let panel else { return }
+        if let hidden = options["private"] as? Bool { panel.sharingType = hidden ? .none : InvisibilityState.currentSharingType }
         panel.level = switch options["level"] as? String ?? (key == nil ? nil : spot?.onTop == true ? "top" : "desktop") {
         case "overlay": .screenSaver
         case "desktop": Self.desktopLevel
