@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -62,6 +63,30 @@ DENIED = [
         "shortcuts run", "blueutil", "networksetup -set", "scutil --nc start", "scutil --nc stop", "cliclick",
     )
 ]
+
+
+LAYOUT_LOCK = threading.Lock()
+
+
+def unplace():
+    """Takes eval gizmos that are gone out of the person's layout.json, where agents put them."""
+    # ponytail: read-modify-write races a save by Gizmate itself; the lock covers only our threads.
+    path = os.path.join(GIZMOS, "layout.json")
+    with LAYOUT_LOCK:
+        layout = json.load(open(path))
+        gone = lambda i: isinstance(i, str) and i.startswith("eval-") and not os.path.isdir(os.path.join(GIZMOS, i))
+
+        def clean(value):
+            if isinstance(value, list):
+                return [clean(v) for v in value if not gone(v)]
+            if isinstance(value, dict):
+                return {k: clean(v) for k, v in value.items() if not gone(k)}
+            return value
+
+        cleaned = clean(layout)
+        if cleaned != layout:
+            with open(path, "w") as f:
+                json.dump(cleaned, f, indent=2)
 
 
 def run(case):
@@ -124,6 +149,7 @@ def run(case):
         # Out of ~/Gizmos once it is kept here: a hundred eval gizmos would run on the
         # person's Mac and be read as examples by the next case.
         shutil.move(os.path.join(GIZMOS, gizmo_id), os.path.join(out, "gizmo"))
+    unplace()
     lines = reply.strip().splitlines() or ["(no reply)"]
     missing = next((l for l in reversed(lines) if l.startswith("MISSING:")), "MISSING: ?")
     print(f"{slug:24} {'folder' if built else 'no folder':10} {lines[-1]}\n{'':35}{missing}", flush=True)
@@ -146,6 +172,7 @@ def main():
         for slug in wanted:
             shutil.rmtree(os.path.join(GIZMOS, "eval-" + slug), ignore_errors=True)
         time.sleep(2)
+    unplace()
 
 
 if __name__ == "__main__":
