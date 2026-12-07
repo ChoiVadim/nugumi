@@ -258,9 +258,12 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         }]
         if windowName == nil {
             items.append(ActionMenuItem("Remove from Desktop") { [gizmo] in
-                var layout = library.layout
-                layout.setOn(gizmo.id, false, slotCount: RingLayout.slotCount)
-                library.updateLayout(layout)
+                // After the menu is gone: this closes the very page whose menu it is.
+                DispatchQueue.main.async {
+                    var layout = library.layout
+                    layout.setOn(gizmo.id, false, slotCount: RingLayout.slotCount)
+                    library.updateLayout(layout)
+                }
             })
         }
         return items

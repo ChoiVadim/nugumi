@@ -344,6 +344,13 @@ final class WebGizmos: ObservableObject {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         try? encoder.encode(next).write(to: root.appending(path: "layout.json"), options: .atomic)
         rebuildDocks()
+        // Not left to the folder watch: an atomic write can reach it under the temporary file's name.
+        residentsToggled().forEach(reload)
+    }
+
+    /// Residents the layout put in or took out of off since they last loaded: they start or stop.
+    private func residentsToggled() -> [String] {
+        gizmos.values.filter { $0.resident && runs($0) != (live[$0.id] != nil) }.map(\.id)
     }
 
     /// A desktop window moved, or the person changed Keep on Top: remembered in layout.json,
@@ -403,7 +410,7 @@ final class WebGizmos: ObservableObject {
                 loadLayout(); rebuildDocks()
                 allInstances.forEach { $0.applyDesktopSpot() }
                 // A gizmo put in or taken out of off starts or stops.
-                pending.formUnion(gizmos.values.filter { $0.resident && runs($0) != (live[$0.id] != nil) }.map(\.id))
+                pending.formUnion(residentsToggled())
                 continue
             }
             if id == "settings.json" { SettingsFile.shared.fileChanged(); continue }
