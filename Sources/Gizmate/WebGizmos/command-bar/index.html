@@ -1,11 +1,8 @@
 <style>
   body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
-  .search { position: relative; color: var(--label-2); }
-  .search [data-symbol] { position: absolute; left: 11px; top: 7px; font-size: 14px; }
-  #q { width: 100%; min-height: 28px; padding: 4px 14px 4px 32px; border-radius: 14px; font-size: 15px; line-height: 20px; }
+  #q { width: 100%; min-height: 28px; padding: 4px 14px 4px 32px; border-radius: 14px; font-size: 15px; line-height: 20px;
+    background-position: 11px center; background-size: 14px; }
   #list { flex: 1; overflow-y: auto; margin-top: 8px; }
-  #list .selected { background: var(--accent); color: white; }
-  #list .selected .value { color: inherit; opacity: .75; }
   .menu-item img { width: 20px; height: 20px; object-fit: contain; }
   .menu-item > [data-symbol] { width: 16px; height: 16px; margin: 0 2px; }
   .menu-item .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -13,12 +10,10 @@
   .menu-item.calc .t { font-weight: 600; }
   .menu-item.disabled img { opacity: .5; }
   .hint { padding: 4px 8px; }
-  hr { margin: 4px 0 6px; }
 </style>
-<div class="search"><span data-symbol="magnifyingglass"></span><input id="q" placeholder="Search apps, files and menu commands, or type 2^10 or 5 km to mi" autocomplete="off" spellcheck="false"></div>
+<input type="search" id="q" placeholder="Search apps, files and menu commands, or type 2^10 or 5 km to mi" autocomplete="off" spellcheck="false">
 <div class="menu" id="list"></div>
-<hr>
-<div class="subheadline tertiary" id="foot">↩ run · ⌘↩ show file in Finder · ↑↓ choose · esc close</div>
+<div class="hints" id="foot">↩ run · ⌘↩ show file in Finder · ↑↓ choose · esc close</div>
 <script src="calc.js"></script>
 <script>
 // One field over the front app's menu commands, installed apps and Spotlight's files; calc.js does math and units.

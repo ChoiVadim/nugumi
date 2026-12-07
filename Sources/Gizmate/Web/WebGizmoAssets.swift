@@ -126,8 +126,9 @@ enum WebGizmoAssets {
     4. "On" is a shape, not a hue: a white disc with a dark glyph (`.on`), a
        filled switch, a checkmark. Never colour alone.
     5. Type: 13px body (16px line), 15px semibold for a title, 13px bold for a
-       headline, 11px for a value under a name, never under 10px. Weights Regular
-       to Bold only. No letter-spacing.
+       headline, 11px for a value under a name, never under 10px. `.stat` (28px)
+       is for the one figure a panel is about: a timer, a rate, a result. Weights
+       Regular to Bold only. No letter-spacing.
     6. Icons are SF Symbols, always: `<span data-symbol="wifi"></span>`. They take
        the text's size and colour. Outline beside text, `.fill` for a selected or
        on state. No emoji, no icon fonts, no drawn SVG for something SF Symbols has.
@@ -217,7 +218,33 @@ enum WebGizmoAssets {
     <input placeholder="Search"> <input type="search"> <textarea></textarea>
     <div class="segmented"><button class="selected">Day</button><button>Week</button></div>
     <progress value="0.6"></progress>
+
+    <!-- A form: a label and its field a line; .wide takes the whole line (the buttons) -->
+    <div class="form">
+      <label>Title</label><input value="Lunch with Anna">
+      <label>Add to</label><select><option>Calendar</option></select>
+      <div class="wide row"><span class="grow"></span><button>Cancel</button><button class="primary">Add Event</button></div>
+    </div>
+
+    <!-- Search and its results: the field has its magnifier; the chosen row is .selected -->
+    <input type="search" placeholder="Search">
+    <div class="menu">
+      <div class="menu-section">Apps</div>
+      <div class="menu-item selected"><img src="…">Safari<span class="value">/Applications</span></div>
+    </div>
+    <div class="hints">↩ open · ↑↓ choose · esc close</div>
+
+    <!-- The figure a panel is about, a badge, parts of a whole, a table -->
+    <div class="stat">132,677</div><div class="subheadline secondary">KRW for 100 USD</div>
+    <span class="badge">5037</span>
+    <div class="segments"><i style="width:40%; background:var(--blue)"></i><i style="width:25%; background:var(--orange)"></i></div>
+    <table><tr><th>Region</th><th class="numeric">Q1</th></tr><tr><td>North</td><td class="numeric">1,200</td></tr></table>
     ```
+
+    A chart is `gizmate.ui.chart(...)`, which returns markup:
+    `chart({type: 'bars', series: [{values, color: 'var(--orange)'}], height: 28, titles})`
+    for counts a day, `chart({series: [{values, color}, …], height: 56, slots: 60})`
+    for readings over time. It has no axes; put the number beside it.
 
     Text classes: `.title` `.headline` `.callout` `.subheadline` `.caption`,
     `.secondary` `.tertiary` `.error`, and `.numeric` for numbers that change in
@@ -241,6 +268,11 @@ enum WebGizmoAssets {
     - **A list** (files, apps, results): `.list` of `.row`s, each with its icon
       (`gizmate.thumbnail(path)` for files and apps, `data-symbol` otherwise), a name
       and a secondary detail, and at most one or two buttons at the trailing end.
+      Never a card a row: a `.module` holds a control, not one of many results.
+
+    Inside any of them: fields to fill in are a `.form`; a search is
+    `<input type="search">` over a `.menu` of results, with ↑↓ and Return
+    working from the field and a `.hints` line under it for the keys.
 
     Look at `.gizmate/preview.png` after every save and compare it with Control
     Center: if it would look out of place there, it is not done.
@@ -500,6 +532,25 @@ enum WebGizmoAssets {
       window.gizmate.ui = {
         icon: (name) => icons[name] || '',
         fit,
+        /** A small chart, as markup to put in the page: 'bars' for counts (one bar a value, a
+            zero a faint stub) or 'line' for readings over time (one line a series, the newest
+            at the right; `slots` is how many points the width holds). No axes: the figure
+            beside it says the number. */
+        chart({ type = 'line', series = [], height = 40, slots, min = 0, max, titles = [] } = {}) {
+          const all = (Array.isArray(series[0]) || typeof series[0] === 'number' ? [{ values: typeof series[0] === 'number' ? series : series[0] }] : series)
+            .map((s) => ({ values: (s.values || []).map(Number), color: s.color || 'var(--label)' }));
+          const top = max ?? Math.max(1, ...all.flatMap((s) => s.values));
+          const part = (v) => Math.max(0, Math.min(1, (v - min) / ((top - min) || 1)));
+          if (type === 'bars') {
+            const s = all[0] || { values: [] };
+            return `<div class="g-chart g-bars" style="height:${height}px">${s.values.map((v, i) =>
+              `<i${v ? '' : ' class="zero"'} style="height:${v ? Math.max(4, part(v) * 100) : 0}%;${v ? `background:${esc(s.color)}` : ''}"${titles[i] ? ` title="${esc(String(titles[i]))}"` : ''}></i>`).join('')}</div>`;
+          }
+          const w = 300, n = slots || Math.max(2, ...all.map((s) => s.values.length));
+          return `<svg class="g-chart" viewBox="0 0 ${w} ${height}" preserveAspectRatio="none" style="height:${height}px">${all.map((s) =>
+            `<polyline style="stroke:${esc(s.color)}" vector-effect="non-scaling-stroke" points="${s.values.map((v, i) =>
+              `${((i + n - s.values.length) / (n - 1)) * w},${height - 2 - part(v) * (height - 4)}`).join(' ')}"/>`).join('')}</svg>`;
+        },
         /** The result panel Explain, Reply and Summarize share: a header, the answer
             (streamed, then rendered as Markdown and cleaned), Copy, optional Replace,
             and a follow-up field. ⌘C copies and closes; Esc closes. */
@@ -662,7 +713,8 @@ enum WebGizmoAssets {
       input[type=number], input[type=password], textarea) { font: 13px/16px system-ui, -apple-system, sans-serif;
       color: var(--label); background: var(--fill-3); border: 0; box-shadow: inset 0 0 0 1px var(--separator);
       border-radius: 7px; padding: 4px 8px; min-height: 24px; }
-    :where(input[type=search]) { border-radius: 12px; padding: 4px 10px; }
+    :where(input[type=search]) { border-radius: 12px; padding: 4px 10px 4px 27px;
+      background: var(--fill-3) url("sf://magnifyingglass?size=12&weight=medium&color=%238c8c8c") 9px center / 12px no-repeat; }
     :where(input, textarea)::placeholder { color: var(--label-2); }
     :where(select) { -webkit-appearance: none; appearance: none; font: 13px/16px system-ui, -apple-system, sans-serif;
       color: var(--label); min-height: 24px; padding: 0 26px 0 10px; border: 0; border-radius: 7px;
@@ -713,6 +765,27 @@ enum WebGizmoAssets {
     :where(.spread > *) { margin: 0; }
     :where(.truncate) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     :where(.empty) { padding: 24px 12px; text-align: center; color: var(--label-2); }
+    :where(.form) { display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; align-items: center; }
+    :where(.form > label) { color: var(--label-2); }
+    :where(.form > input, .form > select, .form > textarea) { width: 100%; min-width: 0; }
+    :where(.form > .wide) { grid-column: 1 / -1; }
+    :where(.stat) { font-size: 28px; line-height: 32px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    :where(.badge) { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 5px; background: var(--fill);
+      color: var(--label-2); font-size: 11px; line-height: 14px; white-space: nowrap; }
+    :where(.hints) { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--separator); color: var(--label-2);
+      font-size: 11px; line-height: 14px; }
+    :where(table) { width: 100%; border-collapse: collapse; font: inherit; color: inherit; }
+    :where(th, td) { padding: 4px 10px 4px 0; text-align: left; border-bottom: 1px solid var(--separator); }
+    :where(th) { font-size: 11px; line-height: 14px; font-weight: 400; color: var(--label-2); }
+    :where(tr:last-child > td) { border-bottom: 0; }
+    :where(td.numeric, th.numeric) { text-align: right; padding-right: 0; }
+    :where(.segments) { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: rgba(255,255,255,.18); }
+    :where(.segments > *) { display: block; height: 100%; background: var(--label); }
+    :where(.g-chart) { display: block; width: 100%; }
+    :where(.g-bars) { display: flex; align-items: flex-end; gap: 1px; }
+    :where(.g-bars > i) { flex: 1; min-height: 1px; border-radius: 1px; background: var(--label); }
+    :where(.g-bars > i.zero) { background: var(--fill); }
+    :where(.g-chart polyline) { fill: none; stroke: var(--label); stroke-width: 1.5; }
     :where(.reveal) { opacity: 0; transition: opacity .12s; }
     :where(.row:hover, .module:hover, .menu-item:hover) :where(.reveal), :where(.reveal:focus-within) { opacity: 1; }
     :where(.menu) { display: flex; flex-direction: column; margin: 0 -8px; }
@@ -723,6 +796,8 @@ enum WebGizmoAssets {
     :where(.menu-item) { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 2px 8px;
       border-radius: 6px; color: var(--label); }
     :where(.menu-item:hover) { background: var(--fill); }
+    :where(.menu-item.selected, .menu-item[aria-selected="true"]) { background: var(--accent); color: #fff; }
+    :where(.menu-item.selected .value, .menu-item[aria-selected="true"] .value) { color: inherit; opacity: .75; }
     :where(.menu-item.disabled) { color: var(--label-3); background: transparent; }
     :where(.menu-item > button.circle) { pointer-events: none; }
     :where(.menu > hr, .menu > .separator) { margin: 5px 8px; }
@@ -942,6 +1017,8 @@ enum WebGizmoAssets {
     markdown(text): string                        // model Markdown as HTML, synchronous
     ui.answer({label?, loading?, run: (onText) => Promise<string>, followUp?: (instruction, previous, onText) => Promise<string>,
                replace?, empty?})                 // the result panel Explain uses: streams, Copy, ⌘C, Replace, follow-up field
+    ui.chart({type?: 'line' | 'bars', series: [{values, color?}], height?, slots?, min?, max?, titles?}): string
+                                                  // a small chart as markup: bars for counts, lines over time (DESIGN.md)
     ui.fit({max?}?)                               // makes the window as tall as the page's content, up to max (540): call it
                                                   // after every draw; past max a `flex: 1; overflow: auto` list scrolls
 

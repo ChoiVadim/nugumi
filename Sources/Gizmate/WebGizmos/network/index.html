@@ -4,8 +4,7 @@
   .tile .value { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .figures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
   .figures .title { margin: 0; }
-  #chart svg { display: block; width: 100%; height: 56px; margin-bottom: 8px; }
-  #chart polyline { fill: none; stroke-width: 1.5; }
+  #chart { margin-bottom: 8px; }
   .down { color: var(--blue); stroke: var(--blue); }
   .up { color: var(--orange); stroke: var(--orange); }
   #test { width: 100%; }
@@ -67,11 +66,8 @@ function bytes(n) {
 const mbps = (bits) => bits ? `${(bits / 1e6).toFixed(bits < 1e7 ? 1 : 0)} Mb/s` : '–';
 
 function chart() {
-  const w = 300, h = 56, max = Math.max(...downs, ...ups, 1);
-  const line = (values, kind) => `<polyline class="${kind}" points="${values.map((v, i) =>
-    `${((i + HISTORY - values.length) / (HISTORY - 1)) * w},${h - 2 - (v / max) * (h - 6)}`).join(' ')}"
-    vector-effect="non-scaling-stroke"/>`;
-  $('chart').innerHTML = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${line(downs, 'down')}${line(ups, 'up')}</svg>`;
+  $('chart').innerHTML = gizmate.ui.chart({ height: 56, slots: HISTORY,
+    series: [{ values: downs, color: 'var(--blue)' }, { values: ups, color: 'var(--orange)' }] });
 }
 
 // One reading: "<interface> <IPv4 or -> <bytes in> <bytes out> <port name>", or "none" when offline.

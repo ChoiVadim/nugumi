@@ -2,11 +2,7 @@
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 6px; vertical-align: 1px; }
   .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 8px; }
   .stats .title { margin: 0; }
-  .bars { display: flex; align-items: flex-end; gap: 1px; height: 28px; margin-top: 8px; }
-  .bars i { flex: 1; background: var(--c); border-radius: 1px; min-height: 1px; }
-  .bars i.zero { background: var(--fill); }
-  .share { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--fill); margin-top: 8px; }
-  .share i { display: block; height: 100%; background: var(--c); }
+  .g-chart, .segments { margin-top: 8px; }
   .module > .subheadline, .module > .secondary { margin-top: 6px; }
 </style>
 <div id="app" class="column"><div class="secondary">Reading local logs.</div></div>
@@ -35,9 +31,8 @@ const dayLabel = (d) => new Date(d + 'T12:00').toLocaleDateString(undefined, { m
 
 function bars(tool) {
   if (tool.daily.length < 2) return '';
-  const max = Math.max(...tool.daily.map((d) => d.minutes), 1);
-  return `<div class="bars">${tool.daily.map((d) =>
-    `<i class="${d.minutes ? '' : 'zero'}" style="height:${Math.max(4, (d.minutes / max) * 100)}%" title="${dayLabel(d.day)}: ${hours(d.minutes)}, ${d.prompts} prompts, ${big(d.tokens)} tokens"></i>`).join('')}</div>`;
+  return gizmate.ui.chart({ type: 'bars', height: 28, series: [{ values: tool.daily.map((d) => d.minutes), color: COLORS[tool.id] }],
+    titles: tool.daily.map((d) => `${dayLabel(d.day)}: ${hours(d.minutes)}, ${d.prompts} prompts, ${big(d.tokens)} tokens`) });
 }
 
 const stat = (value, label, title = '') =>
@@ -68,8 +63,8 @@ function card(tool) {
 
 function draw(r, note) {
   const total = r.tools.reduce((s, t) => s + (t.minutes || 0), 0);
-  const share = total ? `<div class="share" title="Share of active time">${r.tools.filter((t) => t.minutes).map((t) =>
-    `<i style="width:${(t.minutes / total) * 100}%;--c:${COLORS[t.id]}" title="${esc(t.name)}: ${Math.round((t.minutes / total) * 100)}%"></i>`).join('')}</div>` : '';
+  const share = total ? `<div class="segments" title="Share of active time">${r.tools.filter((t) => t.minutes).map((t) =>
+    `<i style="width:${(t.minutes / total) * 100}%;background:${COLORS[t.id]}" title="${esc(t.name)}: ${Math.round((t.minutes / total) * 100)}%"></i>`).join('')}</div>` : '';
   const span = r.from === r.to ? dayLabel(r.to) : `${dayLabel(r.from)} – ${dayLabel(r.to)}`;
   app.innerHTML = `<div class="module"><div class="spread"><div class="headline">${r.days === 1 ? 'Today' : `Last ${r.days} days`}</div>
     <span class="subheadline secondary" id="note">${note || span}</span></div>${share}</div>
