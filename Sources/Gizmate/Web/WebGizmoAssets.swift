@@ -867,6 +867,8 @@ enum WebGizmoAssets {
     - Persist with `localStorage`: it is this gizmo's own and survives restarts.
       Bigger things (pictures) go in `${gizmate.folder}/.gizmate/data/`.
     - `fetch()` works against any site (no CORS from here).
+    - The camera and the microphone are the web's own: `navigator.mediaDevices.getUserMedia`
+      into a `<video>` (macOS asks the person once). Open them only when the person asks, never on load.
     - `<img src>` takes any local file through `gizmate.fileURL(path)`, any file's
       Quick Look thumbnail through `gizmate.thumbnail(path, size)`, and any SF
       Symbol through `gizmate.symbol(name, {size, weight, color})`.
