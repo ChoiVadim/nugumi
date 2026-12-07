@@ -106,7 +106,7 @@ final class WebGizmos: ObservableObject {
 
     func setOptions(_ gizmo: WebGizmo, _ values: [WebGizmo.Option]) {
         options[gizmo.id] = values
-        try? FileManager.default.createDirectory(at: gizmo.optionsFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: gizmo.optionsFile.deletingLastPathComponent(), withIntermediateDirectories: false) // a deleted gizmo stays deleted
         try? JSONEncoder().encode(values).write(to: gizmo.optionsFile, options: .atomic)
     }
 
@@ -234,7 +234,7 @@ final class WebGizmos: ObservableObject {
 
     func saveStorage(_ gizmo: WebGizmo, _ values: [String: String]) {
         storages[gizmo.id] = values
-        try? FileManager.default.createDirectory(at: gizmo.storage.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: gizmo.storage.deletingLastPathComponent(), withIntermediateDirectories: false) // a deleted gizmo stays deleted
         try? JSONEncoder().encode(values).write(to: gizmo.storage, options: .atomic)
     }
 

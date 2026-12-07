@@ -445,7 +445,8 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     static func writeLog(_ url: URL, fresh: Bool, _ line: String) {
         let stamp = Date().formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
         let data = Data("[\(stamp)] \(line)\n".utf8)
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Not intermediate: a gizmo still running while its folder is deleted must not bring the folder back.
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: false)
         // ponytail: capped by truncation at 1 MB; rotate if anyone reads old runs.
         let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
         if fresh || size > 1_000_000 || !FileManager.default.fileExists(atPath: url.path) {
