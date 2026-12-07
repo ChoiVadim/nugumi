@@ -89,6 +89,7 @@ enum KeysComponent: WebGizmoComponent {
           press: (combo, options = {}) => post('keys.press', { combo: String(combo), ...options }),
           block: (seconds) => post('keys.block', { seconds }),
           unblock: () => post('keys.unblock'),
+          modifiers: () => post('keys.modifiers'),
         },
     """
 
@@ -102,6 +103,7 @@ enum KeysComponent: WebGizmoComponent {
         // 'up', 'pagedown', 'f5', 'cmd+a'. Letters name the key's place on a US keyboard, so it works in any layout.
         // For text use type; never to click
     keys.block(seconds); keys.unblock()           // the keyboard, trackpad and mouse do nothing for that long (at most 60 s), to wipe them
+    keys.modifiers(): Promise<string[]>           // the modifier keys held right now: ['alt'] when a ring press came with Option held
     """
 
     private static var monitor: Any?
@@ -122,6 +124,8 @@ enum KeysComponent: WebGizmoComponent {
         case "unblock":
             InputBlock.stop()
             return true
+        case "modifiers":
+            return names(NSEvent.modifierFlags)
         case "press":
             let combo = call.string("combo")
             let parts = combo.lowercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }
@@ -145,15 +149,18 @@ enum KeysComponent: WebGizmoComponent {
         }
     }
 
+    private static func names(_ flags: NSEvent.ModifierFlags) -> [String] {
+        [(NSEvent.ModifierFlags.command, "cmd"), (.shift, "shift"), (.option, "alt"), (.control, "ctrl"), (.function, "fn")]
+            .filter { flags.contains($0.0) }.map(\.1)
+    }
+
     private static func hear(_ event: NSEvent) {
         guard WebGizmos.shared.allInstances.contains(where: { $0.events.contains("keys") }) else {
             monitor.map(NSEvent.removeMonitor)
             monitor = nil
             return
         }
-        let flags = event.modifierFlags
-        let modifiers = [(NSEvent.ModifierFlags.command, "cmd"), (.shift, "shift"), (.option, "alt"), (.control, "ctrl"), (.function, "fn")]
-            .filter { flags.contains($0.0) }.map(\.1)
+        let modifiers = names(event.modifierFlags)
         if event.type == .flagsChanged { return WebGizmos.shared.broadcast("keys", ["type": "modifiers", "modifiers": modifiers]) }
         WebGizmos.shared.broadcast("keys", ["type": "down", "key": event.characters ?? "", "code": Int(event.keyCode),
                                             "modifiers": modifiers, "repeat": event.isARepeat])

@@ -889,7 +889,7 @@ enum WebGizmoAssets {
     finderSelection(): Promise<string[]>          // paths selected in Finder (or files on the clipboard)
     finderFolder(): Promise<string | null>        // the folder of Finder's front window, the Desktop when none is open: where a new file goes
     frontApp(): Promise<{name, bundleID, pid} | null>
-    clipboard.read(): Promise<{text?, image?, file?}>   // image: path of a PNG; file: a copied file's path
+    clipboard.read(): Promise<{text?, image?, file?, files?}>   // image: path of a PNG; file: a copied file's path; files: all of them when several
     screenshot(mode?: 'area' | 'text' | 'screen' | 'window' | 'draw' | 'drawArea', {id}?): Promise<{path, text?, rect?} | null>
         // area: the person drags a rectangle; text: same, plus the text in it (OCR); rect: where the drag was
         //   (points from the top-left of the main display; missing when they picked a window with Space);
@@ -950,8 +950,8 @@ enum WebGizmoAssets {
         // readOnly: true promises it changes nothing, and then it runs in a ring preview too
     fs.read(path, {encoding?: 'utf8' | 'base64'}?): Promise<string>
     fs.write(path, data, {encoding?, append?}?): Promise<true>    // creates folders
-    fs.list(path, {hidden?}?): Promise<{name, path, isDirectory, size, modified, created}[]>   // ms timestamps
-    fs.stat(path, {deep?}?): Promise<{name, path, isDirectory, size, modified, created} | null>   // null if nothing is there;
+    fs.list(path, {hidden?}?): Promise<{name, path, isDirectory, size, modified, created, added}[]>   // ms timestamps; added: Finder's Date Added
+    fs.stat(path, {deep?}?): Promise<{name, path, isDirectory, size, modified, created, added} | null>   // null if nothing is there;
         // a folder's size is 0, or with deep: true all it holds, as Get Info counts it (seconds for a big folder)
     fs.put(paths, folder, {copy?}?): Promise<string[]>   // Finder's rules: same disk moves, else copies; never overwrites
     fs.move(path, to): Promise<string>            // moves or renames a file to the path to, making its folder; never overwrites ("a 2.mov"); returns where it went

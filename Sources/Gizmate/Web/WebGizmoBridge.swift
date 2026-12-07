@@ -94,6 +94,8 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             if let text = ClipboardWatcher.text(of: board) { out["text"] = text }
             if let png = ClipboardWatcher.png(board) { out["image"] = try Self.temporary(png, ext: "png") }
             if let file = ClipboardWatcher.file(of: board) { out["file"] = file.path }
+            let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+            if files.count > 1 { out["files"] = files.map(\.path) }
             return out
 
         case "clipboard.write":
@@ -331,7 +333,7 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
         case "fs.stat":
             let url = Self.url(string("path"), in: instance.gizmo), deep = a["deep"] as? Bool == true
             return await Task.detached { () -> Any in
-                let keys: [URLResourceKey] = [.isDirectoryKey, .totalFileSizeKey, .fileSizeKey, .contentModificationDateKey, .creationDateKey]
+                let keys: [URLResourceKey] = [.isDirectoryKey, .totalFileSizeKey, .fileSizeKey, .contentModificationDateKey, .creationDateKey, .addedToDirectoryDateKey]
                 guard let values = try? url.resourceValues(forKeys: Set(keys)) else { return NSNull() }
                 var size = values.totalFileSize ?? values.fileSize ?? 0
                 if values.isDirectory == true {
@@ -343,12 +345,13 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
                 }
                 return ["name": url.lastPathComponent, "path": url.path, "isDirectory": values.isDirectory ?? false, "size": size,
                         "modified": (values.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000,
-                        "created": (values.creationDate?.timeIntervalSince1970 ?? 0) * 1000]
+                        "created": (values.creationDate?.timeIntervalSince1970 ?? 0) * 1000,
+                        "added": (values.addedToDirectoryDate ?? values.creationDate).map { $0.timeIntervalSince1970 * 1000 } ?? 0]
             }.value
 
         case "fs.list":
             let folder = Self.url(string("path"), in: instance.gizmo)
-            let keys: [URLResourceKey] = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey, .creationDateKey]
+            let keys: [URLResourceKey] = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey, .creationDateKey, .addedToDirectoryDateKey]
             let urls = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys,
                                                                    options: a["hidden"] as? Bool == true ? [] : [.skipsHiddenFiles])
             return urls.map { url -> [String: Any] in
@@ -356,7 +359,8 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
                 return ["name": url.lastPathComponent, "path": url.path, "isDirectory": values?.isDirectory ?? false,
                         "size": values?.fileSize ?? 0,
                         "modified": (values?.contentModificationDate?.timeIntervalSince1970 ?? 0) * 1000,
-                        "created": (values?.creationDate?.timeIntervalSince1970 ?? 0) * 1000]
+                        "created": (values?.creationDate?.timeIntervalSince1970 ?? 0) * 1000,
+                        "added": (values?.addedToDirectoryDate ?? values?.creationDate).map { $0.timeIntervalSince1970 * 1000 } ?? 0]
             }.sorted { ($0["name"] as? String ?? "") < ($1["name"] as? String ?? "") }
 
         case "close":
