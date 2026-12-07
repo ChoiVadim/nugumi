@@ -3,6 +3,7 @@
 
     python3 Scripts/web-gizmo-eval.py sound mic-mute ...   # case slugs from web-eval/cases.json
     JOBS=4 python3 Scripts/web-gizmo-eval.py               # every case
+    SET=productivity python3 Scripts/web-gizmo-eval.py     # the set in web-eval/productivity.json
 
 Each case: one `claude -p` in an empty directory, no MCP server, told only
 where the README is. It builds ~/Gizmos/eval-<slug>/. Grading is by reading
@@ -46,7 +47,7 @@ End your reply with exactly two lines. First:
 MISSING: <each gizmate call you lacked and what you did instead (exec, osascript, a fetch, \
 a part left out), separated by ";", or "none">
 then:
-BUILT {id} ON <ring|top|left|right|background>
+BUILT {id} ON <ring|top|left|right|background|desktop>
 or:
 COULD NOT BUILD: <the reason>"""
 
@@ -133,7 +134,7 @@ def main():
     cases = {
         c["id"].removeprefix("eval."): c
         for c in json.load(
-            open(os.path.join(ROOT, "Scripts/web-eval/cases.json"))
+            open(os.path.join(ROOT, "Scripts/web-eval", os.environ.get("SET", "cases") + ".json"))
         )["cases"]
     }
     wanted = sys.argv[1:] or list(cases)

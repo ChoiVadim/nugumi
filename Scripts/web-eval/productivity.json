@@ -1,0 +1,1285 @@
+{
+  "cases": [
+    {
+      "id": "eval.desktop-cpu-rings",
+      "request": "Two round gauges on my desktop, one for CPU and one for memory, that fill up as the numbers rise.",
+      "from": "Übersicht widget gallery",
+      "area": "desktop",
+      "evidence": "Circular-CPU and Circular-RAM widgets, https://github.com/felixhageloh/uebersicht-widgets"
+    },
+    {
+      "id": "eval.desktop-disk-bars",
+      "request": "A bar on my desktop for each disk showing how full it is, turning red when less than 10% is free.",
+      "from": "Übersicht widget gallery",
+      "area": "desktop",
+      "evidence": "DiskUsage-Bar widgets, https://github.com/felixhageloh/uebersicht-widgets; SpaceGlance, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.desktop-analog-clock",
+      "request": "A big analog clock with a smooth second hand sitting on my desktop.",
+      "from": "Übersicht widget gallery",
+      "area": "desktop",
+      "evidence": "AnalogClock and SmoothAnalogClock widgets, https://github.com/felixhageloh/uebersicht-widgets"
+    },
+    {
+      "id": "eval.desktop-word-clock",
+      "request": "A clock on my desktop that spells the time in words, like 'quarter past three'.",
+      "from": "Übersicht widget gallery",
+      "area": "desktop",
+      "evidence": "Time-in-Words and Hangul-Word-Clock widgets, https://github.com/felixhageloh/uebersicht-widgets"
+    },
+    {
+      "id": "eval.desktop-reminders",
+      "request": "My open Reminders for today listed on the desktop, where I can tick one off.",
+      "from": "Übersicht widget gallery",
+      "area": "desktop",
+      "evidence": "RemindersWidget, https://github.com/felixhageloh/uebersicht-widgets"
+    },
+    {
+      "id": "eval.desktop-next-events",
+      "request": "The next five events from my calendar on the desktop, each with how long is left until it starts.",
+      "from": "Übersicht widget gallery",
+      "area": "desktop",
+      "evidence": "UpcomingEvents and Today widgets, https://github.com/felixhageloh/uebersicht-widgets"
+    },
+    {
+      "id": "eval.desktop-rss-headlines",
+      "request": "The latest headlines from three RSS feeds I choose, listed on my desktop, opening in the browser when clicked.",
+      "from": "Übersicht widget gallery",
+      "area": "desktop",
+      "evidence": "RSSs_Ubersicht_Widget, https://github.com/felixhageloh/uebersicht-widgets"
+    },
+    {
+      "id": "eval.desktop-korean-word",
+      "request": "A new Korean word with its reading and meaning on my desktop every day.",
+      "from": "Übersicht widget gallery",
+      "area": "desktop",
+      "evidence": "Daily-Random-Kanji and Mandarin-Chinese-Word-Of-The-Day widgets, https://github.com/felixhageloh/uebersicht-widgets"
+    },
+    {
+      "id": "eval.desktop-agent-sessions",
+      "request": "A widget on my desktop showing which Claude Code or Codex session is working, waiting for me or done.",
+      "from": "awesome-mac",
+      "area": "desktop",
+      "evidence": "Lunavect, Menu Bar Tools section, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.desktop-team-score",
+      "request": "The live score of my favourite football team's current match on the desktop, and the next fixture when there is none.",
+      "from": "Übersicht widget gallery",
+      "area": "desktop",
+      "evidence": "ScoreTicker widget, https://github.com/felixhageloh/uebersicht-widgets"
+    },
+    {
+      "id": "eval.desktop-day-progress",
+      "request": "Progress bars on the desktop for how much of today, this week and this year has passed.",
+      "from": "awesome-mac",
+      "area": "desktop",
+      "evidence": "Day Progress and 1440 Minutes Left Today, Productivity section, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.video-wallpaper",
+      "request": "Play a video file on a loop as my wallpaper, behind the desktop icons, on every screen.",
+      "from": "awesome-mac",
+      "area": "wall",
+      "evidence": "Driftwall, Phosphene and Plash, General Tools, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.move-notifications",
+      "request": "Move the notification banners from the top right to the bottom left of the screen.",
+      "from": "awesome-mac",
+      "area": "wall",
+      "evidence": "NotificationNanny, Quality of Life, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.dock-stays-put",
+      "request": "Keep the Dock on my main screen and stop it jumping to the second monitor when the pointer touches the bottom edge.",
+      "from": "awesome-mac",
+      "area": "wall",
+      "evidence": "DockAnchor, System Related, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.blend-notch",
+      "request": "Paint the menu bar solid black so the camera notch disappears into it.",
+      "from": "awesome-mac",
+      "area": "wall",
+      "evidence": "HideNotch and Dynamic Menu Bar, Menu Bar Tools, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.scroll-external-only",
+      "request": "Reverse the scroll direction for my external mouse only and leave the trackpad as it is.",
+      "from": "awesome-mac",
+      "area": "wall",
+      "evidence": "Scrollr and Mac Mouse Fix, Productivity, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.finder-cut-paste",
+      "request": "In Finder let me cut files with Cmd+X and move them with Cmd+V into the folder I am in.",
+      "from": "awesome-mac",
+      "area": "wall",
+      "evidence": "Command X and cmd+x, Finder Tools, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.fan-curve",
+      "request": "Set my fans to follow the CPU temperature by a curve I draw.",
+      "from": "awesome-mac",
+      "area": "wall",
+      "evidence": "Fan Curve, FanPilot, System Related, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.slow-quit",
+      "request": "Make Cmd+Q quit an app only when I hold it for a second, so I stop quitting by accident.",
+      "from": "awesome-mac",
+      "area": "wall",
+      "evidence": "SlowQuitApps and CommandQ, https://github.com/jaywcjlove/awesome-mac; awesome-macOS, https://github.com/iCHAIT/awesome-macOS"
+    },
+    {
+      "id": "eval.click-by-keyboard",
+      "request": "Put a letter label on every button and link in the front app so I can click anything by typing the letters.",
+      "from": "awesome-mac",
+      "area": "wall",
+      "evidence": "JUMP and Keytty, Productivity, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.link-routing",
+      "request": "Open links in the browser I choose per site: GitHub in Safari, work sites in Chrome, whichever app the link comes from.",
+      "from": "awesome-mac",
+      "area": "wall",
+      "evidence": "Choosy, LinkUnbound and Browserdoor, Productivity, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.notch-island",
+      "request": "Turn the area around the camera notch into a small island that grows when I point at it, with the song playing and my timers.",
+      "from": "awesome-mac",
+      "area": "wall",
+      "evidence": "Boring Notch, Atoll and Nook, Menu Bar Tools, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.clipboard-history",
+      "request": "Keep the last 200 things I copied, skip passwords, and let me search and paste an old one.",
+      "from": "awesome-mac",
+      "area": "everyday",
+      "evidence": "Maccy, Clipy, Paste, Clipboard Tools, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.paste-queue",
+      "request": "Let me copy five things in a row, then paste them one after another, one per Cmd+V.",
+      "from": "awesome-mac",
+      "area": "event",
+      "evidence": "Kurenai paste queue and Copia, Clipboard Tools, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.mask-secrets",
+      "request": "When I copy something that looks like an API key or a card number, show a masked version in the clipboard history and warn me.",
+      "from": "awesome-mac",
+      "area": "event",
+      "evidence": "Mask This and SaneClip, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.paste-fitting-part",
+      "request": "When I paste into an email or phone field, paste only the email or phone number out of what I copied.",
+      "from": "awesome-mac",
+      "area": "context",
+      "evidence": "Cue clipboard, Clipboard Tools, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.ocr-area",
+      "request": "Copy the text out of any area of my screen, like a video frame or a picture in a chat.",
+      "from": "awesome-mac",
+      "area": "everyday",
+      "evidence": "TextSniper, LuxShot, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.next-meeting-bar",
+      "request": "Show my next meeting and the minutes until it in the menu bar, and join its call link when I click.",
+      "from": "awesome-macOS",
+      "area": "context",
+      "evidence": "MeetingBar, Menu Bar Apps, https://github.com/iCHAIT/awesome-macOS"
+    },
+    {
+      "id": "eval.month-calendar",
+      "request": "A month calendar from the menu bar with dots on the days that have events and the week numbers.",
+      "from": "awesome-macOS",
+      "area": "everyday",
+      "evidence": "ItsyCal and Menu Bar Calendar, https://github.com/iCHAIT/awesome-macOS, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.script-in-menubar",
+      "request": "Run a shell script of mine every minute and show the last line it prints in the menu bar.",
+      "from": "awesome-macOS",
+      "area": "everyday",
+      "evidence": "BitBar, xbar and SwiftBar, https://github.com/iCHAIT/awesome-macOS, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.agent-needs-me",
+      "request": "Notify me when Claude Code or Codex in a terminal asks for approval or finishes, and click to jump to that terminal.",
+      "from": "awesome-mac",
+      "area": "event",
+      "evidence": "AgentBar, cctop and SwitchStation Rail, Menu Bar Tools, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.awake-while-agent",
+      "request": "Keep my Mac awake only while Claude Code or Codex is running in a terminal, and let it sleep when they stop.",
+      "from": "awesome-mac",
+      "area": "event",
+      "evidence": "Belay and Adrafinil, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.rename-screenshots",
+      "request": "Rename each new screenshot on my Desktop by what it shows and move it into Pictures/Screenshots.",
+      "from": "awesome-mac",
+      "area": "ai",
+      "evidence": "neatly AI file renamer, File Organization, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.download-expiry",
+      "request": "Give every new download 30 days, move expired ones to the Trash and warn me the day before.",
+      "from": "awesome-mac",
+      "area": "trigger",
+      "evidence": "DropKeeper, File Organization, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.typewriter-sound",
+      "request": "Play mechanical keyboard sounds as I type, and stay quiet while I'm on a call.",
+      "from": "awesome-mac",
+      "area": "event",
+      "evidence": "ClickSound and FunKey, Menu Bar Tools, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.draw-on-screen",
+      "request": "Let me draw on the screen with a pen in any color while I present, and wipe it with one key.",
+      "from": "awesome-macOS",
+      "area": "window",
+      "evidence": "Presentify, Productivity, https://github.com/iCHAIT/awesome-macOS"
+    },
+    {
+      "id": "eval.hide-part-of-screen",
+      "request": "Blur or black out a rectangle of my screen so the private part stays hidden while I share.",
+      "from": "Product Hunt 2026 launches",
+      "area": "window",
+      "evidence": "HideTheRest, Product Hunt Dec 2026, https://www.producthunt.com/"
+    },
+    {
+      "id": "eval.type-script",
+      "request": "Type a prepared script into any app one line per key press, so my live demo looks smooth.",
+      "from": "awesome-mac",
+      "area": "automation",
+      "evidence": "TypeCue, Menu Bar Tools, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.downloads-drawer",
+      "request": "A drawer on the left edge showing my Downloads with the newest first, where I can drag files out.",
+      "from": "awesome-mac",
+      "area": "everyday",
+      "evidence": "Findly and Dropshelf, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.finder-new-file",
+      "request": "Add New text file, New Markdown file and New folder with today's date to Finder's right-click menu.",
+      "from": "awesome-mac",
+      "area": "trigger",
+      "evidence": "Blankly, FileMint and FinderRight, Finder Tools, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.hue-lights",
+      "request": "Turn my Philips Hue lights on and off and pick a scene from the ring.",
+      "from": "awesome-mac",
+      "area": "service",
+      "evidence": "Hue in the Menu, Menu Bar Tools, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.github-streak",
+      "request": "My GitHub contribution streak in the menu bar, and a nudge at 21:00 if I have not committed today.",
+      "from": "awesome-macOS",
+      "area": "service",
+      "evidence": "Streaker and gitbar, Menu Bar Apps, https://github.com/iCHAIT/awesome-macOS"
+    },
+    {
+      "id": "eval.internet-dot",
+      "request": "A dot in the menu bar that goes red when my internet stops answering, with the latency on click and a notification when it is back.",
+      "from": "awesome-mac",
+      "area": "event",
+      "evidence": "Netty, Menu Bar Tools, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.cpu-hog",
+      "request": "When one app keeps using more than 80% of the CPU for a minute, tell me and offer to quit it.",
+      "from": "awesome-mac",
+      "area": "event",
+      "evidence": "MacResourceMonitor and Bye AppQuit, Menu Bar Tools, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.app-blocker",
+      "request": "During my focus hours quit Discord and Twitter as soon as I open them.",
+      "from": "awesome-mac",
+      "area": "event",
+      "evidence": "Seawall and Focus Firewall, https://github.com/jaywcjlove/awesome-mac; SelfControl, https://github.com/iCHAIT/awesome-macOS"
+    },
+    {
+      "id": "eval.dns-switch",
+      "request": "Switch my DNS between Cloudflare, Google and automatic from the menu bar.",
+      "from": "awesome-mac",
+      "area": "everyday",
+      "evidence": "DNS Easy Switcher, Menu Bar Tools, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.gif-search",
+      "request": "Search GIFs by a word and paste the one I click into the chat I am in.",
+      "from": "awesome-mac",
+      "area": "service",
+      "evidence": "Quickgif, Menu Bar Tools, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.ocr-and-translate",
+      "request": "Pick an area of the screen and show its text in Russian next to it.",
+      "from": "awesome-macOS",
+      "area": "ai",
+      "evidence": "ScreenTranslate, Productivity, https://github.com/iCHAIT/awesome-macOS"
+    },
+    {
+      "id": "eval.save-snippet",
+      "request": "Save the selected code as a snippet with its language and tags, and search my snippets from the ring.",
+      "from": "awesome-macOS",
+      "area": "everyday",
+      "evidence": "SnippetsLab, Developer Tools, https://github.com/iCHAIT/awesome-macOS"
+    },
+    {
+      "id": "eval.copy-path",
+      "request": "Copy the path of the file selected in Finder, as a full path, a ~ path or a quoted shell path.",
+      "from": "awesome-mac",
+      "area": "trigger",
+      "evidence": "FinderRight and RClick, Finder Tools, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.ask-screen-aloud",
+      "request": "Press a key, ask a question out loud about what is on my screen, and hear the answer spoken back.",
+      "from": "awesome-mac",
+      "area": "ai",
+      "evidence": "HeyMate, Menu Bar Tools, https://github.com/jaywcjlove/awesome-mac"
+    },
+    {
+      "id": "eval.login-greeting",
+      "request": "When I log in, say good morning out loud and read me the title of my first meeting today.",
+      "from": "Keyboard Maestro forum macro library",
+      "area": "event",
+      "evidence": "Say Hello on Login macro, https://forum.keyboardmaestro.com/t/best-examples-of-keyboard-maestro-macros/2817"
+    },
+    {
+      "id": "eval.double-ctrl-clipboard",
+      "request": "When I tap Control twice quickly, show my clipboard history so I can paste an older item.",
+      "from": "Keyboard Maestro forum macro library",
+      "area": "trigger",
+      "evidence": "Double Tap Control macro, https://forum.keyboardmaestro.com/t/best-examples-of-keyboard-maestro-macros/2817"
+    },
+    {
+      "id": "eval.cmd-ctrl-drag-window",
+      "request": "Hold Command and Control and drag anywhere on a window to move it, not only by its title bar.",
+      "from": "Keyboard Maestro forum macro library",
+      "area": "wall",
+      "evidence": "Move Window while Command Key is Down, https://forum.keyboardmaestro.com/t/best-examples-of-keyboard-maestro-macros/2817"
+    },
+    {
+      "id": "eval.mail-reply-archive",
+      "request": "In Mail, one key that replies to the open message and archives the original.",
+      "from": "Keyboard Maestro forum macro library",
+      "area": "automation",
+      "evidence": "Mail reply-then-archive macro, https://forum.keyboardmaestro.com/t/simple-macros-a-thread/19268"
+    },
+    {
+      "id": "eval.invoice-rename",
+      "request": "When a PDF invoice lands in Downloads, read the vendor and date from it and rename it Vendor-2026-03-14.pdf.",
+      "from": "Apple Shortcuts",
+      "area": "event",
+      "evidence": "Rename a file based on its content (Hazel), https://github.com/seifip/awesome-mac-workflows"
+    },
+    {
+      "id": "eval.chrome-profile-swap",
+      "request": "Two buttons that switch Chrome between my personal profile and my work profile.",
+      "from": "Stream Deck plugins",
+      "area": "automation",
+      "evidence": "Swap Chrome Profiles setup, https://www.asianefficiency.com/productivity/stream-deck-for-productivity/"
+    },
+    {
+      "id": "eval.podcast-start",
+      "request": "Ask me the episode number, create Dropbox/Podcast/<number>, open Audio Hijack and press its record button.",
+      "from": "Stream Deck plugins",
+      "area": "automation",
+      "evidence": "Podcast Setup and Start Podcast Recording, https://www.asianefficiency.com/productivity/stream-deck-for-productivity/"
+    },
+    {
+      "id": "eval.call-mute-any-app",
+      "request": "One button that mutes me and turns the camera off in whichever call app is open, Zoom, Teams or Meet, and shows whether I am muted.",
+      "from": "Stream Deck plugins",
+      "area": "automation",
+      "evidence": "MuteDeck, https://getflowkits.com/blog/best-stream-deck-productivity-plugins/"
+    },
+    {
+      "id": "eval.leave-call",
+      "request": "A ring button that leaves the current Zoom meeting without me hunting for the red button.",
+      "from": "Stream Deck plugins",
+      "area": "automation",
+      "evidence": "Zoom plugin, https://getflowkits.com/blog/best-stream-deck-productivity-plugins/"
+    },
+    {
+      "id": "eval.cpu-cat",
+      "request": "A small animated cat in the menu bar that runs faster the harder my CPU works.",
+      "from": "Stream Deck plugins",
+      "area": "everyday",
+      "evidence": "RunCat CPU, https://getflowkits.com/blog/best-stream-deck-productivity-plugins/"
+    },
+    {
+      "id": "eval.app-dock-edge",
+      "request": "One button per favorite app on the left edge, with a dot for the ones that are running, so I can skip Command-Tab.",
+      "from": "Stream Deck plugins",
+      "area": "context",
+      "evidence": "App Switcher (Mac only), https://getflowkits.com/blog/best-stream-deck-productivity-plugins/"
+    },
+    {
+      "id": "eval.site-visitors",
+      "request": "Show how many people are on my website right now and today compared with yesterday, in the menu bar.",
+      "from": "Stream Deck plugins",
+      "area": "service",
+      "evidence": "Flow for Google Analytics, https://getflowkits.com/blog/best-stream-deck-productivity-plugins/"
+    },
+    {
+      "id": "eval.hue-evening",
+      "request": "Turn my desk lights warm after 8pm and bright white whenever I open Zoom.",
+      "from": "Stream Deck plugins",
+      "area": "event",
+      "evidence": "Philips Hue plugin, https://www.asianefficiency.com/productivity/stream-deck-for-productivity/"
+    },
+    {
+      "id": "eval.low-power-battery",
+      "request": "Turn on Low Power Mode when the battery drops under 30 percent and turn it off when I plug in.",
+      "from": "Apple Shortcuts",
+      "area": "event",
+      "evidence": "Low Power Mode On/Off, https://www.howtogeek.com/764636/mac-shortcuts-actions-youll-actually-use/"
+    },
+    {
+      "id": "eval.workday-start",
+      "request": "At 9 on weekdays turn on my Work Focus and open Mail, Calendar and Slack.",
+      "from": "Apple Shortcuts",
+      "area": "trigger",
+      "evidence": "Set up a Focus on Mac and Open Apps and Documents Ready for Work, https://github.com/seifip/awesome-mac-workflows"
+    },
+    {
+      "id": "eval.strip-markdown",
+      "request": "Turn the Markdown I copied into plain text with the symbols removed.",
+      "from": "Apple Shortcuts",
+      "area": "everyday",
+      "evidence": "Strip Out Markdown, https://elephas.app/resources/best-siri-shortcuts-for-mac-users"
+    },
+    {
+      "id": "eval.cells-to-md-table",
+      "request": "Copy cells from Numbers or Excel and turn them into a Markdown table I can paste.",
+      "from": "Apple Shortcuts",
+      "area": "everyday",
+      "evidence": "Spreadsheet to Markdown Table, https://elephas.app/resources/best-siri-shortcuts-for-mac-users"
+    },
+    {
+      "id": "eval.find-rss",
+      "request": "Copy the RSS feed address of the web page I am on.",
+      "from": "Apple Shortcuts",
+      "area": "context",
+      "evidence": "Find RSS Feed, https://elephas.app/resources/best-siri-shortcuts-for-mac-users"
+    },
+    {
+      "id": "eval.links-to-pdfs",
+      "request": "Save every link in the text I selected as its own PDF in iCloud Drive/Reading.",
+      "from": "Apple Shortcuts",
+      "area": "automation",
+      "evidence": "Make PDFs from Safari Selection Links, https://elephas.app/resources/best-siri-shortcuts-for-mac-users"
+    },
+    {
+      "id": "eval.clipboard-jpeg-clean",
+      "request": "Turn the image I copied into a JPEG with its location and camera data removed, and put it back on the clipboard.",
+      "from": "Apple Shortcuts",
+      "area": "everyday",
+      "evidence": "Convert to JPEG and Copy, https://elephas.app/resources/best-siri-shortcuts-for-mac-users"
+    },
+    {
+      "id": "eval.exif-viewer",
+      "request": "Drop a photo on an edge and see the camera, lens, exposure and date it was taken with.",
+      "from": "Apple Shortcuts",
+      "area": "everyday",
+      "evidence": "EXIF Inspector, https://elephas.app/resources/best-siri-shortcuts-for-mac-users"
+    },
+    {
+      "id": "eval.clipboard-type",
+      "request": "Show what is on my clipboard right now and what kind of thing it is: text, image, files or a link.",
+      "from": "Apple Shortcuts",
+      "area": "context",
+      "evidence": "Show Clipboard, https://elephas.app/resources/best-siri-shortcuts-for-mac-users"
+    },
+    {
+      "id": "eval.old-files-cleanup",
+      "request": "Delete files older than 90 days from a folder I choose, after showing me the list.",
+      "from": "Apple Shortcuts",
+      "area": "everyday",
+      "evidence": "Delete Old Files, https://elephas.app/resources/best-siri-shortcuts-for-mac-users"
+    },
+    {
+      "id": "eval.last-two-apps-split",
+      "request": "A ring button that puts my two most recently used apps side by side.",
+      "from": "Apple Shortcuts",
+      "area": "automation",
+      "evidence": "Split Last Two Apps, https://elephas.app/resources/best-siri-shortcuts-for-mac-users"
+    },
+    {
+      "id": "eval.notes-to-reminders",
+      "request": "Take the meeting notes I copied and add every action item to Reminders with the person's name in the title.",
+      "from": "Apple Shortcuts",
+      "area": "ai",
+      "evidence": "ActionItems, https://elephas.app/resources/best-siri-shortcuts-for-mac-users"
+    },
+    {
+      "id": "eval.mail-merge",
+      "request": "Send the same email to everyone in a CSV, with each person's name filled in, after I check a preview.",
+      "from": "Apple Shortcuts",
+      "area": "automation",
+      "evidence": "Mail Merge, https://elephas.app/resources/best-siri-shortcuts-for-mac-users"
+    },
+    {
+      "id": "eval.ollama-replace",
+      "request": "Send the selected text to my local Ollama model with an instruction I type, and replace the selection with the answer.",
+      "from": "PopClip extensions",
+      "area": "ai",
+      "evidence": "Ollama extension, https://www.popclip.app/extensions/"
+    },
+    {
+      "id": "eval.shorten-link",
+      "request": "Shorten the link I selected and copy the short one.",
+      "from": "PopClip extensions",
+      "area": "service",
+      "evidence": "Shorten Link, https://www.popclip.app/extensions/"
+    },
+    {
+      "id": "eval.append-clipboard",
+      "request": "Add the selection to what is already on my clipboard, so I can collect several pieces and paste them together.",
+      "from": "PopClip extensions",
+      "area": "everyday",
+      "evidence": "Append to Clipboard, https://www.popclip.app/extensions/"
+    },
+    {
+      "id": "eval.sort-lines",
+      "request": "Sort the selected lines alphabetically and remove the duplicates.",
+      "from": "PopClip extensions",
+      "area": "everyday",
+      "evidence": "Sort, https://www.popclip.app/extensions/"
+    },
+    {
+      "id": "eval.run-in-terminal",
+      "request": "Run the selected text as a command in my terminal app.",
+      "from": "PopClip extensions",
+      "area": "automation",
+      "evidence": "Terminal extension, https://www.popclip.app/extensions/"
+    },
+    {
+      "id": "eval.readwise-highlight",
+      "request": "Send the selected text with the page title and link to Readwise as a highlight.",
+      "from": "PopClip extensions",
+      "area": "service",
+      "evidence": "Readwise extension, https://www.popclip.app/extensions/"
+    },
+    {
+      "id": "eval.system-info-paste",
+      "request": "Paste my Mac's model, macOS version, memory and serial number as text, for support emails.",
+      "from": "Keyboard Maestro forum macro library",
+      "area": "context",
+      "evidence": "Paste System & Hardware Info, https://forum.keyboardmaestro.com/t/best-macro-list/4118"
+    },
+    {
+      "id": "eval.move-to-recent-folder",
+      "request": "Move the files selected in Finder into a folder I pick from the ones I used recently.",
+      "from": "Keyboard Maestro forum macro library",
+      "area": "automation",
+      "evidence": "Move Selected Finder Items to Choose Folder, https://forum.keyboardmaestro.com/t/best-macro-list/4118"
+    },
+    {
+      "id": "eval.file-metadata",
+      "request": "Show all the Spotlight metadata of the file selected in Finder in a small window.",
+      "from": "Keyboard Maestro forum macro library",
+      "area": "context",
+      "evidence": "Meta-Data Report { mdls }, https://forum.keyboardmaestro.com/t/best-examples-of-keyboard-maestro-macros/2817"
+    },
+    {
+      "id": "eval.page-editable",
+      "request": "Make the web page I am on editable so I can delete the clutter before I save it as a PDF.",
+      "from": "Keyboard Maestro forum macro library",
+      "area": "automation",
+      "evidence": "Make current browser page editable, https://forum.keyboardmaestro.com/t/simple-macros-a-thread/19268"
+    },
+    {
+      "id": "eval.text-fragment-link",
+      "request": "Copy a link that jumps straight to the text I selected on the page.",
+      "from": "Keyboard Maestro forum macro library",
+      "area": "context",
+      "evidence": "Get Fragment URL in Safari, https://forum.keyboardmaestro.com/t/best-macro-list/4118"
+    },
+    {
+      "id": "eval.open-in-editor",
+      "request": "Open the folder selected in Finder in VS Code, or in a new terminal tab if I hold Option.",
+      "from": "Apple Shortcuts",
+      "area": "trigger",
+      "evidence": "alfred-pj and alfred-iterm-workflow, https://github.com/seifip/awesome-mac-workflows"
+    },
+    {
+      "id": "eval.receipt-filer",
+      "request": "Rename the receipt PDF I selected to Expense-<place>-<date>.pdf, file it in Receipts/<month> and email it to my accountant.",
+      "from": "Apple Shortcuts",
+      "area": "automation",
+      "evidence": "Send Expense Receipt as PDF via Email, https://github.com/seifip/awesome-mac-workflows"
+    },
+    {
+      "id": "eval.url-scheme-timer",
+      "request": "Let me start a 25 minute timer by opening a link like timer://start/25 from a browser or another app.",
+      "from": "Stream Deck plugins",
+      "area": "trigger",
+      "evidence": "Countdown Timer plugin, https://www.asianefficiency.com/productivity/stream-deck-for-productivity/"
+    },
+    {
+      "id": "eval.presenter-controls",
+      "request": "While I present, show next and previous slide buttons on an edge for PowerPoint or Keynote, and a laser pointer dot.",
+      "from": "Stream Deck plugins",
+      "area": "automation",
+      "evidence": "PowerPoint plugin, https://getflowkits.com/blog/best-stream-deck-productivity-plugins/"
+    },
+    {
+      "id": "eval.first-xcode-pull",
+      "request": "The first time each day I open Xcode, run git pull in my three project folders and tell me what changed.",
+      "from": "Keyboard Maestro forum macro library",
+      "area": "event",
+      "evidence": "Once Per Day macro, https://forum.keyboardmaestro.com/t/best-examples-of-keyboard-maestro-macros/2817"
+    },
+    {
+      "id": "eval.wifi-vpn",
+      "request": "When I join any Wi-Fi except my home one, turn the VPN on, and turn it off at home.",
+      "from": "Apple Shortcuts",
+      "area": "event",
+      "evidence": "Shortery triggers, https://www.howtogeek.com/764636/mac-shortcuts-actions-youll-actually-use/"
+    },
+    {
+      "id": "eval.log-line",
+      "request": "A tiny box that appends one line with the time to a log file in Documents when I press Return.",
+      "from": "Keyboard Maestro forum macro library",
+      "area": "everyday",
+      "evidence": "Log It mini-app, https://forum.keyboardmaestro.com/t/best-macro-list/4118"
+    },
+    {
+      "id": "eval.obsidian-open-tasks",
+      "request": "Show every unchecked task with a due date from my Obsidian vault on an edge, sorted by date, and let me tick one off there.",
+      "from": "Obsidian community plugins",
+      "area": "everyday",
+      "evidence": "Tasks plugin, https://obsidianstats.com/posts/2026-11-02-weekly-updates"
+    },
+    {
+      "id": "eval.obsidian-daily-note",
+      "request": "A ring button that opens today's daily note in my Obsidian vault, and creates it from my template if it does not exist yet.",
+      "from": "Obsidian community plugins",
+      "area": "automation",
+      "evidence": "Calendar and Daily notes, https://lifestack.ai/blog/best-obsidian-plugins"
+    },
+    {
+      "id": "eval.obsidian-quick-capture",
+      "request": "Append the selected text to the bottom of today's note in my Obsidian vault with the time and the app it came from.",
+      "from": "Obsidian community plugins",
+      "area": "everyday",
+      "evidence": "QuickAdd, https://obsidianstats.com/posts/2026-11-02-weekly-updates"
+    },
+    {
+      "id": "eval.obsidian-meeting-note",
+      "request": "Make a new meeting note in my vault named after the calendar event happening now, with the attendees listed at the top.",
+      "from": "Obsidian community plugins",
+      "area": "context",
+      "evidence": "Templater, https://obsidianstats.com/posts/2026-11-02-weekly-updates"
+    },
+    {
+      "id": "eval.obsidian-auto-commit",
+      "request": "Every hour, if my notes folder has changes, commit them with the date and push to GitHub.",
+      "from": "Obsidian community plugins",
+      "area": "trigger",
+      "evidence": "Obsidian Git, https://obsidianstats.com/posts/2026-11-02-weekly-updates"
+    },
+    {
+      "id": "eval.obsidian-reminder-syntax",
+      "request": "When I write something like (@tomorrow 9am) in any Markdown file of my vault, remind me at that time with a notification that names the note.",
+      "from": "Obsidian community plugins",
+      "area": "event",
+      "evidence": "Reminder plugin, https://obsidian.md/plugins?id=obsidian-reminder-plugin"
+    },
+    {
+      "id": "eval.obsidian-sketch",
+      "request": "A blank drawing board in a window where I sketch with the pointer, and Save puts a PNG into my vault's attachments folder.",
+      "from": "Obsidian community plugins",
+      "area": "window",
+      "evidence": "Excalidraw, https://obsidianstats.com/posts/2026-11-02-weekly-updates"
+    },
+    {
+      "id": "eval.todoist-natural-add",
+      "request": "When I copy a line that starts with 'todo:', add the rest to my Todoist inbox, understanding dates like 'every 1st' or 'friday 5pm'.",
+      "from": "Chrome Web Store productivity extensions",
+      "area": "service",
+      "evidence": "Todoist extension, https://usevoicy.com/blog/best-chrome-extensions-for-productivity/"
+    },
+    {
+      "id": "eval.things-mail-todo",
+      "request": "A ring button that sends the email I have open in Mail to Things as a to-do, with a link back to the email in the notes.",
+      "from": "Zapier popular Zaps",
+      "area": "automation",
+      "evidence": "Things URL scheme, https://culturedcode.com/things/support/articles/2803573/"
+    },
+    {
+      "id": "eval.things-today-menubar",
+      "request": "Show how many to-dos are in my Things Today list in the menu bar, and list them when I click.",
+      "from": "Zapier popular Zaps",
+      "area": "service",
+      "evidence": "Things 3, https://toolfinder.com/comparisons/todoist-vs-things-3"
+    },
+    {
+      "id": "eval.notion-project-board",
+      "request": "Show my Notion Projects database grouped by status on the left edge, and open a project in Notion when I click it.",
+      "from": "Zapier popular Zaps",
+      "area": "service",
+      "evidence": "Notion, https://zapier.com/blog/popular-zaps/"
+    },
+    {
+      "id": "eval.notion-calendar-sync",
+      "request": "Every morning, add today's events from my Mac Calendar to the Daily page in Notion.",
+      "from": "Zapier popular Zaps",
+      "area": "service",
+      "evidence": "Google Calendar + Notion Zap, https://capsulecrm.com/blog/10-best-zapier-integrations/"
+    },
+    {
+      "id": "eval.notion-notes-to-page",
+      "request": "Turn the meeting notes I selected into a page in my Notion Meetings database, with the first line as the title and the action items as checkboxes.",
+      "from": "Zapier popular Zaps",
+      "area": "ai",
+      "evidence": "Add Slack messages to Notion Zap, https://zapier.com/blog/popular-zaps/"
+    },
+    {
+      "id": "eval.jira-my-sprint",
+      "request": "Show the Jira tickets assigned to me in the current sprint on an edge, grouped by status, and open one on click.",
+      "from": "Zapier popular Zaps",
+      "area": "service",
+      "evidence": "Jira integrations, https://www.usecarly.com/blog/best-jira-integrations/"
+    },
+    {
+      "id": "eval.jira-key-card",
+      "request": "When I copy a ticket key like PAY-1234, show a small card with its title, status and assignee next to the pointer.",
+      "from": "Zapier popular Zaps",
+      "area": "service",
+      "evidence": "Jira, https://www.usecarly.com/blog/best-jira-integrations/"
+    },
+    {
+      "id": "eval.figma-open-comments",
+      "request": "Show the comments on my Figma files that nobody has replied to on an edge, and open the file at that comment on click.",
+      "from": "Zapier popular Zaps",
+      "area": "service",
+      "evidence": "Figma comments API, https://www.make.com/en/integrations/todoist/figma"
+    },
+    {
+      "id": "eval.figma-link-preview",
+      "request": "When I copy a Figma link, show a preview picture of that frame in a small window.",
+      "from": "Zapier popular Zaps",
+      "area": "service",
+      "evidence": "Figma integrations, https://reclaim.ai/blog/collaboration-platforms"
+    },
+    {
+      "id": "eval.zoom-link-paste",
+      "request": "Paste the Zoom link of my next meeting into the text field I am typing in.",
+      "from": "Zapier popular Zaps",
+      "area": "context",
+      "evidence": "Zoom calendar integration, https://www.zoho.com/blog/index.php/mail/jira-evernote-zoom-ewidget.html"
+    },
+    {
+      "id": "eval.sheets-append-row",
+      "request": "A ring button that adds the selected text, the page URL and today's date as a new row in my Google Sheet called Research.",
+      "from": "Zapier popular Zaps",
+      "area": "service",
+      "evidence": "Log data in Google Sheets Zaps, https://zapier.com/"
+    },
+    {
+      "id": "eval.gmail-attachments-drive",
+      "request": "Save the attachments of the email I am looking at in Gmail into a Google Drive folder named after the sender.",
+      "from": "Zapier popular Zaps",
+      "area": "service",
+      "evidence": "Save Gmail attachments to Google Drive Zap, https://zapier.com/"
+    },
+    {
+      "id": "eval.gmail-draft-reply",
+      "request": "Write a reply to the Gmail message in front of me in my usual tone and leave it as a draft, never sending it.",
+      "from": "Zapier popular Zaps",
+      "area": "ai",
+      "evidence": "Draft email replies with AI Zap, https://zapier.com/"
+    },
+    {
+      "id": "eval.drive-share-link",
+      "request": "A ring button that uploads the file selected in Finder to Google Drive and copies a view-only link.",
+      "from": "Zapier popular Zaps",
+      "area": "service",
+      "evidence": "Google Drive, https://zapier.com/blog/popular-zaps/"
+    },
+    {
+      "id": "eval.calendar-from-selection",
+      "request": "Turn the selected text like 'lunch with Anna Thursday 1pm at Cafe Nero' into an event in my Google Calendar.",
+      "from": "Zapier popular Zaps",
+      "area": "service",
+      "evidence": "Google Calendar, https://capsulecrm.com/blog/10-best-zapier-integrations/"
+    },
+    {
+      "id": "eval.meet-instant",
+      "request": "A ring button that starts an instant Google Meet and copies the link.",
+      "from": "Zapier popular Zaps",
+      "area": "service",
+      "evidence": "Google Workspace, https://zapier.com/blog/popular-zaps/"
+    },
+    {
+      "id": "eval.slack-send-selection",
+      "request": "Send the selected text to a Slack channel I pick from a short list, from the ring.",
+      "from": "Zapier popular Zaps",
+      "area": "service",
+      "evidence": "Slack Zaps, https://capsulecrm.com/blog/10-best-zapier-integrations/"
+    },
+    {
+      "id": "eval.slack-mentions-menubar",
+      "request": "Show the number of unread Slack mentions in my menu bar, and list them when I click.",
+      "from": "Zapier popular Zaps",
+      "area": "service",
+      "evidence": "Slack, https://zapier.com/"
+    },
+    {
+      "id": "eval.form-answers-notify",
+      "request": "Notify me with the answers every time someone fills in my Google Form.",
+      "from": "Zapier popular Zaps",
+      "area": "service",
+      "evidence": "Typeform to Slack Zap, https://zapier.com/blog/popular-zaps/"
+    },
+    {
+      "id": "eval.news-digest-7am",
+      "request": "Every weekday at 7 a.m., gather new headlines about 'robotics' and show them in a window with links.",
+      "from": "Zapier popular Zaps",
+      "area": "trigger",
+      "evidence": "Google News Zap, https://zapier.com/blog/popular-zaps/"
+    },
+    {
+      "id": "eval.toggl-timer",
+      "request": "A ring button that starts a Toggl timer named after the app and window I am in, and stops it when I press again.",
+      "from": "Chrome Web Store productivity extensions",
+      "area": "service",
+      "evidence": "Toggl Track extension, https://usevoicy.com/blog/best-chrome-extensions-for-productivity/"
+    },
+    {
+      "id": "eval.workspace-launch",
+      "request": "Open the apps, folders and web pages of my 'Writing' setup with one press, and close them again with another.",
+      "from": "Chrome Web Store productivity extensions",
+      "area": "trigger",
+      "evidence": "Workona workspaces, https://techlazor.com/best-chrome-extensions-productivity-2026/"
+    },
+    {
+      "id": "eval.stale-tabs",
+      "request": "Close Chrome tabs I have not looked at for two days, after saving their links to a note.",
+      "from": "Chrome Web Store productivity extensions",
+      "area": "event",
+      "evidence": "Tab Wrangler, https://techlazor.com/best-chrome-extensions-productivity-2026/"
+    },
+    {
+      "id": "eval.site-time-budget",
+      "request": "Give me 30 minutes a day for YouTube and Reddit, show what is left in the menu bar, and block them when it runs out.",
+      "from": "Chrome Web Store productivity extensions",
+      "area": "event",
+      "evidence": "StayFocusd and BlockSite, https://expirel.com/blogs/best-productivity-chrome-extensions"
+    },
+    {
+      "id": "eval.calm-start-page",
+      "request": "A calm widget on my desktop with a big clock, one line I type each morning as today's focus, and a quote.",
+      "from": "Chrome Web Store productivity extensions",
+      "area": "desktop",
+      "evidence": "Momentum, https://usevoicy.com/blog/best-chrome-extensions-for-productivity/"
+    },
+    {
+      "id": "eval.totp-for-site",
+      "request": "Show the six-digit code for the site I am on from my authenticator, and copy it when I click.",
+      "from": "Chrome Web Store productivity extensions",
+      "area": "wall",
+      "evidence": "Bitwarden TOTP, https://itechobserver.com/chrome-extensions-for-productivity/"
+    },
+    {
+      "id": "eval.invert-one-app",
+      "request": "A ring button that inverts the colors of only the app I am in, like a dark mode for apps that have none.",
+      "from": "Chrome Web Store productivity extensions",
+      "area": "wall",
+      "evidence": "Dark Reader, https://techlazor.com/best-chrome-extensions-productivity-2026/"
+    },
+    {
+      "id": "eval.record-with-bubble",
+      "request": "Record my screen with my camera in a round bubble in the corner, and when I stop, copy a link to the video.",
+      "from": "Chrome Web Store productivity extensions",
+      "area": "window",
+      "evidence": "Loom, https://digitalprahlad.com/best-chrome-extensions-for-productivity/"
+    },
+    {
+      "id": "eval.rain-tomorrow",
+      "request": "At 8 pm, if the forecast says rain tomorrow, notify me to take an umbrella.",
+      "from": "IFTTT applets",
+      "area": "trigger",
+      "evidence": "IFTTT weather applets, https://ifttt.com/explore"
+    },
+    {
+      "id": "eval.link-log-daily",
+      "request": "Append every link I copy to a file named Links-<date>.md in Documents, with the time.",
+      "from": "IFTTT applets",
+      "area": "event",
+      "evidence": "IFTTT save links applets, https://ifttt.com/explore"
+    },
+    {
+      "id": "eval.calendar-block-focus",
+      "request": "A ring button that puts a 90 minute Focus block on my Google Calendar starting now, and silences notifications until it ends.",
+      "from": "Zapier popular Zaps",
+      "area": "service",
+      "evidence": "Google Calendar, https://zapier.com/blog/popular-zaps/"
+    },
+    {
+      "id": "eval.dictate-to-field",
+      "request": "Hold a key, say what I want to write, and have it typed into whatever text field I'm in, without the ums and uhs.",
+      "from": "Wispr Flow features",
+      "area": "ai",
+      "evidence": "Wispr Flow features https://wisprflow.ai/features"
+    },
+    {
+      "id": "eval.dictate-per-app-style",
+      "request": "When I dictate, write it formal in Mail, short and casual in Messages and Slack, and as plain bullet points in Notes.",
+      "from": "Superwhisper modes",
+      "area": "context",
+      "evidence": "Superwhisper modes https://dupple.com/reviews/superwhisper"
+    },
+    {
+      "id": "eval.voice-edit-selection",
+      "request": "Select some text, hold a key and say 'make it shorter' or 'sound friendlier', and replace the selection with the result.",
+      "from": "Wispr Flow features",
+      "area": "ai",
+      "evidence": "Wispr Flow features https://wisprflow.ai/features"
+    },
+    {
+      "id": "eval.dictation-dictionary",
+      "request": "Keep a list of names and terms I say that get misspelled, like Yomates or Gwangju, and fix them in everything I dictate.",
+      "from": "Wispr Flow features",
+      "area": "ai",
+      "evidence": "Wispr Flow features https://wisprflow.ai/features"
+    },
+    {
+      "id": "eval.voice-snippets",
+      "request": "When I say 'my booking link' or 'my usual intro' while dictating, type the full text I saved under that phrase.",
+      "from": "Wispr Flow features",
+      "area": "ai",
+      "evidence": "Wispr Flow features https://wisprflow.ai/features"
+    },
+    {
+      "id": "eval.voice-to-reminders",
+      "request": "I say a messy list like 'buy milk, call mom tomorrow at 5, send the invoice Friday' and each item becomes a reminder with its date.",
+      "from": "Best AI apps for Mac 2026",
+      "area": "ai",
+      "evidence": "Best AI apps for Mac 2026 https://fast.io/resources/best-ai-apps-for-mac-2026/"
+    },
+    {
+      "id": "eval.tone-picker",
+      "request": "Show the selected text rewritten as Professional, Friendly, Casual and Direct side by side, and paste the one I click.",
+      "from": "Raycast AI Commands",
+      "area": "ai",
+      "evidence": "Raycast AI Commands https://manual.raycast.com/ai/ai-commands"
+    },
+    {
+      "id": "eval.explain-code-steps",
+      "request": "Explain the selected code in a window: one sentence on what it does, the flow step by step, and what could break it.",
+      "from": "Raycast AI Commands",
+      "area": "ai",
+      "evidence": "Raycast AI Commands https://manual.raycast.com/ai/ai-commands"
+    },
+    {
+      "id": "eval.draw-and-ask",
+      "request": "Let me draw a box around anything on screen, type a question about it, and get the answer in a small bubble next to it.",
+      "from": "Highlight AI",
+      "area": "ai",
+      "evidence": "Highlight AI https://www.usecarly.com/blog/cluely-vs-highlight-ai/"
+    },
+    {
+      "id": "eval.call-answer-coach",
+      "request": "During a call, when the other person asks me a question, show a suggested answer in a small floating window only I can see.",
+      "from": "Cluely",
+      "area": "window",
+      "evidence": "Cluely https://www.shadow.do/blog/best-cluely-alternatives-for-mac-2026"
+    },
+    {
+      "id": "eval.redact-pii",
+      "request": "Before I paste text into a chatbot, replace emails, phone numbers and card numbers in the selection with placeholders, and put them back later on request.",
+      "from": "Elephas",
+      "area": "ai",
+      "evidence": "Elephas https://elephas.app/blog/best-chatgpt-mac-apps"
+    },
+    {
+      "id": "eval.notes-folder-chat",
+      "request": "Chat with the notes in my ~/Notes folder from an edge and show which files each answer came from.",
+      "from": "Elephas",
+      "area": "ai",
+      "evidence": "Elephas https://elephas.app/blog/best-chatgpt-mac-apps"
+    },
+    {
+      "id": "eval.social-post-rewrite",
+      "request": "Turn the selected text into a LinkedIn post and into a short X thread, and let me copy either.",
+      "from": "AI writing tools for Mac",
+      "area": "ai",
+      "evidence": "AI writing tools for Mac https://dev.to/jeff_feldman_7ab3898/ai-writing-tools-for-mac-in-2026-compared-9-apps-and-the-one-job-each-is-actually-good-at-347"
+    },
+    {
+      "id": "eval.reading-level",
+      "request": "Tell me the reading grade level of the selected text and offer a version a 13 year old could read.",
+      "from": "AI writing tools for Mac",
+      "area": "ai",
+      "evidence": "AI writing tools for Mac https://dev.to/jeff_feldman_7ab3898/ai-writing-tools-for-mac-in-2026-compared-9-apps-and-the-one-job-each-is-actually-good-at-347"
+    },
+    {
+      "id": "eval.email-subject-lines",
+      "request": "When I'm writing an email in Mail, suggest five subject lines for it and set the one I pick.",
+      "from": "AI writing tools for Mac",
+      "area": "context",
+      "evidence": "AI writing tools for Mac https://dev.to/jeff_feldman_7ab3898/ai-writing-tools-for-mac-in-2026-compared-9-apps-and-the-one-job-each-is-actually-good-at-347"
+    },
+    {
+      "id": "eval.send-tone-warning",
+      "request": "If I'm about to send a Slack or Messages text that sounds angry or rude, show a warning before it goes out.",
+      "from": "AI writing tools for Mac",
+      "area": "event",
+      "evidence": "AI writing tools for Mac https://dev.to/jeff_feldman_7ab3898/ai-writing-tools-for-mac-in-2026-compared-9-apps-and-the-one-job-each-is-actually-good-at-347"
+    },
+    {
+      "id": "eval.alt-text",
+      "request": "Write alt text for the image I copied, in one sentence, and put it on the clipboard.",
+      "from": "Best AI apps for Mac 2026",
+      "area": "ai",
+      "evidence": "Best AI apps for Mac 2026 https://fast.io/resources/best-ai-apps-for-mac-2026/"
+    },
+    {
+      "id": "eval.whiteboard-to-notes",
+      "request": "Turn a photo of a whiteboard on my clipboard into clean Markdown notes with headings and action items.",
+      "from": "Highlight AI",
+      "area": "ai",
+      "evidence": "Highlight AI https://www.usecarly.com/blog/cluely-vs-highlight-ai/"
+    },
+    {
+      "id": "eval.shell-from-words",
+      "request": "I describe what I want in plain words, like 'find files bigger than 1 GB', and get the Terminal command to copy, with a short explanation.",
+      "from": "Raycast AI Commands",
+      "area": "ai",
+      "evidence": "Raycast AI Commands https://manual.raycast.com/ai/ai-commands"
+    },
+    {
+      "id": "eval.formula-from-words",
+      "request": "Describe a spreadsheet calculation in words and get the formula for Numbers or Excel.",
+      "from": "Raycast AI Commands",
+      "area": "ai",
+      "evidence": "Raycast AI Commands https://manual.raycast.com/ai/ai-commands"
+    },
+    {
+      "id": "eval.explain-command",
+      "request": "Explain the selected shell command flag by flag and warn me if it deletes anything.",
+      "from": "Raycast AI Commands",
+      "area": "ai",
+      "evidence": "Raycast AI Commands https://manual.raycast.com/ai/ai-commands"
+    },
+    {
+      "id": "eval.prompt-library",
+      "request": "A list of my own saved prompts on the ring that I can run on whatever text I have selected, and edit or add to.",
+      "from": "Granola templates and recipes",
+      "area": "ai",
+      "evidence": "Granola templates and recipes https://knowledgework.ai/guides/how-to-use-granola"
+    },
+    {
+      "id": "eval.meeting-detect-prompt",
+      "request": "When a Zoom, Meet or Teams call starts, ask me if I want to record and take notes, and do it on Yes.",
+      "from": "Granola templates and recipes",
+      "area": "event",
+      "evidence": "Granola templates and recipes https://knowledgework.ai/guides/how-to-use-granola"
+    },
+    {
+      "id": "eval.meeting-expand-notes",
+      "request": "During a call I type a few rough lines, and afterwards they are expanded into full notes using what was said.",
+      "from": "Granola templates and recipes",
+      "area": "ai",
+      "evidence": "Granola templates and recipes https://knowledgework.ai/guides/how-to-use-granola"
+    },
+    {
+      "id": "eval.meeting-followup-email",
+      "request": "After a meeting, draft a follow-up email to everyone on the calendar invite with the decisions and who does what.",
+      "from": "Granola templates and recipes",
+      "area": "ai",
+      "evidence": "Granola templates and recipes https://knowledgework.ai/guides/how-to-use-granola"
+    },
+    {
+      "id": "eval.meeting-briefing",
+      "request": "Five minutes before each meeting on my calendar, show who is coming and my last notes from meetings with them.",
+      "from": "Granola templates and recipes",
+      "area": "event",
+      "evidence": "Granola templates and recipes https://knowledgework.ai/guides/how-to-use-granola"
+    },
+    {
+      "id": "eval.watch-folder-transcribe",
+      "request": "Whenever a new audio or video file lands in my Recordings folder, transcribe it and save a .txt and .srt next to it.",
+      "from": "MacWhisper",
+      "area": "trigger",
+      "evidence": "MacWhisper https://daveswift.com/macwhisper/"
+    },
+    {
+      "id": "eval.screen-text-memory",
+      "request": "Keep the text of what has been on my screen, and let me search it later with words like 'that article about electric cars'.",
+      "from": "Rewind",
+      "area": "wall",
+      "evidence": "Rewind https://saasyatra.com/tools/rewind-ai"
+    },
+    {
+      "id": "eval.activity-timeline-sentences",
+      "request": "Every 15 minutes write one plain sentence about what I was doing, and show the day as a timeline on an edge.",
+      "from": "Dayflow",
+      "area": "ai",
+      "evidence": "Dayflow https://www.dayflow.so/blog/best-rewind-alternatives-mac-2026/"
+    },
+    {
+      "id": "eval.prompt-journal",
+      "request": "Save every prompt I send to ChatGPT or Claude in my browser to a Markdown file, one file per day.",
+      "from": "Screenpipe pipes",
+      "area": "event",
+      "evidence": "Screenpipe pipes https://github.com/screenpipe/screenpipe"
+    },
+    {
+      "id": "eval.standup-from-commits",
+      "request": "Every weekday morning write my standup from yesterday's git commits and calendar, and copy it.",
+      "from": "Screenpipe pipes",
+      "area": "trigger",
+      "evidence": "Screenpipe pipes https://github.com/screenpipe/screenpipe"
+    },
+    {
+      "id": "eval.quicklinks",
+      "request": "Type a short keyword and some words, like 'gh swiftterm', and open the matching search in my browser.",
+      "from": "Raycast core features",
+      "area": "everyday",
+      "evidence": "Raycast core features https://www.raycast.com/"
+    },
+    {
+      "id": "eval.project-time-rules",
+      "request": "Sort my tracked time into projects by rules like 'window title contains Acme', and export the week as a CSV for invoicing.",
+      "from": "Timing",
+      "area": "event",
+      "evidence": "Timing https://timingapp.com/blog/best-apps-for-time-management-mac/"
+    },
+    {
+      "id": "eval.idle-return-prompt",
+      "request": "When I come back after more than 10 minutes away, ask what I was doing and log it.",
+      "from": "Timing",
+      "area": "event",
+      "evidence": "Timing https://timingapp.com/blog/best-apps-for-time-management-mac/"
+    },
+    {
+      "id": "eval.focus-session-apps",
+      "request": "When I start a focus session, quit Slack and Messages, mute notifications, and bring them back when it ends.",
+      "from": "Session",
+      "area": "automation",
+      "evidence": "Session https://timingapp.com/blog/best-timeboxing-apps-for-mac/"
+    },
+    {
+      "id": "eval.focus-session-log",
+      "request": "Start a focus session with a goal I type, and keep a log of finished sessions with a weekly total.",
+      "from": "Session",
+      "area": "everyday",
+      "evidence": "Session https://timingapp.com/blog/best-timeboxing-apps-for-mac/"
+    },
+    {
+      "id": "eval.daily-plan-ritual",
+      "request": "At 9:00 open a window with today's events and my reminders, and let me pick my top three for the day.",
+      "from": "Sunsama",
+      "area": "trigger",
+      "evidence": "Sunsama https://mindwobble.com/software/sunsama-review-how-this-app-could-organise-your-day/"
+    },
+    {
+      "id": "eval.shutdown-recap",
+      "request": "At 17:30 show what I got done today from my apps, calendar and finished reminders, and ask what to move to tomorrow.",
+      "from": "Sunsama",
+      "area": "ai",
+      "evidence": "Sunsama https://mindwobble.com/software/sunsama-review-how-this-app-could-organise-your-day/"
+    },
+    {
+      "id": "eval.day-timeline-edge",
+      "request": "Show my day as a vertical timeline on an edge with a line for now, and let me drag a reminder onto it to make a calendar event.",
+      "from": "Structured",
+      "area": "service",
+      "evidence": "Structured https://rize.io/blog/best-focus-apps-for-mac"
+    },
+    {
+      "id": "eval.current-event-menubar",
+      "request": "Show the name of my current calendar event and the minutes left in the menu bar.",
+      "from": "Structured",
+      "area": "context",
+      "evidence": "Structured https://rize.io/blog/best-focus-apps-for-mac"
+    },
+    {
+      "id": "eval.timeblock-reminders",
+      "request": "Put my reminders due today into the free gaps of my calendar as blocks, and show me before it saves them.",
+      "from": "Akiflow",
+      "area": "ai",
+      "evidence": "Akiflow https://timingapp.com/blog/best-timeboxing-apps-for-mac/"
+    },
+    {
+      "id": "eval.rollover-reminders",
+      "request": "Every midnight, move my unfinished reminders from today to tomorrow.",
+      "from": "Sunsama",
+      "area": "trigger",
+      "evidence": "Sunsama https://mindwobble.com/software/sunsama-review-how-this-app-could-organise-your-day/"
+    },
+    {
+      "id": "eval.meeting-load-warning",
+      "request": "Warn me when a day on my calendar has more than 4 hours of meetings.",
+      "from": "Akiflow",
+      "area": "event",
+      "evidence": "Akiflow https://timingapp.com/blog/best-timeboxing-apps-for-mac/"
+    },
+    {
+      "id": "eval.screenshare-hide",
+      "request": "When I start sharing my screen, hide my desktop widgets and turn on Do Not Disturb, and undo it when I stop.",
+      "from": "Cluely",
+      "area": "wall",
+      "evidence": "Cluely https://www.shadow.do/blog/best-cluely-alternatives-for-mac-2026"
+    },
+    {
+      "id": "eval.private-notes-window",
+      "request": "A floating notes window that stays hidden in screen sharing and recordings, so only I see it.",
+      "from": "Cluely",
+      "area": "wall",
+      "evidence": "Cluely https://www.shadow.do/blog/best-cluely-alternatives-for-mac-2026"
+    },
+    {
+      "id": "eval.workspace-scenes",
+      "request": "Save how my windows are laid out as a scene like 'coding' or 'writing', and bring that scene back with its apps in one press.",
+      "from": "Raycast core features",
+      "area": "window",
+      "evidence": "Raycast core features https://www.raycast.com/"
+    },
+    {
+      "id": "eval.focus-hide-others",
+      "request": "A ring button that hides every app except the one I'm in, and brings them back on the next press.",
+      "from": "Raycast Focus and Notes",
+      "area": "window",
+      "evidence": "Raycast Focus and Notes https://www.raycast.com/core-features/notes"
+    },
+    {
+      "id": "eval.ring-per-app",
+      "request": "Show different ring buttons depending on the app in front: writing helpers in Mail and Notes, code helpers in Xcode and the terminal.",
+      "from": "ChatGPT desktop Work with Apps",
+      "area": "context",
+      "evidence": "ChatGPT desktop Work with Apps https://www.shadow.do/blog/ai-that-reads-your-screen-on-mac-2026"
+    },
+    {
+      "id": "eval.pinned-answer",
+      "request": "Keep an answer I got from a model floating on top of my windows while I work, until I close it.",
+      "from": "Highlight AI",
+      "area": "window",
+      "evidence": "Highlight AI https://www.usecarly.com/blog/cluely-vs-highlight-ai/"
+    }
+  ]
+}
