@@ -40,4 +40,14 @@ enum FinderSelection {
             return URL(fileURLWithPath: path)
         }
     }
+
+    /// The folder a new file would go into: the front Finder window's, else the Desktop.
+    /// nil when Finder is not running or Automation access was declined.
+    @MainActor
+    static func folder() -> String? {
+        let source = "tell application \"Finder\" to return POSIX path of (insertion location as alias)"
+        var error: NSDictionary?
+        let path = NSAppleScript(source: source)?.executeAndReturnError(&error).stringValue
+        return error == nil ? path : nil
+    }
 }

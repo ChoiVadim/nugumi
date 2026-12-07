@@ -31,7 +31,8 @@ enum WindowsComponent: WebGizmoComponent {
     windows.list({app?: bundleID, minimized?: bool}?): Promise<{id, title, app, bundleID, pid, x, y, width, height, minimized, screen, kind, resizable}[]>
         // front to back; kind: 'standard' or 'dialog' (an alert, a sheet, a settings panel); resizable: false for a fixed size
     windows.front(): Promise<window | null>       // the person's front window, never Gizmate's
-    windows.screens(): Promise<{id, name, x, y, width, height, visible: {x, y, width, height}, scale, main}[]>
+    windows.screens(): Promise<{id, name, x, y, width, height, visible: {x, y, width, height}, scale, main, notch?: {x, y, width, height}}[]>
+        // notch: the camera housing on a screen that has one, in the same points
     windows.focus(id); windows.minimize(id); windows.close(id)
     windows.on((event) => void)                   // every app's windows: {type: 'focused' | 'moved' | 'resized' | 'created' | 'closed'
         // | 'minimized' | 'restored', window}; focused also when another app comes to the front; moved and resized
@@ -260,9 +261,15 @@ enum WindowsComponent: WebGizmoComponent {
 
     private static func screenJSON(_ screen: NSScreen, index: Int) -> [String: Any] {
         let frame = flipped(screen.frame), visible = flipped(screen.visibleFrame)
-        return ["id": index, "name": screen.localizedName, "x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height,
-                "visible": ["x": visible.minX, "y": visible.minY, "width": visible.width, "height": visible.height],
-                "scale": screen.backingScaleFactor, "main": index == 0]
+        var out: [String: Any] = ["id": index, "name": screen.localizedName, "x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height,
+                                  "visible": ["x": visible.minX, "y": visible.minY, "width": visible.width, "height": visible.height],
+                                  "scale": screen.backingScaleFactor, "main": index == 0]
+        // The notch is what the menu bar's two unobscured corners leave between them.
+        if screen.safeAreaInsets.top > 0, let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
+            out["notch"] = ["x": frame.minX + left.width, "y": frame.minY, "width": frame.width - left.width - right.width,
+                            "height": screen.safeAreaInsets.top]
+        }
+        return out
     }
 
     static func screenIndex(containing frame: CGRect) -> Int {

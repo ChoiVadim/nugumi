@@ -352,6 +352,7 @@ enum WebGizmoAssets {
         ...__GIZMO__,
         selection: () => post('selection'),
         finderSelection: () => post('finderSelection'),
+        finderFolder: () => post('finderFolder'),
         frontApp: () => post('frontApp'),
         clipboard: {
           read: () => post('clipboard.read'),
@@ -886,6 +887,7 @@ enum WebGizmoAssets {
     // What the person has
     selection(): Promise<string>                  // selected text ("" if none). Ring: captured at the press
     finderSelection(): Promise<string[]>          // paths selected in Finder (or files on the clipboard)
+    finderFolder(): Promise<string | null>        // the folder of Finder's front window, the Desktop when none is open: where a new file goes
     frontApp(): Promise<{name, bundleID, pid} | null>
     clipboard.read(): Promise<{text?, image?, file?}>   // image: path of a PNG; file: a copied file's path
     screenshot(mode?: 'area' | 'text' | 'screen' | 'window' | 'draw' | 'drawArea', {id}?): Promise<{path, text?, rect?} | null>
@@ -1033,7 +1035,7 @@ enum WebGizmoAssets {
     the sample inputs with test.json:
 
     ```json
-    { "selection": "text", "clipboard": "text", "ask": "typed answer", "files": ["/path"], "screenshot": "sample.png", "screenshotText": "text", "page": "text", "chat": "Sam: hi" }
+    { "selection": "text", "clipboard": "text", "ask": "typed answer", "files": ["/path"], "folder": "/path", "screenshot": "sample.png", "screenshotText": "text", "page": "text", "chat": "Sam: hi" }
     ```
 
     `screenshot` is a picture in the folder that `screenshot()` returns in the preview.

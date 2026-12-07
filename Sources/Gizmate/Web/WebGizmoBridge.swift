@@ -79,6 +79,10 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             if !instance.files.isEmpty { return instance.files }
             return ToolContext.readFiles().map(\.path)
 
+        case "finderFolder":
+            if preview { return test["folder"] ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop").path }
+            return FinderSelection.folder() ?? NSNull()
+
         case "frontApp":
             guard let app = Self.frontApp(instance) else { return NSNull() }
             return ["name": app.localizedName ?? "", "bundleID": app.bundleIdentifier ?? "", "pid": Int(app.processIdentifier)]
