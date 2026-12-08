@@ -4,6 +4,7 @@
     python3 Scripts/web-gizmo-eval.py sound mic-mute ...   # case slugs from web-eval/cases.json
     JOBS=4 python3 Scripts/web-gizmo-eval.py               # every case
     SET=productivity python3 Scripts/web-gizmo-eval.py     # the set in web-eval/productivity.json
+    SET=kit python3 Scripts/web-gizmo-eval.py              # the API added since, in web-eval/kit.json
 
 Each case: one `claude -p` in an empty directory, no MCP server, told only
 where the README is. It builds ~/Gizmos/eval-<slug>/. Grading is by reading
@@ -129,6 +130,8 @@ def run(case):
                 input=case["request"],
                 text=True,
                 cwd=workdir,
+                # A run from inside Claude Code would otherwise sign in as that session.
+                env={k: v for k, v in os.environ.items() if not k.startswith(("ANTHROPIC_", "CLAUDE"))},
                 stdout=transcript,
                 stderr=subprocess.STDOUT,
                 timeout=int(os.environ.get("TIMEOUT_SECONDS", 900)),

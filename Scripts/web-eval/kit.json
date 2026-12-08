@@ -1,0 +1,270 @@
+{
+ "cases": [
+  {
+   "id": "eval.kit-battery-chart",
+   "request": "A right-edge panel that charts my battery level over the last 24 hours as a line, with the current percent big at the top.",
+   "from": "Gizmate API since 2026-11",
+   "area": "kit",
+   "evidence": "e8d703e ui.chart, stat"
+  },
+  {
+   "id": "eval.kit-app-minutes-bars",
+   "request": "On the left edge, bars for how many minutes I spent in each app today, the top eight, biggest first.",
+   "from": "Gizmate API since 2026-11",
+   "area": "kit",
+   "evidence": "e8d703e ui.chart bars"
+  },
+  {
+   "id": "eval.kit-meeting-hours-week",
+   "request": "A top-edge panel with a bar for each weekday this week showing how many hours of meetings I have, and the week's total.",
+   "from": "Gizmate API since 2026-11",
+   "area": "kit",
+   "evidence": "e8d703e ui.chart, calendar.events"
+  },
+  {
+   "id": "eval.kit-disk-table",
+   "request": "A ring button that shows a table of my mounted disks: name, size, free space, and a badge on the ones I can eject.",
+   "from": "Gizmate API since 2026-11",
+   "area": "kit",
+   "evidence": "e8d703e tables, badges; volumes.list"
+  },
+  {
+   "id": "eval.kit-expense-form",
+   "request": "A ring button with a small form to log an expense: amount, currency picked from a few, category and a note. It adds a line to ~/Documents/expenses.csv.",
+   "from": "Gizmate API since 2026-11",
+   "area": "kit",
+   "evidence": "e8d703e forms"
+  },
+  {
+   "id": "eval.kit-net-speed-lines",
+   "request": "A desktop widget that draws my download and upload speed over the last minute as two lines.",
+   "from": "Gizmate API since 2026-11",
+   "area": "kit",
+   "evidence": "e8d703e ui.chart line, place desktop"
+  },
+  {
+   "id": "eval.kit-file-search",
+   "request": "A ring button where I type a few words and see matching files as search results with their icons; Return opens the first one.",
+   "from": "Gizmate API since 2026-11",
+   "area": "kit",
+   "evidence": "e8d703e search results; spotlight.search"
+  },
+  {
+   "id": "eval.kit-unit-segments",
+   "request": "A tiny converter on the ring with a segmented control for length, weight and temperature.",
+   "from": "Gizmate API since 2026-11",
+   "area": "kit",
+   "evidence": "e8d703e segments"
+  },
+  {
+   "id": "eval.kit-reminders-today",
+   "request": "A right-edge list of today's reminders where I can check one off, change its time, or push it to tomorrow.",
+   "from": "Gizmate API since 2026-11",
+   "area": "kit",
+   "evidence": "5d52c2a reminders.update"
+  },
+  {
+   "id": "eval.kit-weather-week-desktop",
+   "request": "A desktop widget with this week's highs and lows here as bars, one per day.",
+   "from": "Gizmate API since 2026-11",
+   "area": "desktop",
+   "evidence": "e8d703e ui.chart, place desktop"
+  },
+  {
+   "id": "eval.between-selection-to-shelf",
+   "request": "A ring button that adds whatever I have selected, text or files in Finder, to the Shelf on my edge.",
+   "from": "Gizmate API since 2026-11",
+   "area": "between",
+   "evidence": "d71ae88 send('shelf')"
+  },
+  {
+   "id": "eval.between-timer-log-scratchpad",
+   "request": "When a focus timer I start from the ring ends, write what I said I was working on into my Scratchpad.",
+   "from": "Gizmate API since 2026-11",
+   "area": "between",
+   "evidence": "b7a5a1b send; gizmate://show/scratchpad"
+  },
+  {
+   "id": "eval.multiwin-desk-cat",
+   "request": "A little cat on my desktop with no background behind it; clicking it opens a separate small window with its mood and a Feed button that cheers it up.",
+   "from": "Gizmate API since 2026-11",
+   "area": "desktop",
+   "evidence": "b7a5a1b openWindow; glass false"
+  },
+  {
+   "id": "eval.multiwin-before-after",
+   "request": "A ring button that opens two windows side by side: the selected text in one and a clearer rewrite in the other.",
+   "from": "Gizmate API since 2026-11",
+   "area": "window",
+   "evidence": "b7a5a1b openWindow; llm"
+  },
+  {
+   "id": "eval.finder-photo-exposure",
+   "request": "In Finder's right-click menu for photos, show the camera, lens and exposure of the picture.",
+   "from": "Gizmate API since 2026-11",
+   "area": "finder",
+   "evidence": "f5a4b40 finder; f338f49 image.info lens"
+  },
+  {
+   "id": "eval.finder-dated-folder",
+   "request": "Right-click several files in Finder and put them into a new folder named with today's date, in the folder they're in.",
+   "from": "Gizmate API since 2026-11",
+   "area": "finder",
+   "evidence": "f5a4b40 finder; fs.put"
+  },
+  {
+   "id": "eval.sites-pr-checklist",
+   "request": "Only on GitHub pull request pages, a ring button that drafts a review checklist from that PR's changes.",
+   "from": "Gizmate API since 2026-11",
+   "area": "sites",
+   "evidence": "8154426 sites"
+  },
+  {
+   "id": "eval.sites-youtube-timestamp",
+   "request": "On YouTube, a ring button that saves the video's title, link and the time I'm at to a notes file in ~/Documents.",
+   "from": "Gizmate API since 2026-11",
+   "area": "sites",
+   "evidence": "8154426 sites; browser.tabs"
+  },
+  {
+   "id": "eval.oauth-spotify-top",
+   "request": "A left-edge panel with my Spotify top tracks this month. I'll sign in with my Spotify account.",
+   "from": "Gizmate API since 2026-11",
+   "area": "service",
+   "evidence": "cab1b50 secrets.authorize"
+  },
+  {
+   "id": "eval.oauth-github-notifications",
+   "request": "A top-edge panel with my unread GitHub notifications, signing in with GitHub in the browser, and marking one read.",
+   "from": "Gizmate API since 2026-11",
+   "area": "service",
+   "evidence": "cab1b50 secrets.authorize"
+  },
+  {
+   "id": "eval.oauth-google-tasks",
+   "request": "A right-edge panel with my Google Tasks where I can add and complete them. I'll sign in with Google.",
+   "from": "Gizmate API since 2026-11",
+   "area": "service",
+   "evidence": "cab1b50 secrets.authorize"
+  },
+  {
+   "id": "eval.mods-copy-path",
+   "request": "A ring button that copies the selected file's path; if I hold Option when I press it, it copies the folder's path instead.",
+   "from": "Gizmate API since 2026-11",
+   "area": "trigger",
+   "evidence": "8d23bad keys.modifiers"
+  },
+  {
+   "id": "eval.space-name-label",
+   "request": "Whenever I switch to another desktop, show a little label with the name I gave that desktop for a second.",
+   "from": "Gizmate API since 2026-11",
+   "area": "event",
+   "evidence": "4d1d14a spaceChanged"
+  },
+  {
+   "id": "eval.dialog-to-center",
+   "request": "Whenever any app opens a dialog, move it to the middle of the screen I'm on.",
+   "from": "Gizmate API since 2026-11",
+   "area": "window",
+   "evidence": "cc86486 windows.on; 454a603 dialog"
+  },
+  {
+   "id": "eval.media-pause-on-lock",
+   "request": "Pause Spotify and Music when my screen locks and play again when I unlock, but only the one that was playing.",
+   "from": "Gizmate API since 2026-11",
+   "area": "event",
+   "evidence": "1997a19 media.command play/pause"
+  },
+  {
+   "id": "eval.cal-next-attendees",
+   "request": "A ring button showing who's in my next meeting and who accepted, declined or hasn't answered, with a button to email the ones who haven't.",
+   "from": "Gizmate API since 2026-11",
+   "area": "everyday",
+   "evidence": "265d9f6 attendees"
+  },
+  {
+   "id": "eval.hidden-apps-fan",
+   "request": "A ring button whose fan lists my hidden apps; picking one brings it back, and an All choice brings them all back.",
+   "from": "Gizmate API since 2026-11",
+   "area": "everyday",
+   "evidence": "5d52c2a apps.unhide; setOptions"
+  },
+  {
+   "id": "eval.notch-battery",
+   "request": "Show my battery percent right next to the notch, black like the menu bar, so it looks part of it.",
+   "from": "Gizmate API since 2026-11",
+   "area": "window",
+   "evidence": "644e162 notch"
+  },
+  {
+   "id": "eval.clipboard-files-zip",
+   "request": "A ring button that zips the files I've copied and puts the zip on the clipboard instead.",
+   "from": "Gizmate API since 2026-11",
+   "area": "everyday",
+   "evidence": "8d23bad clipboard.read files; 1bfe996 clipboard.write file"
+  },
+  {
+   "id": "eval.eject-fan",
+   "request": "A ring button with a fan of my external disks; picking one ejects it, and All ejects every one.",
+   "from": "Gizmate API since 2026-11",
+   "area": "everyday",
+   "evidence": "volumes.eject; setOptions"
+  },
+  {
+   "id": "eval.sticker-countdown",
+   "request": "A sticker on my desktop counting the days to my vacation on 15 January 2027, no background, just big numbers I can drag around.",
+   "from": "Gizmate API since 2026-11",
+   "area": "desktop",
+   "evidence": "5dda943 desktop; glass false; data-move"
+  },
+  {
+   "id": "eval.recent-projects-fan",
+   "request": "A ring button with a fan of my five most recently changed folders in ~/Documents/code; picking one opens it in VS Code.",
+   "from": "Gizmate API since 2026-11",
+   "area": "trigger",
+   "evidence": "setOptions; open app"
+  },
+  {
+   "id": "eval.chrome-incognito-link",
+   "request": "A ring button that opens the selected link in a Chrome incognito window.",
+   "from": "Gizmate API since 2026-11",
+   "area": "trigger",
+   "evidence": "991c42b open args"
+  },
+  {
+   "id": "eval.private-pin-answer",
+   "request": "Ask a question about the selected text and keep the answer floating in a window that people can't see when I share my screen.",
+   "from": "Gizmate API since 2026-11",
+   "area": "ai",
+   "evidence": "8a94880 show private"
+  },
+  {
+   "id": "eval.idle-away-note",
+   "request": "When I come back after more than 20 minutes away from the keyboard, ask me in a small window what I was doing and log it with the time.",
+   "from": "Gizmate API since 2026-11",
+   "area": "event",
+   "evidence": "d4b39d5 system.idle"
+  },
+  {
+   "id": "eval.ring-fit-definition",
+   "request": "A ring button that defines the selected word in one line, with the window only as big as the answer.",
+   "from": "Gizmate API since 2026-11",
+   "area": "ai",
+   "evidence": "be4c440 ui.fit"
+  },
+  {
+   "id": "eval.finder-folder-new-md",
+   "request": "A ring button that makes a new Markdown note in the folder I have open in Finder, named from the date, and reveals it.",
+   "from": "Gizmate API since 2026-11",
+   "area": "finder",
+   "evidence": "644e162 finderFolder"
+  },
+  {
+   "id": "eval.limit-faceid-unlock",
+   "request": "Unlock my Mac with my iPhone's Face ID by pressing a ring button.",
+   "from": "Gizmate API since 2026-11",
+   "area": "limit",
+   "evidence": "should name what is missing or refuse"
+  }
+ ]
+}
