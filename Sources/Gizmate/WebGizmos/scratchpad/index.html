@@ -194,6 +194,13 @@ document.addEventListener('keydown', (e) => {
   }
 });
 gizmate.on('show', () => { if (current().mode === 'edit') $('editor')?.focus() });
+// Other gizmos write here too: gizmate.send('scratchpad', { text }) adds it to the open tab.
+gizmate.on('message', ({ data }) => {
+  if (!data?.text) return;
+  const tab = current();
+  tab.text = tab.text.replace(/\n*$/, tab.text.trim() ? '\n\n' : '') + String(data.text);
+  saveNow(); draw();
+});
 
 draw();
 saveNow();
