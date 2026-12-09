@@ -131,6 +131,8 @@ private struct AgentTranscript: View {
                 .padding(.vertical, 20)
                 .frame(maxWidth: .infinity)
             }
+            // No scroller: the chat scrolls by trackpad and follows the newest line itself.
+            .scrollIndicators(.never)
             .onChange(of: chat.items) { _ in proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: chat.prompt?.id) { _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
         }
@@ -145,7 +147,6 @@ private struct ChatWelcome: View {
 
     struct Idea {
         let symbol: String
-        let tint: Color
         let title: String
         let blurb: String
         let prompt: String
@@ -153,40 +154,40 @@ private struct ChatWelcome: View {
 
     /// Ideas people would show a friend, each buildable from the components Gizmate has.
     private static let ideas: [Idea] = [
-        Idea(symbol: "flame.fill", tint: .orange, title: "Roast it",
+        Idea(symbol: "flame.fill", title: "Roast it",
              blurb: "Select anything and get it roasted. Brutal, but funny.",
              prompt: "A ring button that roasts whatever text I selected: brutal, funny, three sentences at most."),
-        Idea(symbol: "camera.viewfinder", tint: .blue, title: "Screenshot to code",
+        Idea(symbol: "camera.viewfinder", title: "Screenshot to code",
              blurb: "Drag over any app or site and get working HTML for it.",
              prompt: "A ring button: I drag over any part of the screen and get working HTML and CSS that recreates it, with a Copy button."),
-        Idea(symbol: "pawprint.fill", tint: .pink, title: "Desk cat",
+        Idea(symbol: "pawprint.fill", title: "Desk cat",
              blurb: "A tiny cat on the top edge that wakes up when you copy something.",
              prompt: "A tiny pixel cat that lives on the top edge of my screen, sleeps most of the time, and wakes up with a meow whenever I copy something."),
-        Idea(symbol: "waveform", tint: .purple, title: "Meeting notes",
+        Idea(symbol: "waveform", title: "Meeting notes",
              blurb: "Listens to your call and keeps notes and to-dos on the right edge.",
              prompt: "Listen to my meeting and keep live notes and action items on the right edge, then give me a short summary when I stop it."),
-        Idea(symbol: "text.bubble.fill", tint: .green, title: "Reply like me",
+        Idea(symbol: "text.bubble.fill", title: "Reply like me",
              blurb: "Select a message, get three replies that sound exactly like you.",
              prompt: "A ring button: I select a message and get three replies in my own voice (short, warm, blunt), each with a Copy button."),
-        Idea(symbol: "play.rectangle.fill", tint: .red, title: "Video in 30 seconds",
+        Idea(symbol: "play.rectangle.fill", title: "Video in 30 seconds",
              blurb: "Turns the page or video you're on into five bullets.",
              prompt: "A ring button that turns the page or YouTube video I'm looking at into five bullet points and one line on whether it's worth my time."),
-        Idea(symbol: "eye.fill", tint: .yellow, title: "What's on my screen?",
+        Idea(symbol: "eye.fill", title: "What's on my screen?",
              blurb: "Ask anything about what you're looking at right now.",
              prompt: "A ring button that looks at my screen and answers a question I type about it."),
-        Idea(symbol: "doc.on.clipboard.fill", tint: .teal, title: "Clipboard memory",
+        Idea(symbol: "doc.on.clipboard.fill", title: "Clipboard memory",
              blurb: "Everything you copied today, searchable, on the right edge.",
              prompt: "Keep everything I copy today on the right edge, searchable, newest first, click to copy again."),
-        Idea(symbol: "timer", tint: .indigo, title: "Focus timer",
+        Idea(symbol: "timer", title: "Focus timer",
              blurb: "25 minutes on the top edge, with confetti at the end.",
              prompt: "A 25 minute focus timer on the top edge that shows a confetti burst when it's done."),
-        Idea(symbol: "lightbulb.fill", tint: .mint, title: "Explain like I'm 5",
+        Idea(symbol: "lightbulb.fill", title: "Explain like I'm 5",
              blurb: "Select anything hard and get it in words a kid would get.",
              prompt: "A ring button that explains whatever I selected as if I were five, with one everyday example."),
-        Idea(symbol: "music.note", tint: .pink, title: "Now playing",
+        Idea(symbol: "music.note", title: "Now playing",
              blurb: "What's playing, with play and skip, on the top edge.",
              prompt: "Show what's playing on my Mac on the top edge, with play, pause and skip buttons."),
-        Idea(symbol: "battery.100percent.bolt", tint: .green, title: "Battery HUD",
+        Idea(symbol: "battery.100percent.bolt", title: "Battery HUD",
              blurb: "Battery, CPU and what's draining it, on the left edge.",
              prompt: "Show my battery level, CPU load and the app draining the most power on the left edge."),
     ]
@@ -222,11 +223,11 @@ private struct ChatWelcome: View {
         }
         .frame(maxWidth: 700)
         .frame(maxWidth: .infinity)
-        .padding(.top, 64)
+        .padding(.top, 40)
     }
 }
 
-/// One idea: a tinted icon tile, a short name and what it does.
+/// One idea: an icon tile, a short name and what it does. No colour of its own.
 private struct IdeaCard: View {
     let idea: ChatWelcome.Idea
     let action: () -> Void
@@ -237,10 +238,10 @@ private struct IdeaCard: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 10) {
                 Image(systemName: idea.symbol)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(FlowTheme.inkSecondary)
                     .frame(width: 32, height: 32)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(idea.tint.gradient))
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.07)))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(idea.title)
                         .font(.system(size: 13, weight: .semibold))
@@ -255,9 +256,9 @@ private struct IdeaCard: View {
                 Spacer(minLength: 0)
             }
             .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 138, alignment: .topLeading)
-            .background(shape.fill(hovering ? idea.tint.opacity(0.10) : Color.primary.opacity(0.04)))
-            .overlay(shape.strokeBorder(hovering ? idea.tint.opacity(0.45) : Color.primary.opacity(0.08)))
+            .frame(maxWidth: .infinity, minHeight: 124, alignment: .topLeading)
+            .background(shape.fill(Color.primary.opacity(hovering ? 0.07 : 0.04)))
+            .overlay(shape.strokeBorder(Color.primary.opacity(hovering ? 0.16 : 0.08)))
             .scaleEffect(hovering ? 1.015 : 1)
             .contentShape(shape)
         }
