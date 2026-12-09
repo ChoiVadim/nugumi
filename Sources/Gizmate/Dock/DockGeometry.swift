@@ -41,9 +41,14 @@ enum DockGeometry {
     static let inverseCornerRadius: CGFloat = 12
     /// Gap between the notch's bottom edge and a strip hanging below it.
     static let topStripGap: CGFloat = 8
-    /// The round tool buttons beside an open top panel, and the column each sits in.
-    static let topTabDiameter: CGFloat = 44
-    static let topTabColumn: CGFloat = topTabDiameter + 2 * 10
+    /// The top panel's tool switcher: a column inside its glass, on the
+    /// leading side, and the square button each tool gets in it.
+    static let topTabSize: CGFloat = 32
+    static let topTabSpacing: CGFloat = 4
+    static let topRailWidth: CGFloat = topTabSize + 12
+    /// How tall a top panel is for a gizmo that names no height for the top:
+    /// one whose own `place` is a side, put on the top by `layout.json`.
+    static let topDefaultHeight: CGFloat = 320
 
     // MARK: - Screens
 

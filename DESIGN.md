@@ -565,13 +565,20 @@ the page. Content wider than its panel is a layout bug, never a scroll.
   ring figure's is, rather than `.draggable`: SwiftUI's drag and drop goes
   through the pasteboard and needs a content type declared in an Info.plist a
   `swift run` build does not have, so every drop silently did nothing.
-- **The top holds several, as round buttons beside the panel.** It has no tab
-  strip, so its tools sit in a column on each side of the open panel
-  (`DockRoundTabs`): the first half on the left, the rest on the right, in the
-  order of the Edges figure's top rail. The open one carries the light plate a
-  side rail's active tab does. Hovering the top opens the tool used last; one
-  tool alone wears no button. The top held exactly one until 2026-12-03, and
-  a drop there evicted the occupant.
+- **The top holds several, in a column inside its panel.** It has no tab
+  strip, so its tools sit as 32pt square buttons in a column on the leading
+  side of the open panel's own glass (`DockRoundTabs`), in the order of the
+  Edges figure's top rail, and the panel is wider by that column. The open one
+  carries the light plate a side rail's active tab does; the rest rest bare.
+  Hovering the top opens the tool used last; one tool alone wears no column.
+  Until 2026-12-09 they were 44pt round buttons floating in a column on each
+  side of the panel; Vadim asked for them inside it. The top held exactly one
+  until 2026-12-03, and a drop there evicted the occupant.
+- **The top is a glance, so it is short.** A gizmo whose own `place` is a side
+  and that `layout.json` puts on the top is 320pt tall there
+  (`DockGeometry.topDefaultHeight`), not the side's full 514pt; only a gizmo
+  that names `top` sets its own height. Homebrew moved up made a panel taller
+  than half the screen.
 - **Tools lists every gizmo once, with where it is and one switch.** Ring and
   Edges are pictures of places, so a gizmo that is in neither (one switched
   off, and every background one) was on no page at all. The row states the
@@ -663,8 +670,8 @@ black tint and a black-to-glass gradient at the bezel. The glass only rounds
 outward, so a flared shape is a mask on `GlassHostView`'s layer. Content and toolbar are separate surfaces with
 an 8pt transparent gap. Side panels request 414 × 520pt, clamped to the display
 (a 360 × 514pt page, `DockGeometry.sideContentSize`),
-with 12pt corners; the top panel is 620pt wide, a 596pt page (and a 64pt column of round
-buttons each side when it holds several), as tall as its resident asks, flush
+with 12pt corners; the top panel is 620pt wide, a 596pt page (and 44pt wider for its
+switcher column when it holds several), as tall as its resident asks, flush
 with the bezel and rounded below. Keep the original tab treatment and keep its icons at the same
 screen coordinates in peek and expanded states. The side surface begins at the
 visible body top of the toolbar (6pt below its flare frame) and extends

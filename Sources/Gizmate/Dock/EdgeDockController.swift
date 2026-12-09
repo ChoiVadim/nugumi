@@ -519,10 +519,10 @@ final class EdgeDockController {
                 separateSurfaces: true
             )
             if edge == .top { lastTopItemID = item.id }
-            // A top panel holding several tools wears their round buttons beside it.
-            let topColumns = edge == .top && items.count > 1 ? 2 * DockGeometry.topTabColumn : 0
-            let width: CGFloat = edge == .top ? DockGeometry.topPanelWidth + topColumns : DockGeometry.sidePanelSize.width
-            var height: CGFloat = edge == .top ? 300 : DockGeometry.sidePanelSize.height
+            // A top panel holding several tools is wider by the column that switches them.
+            let topRail = edge == .top && items.count > 1 ? DockGeometry.topRailWidth : 0
+            let width: CGFloat = edge == .top ? DockGeometry.topPanelWidth + topRail : DockGeometry.sidePanelSize.width
+            var height: CGFloat = edge == .top ? DockGeometry.topDefaultHeight : DockGeometry.sidePanelSize.height
             if edge == .top, let preferred = item.preferredTopHeight {
                 // The resident is asked at the width its content will get, and
                 // everything `install` and `margined` take off the panel around
@@ -530,7 +530,12 @@ final class EdgeDockController {
                 // rail when this edge holds more than one resident.
                 let insets = DockGeometry.contentInsets(for: edge)
                 let margins = 2 * DockGeometry.contentMargin
-                height = preferred(width - topColumns - insets.left - insets.right - margins) + margins
+                height = preferred(width - topRail - insets.left - insets.right - margins) + margins
+                if topRail > 0 {
+                    // Never shorter than its own switcher.
+                    let tabs = CGFloat(items.count)
+                    height = max(height, 24 + tabs * DockGeometry.topTabSize + (tabs - 1) * DockGeometry.topTabSpacing)
+                }
             }
             // The housing's height is added rather than taken out of the content.
             let size = NSSize(width: width, height: height + topContentInset)
@@ -585,9 +590,9 @@ final class EdgeDockController {
     /// full length. Nothing here negotiates.
     private func expandedView(items: [DockItem], active: DockItem) -> NSView {
         let resident = margined(active.makeView(), top: topContentInset)
-        let content = edgeSurface(resident)
+        let content = edgeSurface(edge == .top ? topBody(resident, items: items, active: active) : resident)
         expandedSurface = content
-        if edge == .top { return topView(content: content, items: items, active: active) }
+        if edge == .top { return content }
 
         let tabs = hostingView(
             DockTabStrip(
@@ -651,37 +656,30 @@ final class EdgeDockController {
         return container
     }
 
-    /// The top panel: its tools as round buttons in a column on each side,
-    /// the first half on the left, and the open one's surface between them.
-    /// One tool alone needs no button for itself.
-    private func topView(content: NSView, items: [DockItem], active: DockItem) -> NSView {
-        guard items.count > 1 else { return content }
-        let split = (items.count + 1) / 2
-        let pick: (String) -> Void = { [weak self] id in
+    /// The top panel's resident with its tools in a column beside it, inside
+    /// the same glass. One tool alone needs no button for itself.
+    private func topBody(_ resident: NSView, items: [DockItem], active: DockItem) -> NSView {
+        guard items.count > 1 else { return resident }
+        let rail = hostingView(DockRoundTabs(items: items, activeID: active.id) { [weak self] id in
             guard let self else { return }
             self.transition(to: Self.stateAfterTabClick(id, in: self.state))
-        }
-        let columns = [Array(items[..<split]), Array(items[split...])].map {
-            hostingView(DockRoundTabs(items: $0, activeID: active.id, onPick: pick))
-        }
+        })
         let container = NSView()
-        for view in [content] + columns {
+        for view in [rail, resident] {
             view.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(view)
         }
-        let column = DockGeometry.topTabColumn
-        let top = topContentInset + DockGeometry.topStripGap
+        let flare = DockGeometry.contentInsets(for: .top).left
         NSLayoutConstraint.activate([
-            columns[0].leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            columns[0].widthAnchor.constraint(equalToConstant: column),
-            columns[0].topAnchor.constraint(equalTo: container.topAnchor, constant: top),
-            columns[1].trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            columns[1].widthAnchor.constraint(equalToConstant: column),
-            columns[1].topAnchor.constraint(equalTo: container.topAnchor, constant: top),
-            content.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: column),
-            content.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -column),
-            content.topAnchor.constraint(equalTo: container.topAnchor),
-            content.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            rail.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: flare),
+            rail.widthAnchor.constraint(equalToConstant: DockGeometry.topRailWidth),
+            // Level with the page's first row: the page's own padding is 12.
+            rail.topAnchor.constraint(equalTo: container.topAnchor, constant: topContentInset + 12),
+            rail.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor),
+            resident.leadingAnchor.constraint(equalTo: rail.trailingAnchor, constant: -flare),
+            resident.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            resident.topAnchor.constraint(equalTo: container.topAnchor),
+            resident.bottomAnchor.constraint(equalTo: container.bottomAnchor),
         ])
         return container
     }

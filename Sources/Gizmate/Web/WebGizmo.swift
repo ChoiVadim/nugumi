@@ -128,7 +128,7 @@ struct WebGizmo: Equatable {
         } else {
             icon = .symbol("sparkles")
         }
-        let edge = places.contains(.top) ? NSSize(width: DockGeometry.topContentWidth, height: 320) : DockGeometry.sideContentSize
+        let edge = places.contains(.top) ? NSSize(width: DockGeometry.topContentWidth, height: DockGeometry.topDefaultHeight) : DockGeometry.sideContentSize
         let ringOnly = places.isDisjoint(with: [.left, .right, .top, .background, .desktop])
         let defaultSize = ringOnly ? NSSize(width: 360, height: 280) : edge
         let size = raw.size.flatMap { $0.count == 2 ? NSSize(width: max(160, $0[0]), height: max(80, $0[1])) : nil } ?? defaultSize

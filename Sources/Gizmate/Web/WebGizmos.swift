@@ -62,7 +62,8 @@ final class WebGizmos: ObservableObject {
         }
         return ordered.compactMap { gizmo in
             guard let instance = live[gizmo.id] else { return nil }
-            let height = gizmo.size.height
+            // A side gizmo moved to the top carries the side's full height; the top is a glance.
+            let height = gizmo.places.contains(.top) ? gizmo.size.height : DockGeometry.topDefaultHeight
             return DockItem(id: Self.dockID(gizmo.id), title: gizmo.name, icon: gizmo.icon,
                             preferredTopHeight: edge == .top ? { _ in height } : nil) { instance.viewForDock() }
         }
