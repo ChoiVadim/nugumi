@@ -59,6 +59,8 @@ struct MCPPreset {
     let helpURL: URL
     /// A tool that needs the key, called to check one (treg answers the rest without a key).
     let probe: String?
+    /// Where the person gets a key, in the key window's words.
+    let steps: String
 
     func connection(_ key: String) -> MCPConnection { MCPConnection(url: url, auth: header.map { "\($0): \(key)" } ?? key) }
 
@@ -68,11 +70,31 @@ struct MCPPreset {
         return value.hasPrefix("Bearer ") ? String(value.dropFirst(7)) : value
     }
 
+    static func named(_ name: String) -> MCPPreset? { all.first { $0.name == name } }
+
+    /// The key window for this service: true when a working key was saved.
+    @MainActor
+    func askForKey() async -> Bool {
+        WebGizmos.shared.app?.isCloudSignInActive = true
+        defer { WebGizmos.shared.app?.isCloudSignInActive = false }
+        let preset = self
+        let outcome = await CloudAPIKeyAlert.present(CloudAPIKeyAlert.Target(
+            name: title, helpURL: helpURL, existing: Self.key(in: MCPConnection.all()[name]),
+            note: "Paste your \(title) key. \(steps) The key stays on this Mac and goes only to \(title).",
+            check: { await MCPComponent.check(preset.connection($0), as: preset.name, probe: preset.probe) },
+            save: { MCPConnection.set(preset.name, preset.connection($0)) }
+        ))
+        if case .cancelled = outcome { return false }
+        return true
+    }
+
     static let all = [
         MCPPreset(name: "treg", title: "treg", about: "Live web data, and image, video and voice models, paid per call.",
-                  url: "https://treg.to/mcp/", header: nil, helpURL: URL(string: "https://treg.to")!, probe: "balance"),
+                  url: "https://treg.to/mcp/", header: nil, helpURL: URL(string: "https://treg.to")!, probe: "balance",
+                  steps: "Sign in at treg.to (Google, GitHub or an emailed code), add funds, and copy an API key from your dashboard. Calls are paid from your treg balance."),
         MCPPreset(name: "composio", title: "Composio", about: "Gmail, Slack, Notion, GitHub and hundreds more apps you sign in to at Composio.",
-                  url: "https://connect.composio.dev/mcp", header: "x-consumer-api-key", helpURL: URL(string: "https://connect.composio.dev")!, probe: nil),
+                  url: "https://connect.composio.dev/mcp", header: "x-consumer-api-key", helpURL: URL(string: "https://connect.composio.dev")!, probe: nil,
+                  steps: "Sign in at connect.composio.dev and copy your API key. Apps like Gmail or Slack are signed in once at Composio, when a tool first asks."),
     ]
 }
 
@@ -84,6 +106,7 @@ enum MCPComponent: WebGizmoComponent {
     static let js = """
         mcp: {
           servers: () => post('mcp.servers'),
+          connect: (server) => post('mcp.connect', { server: String(server) }),
           tools: (server) => post('mcp.tools', { server: String(server) }),
           call: (server, tool, args) => post('mcp.call', { server: String(server), tool: String(tool), args: args || {} }),
         },
@@ -93,6 +116,10 @@ enum MCPComponent: WebGizmoComponent {
     // MCP: the tools of another service (treg's live data and media models, Composio's apps, any MCP server) through
     // the connections in settings.json. A gizmo names the server and never holds its key
     mcp.servers(): Promise<string[]>                  // the connections set up; none yet means adding one to settings.json
+    mcp.connect(server): Promise<boolean>             // treg or composio: opens Gizmate's key window, where the person pastes
+        // their own key and is told where to get it; true once a working one is saved. For a "Connect treg…" button
+        // A gizmo that calls one says so in gizmo.json, "needs": ["treg"], and switching it on in Tools asks for the key.
+        // A call to treg or composio with no key asks the person by itself (outside a preview) and goes on once they save one
     mcp.tools(server): Promise<[{name, description, inputSchema, annotations?}]>
     mcp.call(server, tool, args?): Promise<{content: [{type, text?}], structuredContent?}>
         // a tool that fails rejects with its text. Most answer in content[0].text, often JSON to parse.
@@ -144,10 +171,19 @@ enum MCPComponent: WebGizmoComponent {
         switch call.name {
         case "servers":
             return MCPConnection.all().keys.sorted()
+        case "connect":
+            let server = call.string("server")
+            guard let preset = MCPPreset.named(server) else {
+                throw WebGizmo.Problem("mcp.connect: Gizmate asks for a key for \(MCPPreset.all.map(\.name).joined(separator: " or ")); another server goes in settings.json")
+            }
+            guard call.acts("ask for the \(preset.title) key") else { return false }
+            return await preset.askForKey()
         case "tools":
+            try await ensureKey(call.string("server"), call)
             return try await tools(call.string("server"))
         case "call":
             let server = call.string("server"), tool = call.string("tool")
+            try await ensureKey(server, call)
             if call.preview {
                 let readOnly = try await tools(server).first { $0["name"] as? String == tool }
                     .flatMap { ($0["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool } ?? false
@@ -162,6 +198,14 @@ enum MCPComponent: WebGizmoComponent {
         default:
             throw call.unknown()
         }
+    }
+
+    /// treg or Composio called with no key: outside a preview the person gets the key window
+    /// (what it is, where to get one) and the call goes on once they save one.
+    private static func ensureKey(_ server: String, _ call: WebGizmoCall) async throws {
+        guard let preset = MCPPreset.named(server), MCPConnection.all()[server]?.auth == nil else { return }
+        if !call.preview, await preset.askForKey() { return }
+        throw WebGizmo.Problem("\(preset.title) is not connected: the person adds their key when asked, or in Settings, Providers")
     }
 
     private static func tools(_ server: String) async throws -> [[String: Any]] {
@@ -203,6 +247,9 @@ enum MCPComponent: WebGizmoComponent {
                                 retried: Bool = false) async throws -> [String: Any] {
         guard let connection = override ?? MCPConnection.all()[server] else {
             let names = MCPConnection.all().keys.sorted()
+            if let preset = MCPPreset.named(server) {
+                throw WebGizmo.Problem("\(preset.title) is not connected: mcp.connect('\(server)') asks the person for their key, or they add it in Settings, Providers")
+            }
             throw WebGizmo.Problem("mcp: no connection \"\(server)\"" + (names.isEmpty
                 ? ". Add one to settings.json: \"connections\": {\"\(server)\": {\"url\": \"https://...\", \"auth\": \"its key\"}}"
                 : "; there are \(names.joined(separator: ", "))"))

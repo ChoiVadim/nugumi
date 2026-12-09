@@ -28,4 +28,17 @@ final class MCPComponentTests: XCTestCase {
         XCTAssertNil(MCPComponent.message(id: 8, in: stream))
         XCTAssertNotNil(MCPComponent.message(id: 3, in: ["{\n \"jsonrpc\": \"2.0\",\n \"id\": 3, \"result\": {}\n}"]))
     }
+
+    /// `"needs"` in gizmo.json names the connections switching the gizmo on asks a key for.
+    func testGizmoJSONNamesTheConnectionsItNeeds() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "needs-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try #"{"name": "Place Lookup", "place": "ring", "needs": ["treg"]}"#.write(to: folder.appending(path: "gizmo.json"), atomically: true, encoding: .utf8)
+        try "<p>".write(to: folder.appending(path: "index.html"), atomically: true, encoding: .utf8)
+        XCTAssertEqual(try WebGizmo.load(id: "place-lookup", folder: folder).needs, ["treg"])
+        XCTAssertNotNil(MCPPreset.named("treg"))
+        XCTAssertNil(MCPPreset.named("supabase"))
+    }
 }
+

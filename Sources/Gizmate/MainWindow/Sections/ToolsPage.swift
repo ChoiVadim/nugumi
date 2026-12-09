@@ -301,7 +301,7 @@ private struct ToolSheet: View {
                     SettingRow(on ? "On" : "Off", subtitle: on
                                ? (places.isEmpty ? "Not placed anywhere yet" : places.joined(separator: " · "))
                                : "Not on the ring or an edge, and not running. It stays in ~/Gizmos.") {
-                        Toggle("", isOn: Binding(get: { on }, set: { library.setOn(gizmo, $0) }))
+                        Toggle("", isOn: Binding(get: { on }, set: { switchOn(gizmo, $0) }))
                             .labelsHidden()
                             .toggleStyle(.switch)
                     }
@@ -336,6 +336,16 @@ private struct ToolSheet: View {
         .frame(width: 460)
         .background(alignment: .topTrailing) {
             Button("Close", action: close).keyboardShortcut(.cancelAction).opacity(0).frame(width: 0, height: 0)
+        }
+    }
+
+    /// A tool that calls treg or Composio asks for the person's key before it goes on; cancelled, it stays off.
+    private func switchOn(_ gizmo: WebGizmo, _ value: Bool) {
+        let missing = gizmo.needs.compactMap(MCPPreset.named).filter { MCPConnection.all()[$0.name]?.auth == nil }
+        guard value, !missing.isEmpty else { return library.setOn(gizmo, value) }
+        Task { @MainActor in
+            for preset in missing { guard await preset.askForKey() else { return } }
+            library.setOn(gizmo, true)
         }
     }
 

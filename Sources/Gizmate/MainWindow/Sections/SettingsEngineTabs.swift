@@ -167,15 +167,7 @@ private struct ConnectionsCard: View {
 
     private func addKey(_ preset: MCPPreset) {
         Task { @MainActor in
-            // The selection readers stay quiet while the person copies a key from the service's site.
-            WebGizmos.shared.app?.isCloudSignInActive = true
-            _ = await CloudAPIKeyAlert.present(CloudAPIKeyAlert.Target(
-                name: preset.title, helpURL: preset.helpURL, existing: MCPPreset.key(in: connections[preset.name]),
-                note: "Paste your \(preset.title) key. It's stored locally on this Mac and only sent to \(preset.title).",
-                check: { await MCPComponent.check(preset.connection($0), as: preset.name, probe: preset.probe) },
-                save: { MCPConnection.set(preset.name, preset.connection($0)) }
-            ))
-            WebGizmos.shared.app?.isCloudSignInActive = false
+            _ = await preset.askForKey()
             connections = MCPConnection.all()
         }
     }

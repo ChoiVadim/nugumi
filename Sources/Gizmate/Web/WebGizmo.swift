@@ -47,6 +47,8 @@ struct WebGizmo: Equatable {
     var sites: [String] = []
     /// File types its Finder Quick Action takes (["*"]: any file); empty is none (`FinderActions`).
     var finder: [String] = []
+    /// The connections it calls (`"needs": ["treg"]`): switching it on asks for a missing one's key.
+    var needs: [String] = []
 
     /// Whether `sites` lets the button show on a page at `url` (nil: not a browser, or its address unknown).
     func showsOn(_ url: URL?) -> Bool {
@@ -82,6 +84,7 @@ struct WebGizmo: Equatable {
         var sites: [String]?
         var finder: FinderTypes?
         var glass: Bool?
+        var needs: [String]?
     }
 
     /// `"finder": true` (any file) or `"finder": ["pdf", "heic"]`.
@@ -141,6 +144,7 @@ struct WebGizmo: Equatable {
         gizmo.sites = raw.sites ?? []
         gizmo.finder = raw.finder?.types ?? []
         gizmo.glass = raw.glass ?? true
+        gizmo.needs = raw.needs ?? []
         return gizmo
     }
 
