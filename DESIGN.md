@@ -824,8 +824,12 @@ then Home.
   as plain text; tools as one-line rows (icon, Orca's verb, target, chevron)
   packed together and opening to their detail; approvals as inline cards; an
   AskUserQuestion card in the composer's place; the composer pinned under the
-  column with the permission picker (Ask / Accept edits / Full access) and a
-  Send button that turns into Stop. A missing or signed-out CLI fills the pane
+  column as Orca's is: a 12pt card with the attachments, the message, and one
+  toolbar (+ attach and the permission picker with Orca's four modes on the
+  left; the model with its effort and a round Send, Stop while the agent works,
+  on the right). The model popover switches the agent too, and lists only what
+  each CLI reports (Claude's `initialize`, Codex's `model/list`). No header:
+  only a new-chat button in the corner once a chat has started. A missing or signed-out CLI fills the pane
   with one install or sign-in step. Copy their choices before inventing one.
 - **Reopenable.** Help › Permissions opens the same window in review mode:
   it shows status, never closes itself, and Continue closes it. A window

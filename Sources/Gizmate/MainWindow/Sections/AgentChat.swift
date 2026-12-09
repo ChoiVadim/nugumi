@@ -28,15 +28,17 @@ enum CodingAgent: String, CaseIterable, Identifiable {
     }
 }
 
-/// The composer's permission picker, in Orca's words. Each agent gets its own flags.
+/// The composer's permission picker, in Orca's words and icons
+/// (`native-chat-permission-mode-labels.ts`). Codex has no edits-only mode.
 enum ChatPermission: String, CaseIterable, Identifiable {
-    case ask, acceptEdits, fullAccess
+    case ask, acceptEdits, auto, fullAccess
 
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .ask: "Ask"
+        case .ask: "Ask for approval"
         case .acceptEdits: "Accept edits"
+        case .auto: "Approve for me"
         case .fullAccess: "Full access"
         }
     }
@@ -44,7 +46,102 @@ enum ChatPermission: String, CaseIterable, Identifiable {
         switch self {
         case .ask: "hand.raised"
         case .acceptEdits: "pencil.line"
+        case .auto: "checkmark.shield"
         case .fullAccess: "exclamationmark.shield"
+        }
+    }
+    func detail(_ agent: CodingAgent) -> String {
+        switch self {
+        case .ask: agent == .claude ? "Asks before edits and commands your settings don't allow"
+                                    : "Asks before edits or commands it isn't already allowed to make"
+        case .acceptEdits: "Approves file edits and file commands; asks for the rest"
+        case .auto: "Reviews approval requests for you"
+        case .fullAccess: agent == .codex ? "Never asks; can edit any file and use the network"
+                                          : "Never asks before edits or commands"
+        }
+    }
+    static func modes(_ agent: CodingAgent) -> [ChatPermission] {
+        agent == .codex ? [.ask, .auto, .fullAccess] : allCases
+    }
+}
+
+/// A model the CLI itself reports: Claude in its `initialize` reply, Codex in `model/list`.
+struct ChatModel: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let detail: String
+    let efforts: [String]
+    let defaultEffort: String
+}
+
+/// Asks each CLI for its models, without starting a chat.
+enum ChatModelCatalog {
+    static func load(_ agent: CodingAgent, in folder: URL) async -> (models: [ChatModel], current: String, effort: String) {
+        guard let executable = agent.executable else { return ([], "", "") }
+        return await withCheckedContinuation { continuation in
+            let once = Once()
+            var environment = CLITools.environment
+            environment["CLAUDE_CODE_ENTRYPOINT"] = "sdk-ts"
+            let process = CLIProcess(executable,
+                                     agent == .claude ? ["--output-format", "stream-json", "--verbose", "--input-format", "stream-json"] : ["app-server"],
+                                     environment: environment, directory: folder)
+            var models: [ChatModel] = []
+            var current = ""
+            var effort = ""
+            var replies = 0
+            // Holds the process until it answers; clearing the handlers breaks the cycle.
+            let finish = {
+                once.run { continuation.resume(returning: (models, current, effort)) }
+                process.onLine = nil
+                process.onExit = nil
+                process.terminate()
+            }
+            process.onLine = { line in
+                guard let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { return }
+                if agent == .claude {
+                    guard object["type"] as? String == "control_response",
+                          let reply = (object["response"] as? [String: Any])?["response"] as? [String: Any] else { return }
+                    models = (reply["models"] as? [[String: Any]] ?? []).filter { $0["overflow"] as? Bool != true }.map {
+                        ChatModel(id: $0["value"] as? String ?? "", name: $0["displayName"] as? String ?? "",
+                                  detail: $0["description"] as? String ?? "",
+                                  efforts: $0["supportedEffortLevels"] as? [String] ?? [], defaultEffort: "")
+                    }
+                    current = models.first?.id ?? ""
+                    return finish()
+                }
+                switch object["id"] as? Int {
+                case 2:
+                    let list = ((object["result"] as? [String: Any])?["data"] as? [[String: Any]] ?? []).filter { $0["hidden"] as? Bool != true }
+                    models = list.map {
+                        ChatModel(id: $0["model"] as? String ?? $0["id"] as? String ?? "", name: $0["displayName"] as? String ?? "",
+                                  detail: $0["description"] as? String ?? "",
+                                  efforts: ($0["supportedReasoningEfforts"] as? [[String: Any]] ?? []).compactMap { $0["reasoningEffort"] as? String },
+                                  defaultEffort: $0["defaultReasoningEffort"] as? String ?? "")
+                    }
+                    if current.isEmpty { current = list.first { $0["isDefault"] as? Bool == true }?["model"] as? String ?? models.first?.id ?? "" }
+                    replies += 1
+                case 3:
+                    let config = (object["result"] as? [String: Any])?["config"] as? [String: Any]
+                    if let model = config?["model"] as? String { current = model }
+                    effort = config?["model_reasoning_effort"] as? String ?? ""
+                    replies += 1
+                default: break
+                }
+                // `model/list` can answer after `config/read`: wait for both.
+                if replies == 2 { finish() }
+            }
+            process.onExit = { _, _ in finish() }
+            guard (try? process.start()) != nil else { return finish() }
+            if agent == .claude {
+                process.send(["type": "control_request", "request_id": "models", "request": ["subtype": "initialize", "hooks": NSNull()]])
+            } else {
+                process.send(["id": 1, "method": "initialize", "params": ["clientInfo": ["name": "gizmate", "title": "Gizmate", "version": "1"],
+                                                                           "capabilities": ["experimentalApi": true]]])
+                process.send(["method": "initialized"])
+                process.send(["id": 2, "method": "model/list", "params": [:]])
+                process.send(["id": 3, "method": "config/read", "params": [:]])
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 20) { finish() }
         }
     }
 }
@@ -111,8 +208,12 @@ final class AgentChat: ObservableObject {
             driver?.permissionChanged()
         }
     }
-    /// Claude only: an alias `claude --model` takes. Empty is the person's own default.
-    @Published var model = "" { didSet { driver?.modelChanged() } }
+    /// What each CLI reported, loaded once per launch.
+    @Published private(set) var models: [CodingAgent: [ChatModel]] = [:]
+    /// The model and effort for the current agent, kept per agent. Empty effort is the model's own default.
+    @Published private(set) var model = ""
+    @Published private(set) var effort = ""
+    @Published var attachments: [URL] = []
     @Published private(set) var setup = Setup.checking
     @Published private(set) var items: [ChatItem] = []
     @Published private(set) var running = false
@@ -124,8 +225,62 @@ final class AgentChat: ObservableObject {
 
     // MARK: Setup: installed, signed in (T3's WelcomeAgentSetup, step by step)
 
+    /// The modes the current agent has; a remembered one it lacks reads as Ask.
+    var permissions: [ChatPermission] { ChatPermission.modes(agent) }
+    var effectivePermission: ChatPermission { permissions.contains(permission) ? permission : .ask }
+    var currentModel: ChatModel? { models[agent]?.first { $0.id == model } }
+
+    func loadModels() {
+        for agent in CodingAgent.allCases where models[agent] == nil && agent.executable != nil {
+            models[agent] = []
+            Task {
+                let (list, current, effort) = await ChatModelCatalog.load(agent, in: self.folder)
+                self.models[agent] = list
+                let key = "com.gizmate.app.homeModel.\(agent.rawValue)"
+                if UserDefaults.standard.string(forKey: key).map({ id in list.contains { $0.id == id } }) != true {
+                    UserDefaults.standard.set(current, forKey: key)
+                    if UserDefaults.standard.string(forKey: key + ".effort") == nil { UserDefaults.standard.set(effort, forKey: key + ".effort") }
+                }
+                if agent == self.agent { self.restoreModel() }
+            }
+        }
+    }
+
+    private func restoreModel() {
+        let key = "com.gizmate.app.homeModel.\(agent.rawValue)"
+        model = UserDefaults.standard.string(forKey: key) ?? ""
+        effort = UserDefaults.standard.string(forKey: key + ".effort") ?? ""
+    }
+
+    /// A pick in the model popover. Another agent's model switches to that agent, as Orca's switcher does.
+    func pick(_ agent: CodingAgent, model: String) {
+        if agent != self.agent { switchAgent(agent) }
+        let key = "com.gizmate.app.homeModel.\(agent.rawValue)"
+        UserDefaults.standard.set(model, forKey: key)
+        let efforts = self.models[agent]?.first { $0.id == model }?.efforts ?? []
+        if !effort.isEmpty, !efforts.contains(effort) { setEffort("") }
+        self.model = model
+        driver?.modelChanged()
+    }
+
+    func setEffort(_ effort: String) {
+        UserDefaults.standard.set(effort, forKey: "com.gizmate.app.homeModel.\(agent.rawValue).effort")
+        self.effort = effort
+        driver?.modelChanged()
+    }
+
+    func attach() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.directoryURL = folder
+        guard panel.runModal() == .OK else { return }
+        attachments += panel.urls.filter { !attachments.contains($0) }
+    }
+
     func check() {
         setup = .checking
+        restoreModel()
         let agent = agent
         Task {
             guard let executable = agent.executable else { return self.setup = .missing }
@@ -136,6 +291,7 @@ final class AgentChat: ObservableObject {
             }
             guard agent == self.agent else { return }
             self.setup = signedIn ? .ready : .signedOut
+            if signedIn { self.loadModels() }
         }
     }
 
@@ -191,18 +347,21 @@ final class AgentChat: ObservableObject {
         items = []
         prompt = nil
         running = false
-        model = ""
+        attachments = []
     }
 
     func send(_ text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, setup == .ready, !running else { return }
-        items.append(ChatItem(id: UUID().uuidString, kind: .user, text: text))
+        guard !text.isEmpty || !attachments.isEmpty, setup == .ready, !running else { return }
+        let files = attachments
+        attachments = []
+        let names = files.map(\.lastPathComponent).joined(separator: ", ")
+        items.append(ChatItem(id: UUID().uuidString, kind: .user, text: text, detail: names))
         running = true
         stopping = false
         turnStarted = Date()
         if driver == nil { driver = agent == .claude ? ClaudeDriver(chat: self) : CodexDriver(chat: self) }
-        driver?.send(text)
+        driver?.send(text, files)
     }
 
     /// Set by Stop, so the interrupted turn's own error is not shown as a failure.
@@ -248,7 +407,7 @@ final class AgentChat: ObservableObject {
 /// One live CLI process behind the chat.
 @MainActor
 protocol ChatDriver: AnyObject {
-    func send(_ text: String)
+    func send(_ text: String, _ files: [URL])
     func interrupt()
     func permissionChanged()
     func modelChanged()
@@ -257,6 +416,15 @@ protocol ChatDriver: AnyObject {
 
 private func json(_ line: String) -> [String: Any]? {
     (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any]
+}
+
+private let imageTypes: Set<String> = ["png", "jpg", "jpeg", "gif", "webp"]
+
+/// Files that are not images go to the agent as paths, which both CLIs read with their own tools.
+private func withPaths(_ text: String, _ files: [URL]) -> String {
+    let others = files.filter { !imageTypes.contains($0.pathExtension.lowercased()) }
+    guard !others.isEmpty else { return text }
+    return text + "\n\nAttached files:\n" + others.map(\.path).joined(separator: "\n")
 }
 
 private func pretty(_ value: Any?) -> String {
@@ -282,7 +450,10 @@ final class ClaudeDriver: ChatDriver {
     private weak var chat: AgentChat?
     private var process: CLIProcess?
     private let session = UUID().uuidString.lowercased()
+    /// A message went out, so the transcript exists and a new process resumes it.
     private var started = false
+    /// The effort this process was launched with; `--effort` is a launch flag.
+    private var launchedEffort = ""
     /// Assistant messages whose text arrived as stream deltas, so the whole message is not added twice.
     private var streamed = Set<String>()
     private var currentMessage = ""
@@ -299,13 +470,16 @@ final class ClaudeDriver: ChatDriver {
                          "--permission-prompt-tool", "stdio", "--include-partial-messages",
                          "--setting-sources", "user,project,local"]
         arguments += started ? ["--resume", session] : ["--session-id", session]
-        switch chat.permission {
+        switch chat.effectivePermission {
         case .ask: arguments += ["--permission-mode", "default"]
         case .acceptEdits: arguments += ["--permission-mode", "acceptEdits"]
+        case .auto: arguments += ["--permission-mode", "auto"]
         // Orca's choice: the flag, because older binaries reject the SDK's typed bypass.
         case .fullAccess: arguments += ["--dangerously-skip-permissions"]
         }
-        if !chat.model.isEmpty { arguments += ["--model", chat.model] }
+        if !chat.model.isEmpty, chat.model != "default" { arguments += ["--model", chat.model] }
+        if !chat.effort.isEmpty { arguments += ["--effort", chat.effort] }
+        launchedEffort = chat.effort
         var environment = CLITools.environment
         environment["CLAUDE_CODE_ENTRYPOINT"] = "sdk-ts"
         let process = CLIProcess(executable, arguments, environment: environment, directory: chat.folder)
@@ -323,15 +497,22 @@ final class ClaudeDriver: ChatDriver {
         }
         process.send(["type": "control_request", "request_id": UUID().uuidString,
                       "request": ["subtype": "initialize", "hooks": NSNull()]])
-        started = true
         self.process = process
         return process
     }
 
-    func send(_ text: String) {
+    func send(_ text: String, _ files: [URL]) {
         guard let process = launch() else { return chat?.finishTurn() ?? () }
+        // Images go as Anthropic content blocks, as the SDK sends them.
+        var content: [[String: Any]] = files.filter { imageTypes.contains($0.pathExtension.lowercased()) }.compactMap { url in
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            let type = url.pathExtension.lowercased() == "jpg" ? "jpeg" : url.pathExtension.lowercased()
+            return ["type": "image", "source": ["type": "base64", "media_type": "image/\(type)", "data": data.base64EncodedString()]]
+        }
+        content.append(["type": "text", "text": withPaths(text, files)])
         process.send(["type": "user", "session_id": "", "parent_tool_use_id": NSNull(),
-                      "message": ["role": "user", "content": [["type": "text", "text": text]]]])
+                      "message": ["role": "user", "content": content]])
+        started = true
     }
 
     func interrupt() {
@@ -344,10 +525,15 @@ final class ClaudeDriver: ChatDriver {
         close()
     }
 
+    /// The model changes live (`set_model`); effort is a launch flag, so it takes a new process.
     func modelChanged() {
         guard let chat, let process else { return }
+        if chat.effort != launchedEffort {
+            if !chat.running { close() }
+            return
+        }
         process.send(["type": "control_request", "request_id": UUID().uuidString,
-                      "request": ["subtype": "set_model", "model": chat.model.isEmpty ? NSNull() as Any : chat.model as Any]])
+                      "request": ["subtype": "set_model", "model": chat.model.isEmpty || chat.model == "default" ? NSNull() as Any : chat.model as Any]])
     }
 
     func close() {
@@ -513,15 +699,16 @@ final class CodexDriver: ChatDriver {
         process?.send(["id": id, "method": method, "params": params])
     }
 
-    private var policy: (approval: Any, sandbox: [String: Any]) {
-        switch chat?.permission ?? .ask {
-        case .ask: ("untrusted", ["type": "readOnly"])
-        case .acceptEdits: ("on-request", ["type": "workspaceWrite"])
-        case .fullAccess: ("never", ["type": "dangerFullAccess"])
+    /// Orca's `codex-permission-policy.ts`.
+    private var policy: (approval: String, sandbox: String, reviewer: String) {
+        switch chat?.effectivePermission ?? .ask {
+        case .ask, .acceptEdits: ("on-request", "readOnly", "user")
+        case .auto: ("on-request", "workspaceWrite", "auto_review")
+        case .fullAccess: ("never", "dangerFullAccess", "user")
         }
     }
 
-    func send(_ text: String) {
+    func send(_ text: String, _ files: [URL]) {
         guard let chat else { return }
         if process == nil {
             guard let executable = CodingAgent.codex.executable else {
@@ -550,16 +737,23 @@ final class CodexDriver: ChatDriver {
         let startTurn: (String) -> Void = { [weak self] thread in
             guard let self else { return }
             let policy = self.policy
-            self.request("turn/start", ["threadId": thread, "input": [["type": "text", "text": text]],
-                                        "approvalPolicy": policy.approval, "sandboxPolicy": policy.sandbox,
-                                        "summary": "auto"]) { [weak self] result, error in
+            var input: [[String: Any]] = files.filter { imageTypes.contains($0.pathExtension.lowercased()) }.map { ["type": "localImage", "path": $0.path] }
+            input.insert(["type": "text", "text": withPaths(text, files)], at: 0)
+            var params: [String: Any] = ["threadId": thread, "input": input,
+                                         "approvalPolicy": policy.approval, "sandboxPolicy": ["type": policy.sandbox],
+                                         "approvalsReviewer": policy.reviewer, "summary": "auto"]
+            if let chat = self.chat {
+                if !chat.model.isEmpty { params["model"] = chat.model }
+                if !chat.effort.isEmpty { params["effort"] = chat.effort }
+            }
+            self.request("turn/start", params) { [weak self] result, error in
                 if let error { self?.chat?.fail(error); self?.chat?.finishTurn() }
                 self?.turn = (result?["turn"] as? [String: Any])?["id"] as? String
             }
         }
         if let thread { return startTurn(thread) }
         let policy = self.policy
-        let sandbox = ["readOnly": "read-only", "workspaceWrite": "workspace-write"][policy.sandbox["type"] as? String ?? ""] ?? "danger-full-access"
+        let sandbox = ["readOnly": "read-only", "workspaceWrite": "workspace-write"][policy.sandbox] ?? "danger-full-access"
         request("thread/start", ["cwd": chat.folder.path, "approvalPolicy": policy.approval, "sandbox": sandbox]) { [weak self] result, error in
             guard let thread = (result?["thread"] as? [String: Any])?["id"] as? String else {
                 self?.chat?.fail(error ?? "Codex did not start a thread.")

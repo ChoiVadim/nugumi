@@ -11,17 +11,20 @@ final class AgentChatLiveTests: XCTestCase {
         CLITools.readShellPATH()
     }
 
-    func testClaude() async throws { try await turn(.claude, model: "haiku") }
-    func testCodex() async throws { try await turn(.codex) }
+    func testClaude() async throws { try await turn(.claude, model: "haiku", effort: "low") }
+    func testCodex() async throws { try await turn(.codex, effort: "low") }
 
-    private func turn(_ agent: CodingAgent, model: String = "") async throws {
+    private func turn(_ agent: CodingAgent, model: String = "", effort: String = "") async throws {
         let chat = AgentChat.shared
         chat.switchAgent(agent)
         chat.check()
         try await wait { chat.setup != .checking }
         try XCTSkipUnless(chat.setup == .ready, "\(agent.title) is \(chat.setup)")
         chat.permission = .ask
-        chat.model = model
+        if !model.isEmpty { chat.pick(agent, model: model) }
+        let before = chat.effort
+        chat.setEffort(effort)
+        defer { chat.setEffort(before) }
         chat.send("Use your shell to run exactly `touch /tmp/gizmate-probe.txt && echo gizmate-probe`, then reply with the single word DONE.")
         var approvals = 0
         try await wait(seconds: 180) {

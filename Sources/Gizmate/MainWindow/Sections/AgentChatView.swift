@@ -9,46 +9,50 @@ struct AgentChatView: View {
     @ObservedObject private var chat = AgentChat.shared
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-            Divider()
+        ZStack(alignment: .topTrailing) {
             if chat.setup == .ready {
-                AgentTranscript(chat: chat)
-                ChatComposer(chat: chat)
-                    .frame(maxWidth: ChatLayout.column)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 16)
+                VStack(spacing: 0) {
+                    AgentTranscript(chat: chat)
+                    ChatComposer(chat: chat)
+                        .frame(maxWidth: ChatLayout.column)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .padding(.bottom, 16)
+                }
             } else {
                 ChatSetupHero(chat: chat)
+            }
+            // The agent and its folder are the composer's business; the corner holds only a new chat.
+            if chat.setup == .ready, !chat.items.isEmpty {
+                Button { chat.newChat() } label: { Image(systemName: "square.and.pencil").font(.system(size: 13)) }
+                    .buttonStyle(GhostStyle(square: 28))
+                    .help("New chat")
+                    .padding(10)
             }
         }
         .onAppear { if chat.setup == .checking { chat.check() } }
     }
+}
 
-    private var header: some View {
-        HStack(spacing: 10) {
-            Picker("", selection: Binding(get: { chat.agent }, set: { chat.switchAgent($0) })) {
-                ForEach(CodingAgent.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            Text("in ~/Gizmos")
-                .font(.system(size: 12))
-                .foregroundStyle(FlowTheme.inkSecondary)
-            Spacer()
-            Button { NSWorkspace.shared.open(chat.folder) } label: { Image(systemName: "folder") }
-                .plainButton()
-                .foregroundStyle(FlowTheme.inkSecondary)
-                .help("Show ~/Gizmos in Finder")
-            Button { chat.newChat() } label: { Image(systemName: "square.and.pencil") }
-                .plainButton()
-                .foregroundStyle(FlowTheme.inkSecondary)
-                .help("New chat")
+/// Orca's `ghost` button: no chrome until the pointer is over it.
+struct GhostStyle: ButtonStyle {
+    var square: CGFloat? = nil
+    func makeBody(configuration: Configuration) -> some View {
+        Hover { hovering in
+            configuration.label
+                .padding(.horizontal, square == nil ? 7 : 0)
+                .frame(width: square, height: square ?? 24)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.primary.opacity(configuration.isPressed ? 0.12 : hovering ? 0.07 : 0)))
+                .contentShape(Rectangle())
         }
     }
+}
+
+private struct Hover<Content: View>: View {
+    @ViewBuilder var content: (Bool) -> Content
+    @State private var hovering = false
+    var body: some View { content(hovering).onHover { hovering = $0 } }
 }
 
 enum ChatLayout {
@@ -66,11 +70,14 @@ private struct AgentTranscript: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
                     if chat.items.isEmpty {
-                        Text("Ask \(chat.agent.title) to make or change a gizmo.")
-                            .font(.system(size: 13))
-                            .foregroundStyle(FlowTheme.inkTertiary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 120)
+                        VStack(spacing: 4) {
+                            Text(chat.agent.title).font(.system(size: 15, weight: .semibold))
+                            Text("in ~/Gizmos, with your own login and settings")
+                                .font(.system(size: 12))
+                                .foregroundStyle(FlowTheme.inkTertiary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 160)
                     }
                     // Orca packs a run of tool rows together; everything else gets a message's gap.
                     ForEach(chat.items) { item in
@@ -103,14 +110,23 @@ private struct ChatRow: View {
         case .user:
             HStack {
                 Spacer(minLength: 0)
-                Text(item.text)
-                    .font(.system(size: 14))
+                VStack(alignment: .trailing, spacing: 6) {
+                    if !item.detail.isEmpty {
+                        Label(item.detail, systemImage: "paperclip")
+                            .font(.system(size: 12))
+                            .foregroundStyle(FlowTheme.inkSecondary)
+                    }
+                    if !item.text.isEmpty {
+                        Text(item.text)
+                            .font(.system(size: 14))
                     .textSelection(.enabled)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(FlowTheme.card))
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(FlowTheme.hairline))
-                    .frame(maxWidth: ChatLayout.column * 0.8, alignment: .trailing)
+                    }
+                }
+                .frame(maxWidth: ChatLayout.column * 0.8, alignment: .trailing)
             }
         case .assistant:
             MarkdownText(item.text)
@@ -397,77 +413,301 @@ private struct QuestionCard: View {
 
 // MARK: - Composer
 
+/// Orca's composer (`NativeChatComposerField`, `NativeChatComposerActions`):
+/// a rounded card holding the attachments, the message, and one toolbar:
+/// attach and permissions on the left; the model with its effort and the
+/// round Send (Stop while the agent works) on the right.
 private struct ChatComposer: View {
     @ObservedObject var chat: AgentChat
     @State private var draft = ""
+    @State private var permissionsOpen = false
+    @State private var modelOpen = false
     @FocusState private var focused: Bool
 
-    /// Claude's own aliases; `--model` takes them as they are.
-    private let claudeModels = ["", "opus", "sonnet", "haiku"]
+    private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !chat.attachments.isEmpty }
+    /// As in Orca, a typed draft sends while the agent works; only an empty one turns the button into Stop.
+    private var stops: Bool { chat.running && !canSend }
 
     var body: some View {
         if let prompt = chat.prompt, !prompt.questions.isEmpty {
             QuestionCard(prompt: prompt)
         } else {
-            VStack(alignment: .leading, spacing: 8) {
-                TextField("Ask anything", text: $draft, axis: .vertical)
+            VStack(alignment: .leading, spacing: 2) {
+                if !chat.attachments.isEmpty {
+                    attachmentRow
+                }
+                TextField(chat.items.isEmpty ? "Ask \(chat.agent.title) to make or change a gizmo" : "Ask anything",
+                          text: $draft, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
-                    .lineLimit(1...10)
+                    .lineLimit(2...8)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .frame(minHeight: 48, alignment: .topLeading)
                     .focused($focused)
                     .onSubmit(submit)
-                HStack(spacing: 12) {
-                    Menu {
-                        Picker("", selection: $chat.permission) {
-                            ForEach(ChatPermission.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
-                        }
-                        .pickerStyle(.inline)
-                        .labelsHidden()
-                    } label: {
-                        Label(chat.permission.title, systemImage: chat.permission.symbol)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                    .help("What \(chat.agent.title) may do without asking")
-                    if chat.agent == .claude {
-                        Menu {
-                            Picker("", selection: $chat.model) {
-                                ForEach(claudeModels, id: \.self) { Text($0.isEmpty ? "Default" : $0.capitalized).tag($0) }
-                            }
-                            .pickerStyle(.inline)
-                            .labelsHidden()
-                        } label: {
-                            Text(chat.model.isEmpty ? "Default model" : chat.model.capitalized)
-                        }
-                        .menuStyle(.borderlessButton)
-                        .fixedSize()
-                    }
-                    Spacer()
-                    Button(action: chat.running ? chat.stop : submit) {
-                        Image(systemName: chat.running ? "stop.fill" : "arrow.up")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 26, height: 26)
-                            .background(Circle().fill(chat.running || !draft.isEmpty ? FlowTheme.accent : FlowTheme.inkTertiary))
-                    }
-                    .plainButton()
-                    .help(chat.running ? "Stop" : "Send")
-                }
-                .font(.system(size: 12))
-                .foregroundStyle(FlowTheme.inkSecondary)
+                toolbar
             }
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(FlowTheme.card))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(FlowTheme.hairline))
+            .padding(6)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.04)))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.09)))
+            .shadow(color: .black.opacity(0.05), radius: 1, y: 1)
+            .contentShape(Rectangle())
+            .onTapGesture { focused = true }
             .onAppear { focused = true }
         }
     }
 
+    private var attachmentRow: some View {
+        HStack(spacing: 8) {
+            ForEach(chat.attachments, id: \.self) { url in
+                HStack(spacing: 5) {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 14, height: 14)
+                    Text(url.lastPathComponent).lineLimit(1).truncationMode(.middle).frame(maxWidth: 160, alignment: .leading).fixedSize(horizontal: true, vertical: false)
+                    Button { chat.attachments.removeAll { $0 == url } } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(FlowTheme.inkTertiary)
+                }
+                .font(.system(size: 12))
+                .padding(.horizontal, 8)
+                .frame(height: 26)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(0.06)))
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.top, 6)
+        .padding(.bottom, 4)
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 2) {
+                Button { chat.attach() } label: { Image(systemName: "plus").font(.system(size: 14)) }
+                    .buttonStyle(GhostStyle(square: 32))
+                    .help("Attach file")
+                Button { permissionsOpen.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: chat.effectivePermission.symbol).font(.system(size: 12))
+                        Text(chat.effectivePermission.title)
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                    }
+                }
+                .buttonStyle(GhostStyle())
+                .help("Permissions")
+                .popover(isPresented: $permissionsOpen, arrowEdge: .top) {
+                    PermissionPicker(chat: chat) { permissionsOpen = false }
+                }
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                Button { modelOpen.toggle() } label: {
+                    HStack(spacing: 4) {
+                        Text(chat.currentModel?.name ?? chat.agent.title).foregroundStyle(FlowTheme.ink)
+                        if !chat.effort.isEmpty { Text(chat.effort.capitalized) }
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                    }
+                    .lineLimit(1)
+                }
+                .buttonStyle(GhostStyle())
+                .help("\(chat.agent.title), model and effort")
+                .popover(isPresented: $modelOpen, arrowEdge: .top) {
+                    ModelPicker(chat: chat) { modelOpen = false }
+                }
+                Button(action: stops ? chat.stop : submit) {
+                    Image(systemName: stops ? "square.fill" : "arrow.up")
+                        .font(.system(size: stops ? 11 : 14, weight: .semibold))
+                        .foregroundStyle(stops ? Color.primary : Color(nsColor: .windowBackgroundColor))
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(stops ? Color.primary.opacity(0.1) : Color.primary))
+                        .opacity(stops || canSend ? 1 : 0.5)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!stops && !canSend)
+                .help(stops ? "Stop the agent" : "Send")
+            }
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(FlowTheme.inkSecondary)
+    }
+
     private func submit() {
-        guard !chat.running else { return }
+        guard canSend else { return }
+        if chat.running { chat.stop() }
         let text = draft
         draft = ""
-        chat.send(text)
+        // A message sent over a running turn waits for the stop to land.
+        if chat.running {
+            Task { while chat.running { try? await Task.sleep(nanoseconds: 100_000_000) }; chat.send(text) }
+        } else {
+            chat.send(text)
+        }
+    }
+}
+
+/// A row in one of the composer's popovers: icon, name, a line under it, a check when chosen.
+private struct PickerRow: View {
+    var symbol: String? = nil
+    let title: String
+    var detail = ""
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 8) {
+                if let symbol {
+                    Image(systemName: symbol).font(.system(size: 12)).frame(width: 16).padding(.top, 1)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.system(size: 13)).foregroundStyle(FlowTheme.ink)
+                    if !detail.isEmpty {
+                        Text(detail).font(.system(size: 11)).foregroundStyle(FlowTheme.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 8)
+                if selected { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).padding(.top, 2) }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(RowStyle())
+    }
+}
+
+private struct RowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Hover { hovering in
+            configuration.label
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.primary.opacity(configuration.isPressed ? 0.12 : hovering ? 0.07 : 0)))
+                .contentShape(Rectangle())
+        }
+    }
+}
+
+/// Orca's NativeChatPermissionModePicker.
+struct PermissionPicker: View {
+    @ObservedObject var chat: AgentChat
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Permissions")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(FlowTheme.inkTertiary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+            ForEach(chat.permissions) { mode in
+                PickerRow(symbol: mode.symbol, title: mode.title, detail: mode.detail(chat.agent),
+                          selected: chat.effectivePermission == mode) {
+                    chat.permission = mode
+                    close()
+                }
+            }
+        }
+        .padding(4)
+        .frame(width: 288)
+    }
+}
+
+/// Orca's model popover with its agent switcher (`NativeChatHarnessSwitcherPopover`,
+/// `NativeChatModelCombobox`, `NativeChatEffortSlider`): pick the agent, search its
+/// models as the CLI reports them, then set the effort.
+struct ModelPicker: View {
+    @ObservedObject var chat: AgentChat
+    let close: () -> Void
+    @State private var agent: CodingAgent = AgentChat.shared.agent
+    @State private var search = ""
+
+    private var models: [ChatModel]? { chat.models[agent] }
+    private var shown: [ChatModel] {
+        guard let models else { return [] }
+        let query = search.trimmingCharacters(in: .whitespaces).lowercased()
+        return query.isEmpty ? models : models.filter { "\($0.name) \($0.id) \($0.detail)".lowercased().contains(query) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Picker("", selection: $agent) {
+                ForEach(CodingAgent.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(8)
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(FlowTheme.inkTertiary)
+                TextField("Search models\u{2026}", text: $search).textFieldStyle(.plain)
+            }
+            .font(.system(size: 13))
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+            Divider()
+            ScrollView {
+                VStack(spacing: 0) {
+                    if agent.executable == nil {
+                        note("\(agent.title) is not installed.")
+                        Button("Set up \(agent.title)") { chat.switchAgent(agent); close() }
+                            .padding(.bottom, 8)
+                    } else if models?.isEmpty != false {
+                        HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading models\u{2026}") }
+                            .font(.system(size: 12))
+                            .foregroundStyle(FlowTheme.inkSecondary)
+                            .padding(16)
+                    } else if shown.isEmpty {
+                        note("No models match your search.")
+                    }
+                    ForEach(shown) { model in
+                        PickerRow(title: model.name, detail: model.detail,
+                                  selected: agent == chat.agent && model.id == chat.model) {
+                            chat.pick(agent, model: model.id)
+                            if agent != chat.agent || chat.currentModel?.efforts.isEmpty != false { close() }
+                        }
+                    }
+                }
+                .padding(4)
+            }
+            .frame(maxHeight: 300)
+            .fixedSize(horizontal: false, vertical: true)
+            if agent == chat.agent, let efforts = chat.currentModel?.efforts, !efforts.isEmpty {
+                Divider()
+                EffortSlider(levels: [""] + efforts, value: chat.effort, fallback: chat.currentModel?.defaultEffort ?? "") { chat.setEffort($0) }
+                    .padding(12)
+            }
+        }
+        .frame(width: 384)
+        .onAppear { chat.loadModels() }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.system(size: 12)).foregroundStyle(FlowTheme.inkSecondary).padding(16)
+    }
+}
+
+/// Orca's effort slider: stops weakest first, with the agent's own default leading.
+private struct EffortSlider: View {
+    let levels: [String]
+    let value: String
+    let fallback: String
+    let set: (String) -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("Effort").font(.system(size: 12, weight: .medium))
+            Slider(value: Binding(get: { Double(levels.firstIndex(of: value) ?? 0) },
+                                  set: { set(levels[Int($0.rounded())]) }),
+                   in: 0...Double(max(levels.count - 1, 1)), step: 1)
+            Text(label)
+                .font(.system(size: 12))
+                .foregroundStyle(FlowTheme.inkSecondary)
+                .frame(width: 92, alignment: .trailing)
+        }
+    }
+
+    private var label: String {
+        value.isEmpty ? (fallback.isEmpty ? "Default" : "Default (\(fallback.capitalized))") : value.capitalized
     }
 }
 
