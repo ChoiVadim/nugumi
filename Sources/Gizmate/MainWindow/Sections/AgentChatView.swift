@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Home: the person's agent as a chat, laid out like Orca's and T3's: one
 /// centred column (46rem), the person's messages as bubbles on the right,
@@ -7,6 +8,7 @@ import SwiftUI
 /// detail, approvals as cards, and the composer pinned under the column.
 struct AgentChatView: View {
     @ObservedObject private var chat = AgentChat.shared
+    @State private var dropping = false
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -18,6 +20,19 @@ struct AgentChatView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 8)
                         .padding(.bottom, 16)
+                }
+                .blur(radius: dropping ? 14 : 0)
+                .overlay { if dropping { DropOverlay(agent: chat.agent).transition(.opacity) } }
+                .animation(.easeOut(duration: 0.15), value: dropping)
+                // Files dropped anywhere on the chat join the next message.
+                .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
+                    for provider in providers {
+                        _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                            guard let url, url.isFileURL else { return }
+                            DispatchQueue.main.async { if !chat.attachments.contains(url) { chat.attachments.append(url) } }
+                        }
+                    }
+                    return true
                 }
             } else {
                 ChatSetupHero(chat: chat)
@@ -31,6 +46,33 @@ struct AgentChatView: View {
             }
         }
         .onAppear { if chat.setup == .checking { chat.check() } }
+    }
+}
+
+/// Shown over the blurred chat while files are dragged over it.
+private struct DropOverlay: View {
+    let agent: CodingAgent
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial)
+            // The label must read even where the blur is weak.
+            Rectangle().fill(Color(nsColor: .windowBackgroundColor).opacity(0.55))
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(FlowTheme.accent.opacity(0.8), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                .padding(14)
+            VStack(spacing: 12) {
+                Image(systemName: "arrow.down.doc.fill")
+                    .font(.system(size: 44, weight: .medium))
+                    .foregroundStyle(FlowTheme.accent)
+                Text("Drop files here")
+                    .font(.system(size: 26, weight: .bold))
+                Text("\(agent.title) gets images as pictures and other files by their path.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(FlowTheme.inkSecondary)
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -95,65 +137,133 @@ private struct AgentTranscript: View {
     }
 }
 
-/// An empty Home: a hello, the one thing to do here, and requests to press.
-/// A press sends it as typed, so the agent starts building at once.
+/// An empty Home: a hello, the one thing to do here, and ideas to press.
+/// A press sends the idea's full request, so the agent starts building at once.
 private struct ChatWelcome: View {
     @ObservedObject var chat: AgentChat
+    @State private var page = 0
 
-    private static let examples: [(symbol: String, prompt: String)] = [
-        ("textformat.123", "A ring button that counts the words in what I selected."),
-        ("doc.on.clipboard", "Keep everything I copy today on the right edge."),
-        ("timer", "A 25 minute focus timer on the top edge."),
-        ("battery.75percent", "Show my battery level on the left edge."),
+    struct Idea {
+        let symbol: String
+        let tint: Color
+        let title: String
+        let blurb: String
+        let prompt: String
+    }
+
+    /// Ideas people would show a friend, each buildable from the components Gizmate has.
+    private static let ideas: [Idea] = [
+        Idea(symbol: "flame.fill", tint: .orange, title: "Roast it",
+             blurb: "Select anything and get it roasted. Brutal, but funny.",
+             prompt: "A ring button that roasts whatever text I selected: brutal, funny, three sentences at most."),
+        Idea(symbol: "camera.viewfinder", tint: .blue, title: "Screenshot to code",
+             blurb: "Drag over any app or site and get working HTML for it.",
+             prompt: "A ring button: I drag over any part of the screen and get working HTML and CSS that recreates it, with a Copy button."),
+        Idea(symbol: "pawprint.fill", tint: .pink, title: "Desk cat",
+             blurb: "A tiny cat on the top edge that wakes up when you copy something.",
+             prompt: "A tiny pixel cat that lives on the top edge of my screen, sleeps most of the time, and wakes up with a meow whenever I copy something."),
+        Idea(symbol: "waveform", tint: .purple, title: "Meeting notes",
+             blurb: "Listens to your call and keeps notes and to-dos on the right edge.",
+             prompt: "Listen to my meeting and keep live notes and action items on the right edge, then give me a short summary when I stop it."),
+        Idea(symbol: "text.bubble.fill", tint: .green, title: "Reply like me",
+             blurb: "Select a message, get three replies that sound exactly like you.",
+             prompt: "A ring button: I select a message and get three replies in my own voice (short, warm, blunt), each with a Copy button."),
+        Idea(symbol: "play.rectangle.fill", tint: .red, title: "Video in 30 seconds",
+             blurb: "Turns the page or video you're on into five bullets.",
+             prompt: "A ring button that turns the page or YouTube video I'm looking at into five bullet points and one line on whether it's worth my time."),
+        Idea(symbol: "eye.fill", tint: .yellow, title: "What's on my screen?",
+             blurb: "Ask anything about what you're looking at right now.",
+             prompt: "A ring button that looks at my screen and answers a question I type about it."),
+        Idea(symbol: "doc.on.clipboard.fill", tint: .teal, title: "Clipboard memory",
+             blurb: "Everything you copied today, searchable, on the right edge.",
+             prompt: "Keep everything I copy today on the right edge, searchable, newest first, click to copy again."),
+        Idea(symbol: "timer", tint: .indigo, title: "Focus timer",
+             blurb: "25 minutes on the top edge, with confetti at the end.",
+             prompt: "A 25 minute focus timer on the top edge that shows a confetti burst when it's done."),
+        Idea(symbol: "lightbulb.fill", tint: .mint, title: "Explain like I'm 5",
+             blurb: "Select anything hard and get it in words a kid would get.",
+             prompt: "A ring button that explains whatever I selected as if I were five, with one everyday example."),
+        Idea(symbol: "music.note", tint: .pink, title: "Now playing",
+             blurb: "What's playing, with play and skip, on the top edge.",
+             prompt: "Show what's playing on my Mac on the top edge, with play, pause and skip buttons."),
+        Idea(symbol: "battery.100percent.bolt", tint: .green, title: "Battery HUD",
+             blurb: "Battery, CPU and what's draining it, on the left edge.",
+             prompt: "Show my battery level, CPU load and the app draining the most power on the left edge."),
     ]
 
+    private var shown: [Idea] {
+        (0..<6).map { Self.ideas[(page * 6 + $0) % Self.ideas.count] }
+    }
+
     var body: some View {
-        VStack(spacing: 22) {
-            VStack(spacing: 8) {
-                Text("Hi!").font(.system(size: 28, weight: .semibold))
-                Text("What tool do you want? Describe it, and \(chat.agent.title) makes it for your ring or a screen edge.")
+        VStack(spacing: 26) {
+            VStack(spacing: 10) {
+                Text("Hi! What should we build?")
+                    .font(.system(size: 30, weight: .bold))
+                Text("Describe any tool. \(chat.agent.title) builds it into your ring or a screen edge, and you change it later just by asking.")
                     .font(.system(size: 14))
                     .foregroundStyle(FlowTheme.inkSecondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 480)
             }
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                ForEach(Self.examples, id: \.prompt) { example in
-                    Button { chat.send(example.prompt) } label: {
-                        HStack(alignment: .top, spacing: 10) {
-                            Image(systemName: example.symbol)
-                                .font(.system(size: 14))
-                                .foregroundStyle(FlowTheme.inkSecondary)
-                                .frame(width: 18)
-                            Text(example.prompt)
-                                .font(.system(size: 13))
-                                .foregroundStyle(FlowTheme.ink)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(12)
-                        .frame(maxWidth: .infinity, minHeight: 64, alignment: .topLeading)
-                    }
-                    .buttonStyle(ExampleStyle())
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
+                ForEach(shown, id: \.title) { idea in
+                    IdeaCard(idea: idea) { chat.send(idea.prompt) }
+                        .transition(.opacity.combined(with: .scale(scale: 0.97)))
                 }
             }
+            Button { withAnimation(.easeInOut(duration: 0.25)) { page += 1 } } label: {
+                Label("More ideas", systemImage: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(FlowTheme.inkSecondary)
+            }
+            .buttonStyle(GhostStyle())
         }
-        .frame(maxWidth: 560)
+        .frame(maxWidth: 700)
         .frame(maxWidth: .infinity)
-        .padding(.top, 90)
+        .padding(.top, 64)
     }
 }
 
-private struct ExampleStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Hover { hovering in
-            let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-            configuration.label
-                .background(shape.fill(Color.primary.opacity(configuration.isPressed ? 0.1 : hovering ? 0.07 : 0.04)))
-                .overlay(shape.strokeBorder(Color.primary.opacity(0.08)))
-                .contentShape(shape)
+/// One idea: a tinted icon tile, a short name and what it does.
+private struct IdeaCard: View {
+    let idea: ChatWelcome.Idea
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 10) {
+                Image(systemName: idea.symbol)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 32, height: 32)
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(idea.tint.gradient))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(idea.title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(FlowTheme.ink)
+                    Text(idea.blurb)
+                        .font(.system(size: 12))
+                        .foregroundStyle(FlowTheme.inkSecondary)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: 138, alignment: .topLeading)
+            .background(shape.fill(hovering ? idea.tint.opacity(0.10) : Color.primary.opacity(0.04)))
+            .overlay(shape.strokeBorder(hovering ? idea.tint.opacity(0.45) : Color.primary.opacity(0.08)))
+            .scaleEffect(hovering ? 1.015 : 1)
+            .contentShape(shape)
         }
+        .buttonStyle(.plain)
+        .onHover { over in withAnimation(.easeOut(duration: 0.15)) { hovering = over } }
+        .help(idea.prompt)
     }
 }
 
