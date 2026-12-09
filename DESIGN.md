@@ -829,7 +829,9 @@ then Home.
   left; the model with its effort and a round Send, Stop while the agent works,
   on the right). The model popover switches the agent too, and lists only what
   each CLI reports (Claude's `initialize`, Codex's `model/list`). No header:
-  only a new-chat button in the corner once a chat has started. A missing or signed-out CLI fills the pane
+  only a new-chat button in the corner once a chat has started. The whole chat is
+  an inset panel (10pt from every edge, 16pt corners) over the window's glass,
+  not on the opaque detail card: a 3% fill and a hairline, nothing more. A missing or signed-out CLI fills the pane
   with one install or sign-in step. Copy their choices before inventing one.
 - **Reopenable.** Help › Permissions opens the same window in review mode:
   it shows status, never closes itself, and Continue closes it. A window
