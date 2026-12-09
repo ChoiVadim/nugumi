@@ -514,9 +514,12 @@ final class EdgeDockController {
 
         case .expanded(let itemID):
             guard let item = items.first(where: { $0.id == itemID }) ?? items.first else { return }
+            var switching = false
+            if case .expanded = state { switching = wasVisible }
             install(
                 view: expandedView(items: items, active: item),
-                separateSurfaces: true
+                separateSurfaces: true,
+                holdPrevious: switching
             )
             if edge == .top { lastTopItemID = item.id }
             // A top panel holding several tools is wider by the column that switches them.
@@ -545,18 +548,21 @@ final class EdgeDockController {
                                                  screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
             if wasVisible, let surface = expandedSurface {
                 // The rail is already on screen. Lay out the new window in its
-                // final position immediately and animate only the new surface.
-                surface.alphaValue = 0
+                // final position immediately and animate only the new surface,
+                // when it is new: one open tool swapped for another keeps the
+                // panel on screen, and fading it out and back for a tab press
+                // blinked the whole glass (and the top's switcher inside it).
+                surface.alphaValue = switching ? 1 : 0
                 let margin = (panel.contentView as? DockContentView)?.shadowMargin ?? 0
                 panel.setFrame(frame.insetBy(dx: -margin, dy: -margin), display: true)
                 panel.alphaValue = 1
                 panel.orderFrontRegardless()
                 panel.contentView?.layoutSubtreeIfNeeded()
-                NSAnimationContext.runAnimationGroup { context in
+                if !switching { NSAnimationContext.runAnimationGroup { context in
                     context.duration = 0.16
                     context.timingFunction = CAMediaTimingFunction(name: .easeOut)
                     surface.animator().alphaValue = 1
-                }
+                } }
             } else {
                 var morph = false
                 if case .expanded = state { morph = wasVisible }
@@ -797,9 +803,14 @@ final class EdgeDockController {
         }
     }
 
-    private func install(view: NSView, isTabStrip: Bool = false, separateSurfaces: Bool = false) {
+    /// `holdPrevious` keeps the outgoing surface on top for a few frames: a
+    /// web page moved into a new hierarchy draws nothing on its first frame,
+    /// and one open tool swapped for another showed that blank frame as a blink.
+    private func install(view: NSView, isTabStrip: Bool = false, separateSurfaces: Bool = false,
+                         holdPrevious: Bool = false) {
         guard let root = panel.contentView else { return }
-        glass?.removeFromSuperview()
+        let previous = glass
+        if !holdPrevious { previous?.removeFromSuperview() }
         let contentRoot = root as? DockContentView
         contentRoot?.shadowMargin = !isTabStrip ? 64 : 0
         panel.ignoresMouseEvents = false
@@ -821,6 +832,14 @@ final class EdgeDockController {
         // three that survives an interrupted frame animation. See its doc.
         root.addSubview(host)
         host.frame = hostBounds
+        if holdPrevious, let previous {
+            // Hidden rather than under the old one: two glasses stacked read darker.
+            host.alphaValue = 0
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak host] in
+                previous.removeFromSuperview()
+                host?.alphaValue = 1
+            }
+        }
         glass = host
 
 
