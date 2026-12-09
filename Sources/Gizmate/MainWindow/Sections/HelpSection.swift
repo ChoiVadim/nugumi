@@ -12,7 +12,7 @@ struct HelpSection: View {
                     HelpRow(title: "Permissions",
                             subtitle: "What Gizmate can see, and how to grant or revoke it.",
                             button: "Open") {
-                        bridge.perform(.openPermissionsHelp)
+                        bridge.section = .permissions
                     }
                     Divider().background(FlowTheme.hairline)
                     HelpRow(title: "Contact support",

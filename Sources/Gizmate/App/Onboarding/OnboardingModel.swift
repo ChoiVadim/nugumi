@@ -89,9 +89,8 @@ final class OnboardingModel: ObservableObject {
         // if permissions were reset (tccutil) while the app is running.
         let probe = [kAXTrustedCheckOptionPrompt.takeRetainedValue() as String: false] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(probe)
-        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
         closeBeforeSystemDialog?()
-        NSWorkspace.shared.open(url)
+        MacPermission.accessibility.openSettings()
     }
 
     private func openScreenRecordingSettings() {
@@ -114,8 +113,7 @@ final class OnboardingModel: ObservableObject {
             // row to toggle at all.
             _ = CGRequestScreenCaptureAccess()
             if !needsSystemPrompt {
-                let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!
-                NSWorkspace.shared.open(url)
+                MacPermission.screenRecording.openSettings()
             }
         }
     }

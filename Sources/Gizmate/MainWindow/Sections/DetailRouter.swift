@@ -13,6 +13,7 @@ struct DetailRouter: View {
         case .models: ModelsPage()
         case .providers: ProvidersPage()
         case .shortcuts: ShortcutsPage()
+        case .permissions: PermissionsPage()
         case .style: StylePage()
         case .languages: LanguagesPage()
         case .aboutYou: AboutYouPage()

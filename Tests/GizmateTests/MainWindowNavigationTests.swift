@@ -40,7 +40,7 @@ final class MainWindowNavigationTests: XCTestCase {
         XCTAssertEqual(
             MainWindowSection.settingsGroups.map(\.pages),
             [
-                [.general, .models, .providers, .shortcuts],
+                [.general, .models, .providers, .shortcuts, .permissions],
                 [.style, .languages, .aboutYou, .dictionary, .snippets],
                 [.help],
             ]

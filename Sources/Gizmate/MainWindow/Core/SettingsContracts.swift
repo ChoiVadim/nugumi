@@ -107,7 +107,6 @@ enum SettingsIntent {
     case cancelModelPull(String)
     case checkForUpdates
     case contactSupport
-    case openPermissionsHelp
     case resetSettings
     case quit
 }

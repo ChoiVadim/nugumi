@@ -44,8 +44,7 @@ extension GizmateApp {
         // tccutil reset, then jump straight to the toggle.
         let probe = [kAXTrustedCheckOptionPrompt.takeRetainedValue() as String: false] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(probe)
-        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
-        NSWorkspace.shared.open(url)
+        MacPermission.accessibility.openSettings()
         startAccessibilityTrustWatcher()
     }
 

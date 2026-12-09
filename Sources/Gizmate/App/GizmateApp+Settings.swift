@@ -342,8 +342,6 @@ extension GizmateApp: SettingsHost {
             checkForUpdates()
         case .contactSupport:
             contactSupport()
-        case .openPermissionsHelp:
-            presentPermissionsWindow(force: true)
         case .resetSettings:
             resetSettings()
         case .quit:

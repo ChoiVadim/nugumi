@@ -44,7 +44,7 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
     // The places.
     case home, ring, edges, tools
     // Settings pages — Gizmate itself.
-    case general, models, providers, shortcuts
+    case general, models, providers, shortcuts, permissions
     // Settings pages — how it sounds.
     case style, languages, aboutYou, dictionary, snippets
     // Settings pages — what happened, and where to get help.
@@ -59,7 +59,7 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
     /// layout in the view so a test can check that every case is listed
     /// exactly once.
     static let settingsGroups: [SettingsGroup] = [
-        SettingsGroup(title: "Gizmate", pages: [.general, .models, .providers, .shortcuts]),
+        SettingsGroup(title: "Gizmate", pages: [.general, .models, .providers, .shortcuts, .permissions]),
         SettingsGroup(title: "Voice", pages: [.style, .languages, .aboutYou, .dictionary, .snippets]),
         SettingsGroup(title: nil, pages: [.help]),
     ]
@@ -78,6 +78,7 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
         case .models: return "Models"
         case .providers: return "Providers"
         case .shortcuts: return "Shortcuts"
+        case .permissions: return "Permissions"
         case .style: return "Style"
         case .languages: return "Languages"
         case .aboutYou: return "About you"
@@ -97,6 +98,7 @@ enum MainWindowSection: String, CaseIterable, Identifiable, Hashable {
         case .models: return "cpu"
         case .providers: return "key"
         case .shortcuts: return "keyboard"
+        case .permissions: return "hand.raised"
         case .style: return "textformat"
         case .languages: return "globe"
         case .aboutYou: return "person"

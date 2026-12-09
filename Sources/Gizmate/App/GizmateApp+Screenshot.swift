@@ -60,8 +60,7 @@ extension GizmateApp {
                 ).present()
                 switch response {
                 case .alertFirstButtonReturn:
-                    let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!
-                    NSWorkspace.shared.open(url)
+                    MacPermission.screenRecording.openSettings()
                 case .alertSecondButtonReturn:
                     relaunchApp()
                 default:
