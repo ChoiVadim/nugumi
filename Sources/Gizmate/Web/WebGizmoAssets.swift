@@ -1133,7 +1133,7 @@ enum WebGizmoAssets {
 
     A gizmo that lives only on the ring renders a preview with sample inputs, and
     nothing reaches the person's apps: paste, clipboard.write, notify, speak, open,
-    reveal, exec (unless `readOnly`), mcp.call (unless the tool is readOnlyHint), fs.write, toast and notes changes are logged as
+    reveal, exec (unless `readOnly`), mcp.call (unless the tool is readOnlyHint), agent, fs.write, toast and notes changes are logged as
     "not performed" instead, and `gizmate.preview` is true. llm, fetch, fs.read and
     every reading (windows, audio, apps...) are real, so a preview shows real data:
     never put made-up samples in a gizmo for its picture. Choose

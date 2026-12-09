@@ -25,6 +25,8 @@ and nothing should be built that brings them back.
   - Quick Look, dragging in and out, and Finder's file rules and menu;
   - other services' MCP servers (treg, Composio...) through `mcp`, set up as
     `connections` in settings.json with a write-only key;
+  - a headless agent (`agent`: the person's Claude Code or Codex with tools and
+    those connections, in a folder of its own) for open work like research;
   - the system components in `Web/Components/` (windows, apps, audio,
     displays, media, menu bar, recorder, sensors, power, processes).
 

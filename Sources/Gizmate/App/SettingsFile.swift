@@ -261,6 +261,9 @@ final class SettingsFile {
         let before = MCPConnection.all()
         var all = before.filter { wanted[$0.key] != nil && !(wanted[$0.key] is NSNull) }
         for (name, value) in wanted where !(value is NSNull) {
+            guard !name.isEmpty, name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) else {
+                problems.append("connections.\(name): a name of letters, digits, - and _."); continue
+            }
             guard let entry = value as? [String: Any], let url = (entry["url"] as? String)?.trimmingCharacters(in: .whitespaces),
                   MCPConnection.allowed(url)
             else {

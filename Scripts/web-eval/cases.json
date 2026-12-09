@@ -1039,6 +1039,11 @@
       "id": "eval.mcp-send-email",
       "request": "A right-edge panel where I type a short note and it emails it to me through Composio's Gmail.",
       "from": "gizmate.mcp"
+    },
+    {
+      "id": "eval.agent-research",
+      "request": "A ring button: I select a company name and it researches it on the web (what it does, founders, funding, recent news) and shows a short report with sources, with progress while it works.",
+      "from": "gizmate.agent"
     }
   ]
 }
