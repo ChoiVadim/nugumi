@@ -745,13 +745,21 @@ final class EdgeDockController {
             guard let self else { return }
             self.transition(to: Self.stateAfterTabClick(id, in: self.state))
         })
+        // A hairline between the buttons and the page, macOS's dark separator.
+        let divider = NSView()
+        divider.wantsLayer = true
+        divider.layer?.backgroundColor = NSColor(white: 1, alpha: 0.1).cgColor
         let container = NSView()
-        for view in [rail, resident] {
+        for view in [rail, resident, divider] {
             view.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(view)
         }
         let flare = floating ? 0 : DockGeometry.contentInsets(for: .top).left
         NSLayoutConstraint.activate([
+            divider.leadingAnchor.constraint(equalTo: rail.trailingAnchor),
+            divider.widthAnchor.constraint(equalToConstant: 1),
+            divider.topAnchor.constraint(equalTo: container.topAnchor, constant: topContentInset + 12),
+            divider.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -12),
             rail.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: flare),
             rail.widthAnchor.constraint(equalToConstant: DockGeometry.topRailWidth),
             // Centred on the page below the housing, whatever its height (Vadim, 2026-12-09).
