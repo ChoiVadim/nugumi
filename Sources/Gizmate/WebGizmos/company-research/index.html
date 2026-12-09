@@ -1,0 +1,169 @@
+<style>
+  #view { display: flex; flex-direction: column; gap: 10px; }
+  #steps { max-height: 200px; overflow: auto; }
+  #steps .row { min-height: 24px; }
+  #steps .grow { min-width: 0; }
+  .report { overflow-wrap: anywhere; }
+  .report h1, .report h2, .report h3 { font-size: 13px; font-weight: 700; margin: 10px 0 4px; }
+  .report h1:first-child, .report h2:first-child, .report h3:first-child { margin-top: 0; }
+  .report p, .report ul, .report ol { margin: 0 0 6px; }
+  .report ul, .report ol { padding-left: 18px; }
+  .report a { color: var(--accent); }
+  .foot { gap: 8px; }
+</style>
+
+<div id="view"><div class="empty">Reading the selection…</div></div>
+
+<script>
+// Company Research: select a company's name and press it. The person's own Claude Code or Codex
+// (gizmate.agent, read-only) searches the web and reads pages, then writes a short report with sources.
+// It takes a few minutes of their subscription, so a report is kept for 7 days in localStorage and
+// opening the same company again shows it at once ("Research Again" runs it anew).
+const KEEP_DAYS = 7;
+
+const TASK = (company, language, today) => `Research the company "${company}" on the web. Today is ${today}.
+
+Find, from current and reliable sources (the company's own site, reputable news, Crunchbase, Wikipedia, filings):
+1. What it does: product or service, customers, business model, headquarters, founding year, size if known.
+2. Founders and current key leaders (CEO), with their background in a few words.
+3. Funding: total raised, the latest rounds (date, amount, lead investors), valuation if reported; or, if public, ticker and market.
+4. Recent news: the 3 to 5 most important items of the last 12 months, each with its date.
+
+If the name is ambiguous, pick the best-known company of that name and say in one line which one you chose and what else it could mean. If you cannot find something, say so; never guess or invent a figure.
+
+Your final answer is only the report, in Markdown, in ${language}, under 350 words, with these sections:
+## Overview
+## Founders and leaders
+## Funding
+## Recent news
+## Sources
+Under Sources, a numbered list of the pages you used as Markdown links [title](url). In the other sections, cite them with [1], [2]... Do not create or change any file. No preamble and nothing after the sources.`;
+
+const view = document.getElementById('view');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const say = (text, cls = 'empty') => { view.innerHTML = `<div class="${cls}">${esc(text)}</div>`; };
+
+// A company name from the selection: its first line, trimmed of quotes and punctuation, at most 80 characters.
+function companyFrom(text) {
+  const line = (text || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || '';
+  const name = line.replace(/^["'“”‘’(\[]+|["'“”‘’)\].,;:!?]+$/g, '').trim();
+  if (!name || name.length > 80) return '';
+  return name;
+}
+
+const cacheKey = (company) => 'report:' + company.toLowerCase();
+function cached(company) {
+  try {
+    const hit = JSON.parse(localStorage.getItem(cacheKey(company)) || 'null');
+    if (hit && Date.now() - hit.at < KEEP_DAYS * 864e5) return hit;
+  } catch {}
+  return null;
+}
+
+// What a tool event means, in a few words, with its SF Symbol.
+function describe(e) {
+  const name = String(e.name || '');
+  const detail = String(e.detail || '').replace(/\s+/g, ' ').trim();
+  let host = '';
+  const url = detail.match(/https?:\/\/[^\s"')]+/);
+  if (url) { try { host = new URL(url[0]).hostname.replace(/^www\./, ''); } catch {} }
+  if (/search/i.test(name)) return { symbol: 'magnifyingglass', text: `Searching ${detail ? '“' + detail.slice(0, 80) + '”' : 'the web'}` };
+  if (/fetch|read|browse|open|get/i.test(name) && host) return { symbol: 'doc.text', text: `Reading ${host}`, detail: url[0] };
+  if (/fetch/i.test(name)) return { symbol: 'doc.text', text: 'Reading a page', detail };
+  return { symbol: 'gearshape', text: name || 'Working', detail: detail.slice(0, 120) };
+}
+
+let run = null;
+
+function progress(company) {
+  const started = Date.now();
+  view.innerHTML = `
+    <div class="row"><div class="grow"><div class="headline truncate">${esc(company)}</div>
+      <div class="subheadline secondary numeric" id="status">Starting the research…</div></div>
+      <button id="stop">Stop</button></div>
+    <progress></progress>
+    <div class="list" id="steps"></div>`;
+  const status = view.querySelector('#status');
+  const steps = view.querySelector('#steps');
+  let count = 0, last = 'Starting the research…';
+  const tick = () => {
+    const s = Math.round((Date.now() - started) / 1000);
+    status.textContent = `${last} · ${s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s'}`;
+  };
+  const timer = setInterval(tick, 1000);
+  view.querySelector('#stop').addEventListener('click', () => {
+    last = 'Stopping, writing up what it has…';
+    tick();
+    run?.stop();
+  });
+  return {
+    event(e) {
+      if (e?.type === 'tool') {
+        const d = describe(e);
+        count++;
+        last = `${count} step${count === 1 ? '' : 's'}: ${d.text}`;
+        steps.insertAdjacentHTML('afterbegin', `<div class="row"><span data-symbol="${d.symbol}"></span>
+          <div class="grow"><div class="truncate">${esc(d.text)}</div>
+          ${d.detail ? `<div class="subheadline secondary truncate" title="${esc(d.detail)}">${esc(d.detail)}</div>` : ''}</div></div>`);
+      } else if (e?.type === 'text' && count > 0) {
+        last = 'Writing the report…';
+      }
+      tick();
+    },
+    done() { clearInterval(timer); },
+  };
+}
+
+function render(company, report, at) {
+  const when = new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  view.innerHTML = `
+    <div class="report">${gizmate.markdown(report)}</div>
+    <div class="row foot"><span class="caption tertiary grow">Researched on the web · ${esc(when)}</span>
+      <button id="again">Research Again</button><button id="copy" class="primary">Copy</button></div>`;
+  view.querySelectorAll('.report a[href]').forEach((a) => a.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    gizmate.open(a.href);
+  }));
+  view.querySelector('#copy').addEventListener('click', async () => {
+    await gizmate.clipboard.write(report);
+    gizmate.toast('Copied');
+  });
+  view.querySelector('#again').addEventListener('click', () => research(company, true));
+}
+
+async function research(company, fresh = false) {
+  const hit = !fresh && cached(company);
+  if (hit) return render(company, hit.report, hit.at);
+  if (gizmate.preview) return say(`${company} is researched on the web when you press the button (a few minutes of your Claude Code or Codex).`);
+
+  const ctx = await gizmate.context();
+  const today = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+  // Pinned, so a click elsewhere while it works does not close the window and end the research.
+  gizmate.show({ pinned: true }).catch(() => {});
+  const p = progress(company);
+  try {
+    run = gizmate.agent(TASK(company, ctx.language.name, today), { readOnly: true, onEvent: (e) => p.event(e) });
+    const res = await run;
+    p.done();
+    const report = (res?.text || '').trim();
+    if (!report) return say(`The research on ${company} came back empty. Press the button to try again.`, 'error');
+    const clean = await gizmate.text.clean(report).catch(() => report);
+    const at = Date.now();
+    localStorage.setItem(cacheKey(company), JSON.stringify({ at, report: clean }));
+    render(company, clean, at);
+  } catch (e) {
+    p.done();
+    say(`Could not research ${company}: ${e.message || e}`, 'error');
+  } finally {
+    run = null;
+  }
+}
+
+(async () => {
+  gizmate.ui.fit({ max: 540 });
+  let company = companyFrom(await gizmate.selection());
+  if (!company) company = companyFrom(await gizmate.ask('Company name'));
+  if (!company) return say('Select a company name, then press Company Research.');
+  await research(company);
+})();
+</script>

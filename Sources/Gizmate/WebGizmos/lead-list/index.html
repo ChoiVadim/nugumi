@@ -1,0 +1,187 @@
+<style>
+  body { display: flex; flex-direction: column; gap: 8px; }
+  #who { width: 100%; min-height: 48px; resize: none; }
+  #status { min-width: 0; }
+  #list { flex: 1; overflow-y: auto; max-height: 300px; }
+  #list .row .who { min-width: 0; }
+  #list .row .who > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #list .row { cursor: default; }
+</style>
+<textarea id="who" placeholder="Who do you want to reach? (heads of marketing at Korean beauty brands)" spellcheck="false"></textarea>
+<div class="row">
+  <div class="segmented" id="count">
+    <button data-n="10">10</button><button data-n="25" class="selected">25</button><button data-n="50">50</button>
+  </div>
+  <span class="secondary">people</span>
+  <span class="grow"></span>
+  <button id="stop" hidden>Stop</button>
+  <button id="go" class="primary">Build List</button>
+</div>
+<div class="row" id="bar">
+  <div id="status" class="grow subheadline secondary truncate"></div>
+  <button id="save" hidden>Save CSV…</button>
+  <button id="drag" class="plain" hidden title="Drag the CSV out"><span data-symbol="doc.text"></span></button>
+</div>
+<div id="list"></div>
+<script>
+// Lead List: the person describes an audience, the person's own agent (Claude Code or Codex, through gizmate.agent)
+// researches it on the public web, and its answer becomes a list and a CSV they save where they choose.
+// The agent runs read-only: it searches and reads, never sends or creates anything, and is told not to call paid tools.
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const COLUMNS = ['name', 'role', 'company', 'email', 'email_status', 'linkedin', 'source'];
+let count = 25, run = null, leads = [], audience = '', csvPath = '', message = '';
+
+function task(who, n) {
+  return `Build a B2B prospect list of up to ${n} real people who match: "${who}".
+
+Research with web search and by reading public pages (company sites, press releases, news, team pages, conference speaker lists, LinkedIn results shown in search). Only include people you actually found evidence for; never invent a person, a title or a profile URL. Prefer people in the role now. One row per person, no duplicates.
+
+For each person give:
+- name: full name
+- role: current job title
+- company: current company
+- email: a work email only if you found it published, or if the company's address pattern is published and you apply it; otherwise leave it empty
+- email_status: "found" (published for this person), "pattern" (built from the company's published pattern, unverified) or "" when empty
+- linkedin: the https://www.linkedin.com/in/... URL if you found it, else empty
+- source: the URL where you confirmed the role
+
+Rules: do not send, post or create anything anywhere, do not sign up for anything, and do not call any paid tool or paid API (no enrichment or email-finder services). Free search and page reading only.
+
+Answer with only a CSV in one \`\`\`csv code block, header row exactly:
+${COLUMNS.join(',')}
+Quote any field that contains a comma or a quote (RFC 4180). After the block, one short line on how many you found and anything the person should know.`;
+}
+
+// RFC 4180 parser: quoted fields, doubled quotes, commas and newlines inside quotes.
+function parseCSV(text) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++ } else q = false } else f += c }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = '' }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = '' }
+    else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row) }
+  return rows.filter((r) => r.some((x) => x.trim()));
+}
+const cell = (v) => /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+const toCSV = (list) => [COLUMNS.join(','), ...list.map((l) => COLUMNS.map((c) => cell(l[c] || '')).join(','))].join('\r\n') + '\r\n';
+
+function leadsFrom(text) {
+  const block = text.match(/```(?:csv)?\s*\n([\s\S]*?)```/i);
+  const rows = parseCSV((block ? block[1] : text).trim());
+  const h = rows.findIndex((r) => r.map((x) => x.trim().toLowerCase()).includes('name'));
+  if (h < 0) return [];
+  const head = rows[h].map((x) => x.trim().toLowerCase());
+  const seen = new Set();
+  return rows.slice(h + 1).map((r) => Object.fromEntries(COLUMNS.map((c) => [c, (r[head.indexOf(c)] ?? '').trim()])))
+    .filter((l) => l.name && !/^name$/i.test(l.name))
+    .filter((l) => { const k = (l.linkedin || l.name + '|' + l.company).toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true });
+}
+
+function slug(s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'leads' }
+
+async function writeCSV() {
+  const dir = `${gizmate.folder}/.gizmate/data`;
+  await gizmate.fs.mkdir(dir);
+  csvPath = `${dir}/${slug(audience)}.csv`;
+  await gizmate.fs.write(csvPath, '﻿' + toCSV(leads));   // BOM so Excel and Numbers read Korean names as UTF-8
+}
+
+function render() {
+  const busy = !!run;
+  $('go').disabled = busy; $('who').disabled = busy; $('stop').hidden = !busy;
+  $('count').querySelectorAll('button').forEach((b) => { b.disabled = busy; b.classList.toggle('selected', +b.dataset.n === count) });
+  $('save').hidden = $('drag').hidden = busy || !leads.length || !csvPath;
+  $('drag').dataset.dragFiles = csvPath ? JSON.stringify([csvPath]) : '[]';
+  const s = $('status');
+  s.classList.toggle('error', !!message && !busy);
+  if (!busy && message) s.textContent = message;
+  else if (!busy) s.textContent = leads.length ? `${leads.length} people for ${audience}` : '';
+  $('bar').hidden = !s.textContent && $('save').hidden;
+  if (!leads.length) { $('list').innerHTML = busy || message ? '' : '<div class="empty">Describe who you want to reach, then Build List. The agent takes a few minutes.</div>'; return }
+  $('list').innerHTML = `<div class="list">${leads.map((l, i) => `
+    <div class="row" title="${esc(l.source)}">
+      <span data-symbol="person.crop.circle"></span>
+      <div class="grow who">
+        <div>${esc(l.name)}</div>
+        <div class="subheadline secondary">${esc([l.role, l.company].filter(Boolean).join(' · '))}</div>
+        <div class="subheadline ${l.email ? 'secondary' : 'tertiary'}">${l.email ? esc(l.email) + (l.email_status === 'pattern' ? ' (guessed from pattern)' : '') : 'No email found'}</div>
+      </div>
+      ${l.email ? `<button class="plain reveal" data-copy="${i}" title="Copy Email"><span data-symbol="doc.on.doc"></span></button>` : ''}
+      ${l.linkedin ? `<button class="plain" data-open="${i}" title="Open LinkedIn"><span data-symbol="arrow.up.right.square"></span></button>` : ''}
+    </div>`).join('')}</div>`;
+}
+
+async function build() {
+  const who = $('who').value.trim();
+  if (!who || run) return;
+  audience = who; leads = []; csvPath = ''; message = '';
+  localStorage.setItem('draft', who);
+  if (gizmate.preview) return;           // an agent never runs in a preview
+  gizmate.show({ pinned: true }).catch(() => {});   // keep the window while the agent works
+  $('status').textContent = 'Starting the agent…';
+  run = gizmate.agent(task(who, count), {
+    readOnly: true,
+    onEvent: (e) => {
+      if (e.type === 'tool') $('status').textContent = `${e.name}${e.detail ? ': ' + e.detail : ''}`;
+      else if (e.type === 'text' && e.text) $('status').textContent = 'Writing the list…';
+    },
+  });
+  render();
+  try {
+    const res = await run;
+    let text = res?.text || '';
+    const csvFile = (res?.files || []).find((p) => /\.csv$/i.test(p));
+    if (!leadsFrom(text).length && csvFile) text = await gizmate.fs.read(csvFile);
+    leads = leadsFrom(text);
+    if (!leads.length) message = res ? 'The agent found no one it could confirm. Try a broader description.' : 'The agent did not run.';
+    else await writeCSV();
+  } catch (e) {
+    message = e.message || String(e);
+  }
+  run = null;
+  localStorage.setItem('last', JSON.stringify({ audience, leads, csvPath }));
+  render();
+}
+
+async function save() {
+  if (!csvPath) return;
+  try {
+    const [folder] = await gizmate.pickFiles({ folders: true, files: false, message: 'Choose where to save the lead list.', prompt: 'Save' });
+    if (!folder) return;
+    const [saved] = await gizmate.fs.put([csvPath], folder, { copy: true });   // never overwrites: "name 2.csv"
+    await gizmate.toast('Saved');
+    if (saved) gizmate.reveal(saved);
+  } catch (e) { message = e.message; render() }
+}
+
+$('go').onclick = build;
+$('stop').onclick = () => { $('status').textContent = 'Stopping…'; run?.stop() };
+$('save').onclick = save;
+$('count').onclick = (e) => { const b = e.target.closest('button'); if (b) { count = +b.dataset.n; localStorage.setItem('count', count); render() } };
+$('who').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); build() } });
+$('list').onclick = (e) => {
+  const c = e.target.closest('[data-copy]'), o = e.target.closest('[data-open]');
+  if (c) gizmate.clipboard.write(leads[+c.dataset.copy].email).then(() => gizmate.toast('Copied'));
+  if (o) gizmate.open(leads[+o.dataset.open].linkedin);
+};
+
+// The last list stays, so reopening the window shows it again.
+try {
+  const last = JSON.parse(localStorage.getItem('last') || 'null');
+  if (last?.leads?.length) { ({ audience, leads, csvPath } = last); $('who').value = audience }
+  count = +localStorage.getItem('count') || count;
+  if (!$('who').value) $('who').value = localStorage.getItem('draft') || '';
+} catch {}
+render();
+gizmate.ui.fit({ max: 540 });
+$('who').focus();
+gizmate.selection().then((s) => {
+  s = s.trim();
+  if (s && s.length <= 200) { $('who').value = s; $('who').select() }
+}).catch(() => {});
+</script>
