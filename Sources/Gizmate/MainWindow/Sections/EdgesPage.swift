@@ -9,14 +9,18 @@ struct EdgesPage: View {
         let _ = library.revision
         DetailCard {
             VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Edges")
-                        .font(FlowTheme.title(22))
-                        .foregroundStyle(FlowTheme.ink)
-                    Text("Drag a gizmo onto an edge. Each edge holds several, in the order shown.")
-                        .font(.system(size: 13))
-                        .foregroundStyle(FlowTheme.inkSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Edges")
+                            .font(FlowTheme.title(22))
+                            .foregroundStyle(FlowTheme.ink)
+                        Text("Drag a gizmo onto an edge. Each edge holds several, in the order shown.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(FlowTheme.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 12)
+                    if let store = library.app?.dockStore { DockStylePicker(store: store) }
                 }
                 .padding(.horizontal, 28)
                 .padding(.top, 40)
@@ -26,6 +30,18 @@ struct EdgesPage: View {
                     .padding(.bottom, 30)
             }
         }
+    }
+}
+
+/// Glass or Black, for every edge at once.
+private struct DockStylePicker: View {
+    @ObservedObject var store: DockStore
+
+    var body: some View {
+        PillPicker(options: DockStyle.allCases,
+                   selection: Binding(get: { store.style }, set: { store.setStyle($0) }),
+                   label: \.displayName)
+            .help("Glass: round buttons out of the side edges and panels that float. Black: flat black panels flush with the edge.")
     }
 }
 

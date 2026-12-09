@@ -413,6 +413,53 @@ enum DockGeometry {
                       y: top - height, width: width, height: height)
     }
 
+    // MARK: - Floating (the Glass look)
+
+    /// Off every screen edge: the bezel to the round buttons, and the visible
+    /// frame's edges to a panel.
+    static let floatInset: CGFloat = 10
+    static let orbSize: CGFloat = 40
+    static let orbSpacing: CGFloat = 10
+    /// The round buttons to the panel they open.
+    static let floatGap: CGFloat = 10
+    static let floatCornerRadius: CGFloat = 16
+    /// Drawing room around a floating window for the glass's own shadow.
+    static let floatShadowMargin: CGFloat = 30
+    /// The menu bar to the top panel.
+    static let topFloatGap: CGFloat = 8
+
+    static func orbColumnLength(count: Int) -> CGFloat {
+        let n = CGFloat(max(count, 1))
+        return n * orbSize + (n - 1) * orbSpacing
+    }
+
+    /// The round buttons down a side, centred on the screen, in screen coordinates.
+    static func orbColumnFrame(edge: DockEdge, count: Int, screenFrame: NSRect, visibleFrame: NSRect) -> NSRect {
+        let length = orbColumnLength(count: count)
+        let x = edge == .left ? screenFrame.minX + floatInset : screenFrame.maxX - floatInset - orbSize
+        var y = screenFrame.midY - length / 2
+        y = min(max(y, visibleFrame.minY + floatInset), visibleFrame.maxY - floatInset - length)
+        return NSRect(x: x, y: y, width: orbSize, height: length)
+    }
+
+    /// The panel the buttons open, beside them and centred on them, kept
+    /// inside the visible frame.
+    static func floatingPanelFrame(edge: DockEdge, column: NSRect, contentSize: NSSize, visibleFrame: NSRect) -> NSRect {
+        let height = min(contentSize.height, visibleFrame.height - 2 * floatInset)
+        var y = column.midY - height / 2
+        y = min(max(y, visibleFrame.minY + floatInset), visibleFrame.maxY - floatInset - height)
+        let x = edge == .left ? column.maxX + floatGap : column.minX - floatGap - contentSize.width
+        return NSRect(x: x, y: y, width: contentSize.width, height: height)
+    }
+
+    /// The top panel, a rectangle under the menu bar, centred on the notch.
+    static func floatingTopFrame(contentSize: NSSize, screenFrame: NSRect, notch: NSRect, menuBarHeight: CGFloat) -> NSRect {
+        var x = notch.midX - contentSize.width / 2
+        x = min(max(x, screenFrame.minX + floatInset), screenFrame.maxX - floatInset - contentSize.width)
+        let top = screenFrame.maxY - menuBarHeight - topFloatGap
+        return NSRect(x: x, y: top - contentSize.height, width: contentSize.width, height: contentSize.height)
+    }
+
     // MARK: - Expanded
 
     static func expandedFrame(

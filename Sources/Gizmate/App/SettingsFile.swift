@@ -116,6 +116,7 @@ final class SettingsFile {
                 "drafts": s.draftTargetLanguage.id,
                 "writingAlternate": s.writingToggleAlternate.id,
             ],
+            "edges": ["style": app.dockStore.style.rawValue],
             "models": models,
             "providers": Dictionary(uniqueKeysWithValues: CloudProvider.allCases.map { provider in
                 (provider.rawValue, provider.runsThroughCLI && CLIStatus.shared.state(provider) == .notInstalled
@@ -167,6 +168,11 @@ final class SettingsFile {
         if let raw = general["selectionButton"] as? String, raw != s.selectionDisplayMode.rawValue {
             if let mode = SelectionDisplayMode(rawValue: raw) { app.performSettingsIntent(.setSelectionDisplayMode(mode)) }
             else { choice("general.selectionButton", raw, SelectionDisplayMode.allCases.map(\.rawValue)) }
+        }
+
+        if let raw = section("edges")["style"] as? String, raw != app.dockStore.style.rawValue {
+            if let style = DockStyle(rawValue: raw) { app.dockStore.setStyle(style) }
+            else { choice("edges.style", raw, DockStyle.allCases.map(\.rawValue)) }
         }
 
         let languages = section("languages")

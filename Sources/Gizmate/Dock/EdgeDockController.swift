@@ -138,12 +138,18 @@ final class EdgeDockController {
     /// panel starts at the screen's top edge so it comes out of it, and what it
     /// shows starts below the housing, where it can be seen.
     private var topContentInset: CGFloat {
-        guard edge == .top, let screen = activeScreen else { return 0 }
+        guard edge == .top, !floating, let screen = activeScreen else { return 0 }
         return DockGeometry.menuBarHeight(of: screen)
     }
 
     /// The tool the top panel showed last: hovering the top opens it again.
     private var lastTopItemID: String?
+
+    /// The look this dock was revealed in (`DockStore.style`), kept until it
+    /// hides so a change made while it is open does not rebuild half of it.
+    private var look: DockStyle = .glass
+    /// The Glass look: round buttons and rectangles held off the edges.
+    private var floating: Bool { look == .glass }
 
     init(edge: DockEdge, store: DockStore) {
         self.edge = edge
@@ -206,7 +212,7 @@ final class EdgeDockController {
 
     /// Placement changed. An edge with nothing left on it must not reveal.
     func rebuild() {
-        guard dockItems().isEmpty else { return }
+        guard dockItems().isEmpty || (state != .hidden && look != store.style) else { return }
         transition(to: .hidden)
     }
 
@@ -228,7 +234,8 @@ final class EdgeDockController {
             guard let screen = DockGeometry.screen(under: point) else { return }
             let atBezel = DockGeometry.revealZone(edge, on: screen).contains(point)
             // A side edge peeks from a little way off; only the bezel opens it.
-            guard atBezel || (edge != .top && screen.frame.contains(point)
+            // The Glass look has no sliver to peek with: its buttons come at the bezel.
+            guard atBezel || (edge != .top && store.style == .black && screen.frame.contains(point)
                 && Self.distanceToBezel(point, edge: edge, on: screen) < DockGeometry.peekDistance)
             else { return }
             let items = dockItems()
@@ -250,7 +257,7 @@ final class EdgeDockController {
         // bezel, the further the tab comes out to meet it. Horizontal distance
         // only — how far down the screen the pointer is says nothing about
         // whether it is heading for this edge.
-        if state == .strip, edge != .top {
+        if state == .strip, edge != .top, !floating {
             resizeStrip(items: dockItems(), atBezel: DockGeometry.revealZone(edge, on: screen).contains(point), on: screen)
         }
 
@@ -311,7 +318,8 @@ final class EdgeDockController {
             // reaching the bezel opens it.
             return edge == .top
                 ? DockGeometry.revealZone(edge, on: screen).contains(point)
-                : Self.distanceToBezel(point, edge: edge, on: screen) < Self.stripHoldDistance
+                : Self.distanceToBezel(point, edge: edge, on: screen)
+                    < (floating ? DockGeometry.floatInset + DockGeometry.orbSize + 24 : Self.stripHoldDistance)
         }
         return false
     }
@@ -406,13 +414,21 @@ final class EdgeDockController {
             let revealStart = ProcessInfo.processInfo.systemUptime
             if edge != .top,
                let proximityText = environment["GIZMATE_DOCK_DEBUG_STRIP_PROXIMITY"],
-               let proximity = Double(proximityText), let screen = NSScreen.main {
-                let distance = (1 - min(max(proximity, 0.001), 1)) * DockGeometry.proximityRange
+               let proximity = Double(proximityText),
+               let screen = environment["GIZMATE_DOCK_DEBUG_SCREEN"] == "builtin"
+                   ? NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) : NSScreen.main {
+                let distance = max((1 - min(max(proximity, 0.001), 1)) * DockGeometry.proximityRange, 1)
                 let point = NSPoint(x: edge == .right ? screen.frame.maxX - distance : screen.frame.minX + distance,
                                     y: screen.frame.midY)
                 debugPresenting = false
                 pointerMoved(to: point)
                 debugPresenting = true
+                // Then press the first tab, the way a click opens it.
+                if environment["GIZMATE_DOCK_DEBUG_OPEN"] == "1" {
+                    // After the strip has finished arriving, as a person's click would be.
+                    try? await Task.sleep(nanoseconds: 400_000_000)
+                    transition(to: .expanded(itemID: item.id))
+                }
             } else if edge == .top, environment["GIZMATE_DOCK_DEBUG_SCREEN"] == "builtin",
                let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) {
                 let zone = DockGeometry.revealZone(edge, on: screen)
@@ -447,6 +463,9 @@ final class EdgeDockController {
     private var surfaceCloseGeneration = 0
 
     private func transition(to next: DockState, surfaceDidClose: Bool = false, initialProximity: CGFloat? = nil) {
+        if state == .hidden { look = store.style }
+        // A floating top panel has no strip under the notch to fall back to.
+        let next = edge == .top && floating && next == .strip ? .hidden : next
         guard next != state else { return }
         surfaceCloseGeneration += 1
         let generation = surfaceCloseGeneration
@@ -489,6 +508,21 @@ final class EdgeDockController {
             state = .hidden
             activeScreen = nil
 
+        case .strip where floating:
+            let column = DockGeometry.orbColumnFrame(edge: edge, count: items.count,
+                                                     screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
+            let orbs = DockOrbs.column(items: items, activeID: nil) { [weak self] id in
+                self?.transition(to: .expanded(itemID: id))
+            }
+            install(view: orbs, isTabStrip: true)
+            let margin = DockGeometry.floatShadowMargin
+            panel.setFrame(column.insetBy(dx: -margin, dy: -margin), display: true)
+            panel.alphaValue = 1
+            panel.orderFrontRegardless()
+            if !wasVisible { DockOrbs.flyOut(orbs, from: edge) }
+            state = .strip
+            installDismissMonitors()
+
         case .strip:
             install(view: hostingView(
                 DockTabStrip(
@@ -516,22 +550,18 @@ final class EdgeDockController {
             guard let item = items.first(where: { $0.id == itemID }) ?? items.first else { return }
             var switching = false
             if case .expanded = state { switching = wasVisible }
-            install(
-                view: expandedView(items: items, active: item),
-                separateSurfaces: true,
-                holdPrevious: switching
-            )
             if edge == .top { lastTopItemID = item.id }
             // A top panel holding several tools is wider by the column that switches them.
             let topRail = edge == .top && items.count > 1 ? DockGeometry.topRailWidth : 0
-            let width: CGFloat = edge == .top ? DockGeometry.topPanelWidth + topRail : DockGeometry.sidePanelSize.width
+            let topWidth = floating ? DockGeometry.topContentWidth : DockGeometry.topPanelWidth
+            let width: CGFloat = edge == .top ? topWidth + topRail : DockGeometry.sidePanelSize.width
             var height: CGFloat = edge == .top ? DockGeometry.topDefaultHeight : DockGeometry.sidePanelSize.height
             if edge == .top, let preferred = item.preferredTopHeight {
                 // The resident is asked at the width its content will get, and
                 // everything `install` and `margined` take off the panel around
                 // it is put back around its answer: the margins and the tab
                 // rail when this edge holds more than one resident.
-                let insets = DockGeometry.contentInsets(for: edge)
+                let insets = floating ? NSEdgeInsets() : DockGeometry.contentInsets(for: edge)
                 let margins = 2 * DockGeometry.contentMargin
                 height = preferred(width - topRail - insets.left - insets.right - margins) + margins
                 if topRail > 0 {
@@ -542,10 +572,33 @@ final class EdgeDockController {
             }
             // The housing's height is added rather than taken out of the content.
             let size = NSSize(width: width, height: height + topContentInset)
-            let frame = edge == .top
-                ? DockGeometry.expandedFrame(edge, contentSize: size, on: screen)
-                : DockGeometry.sideExpandedFrame(edge: edge, contentSize: size, tabCount: items.count,
-                                                 screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
+            let frame: NSRect
+            let view: NSView
+            if floating, edge == .top {
+                frame = DockGeometry.floatingTopFrame(contentSize: size, screenFrame: screen.frame,
+                                                      notch: DockGeometry.notchRect(on: screen),
+                                                      menuBarHeight: DockGeometry.menuBarHeight(of: screen))
+                view = expandedView(items: items, active: item)
+            } else if floating {
+                // The buttons stay exactly where the strip had them; the panel sits beside them.
+                let column = DockGeometry.orbColumnFrame(edge: edge, count: items.count,
+                                                         screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
+                let panelRect = DockGeometry.floatingPanelFrame(edge: edge, column: column,
+                                                                contentSize: DockGeometry.sideContentSize,
+                                                                visibleFrame: screen.visibleFrame)
+                frame = column.union(panelRect)
+                view = floatingSideView(items: items, active: item,
+                                        column: column.offsetBy(dx: -frame.minX, dy: -frame.minY),
+                                        panel: panelRect.offsetBy(dx: -frame.minX, dy: -frame.minY),
+                                        flyOut: !wasVisible)
+            } else {
+                frame = edge == .top
+                    ? DockGeometry.expandedFrame(edge, contentSize: size, on: screen)
+                    : DockGeometry.sideExpandedFrame(edge: edge, contentSize: size, tabCount: items.count,
+                                                     screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
+                view = expandedView(items: items, active: item)
+            }
+            install(view: view, separateSurfaces: true, holdPrevious: switching)
             if wasVisible, let surface = expandedSurface {
                 // The rail is already on screen. Lay out the new window in its
                 // final position immediately and animate only the new surface,
@@ -662,6 +715,24 @@ final class EdgeDockController {
         return container
     }
 
+    /// The Glass look's open side dock: the round buttons where the strip had
+    /// them, and the tool's own rounded panel beside them. Rects are the
+    /// window's own coordinates.
+    private func floatingSideView(items: [DockItem], active: DockItem, column: NSRect, panel rect: NSRect,
+                                  flyOut: Bool) -> NSView {
+        let content = edgeSurface(margined(active.makeView()))
+        expandedSurface = content
+        let orbs = DockOrbs.column(items: items, activeID: active.id) { [weak self] id in
+            guard let self else { return }
+            self.transition(to: Self.stateAfterTabClick(id, in: self.state))
+        }
+        let container = FramedLayoutView()
+        container.place(orbs, at: column)
+        container.place(content, at: rect)
+        if flyOut { DispatchQueue.main.async { DockOrbs.flyOut(orbs, from: self.edge) } }
+        return container
+    }
+
     /// The top panel's resident with its tools in a column beside it, inside
     /// the same glass. One tool alone needs no button for itself.
     private func topBody(_ resident: NSView, items: [DockItem], active: DockItem) -> NSView {
@@ -675,7 +746,7 @@ final class EdgeDockController {
             view.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(view)
         }
-        let flare = DockGeometry.contentInsets(for: .top).left
+        let flare = floating ? 0 : DockGeometry.contentInsets(for: .top).left
         NSLayoutConstraint.activate([
             rail.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: flare),
             rail.widthAnchor.constraint(equalToConstant: DockGeometry.topRailWidth),
@@ -692,16 +763,19 @@ final class EdgeDockController {
 
     private func edgeSurface(_ view: NSView, toolbar: Bool = false) -> NSView {
         let dockEdge = edge
-        // The top panel touches its bezel: flush corners flaring in there, rounded below.
-        let flared = toolbar || edge == .top
+        // Black: the top panel touches its bezel, flush corners flaring in there,
+        // rounded below. Glass: every panel is a plain rounded rectangle.
+        let flared = !floating && (toolbar || edge == .top)
         let surface = GlassHostView(
             frame: panel.contentView?.bounds ?? .zero,
-            cornerRadius: toolbar ? DockGeometry.toolbarCornerRadius : edge == .top ? DockGeometry.panelCornerRadius : 12,
+            cornerRadius: floating ? DockGeometry.floatCornerRadius
+                : toolbar ? DockGeometry.toolbarCornerRadius : edge == .top ? DockGeometry.panelCornerRadius : 12,
             tintColor: nil,
             style: .regular,
             cornerPath: flared ? { toolbar ? DockGeometry.toolbarPath(for: dockEdge, in: $0) : DockGeometry.panelPath(for: dockEdge, in: $0) } : nil,
             liquidGlass: true,
-            materialAppearance: NSAppearance(named: .darkAqua)
+            materialAppearance: NSAppearance(named: .darkAqua),
+            solidColor: floating ? nil : .black
         )
         view.translatesAutoresizingMaskIntoConstraints = false
         surface.contentView.addSubview(view)
@@ -726,7 +800,7 @@ final class EdgeDockController {
         box.addSubview(view)
         let margin = DockGeometry.contentMargin
         // The top panel's flare pulls its sides in; its resident stays clear of it.
-        let side = margin + DockGeometry.contentInsets(for: edge).left
+        let side = margin + (floating ? 0 : DockGeometry.contentInsets(for: edge).left)
         NSLayoutConstraint.activate([
             view.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: edge == .top ? side : margin),
             view.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: edge == .top ? -side : -margin),
@@ -749,7 +823,7 @@ final class EdgeDockController {
         let frame = frame.insetBy(dx: -margin, dy: -margin)
         if !animateFrame {
             // Every edge arrives out of its own bezel, the top one downward.
-            panel.setFrame(DockGeometry.offscreenFrame(frame, for: edge), display: false)
+            panel.setFrame(retracted(frame), display: false)
             panel.alphaValue = 0
         }
         panel.contentView?.layoutSubtreeIfNeeded()
@@ -767,6 +841,19 @@ final class EdgeDockController {
         }
     }
 
+    /// Where a window arrives from and leaves to. Black comes all the way out
+    /// of its bezel; a floating Glass panel only drifts a little toward its
+    /// edge as it fades, since it was never part of the bezel.
+    private func retracted(_ frame: NSRect) -> NSRect {
+        guard floating else { return DockGeometry.offscreenFrame(frame, for: edge) }
+        let drift: CGFloat = 16
+        switch edge {
+        case .top: return frame.offsetBy(dx: 0, dy: drift)
+        case .left: return frame.offsetBy(dx: -drift, dy: 0)
+        case .right: return frame.offsetBy(dx: drift, dy: 0)
+        }
+    }
+
     /// Every dock leaves the way it came: back into its own bezel, fading as
     /// it goes.
     ///
@@ -777,7 +864,7 @@ final class EdgeDockController {
     /// inside it, and nothing has a new shape to snap to. Measured from
     /// `panel.frame` rather than from the frame the dock opened at.
     private func fadeOut() {
-        let retract = DockGeometry.offscreenFrame(panel.frame, for: edge)
+        let retract = retracted(panel.frame)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.22
             // Accelerating away, the exact mirror of `present`'s decelerating
@@ -812,7 +899,7 @@ final class EdgeDockController {
         let previous = glass
         if !holdPrevious { previous?.removeFromSuperview() }
         let contentRoot = root as? DockContentView
-        contentRoot?.shadowMargin = !isTabStrip ? 64 : 0
+        contentRoot?.shadowMargin = !isTabStrip ? 64 : floating ? DockGeometry.floatShadowMargin : 0
         panel.ignoresMouseEvents = false
         let hostBounds = contentRoot?.dockBounds ?? root.bounds
         let dockEdge = edge
@@ -824,8 +911,10 @@ final class EdgeDockController {
             style: .regular,
             cornerPath: isTabStrip ? { DockGeometry.toolbarPath(for: dockEdge, in: $0) } : nil,
             liquidGlass: true,
-            transparent: separateSurfaces,
-            materialAppearance: NSAppearance(named: .darkAqua)
+            // Glass's round buttons are glass each; the window under them is nothing.
+            transparent: separateSurfaces || floating,
+            materialAppearance: NSAppearance(named: .darkAqua),
+            solidColor: floating ? nil : .black
         )
         // No autoresizing mask and no constraints: `DockContentView` sets this
         // frame to its own bounds on every resize, which is the only one of the
@@ -846,7 +935,8 @@ final class EdgeDockController {
         // Keep the content off the flare: the shape pulls in by
         // `inverseCornerRadius` on the bezel side. The top's flare is inside its
         // own surface, which clears it there (`margined`).
-        let insets = isTabStrip && edge != .top
+        let insets = floating ? NSEdgeInsets()
+            : isTabStrip && edge != .top
             ? NSEdgeInsets(top: DockGeometry.toolbarInset, left: 0, bottom: DockGeometry.toolbarInset, right: 0)
             : edge == .top ? NSEdgeInsets() : DockGeometry.contentInsets(for: edge)
         let topInset = insets.top

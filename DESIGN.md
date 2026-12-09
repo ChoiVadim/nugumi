@@ -663,11 +663,28 @@ the page. Content wider than its panel is a layout bug, never a scroll.
 
 ## 12. Edge surfaces
 
-Every edge is Apple's own Liquid Glass (`NSGlassEffectView`, regular style),
-with no tint or gradient of ours on top: Vadim asked on 2026-12-09 for the
-glass of a system menu, used as it is. It replaced the HUD material with a 42%
-black tint and a black-to-glass gradient at the bezel. The glass only rounds
-outward, so a flared shape is a mask on `GlassHostView`'s layer. Content and toolbar are separate surfaces with
+Every dock has one of two looks, chosen once for all edges on the Edges page
+(`DockStore.style`, `edges.style` in settings.json). Vadim asked for both on
+2026-12-09: one look per screen, never mixed, because two shapes of the same
+thing side by side read as two apps.
+
+- **Glass, the default.** Apple's own Liquid Glass (`NSGlassEffectView`,
+  regular style) with nothing of ours on top, and nothing touching a bezel. A
+  side edge has no strip: at the bezel its tools fly out as 40pt round glass
+  buttons (`DockOrbs`), top first, 45 ms apart, each on a spring, held 10pt off
+  the edge and centred on the screen. A button opens its tool in a rounded
+  panel (16pt corners) 10pt beside the buttons and centred on them; the buttons
+  stay exactly where they flew to, the open one on the light plate. The top
+  opens a rounded rectangle 8pt under the menu bar, centred on the notch, with
+  its switcher column inside. A floating panel arrives and leaves by drifting
+  16pt toward its edge as it fades, since it was never part of the bezel. The
+  fly-out is an additive layer animation on each disc's host, the ancestor of
+  its glass (§9); a disc's own frame never moves.
+- **Black.** Flat black, no material (`GlassHostView(solidColor:)`), in the
+  bezel shapes below: the strip and toolbar flaring into the edge, the top
+  flush with it. This is the look the rest of this section describes.
+
+Under Black, the shapes: a flared shape is a mask on `GlassHostView`'s layer. Content and toolbar are separate surfaces with
 an 8pt transparent gap. Side panels request 414 × 520pt, clamped to the display
 (a 360 × 514pt page, `DockGeometry.sideContentSize`),
 with 12pt corners; the top panel is 620pt wide, a 596pt page (and 44pt wider for its

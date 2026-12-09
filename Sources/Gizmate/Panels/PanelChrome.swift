@@ -124,7 +124,8 @@ final class GlassHostView: NSView {
         cornerPath: ((CGRect) -> CGPath)? = nil,
         liquidGlass: Bool = false,
         transparent: Bool = false,
-        materialAppearance: NSAppearance? = nil
+        materialAppearance: NSAppearance? = nil,
+        solidColor: NSColor? = nil
     ) {
         super.init(frame: frame)
         wantsLayer = true
@@ -133,6 +134,21 @@ final class GlassHostView: NSView {
 
         if transparent {
             transparentBacking = true
+            addSubview(contentView)
+            return
+        }
+        // No material at all: one flat fill in the same shape (the docks' Black look).
+        if let solidColor {
+            transparentBacking = true
+            layer?.backgroundColor = solidColor.cgColor
+            layer?.cornerRadius = cornerPath == nil ? cornerRadius : 0
+            layer?.cornerCurve = .continuous
+            layer?.masksToBounds = cornerPath == nil
+            if let cornerPath {
+                liquidShape = cornerPath
+                liquidMask.path = cornerPath(bounds)
+                layer?.mask = liquidMask
+            }
             addSubview(contentView)
             return
         }
@@ -191,15 +207,15 @@ final class GlassHostView: NSView {
     // (the floating button's glass visibly shrank). Pinning to bounds on every
     // resize is self-healing — any later resize restores exact geometry.
     override func resizeSubviews(withOldSize oldSize: NSSize) {
+        if let liquidShape {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            liquidMask.path = liquidShape(bounds)
+            CATransaction.commit()
+        }
         if let liquidMaterial {
             liquidMaterial.frame = bounds
             contentView.frame = liquidMaterial.bounds
-            if let liquidShape {
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
-                liquidMask.path = liquidShape(bounds)
-                CATransaction.commit()
-            }
 
         } else if transparentBacking {
             contentView.frame = bounds

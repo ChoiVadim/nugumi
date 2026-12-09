@@ -50,21 +50,49 @@ extension DockEdge {
     }
 }
 
+/// What every dock looks like. A setting rather than a choice per edge: the
+/// two looks are two shapes of the same thing, and mixing them on one screen
+/// reads as two apps.
+enum DockStyle: String, Codable, CaseIterable {
+    /// Apple's Liquid Glass, floating: round buttons fly out of a side edge,
+    /// and every panel is a rounded rectangle held off the screen's edges.
+    case glass
+    /// Flat black, flush with the bezel and flaring into it.
+    case black
+
+    var displayName: String {
+        switch self {
+        case .glass: return "Glass"
+        case .black: return "Black"
+        }
+    }
+}
+
 /// How each edge tab closes, by its item id. Absent means its edge's
 /// default, so a person who never touched this writes nothing. Which tab sits
 /// on which edge, in what order, is `~/Gizmos/layout.json` (`WebGizmos`).
 @MainActor
 final class DockStore: ObservableObject {
     @Published private(set) var dismissals: [String: DockDismissal] = [:]
+    @Published private(set) var style: DockStyle
     var onChange: (() -> Void)?
 
     static let dismissalsDefaultsKey = "com.gizmate.app.dock.pinned.v2"
+    static let styleDefaultsKey = "com.gizmate.app.dock.style"
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let raw = defaults.dictionary(forKey: Self.dismissalsDefaultsKey) as? [String: String] ?? [:]
         dismissals = raw.compactMapValues(DockDismissal.init(rawValue:))
+        style = defaults.string(forKey: Self.styleDefaultsKey).flatMap(DockStyle.init(rawValue:)) ?? .glass
+    }
+
+    func setStyle(_ value: DockStyle) {
+        guard value != style else { return }
+        style = value
+        defaults.set(value.rawValue, forKey: Self.styleDefaultsKey)
+        onChange?()
     }
 
     func dismissal(of id: String, on edge: DockEdge) -> DockDismissal {
