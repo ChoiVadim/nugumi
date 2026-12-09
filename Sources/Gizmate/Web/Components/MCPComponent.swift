@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// A server another service runs for agents (treg, Composio, Supabase...),
 /// set up once in settings.json under `connections`. The URL shows there; the
@@ -189,7 +189,8 @@ enum MCPComponent: WebGizmoComponent {
                     .flatMap { ($0["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool } ?? false
                 guard readOnly || call.acts("mcp \(server).\(tool)") else { return NSNull() }
             }
-            let result = try await request(server, "tools/call", ["name": tool, "arguments": call.args["args"] ?? [:]])
+            let result = try await request(server, "tools/call", ["name": tool, "arguments": call.args["args"] ?? [:]],
+                                           asker: call.preview ? nil : call.instance.gizmo.name)
             if (result["isError"] as? Bool) == true {
                 let text = (result["content"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined(separator: "\n")
                 throw WebGizmo.Problem("\(server).\(tool): \(text?.isEmpty == false ? text! : "failed")")
@@ -244,7 +245,7 @@ enum MCPComponent: WebGizmoComponent {
     }
 
     private static func request(_ server: String, _ method: String, _ params: [String: Any], using override: MCPConnection? = nil,
-                                retried: Bool = false) async throws -> [String: Any] {
+                                asker: String? = nil, retried: Bool = false) async throws -> [String: Any] {
         guard let connection = override ?? MCPConnection.all()[server] else {
             let names = MCPConnection.all().keys.sorted()
             if let preset = MCPPreset.named(server) {
@@ -256,7 +257,8 @@ enum MCPComponent: WebGizmoComponent {
         }
         if sessions[server] == nil {
             let (_, response) = try await post(connection, server, method: "initialize", params: [
-                "protocolVersion": protocolVersion, "capabilities": [:] as [String: Any],
+                // Elicitation: the server may ask the person mid-call (Composio's "Allow GMAIL_FETCH_EMAILS?").
+                "protocolVersion": protocolVersion, "capabilities": ["elicitation": [:] as [String: Any]],
                 "clientInfo": ["name": "Gizmate", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"],
             ], session: nil)
             let session = response.value(forHTTPHeaderField: "Mcp-Session-Id") ?? ""
@@ -264,17 +266,17 @@ enum MCPComponent: WebGizmoComponent {
             sessions[server] = session
         }
         do {
-            return try await post(connection, server, method: method, params: params, session: sessions[server]).result
+            return try await post(connection, server, method: method, params: params, session: sessions[server], asker: asker).result
         } catch SessionGone.gone where !retried {
             sessions[server] = nil
-            return try await request(server, method, params, using: override, retried: true)
+            return try await request(server, method, params, using: override, asker: asker, retried: true)
         }
     }
 
     private enum SessionGone: Error { case gone }
 
-    private static func post(_ connection: MCPConnection, _ server: String, method: String, params: [String: Any]?,
-                             session: String?) async throws -> (result: [String: Any], response: HTTPURLResponse) {
+    private static func httpRequest(_ connection: MCPConnection, _ server: String, session: String?, versioned: Bool,
+                                    body: [String: Any]) throws -> URLRequest {
         guard let url = URL(string: connection.url) else { throw WebGizmo.Problem("connections.\(server): \(connection.url) is not a URL") }
         var request = URLRequest(url: url, timeoutInterval: 300)
         request.httpMethod = "POST"
@@ -282,14 +284,20 @@ enum MCPComponent: WebGizmoComponent {
         request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
         if let header = connection.header { request.setValue(header.value, forHTTPHeaderField: header.name) }
         if let session, !session.isEmpty { request.setValue(session, forHTTPHeaderField: "Mcp-Session-Id") }
-        if method != "initialize" { request.setValue(protocolVersion, forHTTPHeaderField: "MCP-Protocol-Version") }
+        if versioned { request.setValue(protocolVersion, forHTTPHeaderField: "MCP-Protocol-Version") }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return request
+    }
+
+    private static func post(_ connection: MCPConnection, _ server: String, method: String, params: [String: Any]?,
+                             session: String?, asker: String? = nil) async throws -> (result: [String: Any], response: HTTPURLResponse) {
         var body: [String: Any] = ["jsonrpc": "2.0", "method": method]
         if let params { body["params"] = params }
         let notification = method.hasPrefix("notifications/")
         nextID += 1
         let id = nextID
         if !notification { body["id"] = id }
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let request = try httpRequest(connection, server, session: session, versioned: method != "initialize", body: body)
 
         let (bytes, raw) = try await URLSession.shared.bytes(for: request)
         guard let response = raw as? HTTPURLResponse else { throw WebGizmo.Problem("\(server): no HTTP response") }
@@ -301,6 +309,15 @@ enum MCPComponent: WebGizmoComponent {
         var lines: [String] = []
         for try await line in bytes.lines {
             lines.append(line)
+            // The server asking the person mid-call: answered on a request of its own, and the stream goes on.
+            if line.hasPrefix("data:"), let asked = (try? JSONSerialization.jsonObject(with: Data(line.dropFirst(5).utf8))) as? [String: Any],
+               asked["method"] as? String == "elicitation/create", let askedID = asked["id"] {
+                let answer = await elicit(asked["params"] as? [String: Any] ?? [:], server: server, asker: asker)
+                let reply = try httpRequest(connection, server, session: session, versioned: true,
+                                            body: ["jsonrpc": "2.0", "id": askedID, "result": answer])
+                _ = try await URLSession.shared.data(for: reply)
+                continue
+            }
             // A stream can stay open after the answer, so stop at it.
             if let message = message(id: id, in: [line]) { return (try unwrap(message, server), response) }
         }
@@ -311,6 +328,76 @@ enum MCPComponent: WebGizmoComponent {
             throw WebGizmo.Problem("\(server) sent no answer to \(method)")
         }
         return (try unwrap(message, server), response)
+    }
+
+    /// What the server asked, put to the person: one choice of up to four options is that many buttons
+    /// (Composio: Allow once, Allow for this session, Deny); anything else is a small form. With no one
+    /// to ask (a preview, a key check) it is declined.
+    static func elicit(_ params: [String: Any], server: String, asker: String?) async -> [String: Any] {
+        guard let asker else { return ["action": "decline"] }
+        let title = MCPPreset.named(server)?.title ?? server
+        if params["mode"] as? String == "url", let link = (params["url"] as? String).flatMap(URL.init(string:)) {
+            NSWorkspace.shared.open(link)
+            return ["action": "accept"]
+        }
+        let properties = ((params["requestedSchema"] as? [String: Any])?["properties"] as? [String: Any] ?? [:])
+            .sorted { $0.key < $1.key }
+        let alert = NSAlert()
+        alert.messageText = params["message"] as? String ?? "\(title) asks"
+        alert.informativeText = "\(asker) is asking \(title)."
+        NSApp.activate(ignoringOtherApps: true)
+        if properties.count == 1, let field = properties[0].value as? [String: Any], let options = choices(field), (1...4).contains(options.count) {
+            options.forEach { alert.addButton(withTitle: $0.title) }
+            let picked = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+            guard options.indices.contains(picked) else { return ["action": "cancel"] }
+            return ["action": "accept", "content": [properties[0].key: options[picked].value]]
+        }
+        var read: [(String, () -> Any)] = []
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        for (key, value) in properties {
+            let field = value as? [String: Any] ?? [:]
+            let label = field["title"] as? String ?? key
+            if let options = choices(field) {
+                let popup = NSPopUpButton()
+                popup.addItems(withTitles: options.map(\.title))
+                stack.addArrangedSubview(NSTextField(labelWithString: label))
+                stack.addArrangedSubview(popup)
+                read.append((key, { options[max(0, popup.indexOfSelectedItem)].value }))
+            } else if field["type"] as? String == "boolean" {
+                let box = NSButton(checkboxWithTitle: label, target: nil, action: nil)
+                box.state = (field["default"] as? Bool) == true ? .on : .off
+                stack.addArrangedSubview(box)
+                read.append((key, { box.state == .on }))
+            } else {
+                let text = NSTextField(string: field["default"].map { "\($0)" } ?? "")
+                text.placeholderString = field["description"] as? String
+                text.widthAnchor.constraint(equalToConstant: 260).isActive = true
+                stack.addArrangedSubview(NSTextField(labelWithString: label))
+                stack.addArrangedSubview(text)
+                let number = ["number", "integer"].contains(field["type"] as? String ?? "")
+                read.append((key, { number ? (Double(text.stringValue) ?? 0) as Any : text.stringValue }))
+            }
+        }
+        if !read.isEmpty {
+            stack.frame.size = stack.fittingSize
+            alert.accessoryView = stack
+        }
+        alert.addButton(withTitle: "Allow")
+        alert.addButton(withTitle: "Decline")
+        guard alert.runModal() == .alertFirstButtonReturn else { return ["action": "decline"] }
+        return ["action": "accept", "content": Dictionary(uniqueKeysWithValues: read.map { ($0.0, $0.1()) })]
+    }
+
+    /// A field's options: `oneOf` of {const, title}, or `enum` with optional `enumNames`.
+    static func choices(_ field: [String: Any]) -> [(title: String, value: Any)]? {
+        if let one = field["oneOf"] as? [[String: Any]], !one.isEmpty {
+            return one.compactMap { option in option["const"].map { (option["title"] as? String ?? "\($0)", $0) } }
+        }
+        guard let values = field["enum"] as? [Any], !values.isEmpty else { return nil }
+        let names = field["enumNames"] as? [String]
+        return values.enumerated().map { (names?[safe: $0.offset] ?? "\($0.element)", $0.element) }
     }
 
     /// The JSON-RPC answer to `id` in a JSON body or in an event stream's `data:` lines.

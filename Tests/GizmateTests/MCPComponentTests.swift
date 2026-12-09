@@ -40,5 +40,20 @@ final class MCPComponentTests: XCTestCase {
         XCTAssertNotNil(MCPPreset.named("treg"))
         XCTAssertNil(MCPPreset.named("supabase"))
     }
+
+    /// Composio's "Allow GMAIL_FETCH_EMAILS?" is one choice of three; with no one to ask it is declined.
+    @MainActor
+    func testElicitationReadsTheChoicesAndDeclinesWithNoOneToAsk() async {
+        let decision: [String: Any] = ["type": "string", "oneOf": [
+            ["const": "allow_once", "title": "Allow once"], ["const": "allow_session", "title": "Allow for this session"],
+            ["const": "deny", "title": "Deny"],
+        ]]
+        XCTAssertEqual(MCPComponent.choices(decision)?.map(\.title), ["Allow once", "Allow for this session", "Deny"])
+        XCTAssertEqual(MCPComponent.choices(["enum": ["a", "b"], "enumNames": ["A"]])?.map(\.title), ["A", "b"])
+        XCTAssertNil(MCPComponent.choices(["type": "string"]))
+        let answer = await MCPComponent.elicit(["message": "Allow?", "requestedSchema": ["properties": ["decision": decision]]],
+                                               server: "composio", asker: nil)
+        XCTAssertEqual(answer["action"] as? String, "decline")
+    }
 }
 
