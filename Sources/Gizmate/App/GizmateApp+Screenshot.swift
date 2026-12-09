@@ -95,22 +95,25 @@ extension GizmateApp {
 
     /// Takes the screen area a `.screenshot` or `.screenshotText` tool runs on.
     ///
-    /// Same drag and the same window-hiding as screen reading, for the same
-    /// reason: Gizmate's own panels are capturable, and their labels would end
-    /// up in the shot and in whatever Vision reads out of it. Vision runs only
+    /// Same drag as screen reading. When it reads text it also hides Gizmate's
+    /// own windows, whose labels would end up in what Vision reads. Vision runs only
     /// when the tool actually asked for text — a tool that wants the PNG should
     /// not pay for recognition it will never look at.
     @MainActor
     func captureToolScreenshot(readingText: Bool) async throws -> ToolScreenshot {
-        Self.hideAppWindowsFromScreenCapture()
+        // Only a capture read for text hides Gizmate: a picture taken for the
+        // person shows what was on their screen, Gizmate included. Hiding it
+        // there too made the Screenshot gizmo leave Gizmate out of every shot
+        // with Invisible off; Invisible already keeps it out of any capture.
+        if readingText { Self.hideAppWindowsFromScreenCapture() }
         let imageURL: URL
         do {
             imageURL = try await ScreenshotCapture.captureInteractiveArea()
         } catch {
-            Self.restoreAppWindowSharing()
+            if readingText { Self.restoreAppWindowSharing() }
             throw error
         }
-        Self.restoreAppWindowSharing()
+        if readingText { Self.restoreAppWindowSharing() }
 
         guard readingText else {
             return ToolScreenshot(imageURL: imageURL, text: "")
