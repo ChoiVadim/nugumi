@@ -1,0 +1,207 @@
+{
+  "cases": [
+    {
+      "id": "eval.cx-instagram-dms",
+      "request": "A right-edge panel with my Instagram direct messages: the conversations, newest first, and the messages of the one I open, with a box to type a reply and send it.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "messaging",
+      "evidence": "Composio INSTAGRAM_LIST_ALL_CONVERSATIONS, INSTAGRAM_LIST_ALL_MESSAGES, INSTAGRAM_SEND_TEXT_MESSAGE (a Business or Creator account)"
+    },
+    {
+      "id": "eval.cx-instagram-reply-drafts",
+      "request": "A ring button that reads my unanswered Instagram DMs and writes a short reply draft for each in my voice, so I only press send on the ones I like.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "messaging",
+      "evidence": "Composio INSTAGRAM_LIST_ALL_MESSAGES, INSTAGRAM_SEND_TEXT_MESSAGE; llm for drafts"
+    },
+    {
+      "id": "eval.cx-gmail-unread",
+      "request": "A top-edge panel with my unread Gmail: sender, subject and a one-line summary of each, refreshed every few minutes.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "messaging",
+      "evidence": "Composio GMAIL_FETCH_EMAILS; llm"
+    },
+    {
+      "id": "eval.cx-gmail-reply-draft",
+      "request": "Select an email's text anywhere, press a ring button, and a reply lands in my Gmail drafts, not sent.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "messaging",
+      "evidence": "Composio GMAIL_CREATE_EMAIL_DRAFT; selection, llm"
+    },
+    {
+      "id": "eval.cx-slack-send-selection",
+      "request": "A ring button that sends the selected text to a Slack channel I pick from a list.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "messaging",
+      "evidence": "Composio SLACK_FIND_CHANNELS, SLACK_SEND_MESSAGE"
+    },
+    {
+      "id": "eval.cx-telegram-send",
+      "request": "A ring button that sends the selected text to my Telegram saved chat.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "messaging",
+      "evidence": "Composio TELEGRAM_SEND_MESSAGE"
+    },
+    {
+      "id": "eval.cx-calendar-from-selection",
+      "request": "Select text that mentions a meeting (\"lunch with Sam Thursday 1pm at Cafe Onion\") and a ring button puts it in my Google Calendar after I confirm the time.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "messaging",
+      "evidence": "Composio GOOGLECALENDAR_CREATE_EVENT; selection, llm"
+    },
+    {
+      "id": "eval.cx-notion-save",
+      "request": "A ring button that saves the selected text, with the page it came from, as a new row in a Notion database I choose once.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "messaging",
+      "evidence": "Composio NOTION_FETCH_DATABASE, NOTION_INSERT_ROW_DATABASE; selection, browser"
+    },
+    {
+      "id": "eval.cx-github-issue",
+      "request": "A ring button that turns the selected text or a screenshot area into a GitHub issue in a repo I pick, with a title written for me.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "messaging",
+      "evidence": "Composio GITHUB_CREATE_AN_ISSUE; selection or screenshot, llm"
+    },
+    {
+      "id": "eval.cx-social-post",
+      "request": "A left-edge panel where I write a post once and publish it to LinkedIn and X, each version fitted to the network, after I look at both.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "messaging",
+      "evidence": "Composio LINKEDIN_CREATE_LINKED_IN_POST, TWITTER_CREATION_OF_A_POST; llm"
+    },
+    {
+      "id": "eval.cx-connect-apps",
+      "request": "A panel that shows which of my apps (Gmail, Slack, Instagram, Notion, Calendar) are connected for my tools, and connects the missing ones.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "messaging",
+      "evidence": "Composio COMPOSIO_MANAGE_CONNECTIONS"
+    },
+    {
+      "id": "eval.cx-five-images",
+      "request": "A ring button: select a short idea, and it writes five different image prompts from it and makes five pictures, shown in a grid I can drag out.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "media",
+      "evidence": "treg image-gen (gemini-3-pro-image, flux-schnell, gpt-image-2-5); llm for prompts; drag out"
+    },
+    {
+      "id": "eval.cx-video-from-text",
+      "request": "A right-edge panel where I describe a short video, pick 5 or 10 seconds, and get the clip to play and save, with progress while it renders.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "media",
+      "evidence": "treg video-gen (veo-3.1-fast, wan-3-0, minimax); call_media / call_result for the long job"
+    },
+    {
+      "id": "eval.cx-edit-screenshot",
+      "request": "A ring button: grab an area of the screen, type what to change (\"make it night\", \"remove the person\"), and get the edited picture.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "media",
+      "evidence": "treg image edit (gemini-3-pro-image, gpt-image-2-5); screenshot"
+    },
+    {
+      "id": "eval.cx-image-to-video",
+      "request": "Select an image in Finder and a ring button animates it into a short video with a motion I describe.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "media",
+      "evidence": "treg video-gen from an image; Finder selection"
+    },
+    {
+      "id": "eval.cx-read-aloud-voice",
+      "request": "A ring button that reads the selected text aloud in a natural voice I choose, and lets me save it as an audio file.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "media",
+      "evidence": "treg TTS (fishaudio s2-1-pro, minimax speech-2-8, gemini flash tts)"
+    },
+    {
+      "id": "eval.cx-youtube-summary",
+      "request": "Copy a YouTube link and a ring button gives me the video's summary with timestamps from its transcript.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "media",
+      "evidence": "treg youtube captions (crawl4ai, scrapecreators); clipboard, llm"
+    },
+    {
+      "id": "eval.cx-person-lookup",
+      "request": "Select a person's name and company and a ring button finds their work email, LinkedIn and role.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "people",
+      "evidence": "treg treg.people.email.find, icypeas.people.profile.url"
+    },
+    {
+      "id": "eval.cx-company-card",
+      "request": "Select a company's website or domain and see a card: what it does, size, funding, location, socials.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "people",
+      "evidence": "treg treg.companies.enrich, crustdata.companies.identify"
+    },
+    {
+      "id": "eval.cx-people-search",
+      "request": "A panel where I type a job title and a city (\"product designer, Seoul\") and get a list of matching LinkedIn profiles I can open.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "people",
+      "evidence": "treg anyapi.linkedin.search_profiles, harvestapi.linkedin.profile.search"
+    },
+    {
+      "id": "eval.cx-job-search",
+      "request": "A left-edge panel of new job listings for a role and place I set, refreshed daily, with the ones I have seen dimmed.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "people",
+      "evidence": "treg treg.companies.jobs.search, linkedin jobs"
+    },
+    {
+      "id": "eval.cx-places-nearby",
+      "request": "Select a cafe or restaurant name and see its Google Maps rating, address, hours and the latest reviews.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "people",
+      "evidence": "treg treg.google.serp.maps"
+    },
+    {
+      "id": "eval.cx-instagram-profile",
+      "request": "Select an @handle and see the Instagram profile's followers, posts, engagement and recent posts.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "people",
+      "evidence": "treg treg.instagram.user.profile"
+    },
+    {
+      "id": "eval.cx-keyword-volume",
+      "request": "Select a word or phrase and see its monthly Google search volume and a 12-month trend line.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "people",
+      "evidence": "treg treg.google.keywords.volume, treg.google.keywords.trends; ui.chart"
+    },
+    {
+      "id": "eval.cx-competitor-ads",
+      "request": "Type a brand name and see the ads it is running on Facebook and Instagram now: the copy, the picture and since when.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "people",
+      "evidence": "treg meta-ad-library.meta-ads.library.advertiser"
+    },
+    {
+      "id": "eval.cx-lead-list",
+      "request": "A panel where I describe who I want to reach (\"heads of marketing at Korean beauty brands\"), and an agent builds a list with names, roles, emails and LinkedIn into a CSV I can save.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "agent",
+      "evidence": "gizmate.agent with treg people search and email find"
+    },
+    {
+      "id": "eval.cx-outreach-drafts",
+      "request": "Select a list of names and companies; for each, find their email and write a short personal note, and put each one in my Gmail drafts.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "agent",
+      "evidence": "treg treg.people.email.find, Composio GMAIL_CREATE_EMAIL_DRAFT; llm or agent"
+    },
+    {
+      "id": "eval.cx-ad-creative-set",
+      "request": "Describe my product once and get a set of five ad ideas, each with a headline, a picture and a 5-second video, laid out to compare.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "agent",
+      "evidence": "llm for ideas, treg image-gen and video-gen, or gizmate.agent"
+    },
+    {
+      "id": "eval.cx-agent-research",
+      "request": "A ring button: I select a company name and it researches it on the web (what it does, founders, funding, recent news) and shows a short report with sources, with progress while it works.",
+      "from": "treg + Composio, 2026-12-09",
+      "area": "agent",
+      "evidence": "gizmate.agent with web search and treg"
+    }
+  ]
+}

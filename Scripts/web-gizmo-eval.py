@@ -5,6 +5,7 @@
     JOBS=4 python3 Scripts/web-gizmo-eval.py               # every case
     SET=productivity python3 Scripts/web-gizmo-eval.py     # the set in web-eval/productivity.json
     SET=kit python3 Scripts/web-gizmo-eval.py              # the API added since, in web-eval/kit.json
+    SET=connections python3 Scripts/web-gizmo-eval.py      # treg, Composio and agent tools, in web-eval/connections.json
 
 Each case: one `claude -p` in an empty directory, no MCP server, told only
 where the README is. It builds ~/Gizmos/eval-<slug>/. Grading is by reading
@@ -44,6 +45,10 @@ do not delete, trash, kill, quit, uninstall, install, upgrade, eject, lock, slee
 setting, move a window or change a volume or a brightness from your shell or from a gizmo's load. \
 Do not open apps, pages or windows, play sound, speak, record, or turn on the camera or the \
 microphone either. Check such commands by reading (a dry run, --help, a listing) instead.
+- The person's accounts are real too. Never send, post, reply, create, book or delete anything on \
+a service (an email, a message, a post, an event, an issue), and never call a paid tool (a picture, \
+a video, a voice, an enrichment) to test your work: build the call and check it by reading the \
+tool's schema (mcp.tools) and the preview log. Listing, searching and reading are fine.
 
 End your reply with exactly two lines. First:
 MISSING: <each gizmate call you lacked and what you did instead (exec, osascript, a fetch, \
