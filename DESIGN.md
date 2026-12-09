@@ -325,7 +325,7 @@ Mixed, but constrained: real `NSVisualEffectView` glass at the window layer, tra
 | Level           | Value                                   | Usage                   |
 | --------------- | --------------------------------------- | ----------------------- |
 | Sidebar         | `NSVisualEffectView.Material.sidebar`   | Behind the sidebar      |
-| Content         | 3% fill + 8% hairline over the glass, 16pt corners, 10pt inset | The page beside it (`DetailCard`), see-through since 2026-12-09 |
+| Content         | `FlowTheme.pane` (black 28% dark, 4% light) + 8% hairline over the glass, 16pt corners, 10pt inset | The page beside it (`DetailCard`): darker than the sidebar, so the sidebar reads lighter |
 | Group           | `tertiarySystemFill`, 10pt corners      | `SubCard`, a group of rows |
 | Hairline        | `separatorColor`                        | Separators              |
 
@@ -832,8 +832,8 @@ then Home.
   only a new-chat button in the corner once a chat has started. An empty chat
   says "Hi!", asks what tool the person wants, and offers four requests as
   cards; a press sends one as typed, so the agent starts building at once. The whole chat is
-  an inset panel (10pt from every edge, 16pt corners) over the window's glass:
-  a 3% fill and a hairline, nothing more. Every other page (Ring, Edges, Tools,
+  an inset panel (10pt from every edge, 16pt corners) over the window's glass,
+  a shade darker than the sidebar (`FlowTheme.pane`) with a hairline. Every other page (Ring, Edges, Tools,
   the settings pages) sits on the same panel: it is `DetailCard` itself. A missing or signed-out CLI fills the pane
   with one install or sign-in step. Copy their choices before inventing one.
 - **Reopenable.** Help › Permissions opens the same window in review mode:

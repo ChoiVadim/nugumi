@@ -17,6 +17,13 @@ enum FlowTheme {
     static let accentBright = accent
 
     static let glass = Color.clear
+    /// The page panel beside the sidebar: a shade darker than the sidebar's
+    /// glass, so the sidebar reads as the lighter of the two (Vadim, 2026-12-09).
+    static let pane = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor.black.withAlphaComponent(0.28)
+            : NSColor.black.withAlphaComponent(0.04)
+    })
     static let card = Color(nsColor: .tertiarySystemFill)
 
     static let ink = Color(nsColor: .labelColor)

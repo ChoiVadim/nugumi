@@ -43,7 +43,7 @@ enum DetailCardMetrics {
 
 /// Every page sits on an inset, rounded panel over the window's glass
 /// (Vadim, 2026-12-09, Home first): 10pt from every edge, 16pt corners, a
-/// faint fill and a hairline, and no opaque background of its own.
+/// shade darker than the sidebar (`FlowTheme.pane`) and a hairline.
 struct DetailCard<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
@@ -52,7 +52,7 @@ struct DetailCard<Content: View>: View {
         content()
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .clipShape(shape)
-            .background(shape.fill(Color.primary.opacity(0.03)))
+            .background(shape.fill(FlowTheme.pane))
             .overlay(shape.strokeBorder(Color.primary.opacity(0.08)))
             .padding(10)
     }
