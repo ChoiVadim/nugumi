@@ -70,14 +70,7 @@ private struct AgentTranscript: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
                     if chat.items.isEmpty {
-                        VStack(spacing: 4) {
-                            Text(chat.agent.title).font(.system(size: 15, weight: .semibold))
-                            Text("in ~/Gizmos, with your own login and settings")
-                                .font(.system(size: 12))
-                                .foregroundStyle(FlowTheme.inkTertiary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 160)
+                        ChatWelcome(chat: chat)
                     }
                     // Orca packs a run of tool rows together; everything else gets a message's gap.
                     ForEach(chat.items) { item in
@@ -98,6 +91,68 @@ private struct AgentTranscript: View {
             }
             .onChange(of: chat.items) { _ in proxy.scrollTo("bottom", anchor: .bottom) }
             .onChange(of: chat.prompt?.id) { _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
+        }
+    }
+}
+
+/// An empty Home: a hello, the one thing to do here, and requests to press.
+/// A press sends it as typed, so the agent starts building at once.
+private struct ChatWelcome: View {
+    @ObservedObject var chat: AgentChat
+
+    private static let examples: [(symbol: String, prompt: String)] = [
+        ("textformat.123", "A ring button that counts the words in what I selected."),
+        ("doc.on.clipboard", "Keep everything I copy today on the right edge."),
+        ("timer", "A 25 minute focus timer on the top edge."),
+        ("battery.75percent", "Show my battery level on the left edge."),
+    ]
+
+    var body: some View {
+        VStack(spacing: 22) {
+            VStack(spacing: 8) {
+                Text("Hi!").font(.system(size: 28, weight: .semibold))
+                Text("What tool do you want? Describe it, and \(chat.agent.title) makes it for your ring or a screen edge.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(FlowTheme.inkSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                ForEach(Self.examples, id: \.prompt) { example in
+                    Button { chat.send(example.prompt) } label: {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: example.symbol)
+                                .font(.system(size: 14))
+                                .foregroundStyle(FlowTheme.inkSecondary)
+                                .frame(width: 18)
+                            Text(example.prompt)
+                                .font(.system(size: 13))
+                                .foregroundStyle(FlowTheme.ink)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, minHeight: 64, alignment: .topLeading)
+                    }
+                    .buttonStyle(ExampleStyle())
+                }
+            }
+        }
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 90)
+    }
+}
+
+private struct ExampleStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Hover { hovering in
+            let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+            configuration.label
+                .background(shape.fill(Color.primary.opacity(configuration.isPressed ? 0.1 : hovering ? 0.07 : 0.04)))
+                .overlay(shape.strokeBorder(Color.primary.opacity(0.08)))
+                .contentShape(shape)
         }
     }
 }
