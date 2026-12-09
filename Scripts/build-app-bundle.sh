@@ -111,15 +111,6 @@ if [ ! -d "$RESOURCE_BUNDLE" ]; then
 fi
 rm -rf "$RESOURCES_DIR/Gizmate_Gizmate.bundle" "$APP_DIR/Gizmate_Gizmate.bundle"
 cp -R "$RESOURCE_BUNDLE" "$RESOURCES_DIR/Gizmate_Gizmate.bundle"
-# SwiftTerm (Home's terminal) carries its Metal shaders the same way and looks
-# for them in the main bundle's resources too.
-SWIFTTERM_BUNDLE="$(dirname "$BINARY_PATH")/SwiftTerm_SwiftTerm.bundle"
-if [ -d "$SWIFTTERM_BUNDLE" ]; then
-    rm -rf "$RESOURCES_DIR/SwiftTerm_SwiftTerm.bundle"
-    cp -R "$SWIFTTERM_BUNDLE" "$RESOURCES_DIR/SwiftTerm_SwiftTerm.bundle"
-    chmod -R u+w "$RESOURCES_DIR/SwiftTerm_SwiftTerm.bundle"   # SwiftPM copies it read-only
-fi
-
 # SwiftPM-built binaries don't auto-embed @executable_path/../Frameworks in
 # their rpath, so dyld can't locate Sparkle.framework. Add it explicitly.
 install_name_tool -add_rpath "@executable_path/../Frameworks" "$MACOS_DIR/Gizmate" 2>/dev/null || true

@@ -12,8 +12,6 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle.git", from: "2.7.0"),
-        // The terminal Home runs Claude Code or Codex in (~/Gizmos).
-        .package(url: "https://github.com/migueldeicaza/SwiftTerm", .upToNextMinor(from: "1.18.0"))
     ],
     targets: [
         .target(
@@ -38,7 +36,6 @@ let package = Package(
             name: "Gizmate",
             dependencies: [
                 .product(name: "Sparkle", package: "Sparkle"),
-                .product(name: "SwiftTerm", package: "SwiftTerm"),
                 "CSQLCipher"
             ],
             resources: [

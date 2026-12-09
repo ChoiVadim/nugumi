@@ -52,10 +52,16 @@ and nothing should be built that brings them back.
   from the README and the shipped gizmos alone (cases in `Scripts/web-eval/cases.json`).
   Keep candidate gizmos out of `Sources/Gizmate/WebGizmos/` until they ship: a
   build seeds that folder into ~/Gizmos once, where eval agents would read them.
-- **Home is the person's own agent, in the folder.** Home is a terminal
-  (`MainWindow/Sections/AgentTerminal.swift`, SwiftTerm) running Claude Code or
-  Codex through the login shell in `~/Gizmos`. Their login, models and aliases
-  apply. Gizmate owns no chat and adds none.
+- **Home is the person's own agent, in the folder.** Home is a chat window
+  over the person's own Claude Code or Codex in `~/Gizmos`, copied from Orca's
+  native chat and T3 Code (both MIT), not a harness of ours
+  (`MainWindow/Sections/AgentChat.swift`, `AgentChatView.swift`).
+  - Claude speaks the Agent SDK's stdio protocol (`--input-format stream-json
+    --permission-prompt-tool stdio`); Codex is `codex app-server` JSON-RPC.
+    Their login, settings, skills and MCP servers apply.
+  - A missing CLI is installed with the vendor's own script (T3's
+    `vendorCliInstall.ts`), then signed in through the CLI's own login.
+  - Live check: `GIZMATE_LIVE_CLI=1 swift test --filter AgentChatLiveTests`.
 - **Placement is `~/Gizmos/layout.json`.**
   - It holds the ring slots, with folders and `"*"` for unplaced ring gizmos;
     each edge's tabs; and `off`.
@@ -210,7 +216,7 @@ After the GitHub Release is published, all installed copies of Gizmate will see 
 - The script signs Sparkle's inner XPC services and helpers individually (Downloader.xpc, Installer.xpc, Autoupdate, Updater.app) before signing the framework wrapper, then signs the app bundle with `--options runtime`. Hardened runtime is **required** by Sparkle 2.x.
 - The Sparkle framework must come from the universal `Sparkle.xcframework/macos-arm64_x86_64` slice. The script falls back to a generic `find` only if the universal slice is missing (e.g. host-arch only build).
 - Designated requirement is pinned to `identifier "com.gizmate.app"` so accessibility/screen-recording permissions persist across rebuilds.
-- The bundle must carry `GizmateResources.bundle` with `WebGizmos/` (the shipped gizmos; the script asserts `WebGizmos/explain/index.html`) and `SwiftTerm_SwiftTerm.bundle` (Home's terminal). Never `Bundle.module`: it cannot resolve inside a shipped `.app`.
+- The bundle must carry `GizmateResources.bundle` with `WebGizmos/` (the shipped gizmos; the script asserts `WebGizmos/explain/index.html`). Never `Bundle.module`: it cannot resolve inside a shipped `.app`.
 
 ## Distribution signing modes
 

@@ -797,6 +797,15 @@ then Home.
   step with it. Nothing else opens at launch.
 - **No tour.** The intro clip and the feature videos were the old product's.
   What Gizmate does is what the agent builds.
+- **Home is a chat, laid out as Orca's and T3's are** (Vadim, 2026-12-09: "a
+  GUI, not a TUI, just an interface like Orca or T3, not our own harness").
+  One 736pt column; the person's messages as right-hand bubbles, the agent's
+  as plain text; tools as one-line rows (icon, Orca's verb, target, chevron)
+  packed together and opening to their detail; approvals as inline cards; an
+  AskUserQuestion card in the composer's place; the composer pinned under the
+  column with the permission picker (Ask / Accept edits / Full access) and a
+  Send button that turns into Stop. A missing or signed-out CLI fills the pane
+  with one install or sign-in step. Copy their choices before inventing one.
 - **Reopenable.** Help › Permissions opens the same window in review mode:
   it shows status, never closes itself, and Continue closes it. A window
   that only exists on the first run cannot be checked.

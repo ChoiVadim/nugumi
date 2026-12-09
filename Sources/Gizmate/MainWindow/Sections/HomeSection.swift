@@ -4,7 +4,7 @@ import SwiftUI
 struct HomeSection: View {
     var body: some View {
         DetailCard {
-            AgentTerminal()
+            AgentChatView()
         }
     }
 }

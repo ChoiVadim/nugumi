@@ -29,7 +29,7 @@ things that run in the background. Every tool is a small web page in
 you selected, the screen, drawing on it, your models, dictation, notes, files,
 the clipboard, windows, audio and more.
 
-Home is a terminal with your own agent, Claude Code or Codex, already in that
+Home is a chat with your own agent, Claude Code or Codex, already in that
 folder and already knowing how every tool there works. Ask it for something:
 
 - "A ring button that counts the words in what I selected."
