@@ -105,10 +105,6 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     var accessibilityTrustTimer: Timer?
     var screenRecordingTrustTimer: Timer?
 
-    struct WindowSharingSnapshot {
-        let window: NSWindow
-        let sharingType: NSWindow.SharingType
-    }
     var onboardingWindowController: OnboardingWindowController?
     private var lastObservedModelReadyState: [String: BootstrapStepStatus] = [:]
     lazy var updaterController: SPUStandardUpdaterController? = {

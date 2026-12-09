@@ -102,15 +102,15 @@ extension GizmateApp {
     /// not pay for recognition it will never look at.
     @MainActor
     func captureToolScreenshot(readingText: Bool) async throws -> ToolScreenshot {
-        let sharingSnapshot = Self.hideAppWindowsFromScreenCapture()
+        Self.hideAppWindowsFromScreenCapture()
         let imageURL: URL
         do {
             imageURL = try await ScreenshotCapture.captureInteractiveArea()
         } catch {
-            Self.restoreAppWindowSharing(sharingSnapshot)
+            Self.restoreAppWindowSharing()
             throw error
         }
-        Self.restoreAppWindowSharing(sharingSnapshot)
+        Self.restoreAppWindowSharing()
 
         guard readingText else {
             return ToolScreenshot(imageURL: imageURL, text: "")
@@ -129,13 +129,40 @@ extension GizmateApp {
 
     /// Gizmate's own windows stay out of the person's captures: their labels
     /// would end up in the picture and in whatever is read out of it.
-    static func hideAppWindowsFromScreenCapture() -> [WindowSharingSnapshot] {
-        let snapshots = NSApp.windows.map { WindowSharingSnapshot(window: $0, sharingType: $0.sharingType) }
-        NSApp.windows.forEach { $0.sharingType = .none }
-        return snapshots
+    ///
+    /// Counted, because captures overlap: a second one used to snapshot the
+    /// windows the first had already hidden and then "restore" them to hidden,
+    /// so every Gizmate window stayed out of every screenshot (the person's
+    /// own included) until the app quit, as if Invisible were on. The first
+    /// capture takes the snapshot and the last one to finish puts it back.
+    @MainActor
+    static func hideAppWindowsFromScreenCapture() {
+        CaptureHiding.begin()
     }
 
-    static func restoreAppWindowSharing(_ snapshots: [WindowSharingSnapshot]) {
-        snapshots.forEach { $0.window.sharingType = $0.sharingType }
+    @MainActor
+    static func restoreAppWindowSharing() {
+        CaptureHiding.end()
+    }
+}
+
+@MainActor
+enum CaptureHiding {
+    private static var depth = 0
+    private static var saved: [(window: NSWindow, sharingType: NSWindow.SharingType)] = []
+
+    static func begin(windows: [NSWindow] = NSApp.windows) {
+        depth += 1
+        guard depth == 1 else { return }
+        saved = windows.map { ($0, $0.sharingType) }
+        windows.forEach { $0.sharingType = .none }
+    }
+
+    static func end() {
+        guard depth > 0 else { return }
+        depth -= 1
+        guard depth == 0 else { return }
+        saved.forEach { $0.window.sharingType = $0.sharingType }
+        saved = []
     }
 }

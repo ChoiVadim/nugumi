@@ -96,8 +96,8 @@ extension GizmateApp {
     /// draws over.
     @MainActor
     func captureWholeScreen() async throws -> AskGizmateScreenCapture {
-        let sharingSnapshot = Self.hideAppWindowsFromScreenCapture()
-        defer { Self.restoreAppWindowSharing(sharingSnapshot) }
+        Self.hideAppWindowsFromScreenCapture()
+        defer { Self.restoreAppWindowSharing() }
         return try await ScreenshotCapture.captureActiveScreen(containing: NSEvent.mouseLocation, forVision: false)
     }
 
