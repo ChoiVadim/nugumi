@@ -1,0 +1,316 @@
+<style>
+  body { display: flex; flex-direction: column; gap: 8px; }
+  .pic { gap: 10px; }
+  .pic img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; flex: none; }
+  .pic .grow { min-width: 0; }
+  .motion { gap: 6px; align-items: flex-start; }
+  textarea { flex: 1; height: 52px; resize: none; }
+  .opts { gap: 8px; flex-wrap: wrap; }
+  .opts label { display: flex; align-items: center; gap: 6px; }
+  .list .row img { object-fit: cover; border-radius: 4px; }
+  .list .grow { min-width: 0; }
+  [hidden] { display: none !important; }
+</style>
+
+<div id="none">
+  <div class="empty">Select an image in Finder, then press Image to Video.</div>
+  <div class="row" style="margin-top: 8px"><button id="pick">Choose Image…</button></div>
+</div>
+
+<div id="form" class="column" hidden style="gap: 8px">
+  <div class="row pic">
+    <img id="thumb" alt="">
+    <div class="grow">
+      <div id="file" class="headline truncate"></div>
+      <div id="dims" class="subheadline secondary truncate"></div>
+    </div>
+    <button class="plain" id="other" title="Choose Another Image"><span data-symbol="photo.on.rectangle"></span></button>
+  </div>
+  <div class="row motion">
+    <textarea id="prompt" placeholder="Describe the motion: the camera slowly pushes in while the leaves sway"></textarea>
+    <button class="plain" id="mic" title="Dictate the Motion"><span data-symbol="mic"></span></button>
+  </div>
+  <div class="row opts">
+    <div class="segmented" id="len"><button data-v="3">3 s</button><button data-v="5">5 s</button><button data-v="8">8 s</button></div>
+    <div class="segmented" id="res"><button data-v="480p">480p</button><button data-v="720p">720p</button></div>
+    <label><input type="checkbox" switch id="audio">Sound</label>
+  </div>
+  <div class="row">
+    <span id="price" class="secondary numeric grow"></span>
+    <button class="primary" id="go" disabled>Animate</button>
+  </div>
+</div>
+
+<div id="msg" class="caption secondary" hidden></div>
+<div class="list" id="jobs"></div>
+
+<script>
+// Animates the image selected in Finder into a short video, with the motion the person describes.
+// The video comes from Wan 3.0 (image-to-video) through treg, paid from the treg balance at its
+// per-second rate, and is saved next to the image as "<name> animated.mp4".
+// Resident (ring + background) so a job of a few minutes keeps going after the window closes:
+// polling the job is free, and pending jobs resume after a restart.
+const ENDPOINT = 'openrouter.video-gen.wan-3-0.from_image';
+const STATUS = 'openrouter.video-gen.task.status';
+const CONTENT = 'openrouter.video-gen.result.retrieve';
+const RATE = { '480p': 0.05, '720p': 0.10 };        // USD per second, from treg's catalog
+const RATIOS = { '16:9': 16 / 9, '4:3': 4 / 3, '1:1': 1, '3:4': 3 / 4, '9:16': 9 / 16 };
+const IMAGE = /\.(png|jpe?g|heic|webp|tiff?|gif|bmp)$/i;
+const LIVE = new Set(['pending', 'queued', 'in_progress', 'processing', 'running', 'submitted']);
+const DONE = new Set(['completed', 'succeeded', 'success']);
+const FAILED = new Set(['failed', 'cancelled', 'canceled', 'expired', 'error']);
+const POLL_MS = 20000, GIVE_UP_MS = 40 * 60000;
+
+const $ = (id) => document.getElementById(id);
+const base = (p) => p.split('/').pop();
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+let image = null;        // the chosen picture's path
+let choice = JSON.parse(localStorage.getItem('choice') || '{"len":"5","res":"720p","audio":false}');
+let jobs = JSON.parse(localStorage.getItem('jobs') || '[]');   // [{id, image, out, prompt, state, error, started}]
+const saveJobs = () => localStorage.setItem('jobs', JSON.stringify(jobs.slice(0, 12)));
+
+// ---------- reading treg's answers ----------
+function parse(x) {
+  if (typeof x === 'string') { try { return JSON.parse(x) } catch { return x } }
+  return x;
+}
+function mcpBody(r) {
+  if (!r) return null;
+  return r.structuredContent ?? parse((r.content || []).map((c) => c.text || '').join(''));
+}
+// The provider's own answer: the object carrying a known video status, however treg wraps it.
+function findTask(x, depth = 0) {
+  x = parse(x);
+  if (!x || typeof x !== 'object' || depth > 6) return null;
+  const s = typeof x.status === 'string' ? x.status.toLowerCase() : null;
+  if (s && (LIVE.has(s) || DONE.has(s) || FAILED.has(s)) && ('id' in x || 'unsigned_urls' in x || 'polling_url' in x)) return x;
+  for (const v of Object.values(x)) { const t = findTask(v, depth + 1); if (t) return t }
+  return null;
+}
+function videoUrls(x, out = [], depth = 0) {
+  x = parse(x);
+  if (depth > 6 || x == null) return out;
+  if (typeof x === 'string') { if (/^https?:\/\//.test(x)) out.push(x); return out }
+  if (Array.isArray(x)) { x.forEach((v) => videoUrls(v, out, depth + 1)); return out }
+  if (typeof x === 'object') for (const [k, v] of Object.entries(x)) if (!/polling|docs|support/i.test(k)) videoUrls(v, out, depth + 1);
+  return out;
+}
+function longBase64(x, depth = 0) {
+  x = parse(x);
+  if (depth > 6 || x == null) return null;
+  if (typeof x === 'string') return x.length > 2000 && /^[A-Za-z0-9+/=\s]+$/.test(x.slice(0, 2000)) ? x : null;
+  if (typeof x === 'object') for (const v of Object.values(x)) { const b = longBase64(v, depth + 1); if (b) return b }
+  return null;
+}
+const treg = (endpoint_id, extra) => gizmate.mcp.call('treg', 'call', { endpoint_id, ...extra });
+
+// ---------- drawing ----------
+function drawChoice() {
+  for (const [id, key] of [['len', 'len'], ['res', 'res']])
+    for (const b of $(id).querySelectorAll('button')) b.classList.toggle('selected', b.dataset.v === choice[key]);
+  $('audio').checked = !!choice.audio;
+  $('price').textContent = `${choice.len} s, about $${(RATE[choice.res] * +choice.len).toFixed(2)} from treg`;
+  $('go').disabled = !image || !$('prompt').value.trim();
+}
+function message(text, error) {
+  $('msg').hidden = !text;
+  $('msg').textContent = text || '';
+  $('msg').className = `caption ${error ? 'error' : 'secondary'}`;
+}
+function drawJobs() {
+  $('jobs').innerHTML = jobs.map((j, i) => {
+    const done = j.state === 'done';
+    const pic = done ? gizmate.thumbnail(j.out, 56) : gizmate.thumbnail(j.image, 56);
+    const detail = done ? base(j.out) : j.state === 'failed' ? (j.error || 'Failed') : 'Animating… a few minutes';
+    return `<div class="row" ${done ? `data-drag-files='${esc(JSON.stringify([j.out]))}'` : ''}>
+      <img src="${pic}" alt="">
+      <div class="grow"><div class="truncate">${esc(j.prompt)}</div>
+        <div class="subheadline ${j.state === 'failed' ? 'error' : 'secondary'} truncate">${esc(detail)}</div></div>
+      ${done ? `<button class="plain" data-look="${i}" title="Play"><span data-symbol="play"></span></button>
+                <button class="plain" data-show="${i}" title="Show in Finder"><span data-symbol="folder"></span></button>`
+             : j.state === 'failed' ? `<button class="plain reveal" data-drop="${i}" title="Remove"><span data-symbol="xmark"></span></button>` : ''}
+    </div>`;
+  }).join('');
+}
+async function setImage(path) {
+  image = path || null;
+  $('none').hidden = !!image;
+  $('form').hidden = !image;
+  if (image) {
+    $('thumb').src = gizmate.thumbnail(image, 112);
+    $('file').textContent = base(image);
+    $('dims').textContent = '';
+    gizmate.image.info(image).then((i) => { $('dims').textContent = `${i.width} × ${i.height}` }).catch(() => {});
+  }
+  drawChoice();
+}
+
+// ---------- making a video ----------
+function closestRatio(w, h) {
+  const r = Math.log(w / h);
+  return Object.entries(RATIOS).sort((a, b) => Math.abs(Math.log(a[1]) - r) - Math.abs(Math.log(b[1]) - r))[0][0];
+}
+async function uniquePath(folder, name, ext) {
+  for (let n = 1; ; n++) {
+    const p = `${folder}/${name}${n === 1 ? '' : ` ${n}`}.${ext}`;
+    if (!(await gizmate.fs.stat(p))) return p;
+  }
+}
+
+async function animate() {
+  const prompt = $('prompt').value.trim();
+  if (!image || !prompt) return;
+  const source = image, duration = +choice.len, resolution = choice.res;
+  $('go').disabled = true;
+  message('Sending the image…');
+  try {
+    // A JPEG of at most 1280 px, upright, without location data, sent inline.
+    const small = await gizmate.image.convert(source, { to: 'jpg', maxSize: 1280, quality: 0.9, metadata: false });
+    const info = await gizmate.image.info(small);
+    const b64 = await gizmate.fs.read(small, { encoding: 'base64' });
+    const price = RATE[resolution] * duration;
+    const key = crypto.randomUUID();
+    const args = {
+      params: {
+        model: 'alibaba/wan-3.0',
+        prompt,
+        frame_images: [{ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b64}` }, frame_type: 'first_frame' }],
+        duration, resolution,
+        aspect_ratio: closestRatio(info.width, info.height),
+        generate_audio: !!choice.audio,
+      },
+      max_cost_usd: +(price * 1.2 + 0.05).toFixed(2),
+      idempotency_key: key,   // a retry after a dropped answer is not paid twice
+    };
+    let r;
+    try { r = await treg(ENDPOINT, args) } catch (e) {
+      if (/timed? ?out|network|connection/i.test(e.message || '')) r = await treg(ENDPOINT, args); else throw e;
+    }
+    const task = findTask(mcpBody(r));
+    if (!task?.id) throw new Error(`No job came back: ${JSON.stringify(mcpBody(r)).slice(0, 200)}`);
+    jobs.unshift({ id: task.id, image: source, prompt, state: 'running', started: Date.now(), duration, resolution });
+    saveJobs(); drawJobs();
+    $('prompt').value = '';
+    message('Animating. It keeps going if you close this; you get a notification when it is ready.');
+    poll();
+  } catch (e) {
+    message(`Could not start: ${e.message || e}`, true);
+  }
+  drawChoice();
+}
+
+async function fetchVideo(job, task) {
+  const folder = job.image.split('/').slice(0, -1).join('/');
+  const name = `${base(job.image).replace(/\.[^.]+$/, '')} animated`;
+  // 1. A download link in the finished task.
+  const urls = [...(task.unsigned_urls || []), ...videoUrls(task)].filter((u, i, a) => a.indexOf(u) === i);
+  for (const url of urls) {
+    try {
+      const out = await gizmate.fs.download(url, await uniquePath(folder, name, 'mp4'));
+      if ((await gizmate.fs.stat(out))?.size > 10000) return out;
+      await gizmate.fs.trash([out]);
+    } catch (e) { console.log('download failed', url.slice(0, 80), e.message || e) }
+  }
+  // 2. The content endpoint (free), as a link or the file itself.
+  const r = await treg(CONTENT, { params: { id: job.id } });
+  for (const c of r?.content || []) {
+    const blob = c.resource?.blob || (c.type !== 'text' && c.data);
+    if (blob) {
+      const out = await uniquePath(folder, name, 'mp4');
+      await gizmate.fs.write(out, blob, { encoding: 'base64' });
+      return out;
+    }
+  }
+  const body = mcpBody(r);
+  for (const url of videoUrls(body)) {
+    try { return await gizmate.fs.download(url, await uniquePath(folder, name, 'mp4')) } catch {}
+  }
+  const b64 = longBase64(body);
+  if (b64) {
+    const out = await uniquePath(folder, name, 'mp4');
+    await gizmate.fs.write(out, b64.replace(/\s/g, ''), { encoding: 'base64' });
+    return out;
+  }
+  console.log('content answer', JSON.stringify(body).slice(0, 600));
+  throw new Error('The video was made but could not be downloaded');
+}
+
+let polling = null;
+async function poll() {
+  clearTimeout(polling);
+  const running = jobs.filter((j) => j.state === 'running');
+  drawMenubar(running.length);
+  if (!running.length) return;
+  for (const job of running) {
+    try {
+      const task = findTask(mcpBody(await treg(STATUS, { params: { id: job.id } })));
+      const s = (task?.status || '').toLowerCase();
+      if (DONE.has(s)) {
+        job.out = await fetchVideo(job, task);
+        job.state = 'done';
+        gizmate.notify('Video ready', `${base(job.out)} is next to ${base(job.image)}.`);
+      } else if (FAILED.has(s)) {
+        job.state = 'failed';
+        job.error = String(task.error?.message || task.error || `The job ${s}`).slice(0, 160);
+        gizmate.notify('Image to Video', `Could not animate ${base(job.image)}: ${job.error}`);
+      } else if (Date.now() - job.started > GIVE_UP_MS) {
+        job.state = 'failed'; job.error = 'No video after 40 minutes';
+      }
+    } catch (e) {
+      console.log('poll', job.id, e.message || e);
+      if (/downloaded/.test(e.message || '')) { job.state = 'failed'; job.error = e.message }
+    }
+  }
+  saveJobs(); drawJobs();
+  const still = jobs.filter((j) => j.state === 'running').length;
+  drawMenubar(still);
+  if (still) polling = setTimeout(poll, POLL_MS);
+  else message('');
+}
+function drawMenubar(n) {
+  if (!n) return gizmate.menubar.remove().catch(() => {});
+  return gizmate.menubar.set({ symbol: 'film', tooltip: `Animating ${n} image${n === 1 ? '' : 's'}` }).catch(() => {});
+}
+
+// ---------- the person ----------
+async function fromFinder(files) {
+  const paths = (files && files.length ? files : await gizmate.finderSelection().catch(() => [])).filter((p) => IMAGE.test(p));
+  if (paths.length) await setImage(paths[0]);
+  message(paths.length > 1 ? `Using the first of ${paths.length} selected images.` : '');
+}
+gizmate.on('press', async ({ files }) => {
+  await fromFinder(files);
+  await gizmate.show({ at: 'pointer' });
+  if (image) $('prompt').focus();
+});
+gizmate.menubar.on(() => gizmate.show({ at: 'top' }));
+
+async function pick() {
+  const [p] = await gizmate.pickFiles({ message: 'An image to animate', types: ['png', 'jpg', 'jpeg', 'heic', 'webp', 'tiff', 'gif', 'bmp'] });
+  if (p) { await setImage(p); message('') }
+}
+$('pick').onclick = pick;
+$('other').onclick = pick;
+$('prompt').oninput = drawChoice;
+$('prompt').onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || !e.shiftKey)) { e.preventDefault(); animate() } };
+$('go').onclick = animate;
+$('mic').onclick = async () => {
+  const said = await gizmate.dictate().catch(() => null);
+  if (said) { $('prompt').value = [$('prompt').value.trim(), said].filter(Boolean).join(' '); drawChoice() }
+};
+for (const [id, key] of [['len', 'len'], ['res', 'res']])
+  $(id).onclick = (e) => { const v = e.target.closest('button')?.dataset.v; if (v) { choice[key] = v; localStorage.setItem('choice', JSON.stringify(choice)); drawChoice() } };
+$('audio').onchange = () => { choice.audio = $('audio').checked; localStorage.setItem('choice', JSON.stringify(choice)); drawChoice() };
+$('jobs').onclick = (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.look) gizmate.quickLook([jobs[+b.dataset.look].out]);
+  if (b.dataset.show) gizmate.reveal(jobs[+b.dataset.show].out);
+  if (b.dataset.drop) { jobs.splice(+b.dataset.drop, 1); saveJobs(); drawJobs() }
+};
+
+setImage(null);
+drawJobs();
+gizmate.ui.fit();
+poll();   // resumes jobs left running before a restart (checking them is free)
+</script>

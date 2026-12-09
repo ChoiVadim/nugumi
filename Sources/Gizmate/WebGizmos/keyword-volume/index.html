@@ -1,0 +1,132 @@
+<style>
+  #result { display: flex; flex-direction: column; gap: 8px; }
+  .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
+  .top > div { min-width: 0; }
+  .top select { flex: none; }
+  .months { display: flex; justify-content: space-between; }
+</style>
+<div id="empty" class="empty">Reading the selection…</div>
+<div id="result" hidden>
+  <div class="top">
+    <div>
+      <div class="headline truncate" id="kw"></div>
+      <div class="stat numeric" id="vol"></div>
+    </div>
+    <select id="country" title="Country"></select>
+  </div>
+  <div class="subheadline secondary" id="sub"></div>
+  <div id="chart"></div>
+  <div class="months caption tertiary"><span id="m0"></span><span id="m1"></span></div>
+  <div class="caption secondary" id="extra"></div>
+</div>
+<script>
+// Monthly Google search volume and the last 12 months for the selected word or phrase.
+// Data comes through treg: DataForSEO Labs historical keyword data (Google Ads numbers, about $0.0085 a lookup),
+// and SE Ranking (about $0.0018) when DataForSEO has nothing for the phrase. Results are kept for a week.
+const COUNTRIES = [
+  ['us', 'United States', 2840, 'en'], ['uk', 'United Kingdom', 2826, 'en'], ['ca', 'Canada', 2124, 'en'],
+  ['au', 'Australia', 2036, 'en'], ['in', 'India', 2356, 'en'], ['de', 'Germany', 2276, 'de'],
+  ['fr', 'France', 2250, 'fr'], ['es', 'Spain', 2724, 'es'], ['it', 'Italy', 2380, 'it'],
+  ['br', 'Brazil', 2076, 'pt'], ['jp', 'Japan', 2392, 'ja'], ['kr', 'South Korea', 2410, 'ko'],
+];
+const WEEK = 7 * 24 * 3600 * 1000;
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => n == null ? '–' : n.toLocaleString('en-US');
+const monthName = (y, m) => new Date(y, m - 1, 1).toLocaleString('en-US', { month: 'short', year: 'numeric' });
+
+let keyword = '';
+const sel = $('country');
+for (const [code, name] of COUNTRIES) sel.add(new Option(name, code));
+sel.value = localStorage.getItem('country') || 'us';
+sel.onchange = () => { localStorage.setItem('country', sel.value); lookup(); };
+
+function say(text, isError) {
+  $('result').hidden = true;
+  const e = $('empty');
+  e.hidden = false;
+  e.textContent = text;
+  e.classList.toggle('error', !!isError);
+}
+
+const parse = (r) => { const t = r?.content?.[0]?.text; return t ? JSON.parse(t) : null; };
+
+async function fromDataForSEO(kw, c) {
+  const r = await gizmate.mcp.call('treg', 'call', {
+    endpoint_id: 'dataforseo.x.dataforseo-labs-google-historical-keyword-data-live',
+    params: [{ keywords: [kw], location_code: c[2], language_code: c[3] }],
+    max_cost_usd: 0.03,
+  });
+  const j = parse(r);
+  if (!j) return null;
+  const info = j.body?.tasks?.[0]?.result?.[0]?.items?.[0]?.history?.[0]?.keyword_info;
+  const months = (info?.monthly_searches || []).filter((m) => m.search_volume != null)
+    .slice(0, 12).reverse().map((m) => ({ y: m.year, m: m.month, v: m.search_volume }));
+  if (!info || info.search_volume == null || !months.length) return null;
+  return { volume: info.search_volume, months, cpc: info.cpc, competition: info.competition_level, source: 'Google Ads via DataForSEO' };
+}
+
+async function fromSERanking(kw, c) {
+  const r = await gizmate.mcp.call('treg', 'call', {
+    endpoint_id: 'seranking.google.keywords.volume',
+    query: { source: c[0] }, body: { keywords: [kw] }, max_cost_usd: 0.01,
+  });
+  const row = parse(r)?.body?.[0];
+  if (!row || !row.is_data_found) return null;
+  const months = Object.entries(row.history_trend || {}).sort(([a], [b]) => a.localeCompare(b)).slice(-12)
+    .map(([d, v]) => ({ y: +d.slice(0, 4), m: +d.slice(5, 7), v }));
+  if (!months.length) return null;
+  return { volume: row.volume, months, cpc: row.cpc, competition: null, source: 'SE Ranking' };
+}
+
+function show(kw, c, d) {
+  $('empty').hidden = true;
+  $('result').hidden = false;
+  $('kw').textContent = kw;
+  $('vol').textContent = fmt(d.volume);
+  const vals = d.months.map((m) => m.v);
+  const first = vals[0], last = vals[vals.length - 1];
+  const change = first ? Math.round((last - first) / first * 100) : null;
+  $('sub').textContent = `Searches a month in ${c[1]}` +
+    (change == null ? '' : `, ${change >= 0 ? '+' : ''}${change}% over ${vals.length} months`);
+  $('chart').innerHTML = gizmate.ui.chart({
+    type: 'line', height: 56, slots: vals.length, min: 0,
+    series: [{ values: vals, color: change == null || change >= 0 ? 'var(--green)' : 'var(--orange)' }],
+    titles: d.months.map((m) => `${monthName(m.y, m.m)}: ${fmt(m.v)}`),
+  });
+  $('m0').textContent = monthName(d.months[0].y, d.months[0].m);
+  $('m1').textContent = monthName(d.months.at(-1).y, d.months.at(-1).m);
+  const bits = [];
+  if (d.cpc != null) bits.push(`CPC $${Number(d.cpc).toFixed(2)}`);
+  if (d.competition) bits.push(`${d.competition[0]}${d.competition.slice(1).toLowerCase()} competition`);
+  bits.push(d.source);
+  $('extra').textContent = bits.join(' · ');
+}
+
+async function lookup() {
+  const c = COUNTRIES.find((x) => x[0] === sel.value) || COUNTRIES[0];
+  const key = `v1:${c[0]}:${keyword.toLowerCase()}`;
+  const cached = JSON.parse(localStorage.getItem(key) || 'null');
+  if (cached && Date.now() - cached.at < WEEK) return show(keyword, c, cached.data);
+  say(`Looking up “${keyword}” in ${c[1]}…`);
+  try {
+    let d = await fromDataForSEO(keyword, c);
+    if (!d && gizmate.preview) return say(`Preview: the paid lookup for “${keyword}” is not performed.`);
+    if (!d) d = await fromSERanking(keyword, c);
+    if (!d) return say(`No Google search volume for “${keyword}” in ${c[1]}.`);
+    localStorage.setItem(key, JSON.stringify({ at: Date.now(), data: d }));
+    show(keyword, c, d);
+  } catch (e) {
+    say(String(e?.message || e), true);
+  }
+}
+
+(async () => {
+  gizmate.ui.fit();
+  const raw = (await gizmate.selection()).replace(/\s+/g, ' ').trim()
+    .replace(/^["'“”‘’]+/, '').replace(/["'“”‘’.,;:!?]+$/, '');
+  if (!raw) return say('Select a word or phrase, then press Keyword Volume.');
+  if (raw.length > 80 || raw.split(' ').length > 10) return say('Select a shorter phrase: up to 10 words and 80 characters.');
+  keyword = raw;
+  lookup();
+})();
+</script>

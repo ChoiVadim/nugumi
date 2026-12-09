@@ -1,0 +1,188 @@
+<style>
+  body { display: flex; flex-direction: column; gap: 10px; }
+  #excerpt { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .form { grid-template-columns: auto 1fr; }
+  #voice { width: 100%; }
+  .player { gap: 8px; }
+  #seek { flex: 1; }
+  #time { min-width: 72px; text-align: right; }
+  .actions { gap: 8px; }
+  #file { cursor: grab; overflow: hidden; }
+</style>
+<div id="empty" class="empty" hidden></div>
+<div id="main" class="column" hidden>
+  <div id="excerpt" class="secondary"></div>
+  <div id="hint" class="caption tertiary" hidden>For a more natural voice, download a Premium or Enhanced one in System Settings › Accessibility › Spoken Content › System Voice › Manage Voices.</div>
+  <div class="form">
+    <label>Voice</label><select id="voice"></select>
+    <label>Speed</label>
+    <div class="segmented" id="rate">
+      <button data-rate="slow">Slow</button><button data-rate="normal">Normal</button><button data-rate="fast">Fast</button>
+    </div>
+  </div>
+  <div class="row player">
+    <button class="circle large" id="play" title="Play" disabled><span data-symbol="play.fill"></span></button>
+    <input type="range" id="seek" min="0" max="1000" value="0" disabled>
+    <span id="time" class="numeric secondary caption">0:00</span>
+  </div>
+  <div class="row actions">
+    <span id="file" class="grow truncate caption secondary" title="Drag the audio file anywhere"></span>
+    <button id="reveal" hidden>Show in Finder</button>
+    <button class="primary" id="save" disabled>Save Audio…</button>
+  </div>
+</div>
+<audio id="audio" preload="auto"></audio>
+<script>
+// Reads the selected text aloud in a macOS voice you pick (Premium and Enhanced voices are the
+// natural-sounding ones; add more in System Settings › Accessibility › Spoken Content › System Voice
+// › Manage Voices). The speech is rendered to an .m4a first, so it plays here with pause and seek,
+// and Save Audio… copies that same file to a folder you choose. Voice and speed are remembered.
+const $ = (id) => document.getElementById(id);
+const audio = $('audio');
+const QUALITY = { premium: 'Premium', enhanced: 'Enhanced', default: 'Standard' };
+let text = '', voices = [], current = null, token = 0, tempDir = null;
+const rendered = new Map();   // "voice|rate" -> path of its .m4a
+
+const fmt = (s) => !isFinite(s) ? '0:00' : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// A file name from the first words of the text.
+const fileName = () => {
+  const words = text.replace(/[\/\\:*?"<>|\n\r\t]+/g, ' ').trim().split(/\s+/).slice(0, 6).join(' ').slice(0, 48);
+  return `${words || 'Read Aloud'}.m4a`;
+};
+
+function empty(line) {
+  $('main').hidden = true;
+  $('empty').hidden = false;
+  $('empty').textContent = line;
+}
+
+function setStatus(line) { $('file').textContent = line; $('file').removeAttribute('data-drag-files'); }
+
+function setPlaying(on) {
+  $('play').classList.toggle('on', on);
+  $('play').title = on ? 'Pause' : 'Play';
+  $('play').firstElementChild.dataset.symbol = on ? 'pause.fill' : 'play.fill';
+}
+
+// The old novelty voices (Albert, Bubbles, Zarvox...) are not a voice anyone reads with.
+const NOVELTY = /\.(Albert|BadNews|Bahh|Bells|Boing|Bubbles|Cellos|Deranged|GoodNews|Hysterical|Organ|Princess|Superstar|Trinoids|Whisper|Zarvox|Wobble|Jester|Fred|Junior|Kathy|Ralph)$/i;
+const RANK = { premium: 0, enhanced: 1, default: 2 };
+const lang = (navigator.language || 'en').slice(0, 2).toLowerCase();
+const mine = (v) => v.language.toLowerCase().startsWith(lang) ? 0 : 1;
+// Natural first (Premium, Enhanced), then the person's own language, then by name.
+const order = (list) => list.filter((v) => !NOVELTY.test(v.id))
+  .sort((a, b) => (RANK[a.quality] ?? 2) - (RANK[b.quality] ?? 2) || mine(a) - mine(b) || a.name.localeCompare(b.name));
+
+// Picks the voice to start with: the one used last, else the most natural voice in the person's language.
+function initialVoice() {
+  const saved = localStorage.getItem('voice');
+  if (saved && voices.some((v) => v.id === saved)) return saved;
+  const best = [...voices].sort((a, b) => mine(a) - mine(b) || (RANK[a.quality] ?? 2) - (RANK[b.quality] ?? 2));
+  return best[0].id;
+}
+
+function fillVoices() {
+  const groups = {};
+  for (const v of voices) (groups[v.quality] ||= []).push(v);
+  $('voice').innerHTML = ['premium', 'enhanced', 'default'].filter((q) => groups[q])
+    .map((q) => `<optgroup label="${QUALITY[q]}">${groups[q]
+      .map((v) => `<option value="${esc(v.id)}">${esc(v.name)} (${esc(v.language)})</option>`).join('')}</optgroup>`).join('');
+  $('voice').value = initialVoice();
+}
+
+function rate() { return localStorage.getItem('rate') || 'normal'; }
+function showRate() {
+  for (const b of $('rate').children) b.classList.toggle('selected', b.dataset.rate === rate());
+}
+
+// Renders the speech for the chosen voice and speed to an .m4a (once per pair), then plays it.
+async function render(autoplay) {
+  const my = ++token;
+  audio.pause();
+  setPlaying(false);
+  current = null;
+  $('play').disabled = $('seek').disabled = $('save').disabled = true;
+  $('reveal').hidden = true;
+  const key = `${$('voice').value}|${rate()}`;
+  try {
+    let path = rendered.get(key);
+    if (!path) {
+      setStatus('Preparing the voice…');
+      tempDir ||= await gizmate.fs.temp();
+      const dir = `${tempDir}/${rendered.size + 1}`;
+      await gizmate.fs.mkdir(dir);
+      path = await gizmate.speak(text, { voice: $('voice').value, rate: rate(), file: `${dir}/${fileName()}` });
+      if (typeof path !== 'string' || gizmate.preview) {   // a preview does not speak
+        if (my === token) setStatus(gizmate.preview ? 'Ready to read in this voice.' : 'The voice gave no audio.');
+        return;
+      }
+      rendered.set(key, path);
+    }
+    if (my !== token) return;
+    current = path;
+    audio.src = gizmate.fileURL(path);
+    $('file').textContent = path.split('/').pop();
+    $('file').dataset.dragFiles = JSON.stringify([path]);
+    $('play').disabled = $('seek').disabled = $('save').disabled = false;
+    if (autoplay) audio.play().catch(() => {});
+  } catch (e) {
+    if (my === token) { setStatus(''); $('file').innerHTML = `<span class="error">${esc(e.message || e)}</span>`; }
+  }
+}
+
+$('voice').onchange = () => { localStorage.setItem('voice', $('voice').value); render(true); };
+$('rate').onclick = (e) => {
+  const b = e.target.closest('button');
+  if (!b || b.dataset.rate === rate()) return;
+  localStorage.setItem('rate', b.dataset.rate);
+  showRate();
+  render(true);
+};
+$('play').onclick = () => {
+  if (!current) return;
+  if (audio.paused) { if (audio.ended) audio.currentTime = 0; audio.play().catch(() => {}); } else audio.pause();
+};
+$('seek').oninput = () => { if (audio.duration) audio.currentTime = audio.duration * $('seek').value / 1000; };
+audio.onplay = () => setPlaying(true);
+audio.onpause = audio.onended = () => setPlaying(false);
+audio.ontimeupdate = audio.onloadedmetadata = () => {
+  const d = audio.duration || 0;
+  $('seek').value = d ? Math.round(audio.currentTime / d * 1000) : 0;
+  $('seek').dispatchEvent(new Event('change'));
+  $('time').textContent = d ? `${fmt(audio.currentTime)} / ${fmt(d)}` : '0:00';
+};
+
+// Copies the rendered file into a folder the person picks; Finder's rules, never over another file.
+$('save').onclick = async () => {
+  if (!current) return;
+  const [folder] = await gizmate.pickFiles({ folders: true, files: false, message: 'Choose where to save the audio.', prompt: 'Save' });
+  if (!folder) return;
+  try {
+    const [saved] = await gizmate.fs.put([current], folder, { copy: true });
+    $('file').textContent = `Saved as ${saved.split('/').pop()}`;
+    $('file').dataset.dragFiles = JSON.stringify([saved]);
+    $('reveal').hidden = false;
+    $('reveal').onclick = () => gizmate.reveal(saved);
+    gizmate.toast('Saved');
+  } catch (e) {
+    $('file').innerHTML = `<span class="error">${esc(e.message || e)}</span>`;
+  }
+};
+
+(async () => {
+  gizmate.ui.fit();
+  const raw = await gizmate.selection();
+  text = (await gizmate.text.unwrap(raw)).trim();
+  if (!text) return empty('Select some text first, then press Read Aloud.');
+  voices = order(await gizmate.voices());
+  if (!voices.length) return empty('No voices are installed. Add one in System Settings › Accessibility › Spoken Content.');
+  $('empty').hidden = true;
+  $('main').hidden = false;
+  $('excerpt').textContent = text;
+  fillVoices();
+  $('hint').hidden = voices.some((v) => v.quality !== 'default');
+  showRate();
+  render(true);
+})();
+</script>

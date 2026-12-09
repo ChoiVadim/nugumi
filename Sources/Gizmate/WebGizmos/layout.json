@@ -13,8 +13,6 @@
   "right": ["note", "clipboard", "system-monitor"],
   "top": ["folder-hub"],
   "off": [
-    "sound", "displays", "network", "homebrew", "scratchpad", "shelf", "now-playing",
-    "alerts", "menubar-readouts", "clean-url", "dmg-installer",
-    "quick-toggles", "mic-mute", "screen-recorder", "app-updates", "uninstaller", "cleaner", "port-manager", "ai-usage", "todo", "desk-pet"
+    "sound", "displays", "network", "homebrew", "scratchpad", "shelf", "now-playing", "alerts", "menubar-readouts", "clean-url", "dmg-installer", "quick-toggles", "mic-mute", "screen-recorder", "app-updates", "uninstaller", "cleaner", "port-manager", "ai-usage", "todo", "desk-pet", "place-lookup", "five-images", "edit-screenshot", "video-from-text", "image-to-video", "person-lookup", "company-card", "people-search", "instagram-profile", "keyword-volume", "unread-mail", "gmail-reply", "add-to-calendar", "save-to-notion", "send-to-slack", "social-post", "instagram-dms", "composio-apps", "read-aloud"
   ]
 }

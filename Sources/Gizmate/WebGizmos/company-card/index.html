@@ -1,0 +1,150 @@
+<style>
+  #card { display: flex; flex-direction: column; gap: 10px; }
+  .head img.logo { width: 28px; height: 28px; border-radius: 6px; object-fit: contain; }
+  .head .sym { width: 28px; text-align: center; font-size: 18px; }
+  .about { color: var(--label-2); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; cursor: default; }
+  .about.open { -webkit-line-clamp: unset; }
+  .facts .row .grow { min-width: 0; }
+  .facts .label { color: var(--label-2); }
+  .links { flex-wrap: wrap; gap: 8px; }
+</style>
+
+<div id="card"><div class="empty">Reading the selection…</div></div>
+
+<script>
+// Company Card: select a company's website, domain or work email and press it.
+// Data: Apollo's company enrichment through the treg connection (about $0.026 a company found,
+// nothing when not found). Answers are kept for 30 days in .gizmate/data/cache.json, so looking
+// at the same company again costs nothing.
+const ENDPOINT = 'apollo.companies.enrich';
+const MAX_COST = 0.05;
+const KEEP_DAYS = 30;
+const CACHE = `${gizmate.folder}/.gizmate/data/cache.json`;
+const KEEP = ['name', 'logo_url', 'short_description', 'estimated_num_employees', 'founded_year', 'industry',
+  'city', 'state', 'country', 'total_funding_printed', 'latest_funding_stage', 'latest_funding_round_date',
+  'funding_events', 'linkedin_url', 'twitter_url', 'facebook_url', 'angellist_url', 'crunchbase_url', 'blog_url',
+  'website_url', 'primary_domain', 'annual_revenue_printed', 'publicly_traded_symbol', 'publicly_traded_exchange',
+  'organization_headcount_twelve_month_growth'];
+
+const card = document.getElementById('card');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const say = (text, cls = 'empty') => { card.innerHTML = `<div class="${cls}">${esc(text)}</div>`; };
+
+// The first domain in the text: a URL, a bare domain or the part after @ in an email.
+function findDomain(text) {
+  const t = (text || '').trim().toLowerCase();
+  const m = t.match(/(?:https?:\/\/)?(?:[a-z0-9-]+@)?((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,})(?=[\/:?#\s,;)"'>]|$)/);
+  return m ? m[1].replace(/^www\d?\./, '') : null;
+}
+
+async function readCache() {
+  try { return JSON.parse(await gizmate.fs.read(CACHE)); } catch { return {}; }
+}
+
+async function lookup(domain) {
+  const cache = await readCache();
+  const hit = cache[domain];
+  if (hit && Date.now() - hit.at < KEEP_DAYS * 864e5) return { org: hit.org, at: hit.at, cached: true };
+
+  const r = await gizmate.mcp.call('treg', 'call', { endpoint_id: ENDPOINT, params: { domain }, max_cost_usd: MAX_COST });
+  if (r === null) return { preview: true }; // a preview does not run a paid lookup
+  let sc = r.structuredContent;
+  if (!sc && r.content?.[0]?.text) { try { sc = JSON.parse(r.content[0].text); } catch { throw new Error(r.content[0].text.slice(0, 200)); } }
+  if (sc?.error) throw new Error(typeof sc.error === 'string' ? sc.error : (sc.error.message || JSON.stringify(sc.error)));
+  let body = sc?.body;
+  if (typeof body === 'string') { try { body = JSON.parse(body); } catch {} }
+  const full = body?.organization;
+  if (!full || !full.name) return { org: null };
+  const org = Object.fromEntries(KEEP.map((k) => [k, full[k] ?? null]));
+  const at = Date.now();
+  cache[domain] = { at, org };
+  await gizmate.fs.write(CACHE, JSON.stringify(cache));
+  return { org, at, cached: false };
+}
+
+const month = (iso) => iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '';
+const money = (s) => s ? (/^[\d.]+[KMB]?$/i.test(s) ? `$${s}` : s) : '';
+const sentenceCase = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+
+function fact(symbol, label, value, detail) {
+  if (!value) return '';
+  return `<div class="row"><span data-symbol="${symbol}"></span>
+    <div class="grow"><span class="label">${esc(label)}</span><div class="truncate">${esc(value)}</div>
+    ${detail ? `<div class="subheadline secondary truncate" title="${esc(detail)}">${esc(detail)}</div>` : ''}</div></div>`;
+}
+
+function render(domain, { org, at, cached }) {
+  const o = org;
+  const about = (o.short_description || '').split(/\n\s*\n/)[0].trim();
+
+  const people = o.estimated_num_employees ? `${Number(o.estimated_num_employees).toLocaleString('en-US')} employees` : '';
+  const growth = o.organization_headcount_twelve_month_growth;
+  const growthText = typeof growth === 'number' && growth !== 0 ? `${growth > 0 ? '+' : ''}${Math.round(growth * 100)}% in 12 months` : '';
+  const sizeDetail = [growthText, o.annual_revenue_printed ? `about ${money(o.annual_revenue_printed)} revenue` : ''].filter(Boolean).join(' · ');
+
+  const rounds = Array.isArray(o.funding_events) ? o.funding_events : [];
+  const last = rounds[0];
+  let funding = '';
+  if (o.total_funding_printed) funding = `${money(o.total_funding_printed)} raised`;
+  if (o.latest_funding_stage) funding += `${funding ? ' · ' : ''}${o.latest_funding_stage}`;
+  if (o.latest_funding_round_date) funding += `, ${month(o.latest_funding_round_date)}`;
+  if (o.publicly_traded_symbol) funding = `Public: ${[o.publicly_traded_exchange?.toUpperCase(), o.publicly_traded_symbol].filter(Boolean).join(': ')}${funding ? ' · ' + funding : ''}`;
+  const fundingDetail = last ? [last.amount ? `${last.currency || '$'}${last.amount} ${last.type || ''}`.trim() : '', last.investors].filter(Boolean).join(' from ') : '';
+
+  const place = [...new Set([o.city, o.state, o.country].filter(Boolean))].join(', ');
+  const founded = o.founded_year ? `Founded ${o.founded_year}` : '';
+
+  const links = [
+    ['Website', o.website_url || `https://${domain}`],
+    ['LinkedIn', o.linkedin_url],
+    ['X', o.twitter_url],
+    ['Facebook', o.facebook_url],
+    ['Crunchbase', o.crunchbase_url],
+    ['AngelList', o.angellist_url],
+    ['Blog', o.blog_url],
+  ].filter(([, u]) => u);
+
+  const when = new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  card.innerHTML = `
+    <div class="row head">
+      ${o.logo_url ? `<img class="logo" src="${esc(o.logo_url)}" alt="">` : '<span class="sym" data-symbol="building.2"></span>'}
+      <div class="grow"><div class="headline truncate">${esc(o.name)}</div>
+        <div class="subheadline secondary truncate">${esc([o.primary_domain || domain, sentenceCase(o.industry)].filter(Boolean).join(' · '))}</div></div>
+    </div>
+    ${about ? `<div class="about" title="Click for all of it">${esc(about)}</div>` : ''}
+    <div class="list facts">
+      ${fact('person.2', 'Size', people, sizeDetail)}
+      ${fact('dollarsign.circle', 'Funding', funding, fundingDetail)}
+      ${fact('mappin.and.ellipse', 'Location', place, founded)}
+      ${!place && founded ? fact('calendar', 'Founded', String(o.founded_year)) : ''}
+    </div>
+    ${links.length ? `<div class="row links">${links.map(([n, u]) => `<button data-url="${esc(u)}">${esc(n)}</button>`).join('')}</div>` : ''}
+    <div class="caption tertiary">Apollo via treg · ${cached ? `saved ${esc(when)}` : 'looked up now'}</div>`;
+
+  const a = card.querySelector('.about');
+  if (a) a.addEventListener('click', () => a.classList.toggle('open'));
+  card.querySelectorAll('[data-url]').forEach((b) => b.addEventListener('click', () => {
+    const u = b.dataset.url;
+    gizmate.open(/^https?:\/\//i.test(u) ? u.replace(/^http:\/\//i, 'https://') : `https://${u}`);
+  }));
+  const img = card.querySelector('img.logo');
+  if (img) img.addEventListener('error', () => img.outerHTML = '<span class="sym" data-symbol="building.2"></span>');
+}
+
+(async () => {
+  gizmate.ui.fit();
+  let domain = findDomain(await gizmate.selection());
+  if (!domain) domain = findDomain(await gizmate.ask('Company website or domain'));
+  if (!domain) return say("Select a company's website, domain or work email, then press Company Card.");
+
+  say(`Looking up ${domain}…`);
+  try {
+    const res = await lookup(domain);
+    if (res.preview) return say(`${domain} is looked up when you press the button (about $0.03).`);
+    if (!res.org) return say(`No company found for ${domain}.`);
+    render(domain, res);
+  } catch (e) {
+    say(`Could not look up ${domain}: ${e.message || e}`, 'error');
+  }
+})();
+</script>

@@ -1,0 +1,309 @@
+<style>
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; }
+  #prompt { resize: none; height: 72px; }
+  .controls { gap: 8px; }
+  #status { display: flex; flex-direction: column; gap: 6px; }
+  #status progress { width: 100%; }
+  video { width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; background: var(--fill-3); display: block; }
+  .list { flex: 1; min-height: 0; overflow: auto; }
+  .list .row { cursor: default; }
+  .list .row.selected { background: var(--fill-3); border-radius: 6px; }
+  .list img { object-fit: cover; border-radius: 4px; }
+  .list .grow { min-width: 0; }
+  [hidden] { display: none !important; }
+</style>
+
+<textarea id="prompt" placeholder="Describe the video: a paper boat drifts across a quiet pond at sunrise, slow push-in"></textarea>
+<div class="row controls">
+  <div class="segmented" id="length">
+    <button data-s="5" class="selected">5 Seconds</button><button data-s="10">10 Seconds</button>
+  </div>
+  <span class="grow"></span>
+  <button class="primary" id="go" disabled>Make Video</button>
+</div>
+<div class="caption secondary" id="price"></div>
+
+<div id="status" hidden>
+  <div class="spread"><span class="headline" id="stage"></span><span class="numeric secondary" id="elapsed"></span></div>
+  <progress id="bar"></progress>
+  <div class="caption secondary truncate" id="detail"></div>
+</div>
+
+<div id="player" hidden>
+  <video id="video" controls playsinline loop></video>
+</div>
+<div class="row" id="actions" hidden>
+  <span class="caption secondary truncate grow" id="playing"></span>
+  <button class="plain" id="reveal" title="Show in Finder"><span data-symbol="folder"></span></button>
+  <button id="save">Save to Movies</button>
+</div>
+
+<div class="list" id="recent"></div>
+
+<script>
+// Text to video through treg: Seedance 1 Lite on Replicate, 720p 16:9, 5 or 10 seconds.
+// The render runs on in the background while the panel is closed (a notification says when it is ready),
+// and survives a reload: the job is kept in localStorage and picked up again without paying twice.
+// Finished clips are copied into this gizmo's data folder (Replicate deletes its files), play here,
+// and are saved to ~/Movies with one press; drag a clip out of the list to put it anywhere.
+const ENDPOINT = 'replicate.video-gen.seedance-1-lite';
+const POLL = 'replicate.predictions.get';
+const RESOLUTION = '720p', RATE = 0.036;            // USD per second of 720p (treg's price table)
+const ASPECT = '16:9';
+const DATA = `${gizmate.folder}/.gizmate/data/clips`;
+const JOB = 'job', CLIPS = 'clips', SECONDS = 'seconds', DRAFT = 'draft';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } };
+const write = (k, v) => v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const money = (usd) => `$${usd.toFixed(2)}`;
+const clock = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` };
+
+let seconds = read(SECONDS, 5);
+let clips = read(CLIPS, []);
+let current = null;       // the clip in the player
+let tick = null;
+
+// MARK: the form
+$('prompt').value = read(DRAFT, '');
+function drawForm() {
+  for (const b of $('length').querySelectorAll('button')) b.classList.toggle('selected', +b.dataset.s === seconds);
+  const busy = !!read(JOB, null);
+  $('go').disabled = busy || !$('prompt').value.trim();
+  $('price').textContent = `${seconds} s at ${RESOLUTION}, ${ASPECT}: about ${money(RATE * seconds)} from your treg balance.`;
+}
+$('length').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; seconds = +b.dataset.s; write(SECONDS, seconds); drawForm() };
+$('prompt').oninput = () => { write(DRAFT, $('prompt').value); drawForm() };
+$('prompt').onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !$('go').disabled) $('go').click() };
+
+// MARK: reading treg's answers
+function body(res) {
+  if (!res) return null;
+  const text = res.content?.find((c) => c.type === 'text')?.text;
+  let parsed = null;
+  if (text) { try { parsed = JSON.parse(text) } catch { parsed = { text } } }
+  const sc = res.structuredContent && typeof res.structuredContent === 'object' ? res.structuredContent : null;
+  if (parsed && sc) return { ...sc, ...(typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : { parsed }) };
+  return parsed || sc;
+}
+// The first object anywhere inside that passes test.
+function find(o, test, depth = 0) {
+  if (!o || typeof o !== 'object' || depth > 6) return null;
+  if (!Array.isArray(o) && test(o)) return o;
+  for (const v of Object.values(o)) { const hit = find(v, test, depth + 1); if (hit) return hit }
+  return null;
+}
+const isPrediction = (o) => typeof o.status === 'string' && (typeof o.id === 'string' || 'output' in o);
+const videoURL = (out) => {
+  if (!out) return null;
+  if (typeof out === 'string') return /^https?:/.test(out) ? out : null;
+  if (Array.isArray(out)) return out.map(videoURL).find(Boolean) || null;
+  return videoURL(out.url || out.video || out.output);
+};
+const callIdOf = (b) => find(b, (o) => typeof o.call_id === 'string')?.call_id || null;
+
+// MARK: the job
+function setStage(stage, detail = '', fraction = null) {
+  $('status').hidden = false;
+  $('stage').textContent = stage;
+  $('detail').textContent = detail;
+  $('detail').className = 'caption secondary truncate';
+  if (fraction == null) $('bar').removeAttribute('value'); else $('bar').value = fraction;
+}
+function startClock(since) {
+  clearInterval(tick);
+  const draw = () => { $('elapsed').textContent = clock(Date.now() - since) };
+  draw(); tick = setInterval(draw, 1000);
+}
+function stopClock() { clearInterval(tick); tick = null }
+
+$('go').onclick = async () => {
+  const prompt = $('prompt').value.trim();
+  if (!prompt) return;
+  const job = { key: crypto.randomUUID(), prompt, seconds, started: Date.now(), state: 'starting' };
+  write(JOB, job);
+  drawForm();
+  run(job);
+};
+
+async function run(job) {
+  startClock(job.started);
+  try {
+    if (!job.prediction && !job.callId && !job.url) {
+      setStage('Sending', `“${job.prompt}”`);
+      let res;
+      try {
+        res = await gizmate.mcp.call('treg', 'call', {
+          endpoint_id: ENDPOINT,
+          params: { input: { prompt: job.prompt, duration: job.seconds, resolution: RESOLUTION, aspect_ratio: ASPECT } },
+          idempotency_key: job.key,
+          max_cost_usd: +(RATE * job.seconds + 0.02).toFixed(2),
+        });
+      } catch (e) {
+        // The request may have gone out: never send it again (that would pay twice); find it in treg's history.
+        console.log('call did not answer, looking it up:', e.message || e);
+        job.lost = true; write(JOB, job);
+      }
+      if (res) Object.assign(job, readStart(body(res)));
+      write(JOB, job);
+    }
+    const url = job.url || await follow(job);
+    await finish(job, url);
+  } catch (e) {
+    fail(job, e.message || String(e));
+  }
+}
+
+function readStart(b) {
+  if (!b) throw new Error('treg gave no answer.');
+  const err = b.error || b.detail?.error || (b.status_code >= 400 && (b.message || b.text));
+  const p = find(b, isPrediction);
+  if (!p && err) throw new Error(typeof err === 'string' ? err : JSON.stringify(err));
+  const out = { callId: callIdOf(b) };
+  if (p) {
+    out.prediction = p.id || null;
+    out.state = p.status;
+    if (['failed', 'canceled'].includes(p.status)) throw new Error(p.error || `The render ${p.status}.`);
+    out.url = videoURL(p.output);
+  }
+  const task = find(b, (o) => 'result_url' in o && 'status' in o);
+  if (task?.result_url) out.url = task.result_url;
+  if (!p && !out.callId && !out.url) throw new Error(`Unexpected answer from treg: ${JSON.stringify(b).slice(0, 200)}`);
+  return out;
+}
+
+// Polls until the clip is there: Replicate's own status (with its log, for progress), else treg's record of the call.
+async function follow(job) {
+  for (let n = 0; ; n++) {
+    if (Date.now() - job.started > 30 * 60e3) throw new Error('No video after 30 minutes. treg’s history has the call if it finishes later.');
+    let p = null;
+    if (job.prediction) {
+      try { p = find(body(await gizmate.mcp.call('treg', 'call', { endpoint_id: POLL, params: { id: job.prediction } })), isPrediction) }
+      catch (e) { console.log('status check failed:', e.message || e) }
+    }
+    if (p) {
+      job.state = p.status; write(JOB, job);
+      if (p.status === 'succeeded') { const url = videoURL(p.output); if (url) return url; throw new Error('The render finished without a video.') }
+      if (['failed', 'canceled'].includes(p.status)) throw new Error(p.error || `The render ${p.status}.`);
+      const pct = [...String(p.logs || '').matchAll(/(\d{1,3})%/g)].map((m) => +m[1]).filter((v) => v <= 100).pop();
+      setStage(p.status === 'starting' ? 'Waiting for a Machine' : 'Rendering', `“${job.prompt}”`, pct == null ? null : pct / 100);
+    } else {
+      const t = await fromHistory(job);
+      if (t?.url) return t.url;
+      if (t?.error) throw new Error(t.error);
+      setStage(job.state === 'starting' ? 'Waiting for a Machine' : 'Rendering', `“${job.prompt}”`);
+    }
+    await wait(n < 6 ? 4000 : 8000);
+  }
+}
+
+async function fromHistory(job) {
+  let b;
+  if (job.callId) b = body(await gizmate.mcp.call('treg', 'call_result', { call_id: job.callId, max_chars: 8000 }).catch(() => null));
+  if (!b) {
+    const list = body(await gizmate.mcp.call('treg', 'call_result', { limit: 20 }).catch(() => null));
+    const mine = (list?.calls || []).find((c) => c.endpoint_id === ENDPOINT && Date.parse(c.created_at + 'Z') >= job.started - 120e3);
+    if (!mine) return job.lost && Date.now() - job.started > 120e3 ? { error: 'treg has no record of the request; nothing was charged.' } : null;
+    job.callId = mine.call_id; write(JOB, job);
+    b = mine;
+  }
+  const task = find(b, (o) => 'result_url' in o && 'status' in o);
+  if (task?.result_url) return { url: task.result_url };
+  if (task?.error) return { error: String(task.error) };
+  const p = find(b, isPrediction);
+  if (p && !job.prediction && p.id) { job.prediction = p.id; write(JOB, job) }
+  if (p?.status === 'succeeded') return { url: videoURL(p.output) };
+  if (p && ['failed', 'canceled'].includes(p.status)) return { error: p.error || `The render ${p.status}.` };
+  return null;
+}
+
+async function finish(job, url) {
+  setStage('Downloading', url.split('?')[0].split('/').pop(), null);
+  job.url = url; write(JOB, job);
+  const stamp = new Date(job.started).toISOString().slice(0, 19).replace(/[:T]/g, '-');
+  let path;
+  try { path = await gizmate.fs.download(url, `${DATA}/${stamp}.mp4`); }
+  catch (e) { throw new Error(`Could not download the clip: ${e.message || e}`); }
+  const clip = { path, prompt: job.prompt, seconds: job.seconds, made: Date.now(), took: Date.now() - job.started };
+  clips = [clip, ...clips.filter((c) => c.path !== path)].slice(0, 30);
+  write(CLIPS, clips);
+  write(JOB, null);
+  stopClock();
+  $('status').hidden = true;
+  drawForm();
+  play(clip, document.hidden ? false : true);
+  drawRecent();
+  if (document.hidden) gizmate.notify('Video ready', job.prompt);
+}
+
+function fail(job, message) {
+  stopClock();
+  write(JOB, null);
+  console.log('render failed:', message);
+  setStage('Not Made', message, 0);
+  $('detail').className = 'caption error';
+  $('prompt').value = job.prompt; write(DRAFT, job.prompt);
+  drawForm();
+  if (document.hidden) gizmate.notify('Video not made', message);
+}
+
+// MARK: playing and saving
+function play(clip, autoplay) {
+  current = clip;
+  $('player').hidden = $('actions').hidden = !clip;
+  if (!clip) { $('video').removeAttribute('src'); drawRecent(); return }
+  $('video').src = gizmate.fileURL(clip.path);
+  $('playing').textContent = clip.prompt;
+  $('playing').title = clip.prompt;
+  if (autoplay) $('video').play().catch(() => {});
+  drawRecent();
+}
+$('save').onclick = async () => {
+  if (!current) return;
+  try {
+    const [saved] = await gizmate.fs.put([current.path], `${gizmate.home}/Movies`, { copy: true });
+    gizmate.toast('Saved to Movies');
+    current.saved = saved; write(CLIPS, clips);
+    $('save').textContent = 'Saved'; setTimeout(() => { $('save').textContent = 'Save to Movies' }, 1500);
+  } catch (e) { $('playing').textContent = `Not saved: ${e.message || e}` }
+};
+$('reveal').onclick = () => current && gizmate.reveal(current.saved || current.path);
+document.addEventListener('visibilitychange', () => { if (document.hidden) $('video').pause() });
+
+function drawRecent() {
+  $('recent').innerHTML = clips.length ? clips.map((c, i) => `
+    <div class="row${current?.path === c.path ? ' selected' : ''}" data-i="${i}" data-drag-files='${esc(JSON.stringify([c.path]))}' title="${esc(c.prompt)}">
+      <img src="${gizmate.thumbnail(c.path, 64)}" alt="">
+      <div class="grow"><div class="truncate">${esc(c.prompt)}</div>
+        <div class="subheadline secondary">${c.seconds} s · ${new Date(c.made).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</div></div>
+      <button class="plain reveal" data-del="${i}" title="Remove from list"><span data-symbol="xmark"></span></button>
+    </div>`).join('') : (read(JOB, null) ? '' : '<div class="empty">No videos yet. Describe one above.</div>');
+  for (const row of $('recent').querySelectorAll('.row')) {
+    row.onclick = (e) => {
+      const c = clips[+row.dataset.i];
+      if (e.target.closest('[data-del]')) {
+        clips.splice(+row.dataset.i, 1); write(CLIPS, clips);
+        gizmate.fs.remove([c.path]).catch(() => {});
+        if (current?.path === c.path) play(null); else drawRecent();
+        return;
+      }
+      play(c, true);
+    };
+  }
+}
+
+// MARK: start: pick up a render that was running, show the newest clip
+(async () => {
+  // Drop clips whose file is gone.
+  const kept = [];
+  for (const c of clips) if (await gizmate.fs.stat(c.path)) kept.push(c);
+  if (kept.length !== clips.length) { clips = kept; write(CLIPS, clips) }
+  drawForm();
+  if (clips[0]) play(clips[0], false); else drawRecent();
+  const job = read(JOB, null);
+  if (job) run(job);
+})();
+</script>

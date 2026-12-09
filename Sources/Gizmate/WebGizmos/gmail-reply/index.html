@@ -1,0 +1,168 @@
+<style>
+  #reply { white-space: pre-wrap; user-select: text; max-height: 300px; overflow: auto; }
+  #actions { margin-top: 10px; }
+  #note { margin-top: 8px; }
+</style>
+<div id="status" class="empty">Writing the reply…</div>
+<div id="draft" class="module" hidden><div id="reply"></div></div>
+<div id="note" class="subheadline secondary" hidden></div>
+<div id="actions" class="row" hidden>
+  <span class="grow"></span>
+  <button id="copy">Copy</button>
+  <button id="connect" class="primary" hidden>Connect Gmail…</button>
+  <button id="open" class="primary" hidden>Open Drafts</button>
+</div>
+<script>
+// Writes a reply to the selected email and saves it as a Gmail draft (never sends), through Composio's Gmail tools.
+const PROMPT = `The user has selected the text of an email they received. Write the reply they will send, in {language}, regardless of the language of the email.
+
+Write a natural, ready-to-send email reply as if the user is writing it now. Answer what the email asks and match its intent and approximate length; be concise. Use the selected Writing style below for register and formality. Open with a short greeting using the sender's first name when it is known. End with a brief closing line; do not add the user's name or a signature unless About you gives the name (Gmail adds the signature). Don't restate or quote the original. Where the reply needs a fact only the user knows (a date, a number, a file), leave a short placeholder in square brackets such as [date].
+
+Writing style — {writingStyle}{glossary}
+
+Return only the email body. No subject line, no commentary, no labels, no quotes around it.`;
+
+const EXTRACT = `From the email text below, return only a JSON object with these keys, using "" for anything the text does not show:
+- "fromEmail": the sender's email address
+- "fromName": the sender's name
+- "subject": the email's subject line, without "Re:" or "Fwd:"
+- "phrase": 5 to 8 consecutive words copied exactly, character for character, from one line of the email's own body (not the greeting, the signature or a header), distinctive enough to find this email with a search
+
+Email text:
+`;
+
+const fill = (template, values) => template.replace(/\{(\w+)\}/g, (all, key) => key in values ? values[key] : all);
+const $ = (id) => document.getElementById(id);
+const GMAIL_DRAFTS = 'https://mail.google.com/mail/u/0/#drafts';
+let session = null;
+
+const say = (text) => { $('status').hidden = !text; $('status').textContent = text || ''; };
+const note = (text, error) => { $('note').hidden = !text; $('note').textContent = text || ''; $('note').classList.toggle('error', !!error); };
+
+// Composio answers with JSON in content[0].text; a preview does not perform a tool that changes anything and gives null.
+const parse = (r) => { if (!r) return null; try { return JSON.parse(r.content[0].text); } catch { return null; } };
+const composio = (tool, args) => gizmate.mcp.call('composio', tool, session ? { session_id: session, ...args } : args);
+async function gmail(slug, args, thought) {
+  const r = parse(await composio('COMPOSIO_MULTI_EXECUTE_TOOL', { tools: [{ tool_slug: slug, arguments: args }], sync_response_to_workbench: false, thought }));
+  if (!r) return null;
+  const result = r.data && r.data.results && r.data.results[0];
+  if (!r.successful || !result || result.error) throw new Error((result && result.error) || r.error || 'Gmail did not answer.');
+  return result.response || result;
+}
+const notConnected = (e) => /no active connection|connect/i.test(String(e && e.message || e));
+
+// The first object anywhere in an answer that has one of the keys.
+function find(obj, keys) {
+  if (!obj || typeof obj !== 'object') return null;
+  if (keys.some((k) => obj[k])) return obj;
+  for (const v of Object.values(obj)) { const hit = find(v, keys); if (hit) return hit; }
+  return null;
+}
+
+async function gmailConnected() {
+  const s = parse(await composio('COMPOSIO_SEARCH_TOOLS', { queries: [{ use_case: 'create a reply draft in a Gmail thread' }], session: { generate_id: true } }));
+  session = s && s.data && s.data.session && s.data.session.id || null;
+  const status = (s && s.data && s.data.toolkit_connection_statuses || []).find((t) => t.toolkit === 'gmail');
+  return !!(status && status.has_active_connection);
+}
+
+// The thread the selected email belongs to, so the draft lands in it as a reply.
+async function findThread(info) {
+  const quote = (t) => `"${t.replace(/["\n]/g, ' ').replace(/\s+/g, ' ').trim()}"`;
+  const from = info.fromEmail && /@/.test(info.fromEmail) ? `from:${info.fromEmail}` : '';
+  const subject = info.subject ? `subject:${quote(info.subject)}` : '';
+  const phrase = info.phrase && info.phrase.split(/\s+/).length >= 3 ? quote(info.phrase) : '';
+  const queries = [[from, phrase].filter(Boolean).join(' '), phrase, [from, subject].filter(Boolean).join(' '), subject]
+    .filter((q, i, all) => q && all.indexOf(q) === i);
+  for (const q of queries) {
+    const res = await gmail('GMAIL_FETCH_EMAILS', { query: `${q} -in:drafts -in:sent`, max_results: 1, verbose: false, include_payload: false }, 'find the email being replied to');
+    const msg = find(res, ['threadId', 'thread_id']);
+    if (msg) return { threadId: msg.threadId || msg.thread_id, sender: msg.sender || msg.from || '', subject: msg.subject || '' };
+  }
+  return null;
+}
+
+async function saveDraft(body, info) {
+  say('Finding the email in Gmail…');
+  const thread = await findThread(info);
+  const sender = (thread && thread.sender) || (info.fromEmail && /@/.test(info.fromEmail) ? (info.fromName ? `${info.fromName} <${info.fromEmail}>` : info.fromEmail) : '');
+  const args = { body, is_html: false, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  if (/@/.test(sender)) args.recipient_email = sender;
+  if (thread) args.thread_id = thread.threadId;
+  else if (info.subject) args.subject = /^re:/i.test(info.subject) ? info.subject : `Re: ${info.subject}`;
+  say('Saving the draft…');
+  const res = await gmail('GMAIL_CREATE_EMAIL_DRAFT', args, 'save the reply as a draft, not sent');
+  say('');
+  if (res === null) { note('Preview: the draft would be saved here.'); return; }
+  const to = args.recipient_email ? ` to ${args.recipient_email}` : ' with no recipient yet';
+  note(thread ? `Saved in Gmail drafts as a reply in the thread${to}. Not sent.` : `Saved in Gmail drafts${to}; the original email was not found, so it starts a new thread. Not sent.`);
+  $('connect').hidden = true;
+  $('open').hidden = false;
+  gizmate.toast('Draft saved');
+}
+
+async function connectGmail(body, info) {
+  $('connect').disabled = true;
+  await gizmate.show({ pinned: true });
+  note('');
+  say('Opening Google sign-in…');
+  try {
+    const r = parse(await composio('COMPOSIO_MANAGE_CONNECTIONS', { toolkits: [{ name: 'gmail', action: 'add' }] }));
+    const link = r && (JSON.stringify(r).match(/https:\/\/[^"\s\\]+/) || [])[0];
+    if (!link) throw new Error('Composio gave no sign-in link.');
+    await gizmate.open(link);
+    say('Finish signing in to Gmail in the browser…');
+    for (let i = 0; i < 10 && !(await gmailConnected()); i++) {
+      await composio('COMPOSIO_WAIT_FOR_CONNECTIONS', { toolkits: ['gmail'], mode: 'any' }).catch(() => {});
+    }
+    if (!(await gmailConnected())) throw new Error('Gmail is not connected yet. Press Connect Gmail… again when sign-in is done.');
+    $('connect').hidden = true;
+    await saveDraft(body, info);
+  } catch (e) {
+    say('');
+    note(String(e.message || e), true);
+  } finally {
+    $('connect').disabled = false;
+  }
+}
+
+(async () => {
+  gizmate.ui.fit();
+  const [raw, ctx] = await Promise.all([gizmate.selection(), gizmate.context()]);
+  const source = (await gizmate.text.unwrap(raw)).trim();
+  if (!source) { say('Select the text of an email, then press Reply to Gmail Drafts.'); return; }
+
+  const system = fill(PROMPT, { language: ctx.draftLanguage.name, writingStyle: ctx.style.directive, glossary: ctx.glossary }) + ctx.notes + ctx.aboutYou;
+  const connected = gmailConnected().catch(() => false);
+  const extracted = gizmate.llm(EXTRACT + source, { model: 'fast' })
+    .then((t) => JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)))
+    .catch(() => ({}));
+
+  let body;
+  try {
+    body = await gizmate.llm(source, { system, onText: (soFar) => { say(''); $('draft').hidden = false; $('reply').textContent = soFar; } });
+    body = body.replace(/\s*[\u2014\u2013]\s*/g, ', ').trim();
+  } catch (e) { say(''); note(`Could not write the reply: ${e.message || e}`, true); return; }
+  $('reply').textContent = body;
+  $('draft').hidden = false;
+  $('actions').hidden = false;
+  $('copy').onclick = async () => { await gizmate.clipboard.write(body); gizmate.toast('Copied'); };
+  $('open').onclick = () => gizmate.open(GMAIL_DRAFTS);
+
+  const info = await extracted;
+  say('Checking Gmail…');
+  if (!(await connected)) {
+    say('');
+    note('Gmail is not connected to Composio yet. Connect it once and this draft is saved.');
+    $('connect').hidden = false;
+    $('connect').onclick = () => connectGmail(body, info);
+    return;
+  }
+  try { await saveDraft(body, info); }
+  catch (e) {
+    say('');
+    if (notConnected(e)) { note('Gmail is not connected to Composio yet. Connect it once and this draft is saved.'); $('connect').hidden = false; $('connect').onclick = () => connectGmail(body, info); }
+    else note(`The draft was not saved: ${e.message || e}`, true);
+  }
+})();
+</script>

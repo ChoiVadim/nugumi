@@ -1,0 +1,208 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; }
+  #status { display: flex; align-items: center; gap: 8px; }
+  #list { flex: 1; overflow: auto; min-height: 0; }
+  #list .row { cursor: default; align-items: flex-start; }
+  #list .row > [data-symbol] { margin-top: 2px; }
+  .who { display: flex; gap: 8px; align-items: baseline; }
+  .who .name { font-weight: 600; flex: 1; min-width: 0; }
+  .who .time { flex: none; }
+  .subj, .sum { min-width: 0; }
+</style>
+</head>
+<body>
+<div id="status" class="caption secondary"><span id="statusText">Reading Gmail…</span><span class="grow"></span><span id="connectSlot"></span></div>
+<div id="list" class="list"></div>
+
+<script>
+const SERVER = 'composio';
+const REFRESH_MS = 5 * 60 * 1000;      // every five minutes
+const QUERY = 'is:unread in:inbox';
+const MAX = 25;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+let summaries = JSON.parse(localStorage.getItem('summaries') || '{}');   // messageId -> one line
+let busy = false;
+let lastRun = 0;
+
+function parse(result) {
+  const t = result?.content?.find(c => c.type === 'text')?.text;
+  if (result?.structuredContent) return result.structuredContent;
+  try { return JSON.parse(t); } catch { return t; }
+}
+
+// Find the first value under a key matching `key` anywhere in a nested result.
+function dig(obj, test, seen = new Set()) {
+  if (!obj || typeof obj !== 'object' || seen.has(obj)) return undefined;
+  seen.add(obj);
+  for (const [k, v] of Object.entries(obj)) if (test(k, v)) return v;
+  for (const v of Object.values(obj)) {
+    const r = dig(v, test, seen);
+    if (r !== undefined) return r;
+  }
+}
+
+function setStatus(text, connect = false) {
+  $('statusText').textContent = text;
+  $('connectSlot').innerHTML = connect ? '<button id="connect">Connect Gmail…</button>' : '';
+  if (connect) $('connect').onclick = connectGmail;
+}
+
+function showEmpty(text) {
+  $('list').innerHTML = `<div class="empty">${esc(text)}</div>`;
+}
+
+async function gmailConnected() {
+  const r = parse(await gizmate.mcp.call(SERVER, 'COMPOSIO_SEARCH_TOOLS', {
+    session: { generate_id: true },
+    queries: [{ use_case: 'list unread emails in the gmail inbox' }]
+  }));
+  const statuses = dig(r, k => k === 'toolkit_connection_statuses') || [];
+  const g = statuses.find(s => s.toolkit === 'gmail');
+  return !!g?.has_active_connection;
+}
+
+async function connectGmail() {
+  // Only on the person's press: asks Composio for a Google sign-in link and opens it.
+  setStatus('Opening Google sign-in…');
+  try {
+    const r = parse(await gizmate.mcp.call(SERVER, 'COMPOSIO_MANAGE_CONNECTIONS', {
+      toolkits: [{ name: 'gmail', action: 'add' }]
+    }));
+    const url = dig(r, (k, v) => /redirect_?url/i.test(k) && typeof v === 'string')
+      || (JSON.stringify(r).match(/https:\/\/[^"\s)]+/) || [])[0];
+    if (!url) throw new Error('Composio sent no sign-in link.');
+    await gizmate.open(url);
+    setStatus('Finish signing in to Google in the browser…');
+    await gizmate.mcp.call(SERVER, 'COMPOSIO_WAIT_FOR_CONNECTIONS', { toolkits: ['gmail'], mode: 'any' });
+  } catch (e) {
+    console.error('connect: ' + (e.message || e));
+  }
+  refresh(true);
+}
+
+async function fetchUnread() {
+  const r = parse(await gizmate.mcp.call(SERVER, 'COMPOSIO_MULTI_EXECUTE_TOOL', {
+    tools: [{
+      tool_slug: 'GMAIL_FETCH_EMAILS',
+      arguments: { query: QUERY, max_results: MAX, verbose: true, include_payload: false }
+    }],
+    sync_response_to_workbench: false,
+    current_step: 'FETCHING_UNREAD_EMAILS',
+    thought: 'List unread inbox emails for a panel.'
+  }));
+  const err = dig(r, (k, v) => k === 'error' && typeof v === 'string' && v);
+  const messages = dig(r, (k, v) => k === 'messages' && Array.isArray(v));
+  if (!messages) throw new Error(err || 'Gmail sent no messages list.');
+  return messages;
+}
+
+function senderName(s) {
+  s = String(s || '');
+  const m = s.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>/);
+  if (m) return m[1].trim() || m[2];
+  return s.trim() || 'Unknown sender';
+}
+
+function bodyOf(m) {
+  const p = m.preview || {};
+  return String(m.messageText || p.body || p.snippet || m.snippet || '')
+    .replace(/\s+/g, ' ').trim();
+}
+
+function when(ts) {
+  const d = new Date(isNaN(+ts) ? ts : +ts);
+  if (isNaN(d)) return '';
+  const today = new Date().toDateString() === d.toDateString();
+  return today ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+               : d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+async function summarize(messages) {
+  const todo = messages.filter(m => !summaries[m.messageId] && bodyOf(m));
+  if (!todo.length) return;
+  const items = todo.map((m, i) =>
+    `#${i + 1}\nFrom: ${m.sender}\nSubject: ${m.subject}\nBody: ${bodyOf(m).slice(0, 1200)}`).join('\n\n');
+  try {
+    const ctx = await gizmate.context().catch(() => null);
+    const lang = ctx?.language?.name || 'English';
+    const answer = await gizmate.llm(items, {
+      model: 'fast',
+      system: `For each email, write one short line (at most 18 words) saying what it is about and what, if anything, it asks of the reader. Write in ${lang}. No greeting, no sender name, no subject repeated. Answer only JSON: an array of strings, one per email, in order.`
+    });
+    const arr = JSON.parse(answer.slice(answer.indexOf('['), answer.lastIndexOf(']') + 1));
+    for (let i = 0; i < todo.length; i++) {
+      if (typeof arr[i] === 'string' && arr[i].trim()) summaries[todo[i].messageId] = (await gizmate.text.clean(arr[i])).trim();
+    }
+  } catch (e) {
+    console.log('summaries fell back to snippets: ' + (e.message || e));
+  }
+  // keep only what is still unread
+  const keep = {};
+  for (const m of messages) if (summaries[m.messageId]) keep[m.messageId] = summaries[m.messageId];
+  summaries = keep;
+  localStorage.setItem('summaries', JSON.stringify(summaries));
+}
+
+function render(messages) {
+  if (!messages.length) { showEmpty('No unread mail in the inbox.'); return; }
+  $('list').classList.add('list');
+  $('list').innerHTML = messages.map(m => {
+    const line = summaries[m.messageId] || bodyOf(m).slice(0, 160) || 'Summarizing…';
+    const url = m.display_url || `https://mail.google.com/mail/u/0/#inbox/${encodeURIComponent(m.threadId || m.messageId)}`;
+    return `<a class="row" href="${esc(url)}" title="Open in Gmail" style="color:inherit;text-decoration:none">
+      <span data-symbol="envelope.badge"></span>
+      <div class="grow" style="min-width:0">
+        <div class="who"><span class="name truncate">${esc(senderName(m.sender))}</span><span class="time caption tertiary numeric">${esc(when(m.messageTimestamp))}</span></div>
+        <div class="subj truncate">${esc(m.subject || '(no subject)')}</div>
+        <div class="sum subheadline secondary truncate">${esc(line)}</div>
+      </div>
+    </a>`;
+  }).join('');
+}
+
+async function refresh(force = false) {
+  if (busy) return;
+  if (!force && Date.now() - lastRun < 60 * 1000) return;
+  busy = true; lastRun = Date.now();
+  try {
+    const servers = await gizmate.mcp.servers();
+    if (!servers.includes(SERVER)) {
+      setStatus('');
+      showEmpty('Add your Composio key on the Providers page of Gizmate Settings.');
+      return;
+    }
+    if (!(await gmailConnected())) {
+      setStatus('');
+      $('list').classList.remove('list');
+      $('list').innerHTML = '<div class="empty">Gmail is not connected to Composio yet.</div><div style="display:flex;justify-content:center;margin-top:8px"><button id="connect">Connect Gmail…</button></div>';
+      $('connect').onclick = connectGmail;
+      return;
+    }
+    const messages = await fetchUnread();
+    messages.sort((a, b) => (+b.messageTimestamp || Date.parse(b.messageTimestamp)) - (+a.messageTimestamp || Date.parse(a.messageTimestamp)));
+    render(messages);
+    setStatus(`${messages.length}${messages.length >= MAX ? '+' : ''} unread · updated ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`);
+    await summarize(messages);
+    render(messages);
+  } catch (e) {
+    console.error('refresh: ' + (e.message || e));
+    setStatus('Could not read Gmail: ' + (e.message || e));
+  } finally {
+    busy = false;
+  }
+}
+
+refresh(true);
+setInterval(() => refresh(true), REFRESH_MS);
+gizmate.on('show', () => refresh(false));   // opening the panel catches up if a minute has passed
+</script>
+</body>
+</html>

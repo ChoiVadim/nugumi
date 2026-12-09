@@ -1,0 +1,140 @@
+<style>
+  body { display: flex; flex-direction: column; gap: 8px; }
+  .shot { position: relative; align-self: center; border-radius: 10px; overflow: hidden; max-width: 100%; }
+  .shot img { display: block; max-width: 100%; max-height: 300px; }
+  .shot .busy { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #instruction { flex: 1; }
+  #status:empty { display: none; }
+</style>
+<div class="shot" id="shot"><img id="pic" alt=""></div>
+<div class="row" id="viewRow" hidden>
+  <div class="segmented"><button id="showOriginal">Original</button><button id="showEdited" class="selected">Edited</button></div>
+  <span class="grow"></span>
+  <button class="plain" id="copy" title="Copy picture"><span data-symbol="doc.on.doc"></span></button>
+  <button class="plain" id="save" title="Save to the Finder folder in front"><span data-symbol="square.and.arrow.down"></span></button>
+</div>
+<div class="row">
+  <input id="instruction" placeholder="What to change: make it night, remove the person" autocomplete="off">
+  <button class="primary" id="go">Edit</button>
+</div>
+<div class="subheadline secondary" id="status"></div>
+<script>
+// Drag an area of the screen, say what to change, and get the edited picture back.
+// The edit is made by Gemini 3.1 Flash Image (Nano Banana 2) through the treg connection:
+// the picture goes inline (never to a public host), about 20 seconds and ~$0.075 an edit at 1K.
+// A second instruction edits the last result, so edits can be stacked; Original shows the capture again.
+const SERVER = 'treg';
+const ENDPOINT = 'google-ai.image-gen.gemini-3-1-flash-image';
+const MODEL = 'gemini-3.1-flash-image';
+const SIZE = '1K';            // 512, 1K, 2K or 4K; 1K is ~$0.075, 2K ~$0.11
+const MAX_COST = 0.2;         // treg refuses before charging if its estimate is above this
+const PROMPT = (instruction) => `Edit this image: ${instruction}
+
+Change only what the instruction asks for. Keep everything else as it is: the framing, the layout, every person and object that is not mentioned, any text in the picture, the lighting and the style, unless the instruction changes them. Return the edited image only.`;
+
+const RATIOS = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'];
+const nearestRatio = (w, h) => RATIOS.reduce((best, r) => {
+  const [a, b] = r.split(':').map(Number);
+  const d = Math.abs(Math.log(w / h) - Math.log(a / b));
+  return d < best.d ? { r, d } : best;
+}, { r: '1:1', d: Infinity }).r;
+
+const $ = (id) => document.getElementById(id);
+const status = (text, error) => { $('status').textContent = text || ''; $('status').classList.toggle('error', !!error); };
+let original = null, current = null, busy = false;
+
+function showPicture(path, edited) {
+  $('pic').src = gizmate.fileURL(path);
+  $('pic').dataset.dragImage = path;
+  $('showOriginal').classList.toggle('selected', !edited);
+  $('showEdited').classList.toggle('selected', edited);
+}
+
+// The edited image out of Google's answer, wherever treg put it.
+async function imageFrom(result) {
+  const out = result?.structuredContent || JSON.parse(result?.content?.[0]?.text || 'null');
+  if (!out) throw new Error('No answer from treg.');
+  if (out.error) throw new Error(out.detail || out.error);
+  let body = out.body;
+  if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = null; } }
+  if (!body?.candidates && out.call_id) {   // a large answer may be stored instead of inlined: read it back (free)
+    const stored = await gizmate.mcp.call(SERVER, 'call_result', { call_id: out.call_id, max_chars: 50000000 });
+    const s = stored?.structuredContent || JSON.parse(stored?.content?.[0]?.text || 'null');
+    body = s?.result?.body || s?.result;
+    if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = null; } }
+  }
+  if (body?.error) throw new Error(body.error.message || JSON.stringify(body.error));
+  if (body?.promptFeedback?.blockReason) throw new Error(`The model refused this edit (${body.promptFeedback.blockReason}).`);
+  const parts = body?.candidates?.[0]?.content?.parts || [];
+  const image = parts.find((p) => p.inlineData?.data)?.inlineData;
+  if (!image) {
+    const said = parts.map((p) => p.text).filter(Boolean).join(' ');
+    const why = body?.candidates?.[0]?.finishReason;
+    throw new Error(said || (why ? `No picture came back (${why}).` : `No picture came back (status ${out.status ?? '?'}).`));
+  }
+  return image;
+}
+
+async function edit() {
+  const instruction = $('instruction').value.trim();
+  if (!instruction || busy || !current) return;
+  busy = true;
+  $('go').disabled = true; $('instruction').disabled = true;
+  status('Editing… about 20 seconds.');
+  try {
+    // Send a JPEG no larger than 2048 px: small enough to upload quickly, big enough for a 1K or 2K result.
+    const info = await gizmate.image.info(current);
+    const small = await gizmate.image.convert(current, { to: 'jpg', maxSize: 2048, quality: 0.9, metadata: false });
+    const data = await gizmate.fs.read(small, { encoding: 'base64' });
+    const result = await gizmate.mcp.call(SERVER, 'call', {
+      endpoint_id: ENDPOINT,
+      query: { model: MODEL, fields: 'candidates(content(parts(text,inlineData)),finishReason),usageMetadata,modelVersion,responseId,promptFeedback' },
+      body: {
+        contents: [{ parts: [{ text: PROMPT(instruction) }, { inlineData: { mimeType: 'image/jpeg', data } }] }],
+        generationConfig: { responseModalities: ['IMAGE'], imageConfig: { imageSize: SIZE, aspectRatio: nearestRatio(info.width, info.height) } },
+      },
+      max_cost_usd: MAX_COST,
+    });
+    if (result === null && gizmate.preview) { status('Edits are not made in a preview.'); return; }
+    const image = await imageFrom(result);
+    const ext = /png/.test(image.mimeType) ? 'png' : 'jpg';
+    const path = `${gizmate.folder}/.gizmate/data/edit-${Date.now()}.${ext}`;
+    await gizmate.fs.write(path, image.data, { encoding: 'base64' });
+    current = path;
+    showPicture(path, true);
+    $('viewRow').hidden = false;
+    $('instruction').value = '';
+    $('instruction').placeholder = 'Change something else';
+    status('Drag the picture out, or copy or save it.');
+  } catch (e) {
+    status(String(e.message || e), true);
+  } finally {
+    busy = false;
+    $('go').disabled = false; $('instruction').disabled = false;
+    $('instruction').focus();
+  }
+}
+
+$('go').onclick = edit;
+$('instruction').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) edit(); });
+$('showOriginal').onclick = () => showPicture(original, false);
+$('showEdited').onclick = () => showPicture(current, true);
+$('copy').onclick = async () => { await gizmate.clipboard.write({ image: current }); gizmate.toast('Copied'); };
+$('save').onclick = async () => {
+  const folder = await gizmate.finderFolder();
+  const [saved] = await gizmate.fs.put([current], folder, { copy: true });
+  gizmate.toast(`Saved to ${folder.split('/').pop() || folder}`);
+  return saved;
+};
+
+(async () => {
+  const shot = await gizmate.screenshot('area');
+  if (!shot || !shot.path) return gizmate.close(); // Esc
+  original = current = shot.path;
+  showPicture(original, false);
+  await gizmate.show();
+  gizmate.ui.fit();
+  $('instruction').focus();
+  if (gizmate.preview) { $('instruction').value = 'make it night'; edit(); }  // the preview walks through one edit (not performed)
+})();
+</script>

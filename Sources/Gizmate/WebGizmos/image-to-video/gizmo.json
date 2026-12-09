@@ -1,0 +1,1 @@
+{"name": "Image to Video", "icon": "film", "place": ["ring", "background"], "size": [380, 330], "finder": ["png", "jpg", "jpeg", "heic", "webp", "tiff", "gif", "bmp"], "needs": ["treg"]}

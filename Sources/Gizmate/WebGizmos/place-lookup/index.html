@@ -1,0 +1,223 @@
+<style>
+  body { display: flex; flex-direction: column; gap: 10px; }
+  #place { display: flex; flex-direction: column; gap: 8px; }
+  .stars { color: var(--label); }
+  .stars .off { color: var(--label-3); }
+  .info { display: flex; flex-direction: column; gap: 6px; }
+  .info .row { align-items: flex-start; gap: 8px; min-height: 0; }
+  .info .row > [data-symbol] { width: 18px; flex: none; color: var(--label-2); margin-top: 1px; }
+  .week { display: grid; grid-template-columns: auto 1fr; gap: 0 12px; margin-top: 4px; }
+  .week .today { font-weight: 600; color: var(--label); }
+  details summary { cursor: default; list-style: none; }
+  details summary::-webkit-details-marker { display: none; }
+  #reviews { flex: 1; overflow: auto; }
+  .review { display: block; padding: 6px 0; }
+  .review .head { display: flex; gap: 8px; align-items: baseline; }
+  .review .head .when { margin-left: auto; flex: none; }
+  .review p { margin: 3px 0 0; color: var(--label-2); }
+  .reply { margin-top: 4px; padding-left: 8px; border-left: 2px solid var(--separator); color: var(--label-3); }
+  select { max-width: 100%; }
+</style>
+
+<div id="status" class="empty">Looking up…</div>
+<div id="place" hidden></div>
+
+<script>
+// Looks up the selected cafe or restaurant on Google Maps through treg (the treg connection
+// in Settings): treg.google.serp.maps finds it (rating, address, hours), then
+// treg.google.maps.reviews reads its newest reviews. Each lookup costs well under a cent.
+const MAX_COST = 0.02;                 // USD ceiling per call
+const REVIEWS = 5;
+const CACHE_HOURS = 6;
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const say = (text, error) => { const s = $('#status'); s.hidden = false; s.textContent = text; s.className = error ? 'empty error' : 'empty'; };
+
+// treg answers {body: {output, raw, _treg}} in structuredContent, or the same as JSON text.
+function unwrap(res) {
+  if (!res) return null;
+  let sc = res.structuredContent;
+  if (!sc && res.content?.[0]?.text) { try { sc = JSON.parse(res.content[0].text); } catch { throw new Error(res.content[0].text); } }
+  if (sc?.error) throw new Error(typeof sc.error === 'string' ? sc.error : (sc.detail || JSON.stringify(sc.error)));
+  const body = sc?.body ?? sc;
+  return body?.output ?? body;
+}
+
+async function treg(endpoint_id, params) {
+  return unwrap(await gizmate.mcp.call('treg', 'call', { endpoint_id, params, max_cost_usd: MAX_COST }));
+}
+
+// Providers differ; these read the usual spellings.
+const pick = (o, ...keys) => { for (const k of keys) { const v = k.split('.').reduce((a, p) => a?.[p], o); if (v != null && v !== '') return v; } return null; };
+
+function placeOf(p) {
+  return {
+    name: pick(p, 'name', 'title'),
+    id: pick(p, 'place_id', 'placeId', 'place_id_search'),
+    rating: Number(pick(p, 'rating', 'stars', 'totalScore')) || null,
+    count: Number(pick(p, 'review_count', 'reviews', 'reviewsCount', 'user_ratings_total', 'rating_count')) || null,
+    category: pick(p, 'category', 'type', 'categories.0'),
+    price: pick(p, 'price_level', 'price'),
+    address: pick(p, 'address', 'full_address', 'formatted_address', 'street'),
+    phone: pick(p, 'phone', 'phone_number'),
+    website: pick(p, 'website', 'site'),
+    url: pick(p, 'url', 'maps_url', 'link') || (pick(p, 'place_id') ? `https://www.google.com/maps/place/?q=place_id:${pick(p, 'place_id')}` : null),
+    status: pick(p, 'business_status'),
+    hours: hoursOf(pick(p, 'hours', 'opening_hours', 'work_hours', 'openingHours')),
+  };
+}
+
+// Hours as [[day, text]] in week order, from an object, a list or Google's weekday_text.
+function hoursOf(h) {
+  if (!h) return null;
+  if (h.weekday_text) h = h.weekday_text;
+  const rows = [];
+  if (Array.isArray(h)) {
+    for (const x of h) {
+      if (typeof x === 'string') { const m = x.match(/^(\w+):\s*(.*)$/); if (m) rows.push([m[1], m[2]]); }
+      else if (x) rows.push([x.day, Array.isArray(x.hours) ? x.hours.join(', ') : x.hours]);
+    }
+  } else if (typeof h === 'object') {
+    for (const [d, t] of Object.entries(h)) rows.push([d, Array.isArray(t) ? t.join(', ') : t]);
+  } else return null;
+  const order = (d) => { const i = DAYS.findIndex((x) => x.toLowerCase().startsWith(String(d).toLowerCase().slice(0, 3))); return i < 1 ? (i === 0 ? 7 : 99) : i; };
+  return rows.filter((r) => r[0]).sort((a, b) => order(a[0]) - order(b[0]));
+}
+
+function reviewOf(r) {
+  return {
+    author: pick(r, 'author.name', 'user.name', 'author_name', 'reviewer', 'name'),
+    rating: Number(pick(r, 'rating', 'stars')) || null,
+    date: pick(r, 'date', 'iso_date', 'published_at', 'publishedAtDate', 'time'),
+    text: pick(r, 'text', 'snippet', 'review_text', 'body'),
+    reply: pick(r, 'owner_reply.text', 'response.text', 'owner_answer'),
+    url: pick(r, 'url', 'link'),
+  };
+}
+
+const stars = (n) => {
+  const halves = Math.round((n || 0) * 2), full = Math.floor(halves / 2), half = halves % 2;
+  return `<span class="stars" aria-label="${n} stars">${'<span data-symbol="star.fill"></span>'.repeat(full)}${half ? '<span data-symbol="star.leadinghalf.filled"></span>' : ''}<span class="off">${'<span data-symbol="star"></span>'.repeat(5 - full - half)}</span></span>`;
+};
+
+function when(d) {
+  if (!d) return '';
+  const t = typeof d === 'number' ? (d < 1e12 ? d * 1000 : d) : Date.parse(d);
+  if (!t) return esc(d);  // "a week ago" as the provider wrote it
+  const days = Math.floor((Date.now() - t) / 864e5);
+  if (days < 1) return 'today';
+  if (days < 2) return 'yesterday';
+  if (days < 30) return `${days} days ago`;
+  return new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+let candidates = [];
+
+function renderPlace(p, reviews, note) {
+  const today = DAYS[new Date().getDay()];
+  const todayRow = p.hours?.find((r) => DAYS.find((d) => d.toLowerCase().startsWith(String(r[0]).toLowerCase().slice(0, 3))) === today);
+  const closed = p.status && !/operational/i.test(p.status);
+  const sub = [p.category, typeof p.price === 'string' ? p.price : (p.price ? '$'.repeat(p.price) : null)].filter(Boolean).join(' · ');
+
+  let html = `<div>
+      <div class="row"><div class="headline grow truncate">${esc(p.name)}</div>
+        ${p.url ? `<a href="${esc(p.url)}" title="Open in Google Maps"><button class="plain"><span data-symbol="map"></span></button></a>` : ''}</div>
+      ${sub ? `<div class="subheadline secondary">${esc(sub)}</div>` : ''}
+    </div>`;
+
+  if (candidates.length > 1) {
+    html += `<select id="other" title="Other places with this name">${candidates.map((c, i) =>
+      `<option value="${i}" ${c.id === p.id ? 'selected' : ''}>${esc(c.name)}${c.address ? ' · ' + esc(c.address) : ''}</option>`).join('')}</select>`;
+  }
+
+  html += `<div class="row">${p.rating ? `<span class="title numeric">${p.rating.toFixed(1)}</span>${stars(p.rating)}` : '<span class="secondary">No rating</span>'}
+      <span class="grow"></span>${p.count ? `<span class="secondary numeric">${p.count.toLocaleString()} reviews</span>` : ''}</div>`;
+
+  html += `<div class="info">`;
+  if (closed) html += `<div class="row"><span data-symbol="exclamationmark.triangle"></span><span class="error">${esc(p.status.replace(/_/g, ' '))}</span></div>`;
+  if (p.address) html += `<div class="row"><span data-symbol="mappin.and.ellipse"></span><span class="grow">${esc(p.address)}</span></div>`;
+  if (p.hours?.length) {
+    html += `<div class="row"><span data-symbol="clock"></span><details class="grow"><summary>${todayRow ? `Today: ${esc(todayRow[1])}` : 'Hours'} <span class="tertiary">· week</span></summary>
+      <div class="week subheadline secondary">${p.hours.map(([d, t]) => {
+        const cls = todayRow && d === todayRow[0] ? ' class="today"' : '';
+        return `<span${cls}>${esc(d)}</span><span${cls}>${esc(t)}</span>`;
+      }).join('')}</div></details></div>`;
+  } else html += `<div class="row"><span data-symbol="clock"></span><span class="tertiary">No hours listed</span></div>`;
+  if (p.phone) html += `<div class="row"><span data-symbol="phone"></span><span>${esc(p.phone)}</span></div>`;
+  html += `</div><hr>`;
+
+  html += `<div class="headline">Latest Reviews</div>`;
+  if (note) html += `<div class="empty">${esc(note)}</div>`;
+  else if (!reviews?.length) html += `<div class="empty">No reviews to show.</div>`;
+  else html += `<div id="reviews" class="list">${reviews.map((r) => `
+      <div class="review">
+        <div class="head"><span class="headline truncate">${esc(r.author || 'Someone')}</span>${r.rating ? stars(r.rating) : ''}<span class="caption tertiary when">${when(r.date)}</span></div>
+        ${r.text ? `<p>${esc(r.text)}</p>` : '<p class="tertiary">Rating only.</p>'}
+        ${r.reply ? `<div class="reply caption">Owner: ${esc(r.reply)}</div>` : ''}
+      </div>`).join('')}</div>`;
+
+  $('#status').hidden = true;
+  const el = $('#place'); el.innerHTML = html; el.hidden = false;
+  $('#other')?.addEventListener('change', (e) => show(candidates[+e.target.value]));
+}
+
+// A small cache, so pressing again on the same name costs nothing.
+const cache = JSON.parse(localStorage.getItem('cache') || '{}');
+const fresh = (k) => cache[k] && Date.now() - cache[k].t < CACHE_HOURS * 36e5 ? cache[k].v : null;
+const keep = (k, v) => {
+  cache[k] = { t: Date.now(), v };
+  for (const [key, e] of Object.entries(cache)) if (Date.now() - e.t > CACHE_HOURS * 36e5) delete cache[key];
+  localStorage.setItem('cache', JSON.stringify(cache));
+};
+
+async function show(place) {
+  renderPlace(place, null, 'Reading reviews…');
+  if (!place.id) return renderPlace(place, null, 'Google Maps gave no place id to read reviews by.');
+  let reviews = fresh('r:' + place.id);
+  if (!reviews) {
+    try {
+      const out = await treg('treg.google.maps.reviews', { place_id: place.id, sort: 'newest', limit: REVIEWS });
+      if (out === null) return renderPlace(place, null, 'Reviews are read when you press Place Lookup (not in a preview).');
+      reviews = (out.reviews || []).map(reviewOf)
+        .sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0)).slice(0, REVIEWS);
+      keep('r:' + place.id, reviews);
+    } catch (e) {
+      return renderPlace(place, null, `Could not read reviews: ${e.message || e}`);
+    }
+  }
+  renderPlace(place, reviews);
+}
+
+(async () => {
+  gizmate.ui.fit({ max: 540 });
+  const raw = (await gizmate.selection()).replace(/\s+/g, ' ').trim();
+  if (!raw) return say('Select the name of a cafe or restaurant, then press Place Lookup.');
+  if (raw.length > 200) return say('Select just the place name (and its city, if you like), then press Place Lookup.');
+
+  say(`Looking up “${raw}” on Google Maps…`);
+  const region = new Intl.Locale(navigator.language || 'en').maximize().region;
+  const params = { q: raw };
+  if (region && /^[A-Z]{2}$/.test(region)) params.country = region.toLowerCase();
+
+  const key = 's:' + JSON.stringify(params);
+  let places = fresh(key);
+  if (!places) {
+    let out;
+    try { out = await treg('treg.google.serp.maps', params); }
+    catch (e) {
+      const m = String(e.message || e);
+      return say(/not set|unknown server|no connection/i.test(m)
+        ? 'Add your treg key on Gizmate’s Providers page to look up places.'
+        : `Google Maps lookup failed: ${m}`, true);
+    }
+    if (out === null) return say(`A preview does not call Google Maps. Press Place Lookup on a selected name to see “${raw}”.`);
+    places = (out.places || out.results || out.local_results || []).map(placeOf).filter((p) => p.name).slice(0, 8);
+    if (places.length) keep(key, places);
+  }
+  if (!places.length) return say(`Google Maps found no place called “${raw}”. Try adding the city.`);
+  candidates = places;
+  show(places[0]);
+})();
+</script>

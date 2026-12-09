@@ -1,0 +1,203 @@
+<style>
+  .form input:not([type=checkbox]), .form select { width: 100%; box-sizing: border-box; }
+  .form input#allday { width: 32px; justify-self: start; }
+  .times { display: flex; gap: 8px; align-items: center; }
+  .times input { flex: 1; min-width: 0; }
+  #status:empty { display: none; }
+  #status a { color: var(--accent); }
+  .source { margin-bottom: 8px; }
+</style>
+
+<div id="empty" class="empty">Reading the meeting…</div>
+
+<div id="main" hidden>
+  <div class="subheadline secondary truncate source" id="source"></div>
+  <div class="form">
+    <label for="title">Title</label><input id="title">
+    <label for="date">Date</label><input id="date" type="date">
+    <label for="allday">All Day</label><input id="allday" type="checkbox" switch style="justify-self: start">
+    <label for="start">Time</label>
+    <div class="times" id="timeRow"><input id="start" type="time"><span class="secondary">to</span><input id="end" type="time"></div>
+    <label for="location">Location</label><input id="location" placeholder="None">
+    <div class="wide caption secondary" id="status"></div>
+    <div class="wide row"><span class="grow"></span><button id="cancel">Cancel</button><button id="add" class="primary">Add to Google Calendar</button></div>
+  </div>
+</div>
+
+<script>
+// Reads a meeting out of the selected text, lets the person check the time,
+// then adds it to their Google Calendar through the Composio connection.
+// The prompt is below; edit it freely.
+const PROMPT = `You read a short text that mentions a meeting or appointment and return the event as JSON, nothing else.
+
+Today is {today} ({weekday}). The person's time zone is {zone}. The coming days are:
+{days}
+
+Return exactly this JSON shape:
+{"title": string, "date": "YYYY-MM-DD", "start": "HH:MM" or null, "end": "HH:MM" or null, "allDay": boolean, "location": string}
+
+Rules:
+- title: short, as a calendar would show it, keeping the people's names ("Lunch with Sam"). Leave the place and the time out of it.
+- date: a weekday name means the next such day on or after today (use the list above); "tomorrow" is the day after today. No date at all means today.
+- start/end: 24-hour clock. "1pm" is "13:00", "noon" is "12:00". A meal or meeting with an hour but no end gets no end (null).
+- allDay: true only when no time of day is given at all; then start and end are null.
+- location: the place as written ("Cafe Onion"), or "" when none.
+- Never invent facts that are not in the text.`;
+
+const $ = (id) => document.getElementById(id);
+const pad = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+let source = '';
+
+function addMinutes(date, time, minutes) {
+  const [y, m, d] = date.split('-').map(Number);
+  const [h, min] = time.split(':').map(Number);
+  const t = new Date(y, m - 1, d, h, min + minutes);
+  return { date: ymd(t), time: `${pad(t.getHours())}:${pad(t.getMinutes())}` };
+}
+
+function parseEvent(text) {
+  const json = text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1);
+  return JSON.parse(json);
+}
+
+function setAllDay(on) {
+  $('allday').checked = on;
+  $('start').disabled = on;
+  $('end').disabled = on;
+}
+
+function status(text, isError) {
+  $('status').className = 'wide caption ' + (isError ? 'error' : 'secondary');
+  $('status').textContent = text;
+}
+
+async function read() {
+  const now = new Date();
+  const days = Array.from({ length: 8 }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+    return `${ymd(d)} ${d.toLocaleDateString('en-US', { weekday: 'long' })}`;
+  }).join('\n');
+  const system = PROMPT
+    .replace('{today}', ymd(now))
+    .replace('{weekday}', now.toLocaleDateString('en-US', { weekday: 'long' }))
+    .replace('{zone}', zone)
+    .replace('{days}', days);
+  const answer = await gizmate.llm(source, { system, model: 'fast' });
+  return parseEvent(answer);
+}
+
+function fill(ev) {
+  $('title').value = ev.title || source.slice(0, 60);
+  $('date').value = /^\d{4}-\d{2}-\d{2}$/.test(ev.date || '') ? ev.date : ymd(new Date());
+  const allDay = !!ev.allDay || !ev.start;
+  setAllDay(allDay);
+  if (!allDay) {
+    $('start').value = ev.start;
+    // No end in the text: an hour, as Calendar does.
+    $('end').value = ev.end || addMinutes($('date').value, ev.start, 60).time;
+  } else {
+    $('start').value = '09:00';
+    $('end').value = '10:00';
+  }
+  $('location').value = ev.location || '';
+}
+
+function eventArgs() {
+  const title = $('title').value.trim();
+  const date = $('date').value;
+  if (!title) throw new Error('Give the event a title.');
+  if (!date) throw new Error('Pick a date.');
+  const args = {
+    summary: title,
+    description: source,
+    create_meeting_room: false,
+    send_updates: 'none',
+  };
+  const location = $('location').value.trim();
+  if (location) args.location = location;
+  if ($('allday').checked) {
+    args.start_date = date;
+    args.end_date = addMinutes(date, '00:00', 24 * 60).date;   // exclusive
+  } else {
+    const start = $('start').value, end = $('end').value;
+    if (!start || !end) throw new Error('Set a start and an end time.');
+    // An end earlier than the start runs past midnight.
+    const endDate = end > start ? date : addMinutes(date, '00:00', 24 * 60).date;
+    args.start_datetime = `${date}T${start}:00`;
+    args.end_datetime = `${endDate}T${end}:00`;
+    args.timezone = zone;
+  }
+  return args;
+}
+
+async function add() {
+  let args;
+  try { args = eventArgs(); } catch (e) { status(e.message, true); return; }
+  $('add').disabled = true;
+  status('Adding to Google Calendar…');
+  try {
+    const res = await gizmate.mcp.call('composio', 'COMPOSIO_MULTI_EXECUTE_TOOL', {
+      tools: [{ tool_slug: 'GOOGLECALENDAR_CREATE_EVENT', arguments: args }],
+      sync_response_to_workbench: false,
+      thought: 'Add the confirmed event to Google Calendar.',
+      current_step: 'CREATING_EVENT',
+    });
+    if (res === null) { status('Preview: the event was not added.'); $('add').disabled = false; return; }
+    const text = (res.content || []).map((c) => c.text || '').join('\n');
+    let data = null;
+    try { data = JSON.parse(text); } catch {}
+    const result = data?.data?.results?.[0];
+    const failed = res.isError || data?.successful === false || result?.error || result?.response?.successful === false;
+    if (failed) {
+      const why = result?.error || result?.response?.error || data?.error || text.slice(0, 200);
+      throw new Error(typeof why === 'string' ? why : JSON.stringify(why));
+    }
+    const link = (text.match(/https:\/\/www\.google\.com\/calendar\/event\?eid=[\w%-]+/) || [])[0];
+    $('status').className = 'wide caption secondary';
+    $('status').innerHTML = 'Added to Google Calendar.' + (link ? ' <a href="' + link + '">Open Event</a>' : '');
+    $('add').textContent = 'Added';
+    $('cancel').textContent = 'Done';
+    gizmate.toast('Added to Calendar');
+  } catch (e) {
+    status('Could not add it: ' + (e.message || e), true);
+    $('add').disabled = false;
+  }
+}
+
+$('allday').addEventListener('change', () => setAllDay($('allday').checked));
+$('start').addEventListener('change', () => {
+  // Moving the start keeps the length the same.
+  const s = $('start').dataset.prev, e = $('end').value, n = $('start').value;
+  if (s && e && n) {
+    const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+    const length = (toMin(e) - toMin(s) + 1440) % 1440 || 60;
+    $('end').value = addMinutes('2000-01-01', n, length).time;
+  }
+  $('start').dataset.prev = n;
+});
+$('add').addEventListener('click', add);
+$('cancel').addEventListener('click', () => gizmate.close());
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !$('add').disabled) add(); });
+
+(async () => {
+  gizmate.ui.fit();
+  source = (await gizmate.text.unwrap(await gizmate.selection())).trim();
+  if (!source) {
+    $('empty').textContent = 'Select text that mentions a meeting, then press Add to Calendar.';
+    return;
+  }
+  let ev;
+  try { ev = await read(); }
+  catch (e) { console.log('could not read the meeting: ' + (e.message || e)); ev = {}; }
+  $('source').textContent = source;
+  $('source').title = source;
+  fill(ev);
+  $('start').dataset.prev = $('start').value;
+  $('empty').hidden = true;
+  $('main').hidden = false;
+  if (!ev.title) status('Could not read a time from the text: check the fields.', true);
+  $('title').focus();
+})();
+</script>

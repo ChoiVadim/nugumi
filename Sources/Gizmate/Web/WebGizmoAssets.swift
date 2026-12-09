@@ -878,6 +878,8 @@ enum WebGizmoAssets {
     - `ask`: a chat on an edge that sends the screen and draws its answer on it (`screenshot`, `annotate`).
     - `live`: a floating window of its own, streaming audio translation, a window you drag by its header.
     - `todo`, `desk-pet`: desktop widgets: a list on glass that takes files dropped on it, and a character with no glass (`"glass": false`) you throw around.
+    - `place-lookup`, `person-lookup`, `company-card`, `keyword-volume`, `five-images`, `video-from-text`: treg through `mcp.call`: a catalog id with a price cap, a long render polled to the end and saved with `fs.download`, a cache so a second look costs nothing.
+    - `unread-mail`, `add-to-calendar`, `save-to-notion`, `composio-apps`: Composio through `mcp.call`, and the app's own sign-in when Gmail or Notion is not connected yet. Each says `"needs"` in gizmo.json.
     - `image-batch`, `dictate`: files picked in a panel and processed with `exec`; dictation typed into the app.
     - `window-layout`, `paste-plain`: a ring button with no window that acts on the app in front, its fan picking how (`windows.snap`, `paste`).
     - `keep-awake`, `mic-mute`, `screen-recorder`: a ring button whose effect outlives the press (ring and background, the `press` event), with a menu bar item while it is on.
@@ -944,6 +946,9 @@ enum WebGizmoAssets {
       Quick Action or anything in ~/Library/Services yourself.
     - `sites`: web pages the ring button shows on, in any browser `browser.tabs` reads: a host
       (`"github.com"`, its subdomains too) or a host and path with `*` (`"github.com/*/pull/*"`).
+    - `needs`: the connections it calls through `gizmate.mcp` (`["treg"]`, `["composio"]`).
+      Switching it on in Tools asks for a missing one's key and says where to get it;
+      in the page, `mcp.connect(server)` does the same from a "Connect…" button.
 
     `layout.json` says which ring slot holds what (`null` a gap, `{ "folder": "Work",
     "icon": "briefcase", "items": [...] }` a folder, `"*"` every ring gizmo not named
