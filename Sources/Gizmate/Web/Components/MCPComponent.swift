@@ -96,7 +96,9 @@ enum MCPComponent: WebGizmoComponent {
     mcp.tools(server): Promise<[{name, description, inputSchema, annotations?}]>
     mcp.call(server, tool, args?): Promise<{content: [{type, text?}], structuredContent?}>
         // a tool that fails rejects with its text. Most answer in content[0].text, often JSON to parse.
-        // A preview runs only tools with annotations.readOnlyHint; any other is not performed and resolves null
+        // A preview runs only tools with annotations.readOnlyHint; any other is not performed and resolves null.
+        // ~/Gizmos/.gizmate/connections/<server>.json lists each server's tools with their inputSchema: read it first.
+        // To see a tool's real answer once, call it from a throwaway gizmo placed in background, read its log, delete it
     """
 
     static let protocolVersion = "2025-06-18"
@@ -105,10 +107,35 @@ enum MCPComponent: WebGizmoComponent {
     private static var toolLists: [String: [[String: Any]]] = [:]
     private static var nextID = 0
 
-    /// A connection changed in settings: its next call starts over.
+    /// A connection changed in settings: its next call starts over, and its tools are listed again.
     static func forget() {
         sessions = [:]
         toolLists = [:]
+        describeAll()
+    }
+
+    /// Each connection's tools as a file in ~/Gizmos/.gizmate/connections/, so an
+    /// agent reads what a server offers the way it reads the README, without a probe gizmo.
+    static func describeAll() {
+        Task { @MainActor in
+            let manager = FileManager.default
+            let folder = WebGizmos.shared.root.appending(path: ".gizmate/connections")
+            let connections = MCPConnection.all()
+            try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
+            for file in (try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            where connections[file.deletingPathExtension().lastPathComponent] == nil {
+                try? manager.removeItem(at: file)
+            }
+            for name in connections.keys.sorted() {
+                var listing: [String: Any] = ["server": name, "call": "gizmate.mcp.call('\(name)', tool, args)"]
+                do { listing["tools"] = try await tools(name) } catch {
+                    listing["error"] = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+                }
+                guard let data = try? JSONSerialization.data(withJSONObject: listing, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+                else { continue }
+                try? data.write(to: folder.appending(path: "\(name).json"), options: .atomic)
+            }
+        }
     }
 
     static func call(_ call: WebGizmoCall) async throws -> Any? {

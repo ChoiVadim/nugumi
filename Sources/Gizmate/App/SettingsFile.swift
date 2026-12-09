@@ -35,6 +35,7 @@ final class SettingsFile {
     func start(app: GizmateApp) {
         self.app = app
         write()
+        MCPComponent.describeAll()
         // Every page stores its values in UserDefaults, so one notification hears them all.
         // Heard on the writer's thread and passed on: with queue .main, a background
         // write would wait for the main thread, which deadlocked against model discovery's lock.
