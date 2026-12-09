@@ -55,5 +55,18 @@ final class MCPComponentTests: XCTestCase {
                                                server: "composio", asker: nil)
         XCTAssertEqual(answer["action"] as? String, "decline")
     }
+
+    /// "Don't ask again": the kept answer is given with no window, until the person asks for the question again.
+    @MainActor
+    func testAKeptAnswerIsGivenWithoutAsking() async {
+        let server = "test-\(UUID().uuidString)"
+        defer { MCPApprovals.forget(server) }
+        MCPApprovals.keep(server, "Allow X?", ["action": "accept", "content": ["decision": "allow_session"]])
+        let answer = await MCPComponent.elicit(["message": "Allow X?"], server: server, asker: "Instagram DMs")
+        XCTAssertEqual((answer["content"] as? [String: Any])?["decision"] as? String, "allow_session")
+        XCTAssertEqual(MCPApprovals.count(server), 1)
+        MCPApprovals.forget(server)
+        XCTAssertNil(MCPApprovals.answer(server, "Allow X?"))
+    }
 }
 

@@ -108,6 +108,7 @@ private struct AdvancedToggle: View {
 /// person's own key. Others an agent added to settings.json are listed to remove.
 private struct ConnectionsCard: View {
     @State private var connections = MCPConnection.all()
+    @State private var kept = Dictionary(uniqueKeysWithValues: MCPPreset.all.map { ($0.name, MCPApprovals.count($0.name)) })
 
     private var others: [String] {
         connections.keys.filter { name in !MCPPreset.all.contains { $0.name == name } }.sorted()
@@ -125,6 +126,13 @@ private struct ConnectionsCard: View {
                 ForEach(MCPPreset.all, id: \.name) { preset in
                     if preset.name != MCPPreset.all.first?.name { Divider().background(FlowTheme.hairline) }
                     row(title: preset.title, about: preset.about, connected: connections[preset.name]?.auth != nil) {
+                        // Answers kept with "Don't ask again" (Composio's "Allow ...?"), taken back here.
+                        if kept[preset.name, default: 0] > 0 {
+                            SecondaryButton(title: "Ask Again", minWidth: 96) {
+                                MCPApprovals.forget(preset.name)
+                                kept[preset.name] = 0
+                            }
+                        }
                         SecondaryButton(title: connections[preset.name]?.auth == nil ? "Add key" : "Change", minWidth: 96) { addKey(preset) }
                     } remove: { MCPConnection.set(preset.name, nil) }
                 }
@@ -134,7 +142,10 @@ private struct ConnectionsCard: View {
                 }
             }
         }
-        .onAppear { connections = MCPConnection.all() }
+        .onAppear {
+            connections = MCPConnection.all()
+            kept = Dictionary(uniqueKeysWithValues: MCPPreset.all.map { ($0.name, MCPApprovals.count($0.name)) })
+        }
     }
 
     @ViewBuilder

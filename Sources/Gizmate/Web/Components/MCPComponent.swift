@@ -43,8 +43,41 @@ struct MCPConnection: Codable, Equatable {
         var connections = all()
         connections[name] = connection
         try? save(connections)
+        // A new key or none: the answers kept for the old one go with it.
+        MCPApprovals.forget(name)
         MCPComponent.forget()
         SettingsFile.shared.scheduleWrite()
+    }
+}
+
+/// Answers the person kept with "Don't ask again" when a server asked mid-call, by server and by
+/// question ("Allow INSTAGRAM_LIST_ALL_CONVERSATIONS on instagram_x?" names the tool and the account).
+enum MCPApprovals {
+    private static var file: URL { KeychainStore.storageDirectory.appending(path: "mcp-approvals.json") }
+
+    private static func all() -> [String: [String: [String: Any]]] {
+        guard let data = try? Data(contentsOf: file) else { return [:] }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: [String: [String: Any]]] ?? [:]
+    }
+
+    private static func save(_ all: [String: [String: [String: Any]]]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: all, options: [.prettyPrinted, .sortedKeys]) else { return }
+        try? data.write(to: file, options: .atomic)
+    }
+
+    static func answer(_ server: String, _ question: String) -> [String: Any]? { all()[server]?[question] }
+    static func count(_ server: String) -> Int { all()[server]?.count ?? 0 }
+
+    static func keep(_ server: String, _ question: String, _ answer: [String: Any]) {
+        var everything = all()
+        everything[server, default: [:]][question] = answer
+        save(everything)
+    }
+
+    static func forget(_ server: String) {
+        var everything = all()
+        guard everything.removeValue(forKey: server) != nil else { return }
+        save(everything)
     }
 }
 
@@ -330,11 +363,27 @@ enum MCPComponent: WebGizmoComponent {
         return (try unwrap(message, server), response)
     }
 
-    /// What the server asked, put to the person: one choice of up to four options is that many buttons
-    /// (Composio: Allow once, Allow for this session, Deny); anything else is a small form. With no one
-    /// to ask (a preview, a key check) it is declined.
+    /// A question already on screen: the same one asked again waits for its answer instead of a second window.
+    private static var asking: [String: Task<[String: Any], Never>] = [:]
+
+    /// What the server asked, put to the person once: an answer kept with "Don't ask again" is given
+    /// without a window (a gizmo that polls Instagram asked every minute), and a question already on
+    /// screen is not asked twice. With no one to ask (a preview, a key check) it is declined.
     static func elicit(_ params: [String: Any], server: String, asker: String?) async -> [String: Any] {
         guard let asker else { return ["action": "decline"] }
+        let question = params["message"] as? String ?? ""
+        if let kept = MCPApprovals.answer(server, question) { return kept }
+        let key = server + "\n" + question
+        if let open = asking[key] { return await open.value }
+        let task = Task { await ask(params, server: server, asker: asker) }
+        asking[key] = task
+        defer { asking[key] = nil }
+        return await task.value
+    }
+
+    /// One choice of up to four options is that many buttons (Composio: Allow once, Allow for this
+    /// session, Deny); anything else is a small form; a url request opens the page.
+    private static func ask(_ params: [String: Any], server: String, asker: String) async -> [String: Any] {
         let title = MCPPreset.named(server)?.title ?? server
         if params["mode"] as? String == "url", let link = (params["url"] as? String).flatMap(URL.init(string:)) {
             NSWorkspace.shared.open(link)
@@ -345,12 +394,19 @@ enum MCPComponent: WebGizmoComponent {
         let alert = NSAlert()
         alert.messageText = params["message"] as? String ?? "\(title) asks"
         alert.informativeText = "\(asker) is asking \(title)."
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = "Don't ask again"
+        let question = params["message"] as? String ?? ""
+        func kept(_ answer: [String: Any]) -> [String: Any] {
+            if alert.suppressionButton?.state == .on { MCPApprovals.keep(server, question, answer) }
+            return answer
+        }
         NSApp.activate(ignoringOtherApps: true)
         if properties.count == 1, let field = properties[0].value as? [String: Any], let options = choices(field), (1...4).contains(options.count) {
             options.forEach { alert.addButton(withTitle: $0.title) }
             let picked = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
             guard options.indices.contains(picked) else { return ["action": "cancel"] }
-            return ["action": "accept", "content": [properties[0].key: options[picked].value]]
+            return kept(["action": "accept", "content": [properties[0].key: options[picked].value]])
         }
         var read: [(String, () -> Any)] = []
         let stack = NSStackView()
@@ -386,8 +442,8 @@ enum MCPComponent: WebGizmoComponent {
         }
         alert.addButton(withTitle: "Allow")
         alert.addButton(withTitle: "Decline")
-        guard alert.runModal() == .alertFirstButtonReturn else { return ["action": "decline"] }
-        return ["action": "accept", "content": Dictionary(uniqueKeysWithValues: read.map { ($0.0, $0.1()) })]
+        guard alert.runModal() == .alertFirstButtonReturn else { return kept(["action": "decline"]) }
+        return kept(["action": "accept", "content": Dictionary(uniqueKeysWithValues: read.map { ($0.0, $0.1()) })])
     }
 
     /// A field's options: `oneOf` of {const, title}, or `enum` with optional `enumNames`.
