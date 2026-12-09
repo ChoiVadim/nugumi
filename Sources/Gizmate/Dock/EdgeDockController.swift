@@ -754,8 +754,9 @@ final class EdgeDockController {
         NSLayoutConstraint.activate([
             rail.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: flare),
             rail.widthAnchor.constraint(equalToConstant: DockGeometry.topRailWidth),
-            // Level with the page's first row: the page's own padding is 12.
-            rail.topAnchor.constraint(equalTo: container.topAnchor, constant: topContentInset + 12),
+            // Centred on the page below the housing, whatever its height (Vadim, 2026-12-09).
+            rail.centerYAnchor.constraint(equalTo: container.centerYAnchor, constant: topContentInset / 2),
+            rail.topAnchor.constraint(greaterThanOrEqualTo: container.topAnchor, constant: topContentInset),
             rail.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor),
             resident.leadingAnchor.constraint(equalTo: rail.trailingAnchor, constant: -flare),
             resident.trailingAnchor.constraint(equalTo: container.trailingAnchor),
