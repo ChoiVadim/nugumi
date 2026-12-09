@@ -49,4 +49,14 @@ final class TextNormalizerCodeBlockTests: XCTestCase {
 
 
 
+
+    /// A comma at a line's end is the writer's, not a dash's leftover (eval cx-gmail-reply-draft).
+    func testDashHealingKeepsTheWritersCommas() {
+        XCTAssertEqual(TextNormalizer.cleanedTranslation("Hi Maria,\n\nThanks for this.\n\nBest,\nVadim"),
+                       "Hi Maria,\n\nThanks for this.\n\nBest,\nVadim")
+        XCTAssertEqual(TextNormalizer.cleanedTranslation("It works \u{2014} mostly."), "It works, mostly.")
+        XCTAssertEqual(TextNormalizer.cleanedTranslation("Yes, \u{2014} really."), "Yes, really.")
+        XCTAssertEqual(TextNormalizer.cleanedTranslation("Done \u{2014}\nnext"), "Done\nnext")
+        XCTAssertEqual(TextNormalizer.cleanedTranslation("2020\u{2013}2021 and a \u{2013} b"), "2020\u{2013}2021 and a, b")
+    }
 }

@@ -199,29 +199,16 @@ enum TextNormalizer {
     /// range (2020–2021) is left untouched. Runs on every `cleanedTranslation`
     /// call, so it applies to all styles, modes, and backends without exception.
     private static func removingEmDashes(_ text: String) -> String {
-        var result = text.replacingOccurrences(
-            of: #"\s*[\x{2014}\x{2015}]\s*"#,
-            with: ", ",
-            options: .regularExpression
-        )
-        result = result.replacingOccurrences(
-            of: #"\s\x{2013}\s"#,
-            with: ", ",
-            options: .regularExpression
-        )
-        // Heal artifacts: a comma the source already had adjacent to the dash,
-        // and a dash that sat at the end of a line or the whole message.
-        result = result.replacingOccurrences(
-            of: #",\s*,"#,
-            with: ",",
-            options: .regularExpression
-        )
-        result = result.replacingOccurrences(
-            of: #",(\s*(?:\n|$))"#,
-            with: "$1",
-            options: .regularExpression
-        )
-        return result
+        // Each dash becomes a private-use mark first, so the healing below
+        // touches only commas next to a dash. It used to drop every comma at a
+        // line's end, so "Hi Maria," and "Best," lost theirs (eval cx-gmail-reply-draft).
+        let mark = "\u{E000}"
+        var result = text.replacingOccurrences(of: #"[ \t]*[\x{2014}\x{2015}][ \t]*"#, with: mark, options: .regularExpression)
+        result = result.replacingOccurrences(of: #"\s\x{2013}\s"#, with: mark, options: .regularExpression)
+        // A comma the source already had beside the dash, and a dash at a line's edge, leave no extra comma.
+        result = result.replacingOccurrences(of: ",?[ \t]*\(mark)[ \t]*,?", with: mark, options: .regularExpression)
+        result = result.replacingOccurrences(of: "\(mark)(?=\n|$)|(?<=\n|^)\(mark)", with: "", options: .regularExpression)
+        return result.replacingOccurrences(of: mark, with: ", ")
     }
 
     private static func cleanedStructuredSource(_ text: String) -> String {
