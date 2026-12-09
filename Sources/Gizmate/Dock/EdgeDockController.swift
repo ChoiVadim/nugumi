@@ -99,9 +99,6 @@ final class EdgeDockController {
     /// The closeness the strip was last sized for, so a badge change keeps
     /// the strip at the pointer's reach rather than snapping it fully out.
     private var stripProximity: CGFloat = 1
-    /// Where the pointer and the panel were when a drag on the handle started.
-    private var dragStart: NSPoint?
-    private var dragStartFrame: NSRect = .zero
 
     /// How long the pointer must be away before the dock closes. Long enough to
     /// cross the gap between a strip and the panel it opens, short enough not
@@ -193,7 +190,7 @@ final class EdgeDockController {
     }
 
     /// An open side dock is a window the user asked for, so it stays until they
-    /// say otherwise — dragged shut by the handle, or Escape. Only the tab strip
+    /// say otherwise: its tab clicked again, or Escape. Only the tab strip
     /// still comes and goes with the pointer, and the notch keeps its old
     /// hover-in, hover-out behaviour: it is a peek, not a window.
     private var staysOpen: Bool {
@@ -202,9 +199,7 @@ final class EdgeDockController {
     }
 
     /// The user's choice for the tool currently open. Separate from
-    /// `staysOpen` because the drag handle is installed while the panel is
-    /// still being built, before there is an `.expanded` state for `staysOpen`
-    /// to read — and because the tab strip is a peek whatever this says.
+    /// `staysOpen` because the tab strip is a peek whatever this says.
     private func isPinned(_ itemID: String) -> Bool {
         store.dismissal(of: itemID, on: edge) == .pinned
     }
@@ -359,61 +354,6 @@ final class EdgeDockController {
 
     /// Whether any menu is on screen right now — see `observeMenuTracking`.
     private var menuIsTracking = false
-
-    // MARK: - Drag to close
-
-    /// How far toward the bezel the panel must be pulled before letting go
-    /// closes it. Short of that it springs back, so a nudge is not a dismissal.
-    private static let dragCloseThreshold: CGFloat = 64
-
-    func dragBegan() {
-        dragStart = NSEvent.mouseLocation
-        dragStartFrame = panel.frame
-    }
-
-    /// Measured from the absolute pointer position, not the gesture's own
-    /// translation: this moves the window the gesture lives in, and a
-    /// translation read inside a moving window compounds with itself.
-    func dragChanged() {
-        guard let dragStart else { return }
-        let offset = bezelwardOffset(from: dragStart)
-        panel.setFrame(dragStartFrame.offsetBy(dx: offset.x, dy: offset.y), display: true)
-    }
-
-    func dragEnded() {
-        guard let start = dragStart else { return }
-        let travel = bezelwardOffset(from: start)
-        // Only one axis is ever non-zero, so this is that axis's distance.
-        let offset = abs(travel.x) + abs(travel.y)
-        dragStart = nil
-        guard offset < Self.dragCloseThreshold else {
-            transition(to: .hidden)
-            return
-        }
-        // Not far enough — put it back rather than leaving it half off-screen.
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.18
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            panel.animator().setFrame(dragStartFrame, display: true)
-        }
-    }
-
-    /// Drag only counts toward the bezel. Pulling a right-hand dock further left
-    /// would tear it off its edge, which is not a thing this dock does.
-    ///
-    /// A point rather than a scalar because the notch closes upward: this used
-    /// to measure `x` alone and return zero for `.top`, which was fine while a
-    /// top dock could not stay open and so never carried a handle. Now that how
-    /// a dock closes is the user's choice, a pinned notch needs the same way out
-    /// as a pinned side dock.
-    private func bezelwardOffset(from start: NSPoint) -> NSPoint {
-        let now = NSEvent.mouseLocation
-        switch edge {
-        case .right: return NSPoint(x: max(now.x - start.x, 0), y: 0)
-        case .left: return NSPoint(x: min(now.x - start.x, 0), y: 0)
-        case .top: return NSPoint(x: 0, y: max(now.y - start.y, 0))
-        }
-    }
 
     // MARK: - States
 
@@ -576,7 +516,6 @@ final class EdgeDockController {
             guard let item = items.first(where: { $0.id == itemID }) ?? items.first else { return }
             install(
                 view: expandedView(items: items, active: item),
-                showsDragHandle: isPinned(item.id),
                 separateSurfaces: true
             )
             if edge == .top { lastTopItemID = item.id }
@@ -587,13 +526,11 @@ final class EdgeDockController {
             if edge == .top, let preferred = item.preferredTopHeight {
                 // The resident is asked at the width its content will get, and
                 // everything `install` and `margined` take off the panel around
-                // it is put back around its answer: the margins, the drag
-                // handle's gutter when pinned, and the tab rail when this edge
-                // holds more than one resident.
+                // it is put back around its answer: the margins and the tab
+                // rail when this edge holds more than one resident.
                 let insets = DockGeometry.contentInsets(for: edge)
                 let margins = 2 * DockGeometry.contentMargin
                 height = preferred(width - topColumns - insets.left - insets.right - margins) + margins
-                    + (isPinned(item.id) ? DockDragHandle.width : 0)
             }
             // The housing's height is added rather than taken out of the content.
             let size = NSSize(width: width, height: height + topContentInset)
@@ -720,7 +657,10 @@ final class EdgeDockController {
     private func topView(content: NSView, items: [DockItem], active: DockItem) -> NSView {
         guard items.count > 1 else { return content }
         let split = (items.count + 1) / 2
-        let pick: (String) -> Void = { [weak self] id in self?.transition(to: .expanded(itemID: id)) }
+        let pick: (String) -> Void = { [weak self] id in
+            guard let self else { return }
+            self.transition(to: Self.stateAfterTabClick(id, in: self.state))
+        }
         let columns = [Array(items[..<split]), Array(items[split...])].map {
             hostingView(DockRoundTabs(items: $0, activeID: active.id, onPick: pick))
         }
@@ -798,8 +738,7 @@ final class EdgeDockController {
     /// The resident's view, held off the glass on every side.
     ///
     /// Here rather than inside each tool, and only around the tool: the tab rail
-    /// hugs the bezel by design and the drag handle owns a gutter of its own, so
-    /// neither may inherit this. See `DockGeometry.contentMargin`.
+    /// hugs the bezel by design, so it may not inherit this. See `DockGeometry.contentMargin`.
     private func margined(_ view: NSView, top extra: CGFloat = 0) -> NSView {
         let box = NSView()
         view.translatesAutoresizingMaskIntoConstraints = false
@@ -855,10 +794,7 @@ final class EdgeDockController {
     /// centre; the ring paid for that lesson already. A pure translation is a
     /// different animal: the window moves, the glass keeps its own geometry
     /// inside it, and nothing has a new shape to snap to. Measured from
-    /// `panel.frame` rather than from the frame the dock opened at, which is
-    /// what makes this continue a drag-to-close instead of fighting it: a
-    /// panel pulled halfway to the bezel by hand carries on in the same
-    /// direction from wherever the hand let go.
+    /// `panel.frame` rather than from the frame the dock opened at.
     private func fadeOut() {
         let retract = DockGeometry.offscreenFrame(panel.frame, for: edge)
         NSAnimationContext.runAnimationGroup { context in
@@ -886,7 +822,7 @@ final class EdgeDockController {
         }
     }
 
-    private func install(view: NSView, showsDragHandle: Bool = false, isTabStrip: Bool = false, separateSurfaces: Bool = false) {
+    private func install(view: NSView, isTabStrip: Bool = false, separateSurfaces: Bool = false) {
         guard let root = panel.contentView else { return }
         glass?.removeFromSuperview()
         let contentRoot = root as? DockContentView
@@ -922,61 +858,23 @@ final class EdgeDockController {
             ? NSEdgeInsets(top: DockGeometry.toolbarInset, left: 0, bottom: DockGeometry.toolbarInset, right: 0)
             : edge == .top ? NSEdgeInsets() : DockGeometry.contentInsets(for: edge)
         let topInset = insets.top
-        // The handle owns a column, and the content starts after it. It used to
-        // be an overlay pinned on top of the content, which meant its hit area
-        // ate clicks aimed at the panel underneath and its tooltip appeared in
-        // the middle of the text.
-        let gutter = showsDragHandle ? DockDragHandle.width : 0
         view.translatesAutoresizingMaskIntoConstraints = false
         host.contentView.addSubview(view)
         NSLayoutConstraint.activate([
             view.leadingAnchor.constraint(
                 equalTo: host.contentView.leadingAnchor,
-                constant: insets.left + (edge == .right ? gutter : 0)
+                constant: insets.left
             ),
             view.trailingAnchor.constraint(
                 equalTo: host.contentView.trailingAnchor,
-                constant: -insets.right - (edge == .left ? gutter : 0)
+                constant: -insets.right
             ),
             view.topAnchor.constraint(equalTo: host.contentView.topAnchor, constant: topInset),
             view.bottomAnchor.constraint(
                 equalTo: host.contentView.bottomAnchor,
-                constant: -insets.bottom - (edge == .top ? gutter : 0)
+                constant: -insets.bottom
             ),
         ])
-
-        guard showsDragHandle else { return }
-        let handle = NSHostingView(rootView: DockDragHandle(
-            edge: edge,
-            onTap: { [weak self] in self?.transition(to: .hidden) },
-            onDragChanged: { [weak self] in self?.dragChanged() },
-            onDragBegan: { [weak self] in self?.dragBegan() },
-            onDragEnded: { [weak self] in self?.dragEnded() }
-        ))
-        handle.translatesAutoresizingMaskIntoConstraints = false
-        host.contentView.addSubview(handle)
-        // On the inner edge — the side away from the bezel, which is the only
-        // direction there is anywhere to drag to. For the notch that is the
-        // bottom, so the gutter runs across rather than down.
-        let content = host.contentView
-        let rules: [NSLayoutConstraint]
-        switch edge {
-        case .top:
-            rules = [
-                handle.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-                handle.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: insets.left),
-                handle.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -insets.right),
-            ]
-        case .left, .right:
-            rules = [
-                edge == .left
-                    ? handle.trailingAnchor.constraint(equalTo: content.trailingAnchor)
-                    : handle.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-                handle.topAnchor.constraint(equalTo: content.topAnchor, constant: topInset),
-                handle.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -insets.bottom),
-            ]
-        }
-        NSLayoutConstraint.activate(rules)
     }
 
     // MARK: - Dismiss

@@ -434,34 +434,21 @@ the page. Content wider than its panel is a layout bug, never a scroll.
   work. Absent means "whatever this edge does", so a tool dragged to another
   edge picks up that edge's habit rather than carrying a choice it never made.
   `EdgeDockController.staysOpen` reads the tool currently expanded, and the
-  pointer-left timer, the outside-click monitor and the drag handle all ask it.
+  pointer-left timer and the outside-click monitor both ask it.
   The tab strip stays a peek whatever it says: it is the thing you aim at to
   open a dock, not the dock.
 - **A tab opens by being pulled as well as clicked.** A tab sticking out of the
-  bezel looks like something you take hold of, and a dock is already closed by
-  dragging it back into that bezel, so the pull was the half of the pair that
-  did not work. `DockTab` fires the same pick once the drag has travelled 16pt
-  off the edge — far below the 64pt a close asks for, because opening is cheap
-  and undone by moving away, while a close throws a panel out. Simultaneous
-  with the button rather than replacing it: a press that never moves stays a
-  press, and a pull that ends back inside the tab firing both costs nothing,
-  since `transition` refuses a state it is already in.
-- **Every way out has a visible affordance.** A dock that stays open carries
-  `DockDragHandle` on its inner edge. An exit nobody can see is not an exit.
-  The handle follows the setting above rather than the edge: the thing that
-  stays open is the thing that carries a way out.
-- **Draw thin, but hit big.** `DockDragHandle` is 4pt of ink inside a 14pt
-  column that runs the panel's full length. A 4pt target is a miss waiting to
-  happen, and a thick bar down the edge of every dock is a border. On the
-  notch the handle is a capsule lying flat across the bottom, which is what
-  says the panel leaves upward; `bezelwardOffset` measures a point rather than
-  `x` alone so a pinned notch has the same way out as a pinned side dock.
-- **An affordance owns its space; it does not float over the content.**
-  `DockDragHandle` was pinned on top of the panel's content, so its 16pt hit
-  area swallowed clicks aimed at what was underneath and its tooltip appeared in
-  the middle of the text. It is a gutter now — a column down the inner edge of a
-  side dock, a bar across the bottom of the notch — and `install` insets the
-  content past it, so the two cannot disagree about who owns those points.
+  bezel looks like something you take hold of. `DockTab` fires the same pick
+  once the drag has travelled 16pt off the edge. Simultaneous with the button
+  rather than replacing it: a press that never moves stays a press, and a pull
+  that ends back inside the tab firing both costs nothing, since `transition`
+  refuses a state it is already in.
+- **The open tab is the way out.** Clicking the active tab again closes the
+  panel, on the sides and on the notch's round buttons, and Escape closes any
+  dock. The grab bar on the inner edge (`DockDragHandle`, drag toward the bezel
+  to close) was removed on 2026-12-09: Vadim found it unneeded, and a 14pt
+  gutter down every pinned panel cost content width for an exit the tab
+  already gives.
 - **The page holds itself off the glass; the panel adds nothing.** Every
   resident is a gizmo page, and the kit gives its body 12pt of padding, the
   same gutter a ring window and a desktop widget have.
@@ -511,7 +498,7 @@ the page. Content wider than its panel is a layout bug, never a scroll.
   lets a resident answer at the width its content will get (a web gizmo answers
   with the height of its `size` in `gizmo.json`), and `EdgeDockController` puts
   back around that answer everything `install` takes off the panel: the margins
-  and the drag handle's gutter when pinned. Only a top dock asks: a side dock
+  and the tab columns. Only a top dock asks: a side dock
   runs as tall as the screen allows.
 - **Never auto-close over a text field.** While the panel holds key focus in an
   `NSTextView`, the pointer is parked elsewhere by definition, and closing throws

@@ -78,9 +78,7 @@ private struct DockTab: View {
 
     /// How far off the bezel a tab has to be pulled before it opens.
     ///
-    /// Short, because opening is cheap and undone by moving away, unlike the
-    /// 64pt `EdgeDockController.dragCloseThreshold` asks for before it throws a
-    /// panel away. Pulling is the gesture the shape suggests — a tab sticking
+    /// Short, because opening is cheap and undone by moving away. Pulling is the gesture the shape suggests — a tab sticking
     /// out of the edge looks like something you take hold of — and the click
     /// stays, so nobody has to learn it.
     private static let pullToOpen: CGFloat = 16
