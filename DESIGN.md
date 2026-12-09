@@ -827,8 +827,8 @@ then Home.
   column as Orca's is: a 12pt card with the attachments, the message, and one
   toolbar (+ attach and the permission picker with Orca's four modes on the
   left; the model with its effort and a round Send, Stop while the agent works,
-  on the right). The model popover switches the agent too, and lists only what
-  each CLI reports (Claude's `initialize`, Codex's `model/list`). No header:
+  on the right). The model popover switches the agent too, from a rail of icon buttons down its side (Orca's marks for Claude and Codex), and lists only what
+  each CLI reports (Claude's `initialize`, Codex's `model/list`). Thinking starts at Medium for every model that has it, whatever the CLI's own config says. No header:
   only a new-chat button in the corner once a chat has started. The whole chat is
   an inset panel (10pt from every edge, 16pt corners) over the window's glass,
   not on the opaque detail card: a 3% fill and a hairline, nothing more. A missing or signed-out CLI fills the pane

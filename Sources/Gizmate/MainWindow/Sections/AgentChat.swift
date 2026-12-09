@@ -234,12 +234,11 @@ final class AgentChat: ObservableObject {
         for agent in CodingAgent.allCases where models[agent] == nil && agent.executable != nil {
             models[agent] = []
             Task {
-                let (list, current, effort) = await ChatModelCatalog.load(agent, in: self.folder)
+                let (list, current, _) = await ChatModelCatalog.load(agent, in: self.folder)
                 self.models[agent] = list
                 let key = "com.gizmate.app.homeModel.\(agent.rawValue)"
                 if UserDefaults.standard.string(forKey: key).map({ id in list.contains { $0.id == id } }) != true {
                     UserDefaults.standard.set(current, forKey: key)
-                    if UserDefaults.standard.string(forKey: key + ".effort") == nil { UserDefaults.standard.set(effort, forKey: key + ".effort") }
                 }
                 if agent == self.agent { self.restoreModel() }
             }
@@ -249,7 +248,16 @@ final class AgentChat: ObservableObject {
     private func restoreModel() {
         let key = "com.gizmate.app.homeModel.\(agent.rawValue)"
         model = UserDefaults.standard.string(forKey: key) ?? ""
-        effort = UserDefaults.standard.string(forKey: key + ".effort") ?? ""
+        effort = UserDefaults.standard.string(forKey: key + ".thinking") ?? Self.defaultEffort
+    }
+
+    /// Thinking starts at Medium (Vadim, 2026-12-09), whatever the CLI's own config says.
+    static let defaultEffort = "medium"
+
+    /// The effort to send: none for a model that reports no levels, or one that lacks this level.
+    var sentEffort: String {
+        guard let efforts = currentModel?.efforts else { return effort }
+        return efforts.contains(effort) ? effort : ""
     }
 
     /// A pick in the model popover. Another agent's model switches to that agent, as Orca's switcher does.
@@ -258,13 +266,13 @@ final class AgentChat: ObservableObject {
         let key = "com.gizmate.app.homeModel.\(agent.rawValue)"
         UserDefaults.standard.set(model, forKey: key)
         let efforts = self.models[agent]?.first { $0.id == model }?.efforts ?? []
-        if !effort.isEmpty, !efforts.contains(effort) { setEffort("") }
+        if !efforts.isEmpty, !efforts.contains(effort) { setEffort(efforts.contains(Self.defaultEffort) ? Self.defaultEffort : efforts[0]) }
         self.model = model
         driver?.modelChanged()
     }
 
     func setEffort(_ effort: String) {
-        UserDefaults.standard.set(effort, forKey: "com.gizmate.app.homeModel.\(agent.rawValue).effort")
+        UserDefaults.standard.set(effort, forKey: "com.gizmate.app.homeModel.\(agent.rawValue).thinking")
         self.effort = effort
         driver?.modelChanged()
     }
@@ -478,8 +486,8 @@ final class ClaudeDriver: ChatDriver {
         case .fullAccess: arguments += ["--dangerously-skip-permissions"]
         }
         if !chat.model.isEmpty, chat.model != "default" { arguments += ["--model", chat.model] }
-        if !chat.effort.isEmpty { arguments += ["--effort", chat.effort] }
-        launchedEffort = chat.effort
+        if !chat.sentEffort.isEmpty { arguments += ["--effort", chat.sentEffort] }
+        launchedEffort = chat.sentEffort
         var environment = CLITools.environment
         environment["CLAUDE_CODE_ENTRYPOINT"] = "sdk-ts"
         let process = CLIProcess(executable, arguments, environment: environment, directory: chat.folder)
@@ -528,7 +536,7 @@ final class ClaudeDriver: ChatDriver {
     /// The model changes live (`set_model`); effort is a launch flag, so it takes a new process.
     func modelChanged() {
         guard let chat, let process else { return }
-        if chat.effort != launchedEffort {
+        if chat.sentEffort != launchedEffort {
             if !chat.running { close() }
             return
         }
@@ -744,7 +752,7 @@ final class CodexDriver: ChatDriver {
                                          "approvalsReviewer": policy.reviewer, "summary": "auto"]
             if let chat = self.chat {
                 if !chat.model.isEmpty { params["model"] = chat.model }
-                if !chat.effort.isEmpty { params["effort"] = chat.effort }
+                if !chat.sentEffort.isEmpty { params["effort"] = chat.sentEffort }
             }
             self.request("turn/start", params) { [weak self] result, error in
                 if let error { self?.chat?.fail(error); self?.chat?.finishTurn() }
