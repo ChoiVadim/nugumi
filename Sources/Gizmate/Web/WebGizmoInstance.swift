@@ -217,8 +217,14 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         panel.level = switch options["level"] as? String ?? (key == nil ? nil : spot?.onTop == true ? "top" : "desktop") {
         case "overlay": .screenSaver
         case "desktop": Self.desktopLevel
+        case "wallpaper": Self.wallpaperLevel
         case "normal": .normal
         default: .statusBar
+        }
+        if options["level"] as? String == "wallpaper" {
+            // Part of the desktop picture: Mission Control and Show Desktop leave it where it is.
+            panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+            panel.hasShadow = false
         }
         if key != nil {
             // Like a widget: stays through Show Desktop and Mission Control, on every Space.
@@ -244,6 +250,8 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     }
 
     static let desktopLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+    /// Over the desktop picture, under Finder's icons: a live wallpaper.
+    static let wallpaperLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1)
 
     /// A desktop gizmo's window, or one it opened: its key in layout.json's `desktop`.
     var desktopKey: String? {
