@@ -1,7 +1,7 @@
 import AppKit
 
 /// `gizmate.media`: what the Mac is playing (the system's Now Playing, so a
-/// browser video too; Music and Spotify's notifications and dictionaries), and
+/// browser video too; Music and Spotify's notifications), and
 /// play/pause/next/previous for whatever is playing, through the media keys.
 enum MediaComponent: WebGizmoComponent {
     static let namespace = "media"
@@ -16,7 +16,7 @@ enum MediaComponent: WebGizmoComponent {
 
     static let docs = """
     // Music and media
-    media.nowPlaying(): Promise<{app, title, artist, album, duration, position, playing, artwork?} | null>   // whatever plays: a browser video, Music, Spotify; artwork: a path or URL
+    media.nowPlaying(): Promise<{app, title, artist, album, duration, position, playing, artwork?} | null>   // what Control Center shows: a browser video, Music, Spotify; artwork: a path or URL
     media.command('playpause' | 'next' | 'previous' | 'forward' | 'rewind')   // the media keys: reaches whatever is playing, browsers too
     media.command('play' | 'pause', {app?: 'Music' | 'Spotify'}?)   // exactly that, never a toggle: pause stops every one running,
         // play needs app when both run; other players (a browser) have only playpause
@@ -79,36 +79,25 @@ enum MediaComponent: WebGizmoComponent {
         }
     }
 
-    /// The system's Now Playing, which sees every player, a browser video too. MediaRemote answers only
-    /// Apple-signed processes since macOS 15.4, so osascript reads it. Music and Spotify are asked themselves,
-    /// for their covers; so is everything when osascript cannot answer.
+    /// The system's Now Playing, which sees every player, a browser video too, with its cover. MediaRemote
+    /// answers only Apple-signed processes since macOS 15.4, so /usr/bin/perl loads libGizmateNowPlaying
+    /// (Sources/GizmateNowPlaying) and prints it. nil when that fails, and Music and Spotify are asked instead.
     private static func systemNowPlaying() async -> Any? {
-        let result = await WebGizmoBridge.exec("osascript -l JavaScript -e \"$1\"", args: [mediaRemote],
+        let dir = Bundle.main.executableURL!.deletingLastPathComponent()
+        // Next to the binary under `swift build`, in Frameworks inside the .app.
+        guard let lib = [dir, dir.appending(path: "../Frameworks")].map({ $0.appending(path: "libGizmateNowPlaying.dylib").standardized })
+            .first(where: { FileManager.default.fileExists(atPath: $0.path) }) else { return nil }
+        let perl = "require DynaLoader; my $l = DynaLoader::dl_load_file($ARGV[0]) or die DynaLoader::dl_error();"
+            + " DynaLoader::dl_install_xsub('main::np', DynaLoader::dl_find_symbol($l, 'gizmate_now_playing')); np();"
+        let result = await WebGizmoBridge.exec("/usr/bin/perl -e \"$1\" \"$2\"", args: [perl, lib.path],
                                                cwd: FileManager.default.temporaryDirectory, stdin: nil, timeout: 5)
         guard result["code"] as? Int == 0, let out = (result["stdout"] as? String)?.data(using: .utf8),
               let reply = try? JSONSerialization.jsonObject(with: out, options: .fragmentsAllowed) else { return nil }
         guard var track = reply as? [String: Any] else { return NSNull() }
-        if ["com.apple.Music", "com.spotify.client"].contains(track.removeValue(forKey: "bundle") as? String) { return nil }
+        let app = (track.removeValue(forKey: "pid") as? Int).flatMap { NSRunningApplication(processIdentifier: pid_t($0)) }
+        track["app"] = app?.localizedName ?? ""
         return track
     }
-
-    // ponytail: no cover for other players. The artwork comes only through a completion block, which JXA
-    // cannot hand MediaRemote; a helper dylib loaded by /usr/bin/perl (ungive/mediaremote-adapter) can.
-    private static let mediaRemote = """
-    ObjC.import('Foundation');
-    $.NSBundle.bundleWithPath('/System/Library/PrivateFrameworks/MediaRemote.framework/').load;
-    const R = $.NSClassFromString('MRNowPlayingRequest'), info = R.localNowPlayingItem.nowPlayingInfo;
-    const v = (k) => { const o = info.valueForKey('kMRMediaRemoteNowPlayingInfo' + k); return o && !o.isNil() ? ObjC.unwrap(o) : undefined };
-    if (!info || info.isNil()) 'null'; else {
-      // ElapsedTime is as of Timestamp, and has moved on at PlaybackRate since.
-      const rate = v('PlaybackRate') || 0, stamp = v('Timestamp'), client = R.localNowPlayingPlayerPath.client;
-      let position = v('ElapsedTime') || 0;
-      if (rate && stamp instanceof Date) position += (Date.now() - stamp.getTime()) / 1000 * rate;
-      JSON.stringify({ app: ObjC.unwrap(client.displayName) || '', bundle: ObjC.unwrap(client.bundleIdentifier) || '',
-        title: v('Title') || '', artist: v('Artist') || '', album: v('Album') || '', duration: v('Duration') || 0, position,
-        playing: !!ObjC.unwrap(R.localIsPlaying) });
-    }
-    """
 
     /// Asks only a player that is already running, so asking never launches one.
     nonisolated private static func nowPlaying() -> [String: Any]? {

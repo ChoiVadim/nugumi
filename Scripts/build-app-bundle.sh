@@ -156,6 +156,13 @@ for component in \
 done
 codesign --force --sign "$SIGN_IDENTITY" --options runtime "$CONTENTS_DIR/Frameworks/Sparkle.framework"
 
+# /usr/bin/perl loads this to read the system's Now Playing (Sources/GizmateNowPlaying);
+# MediaComponent looks for it in Frameworks.
+NOW_PLAYING_LIB="$(dirname "$BINARY_PATH")/libGizmateNowPlaying.dylib"
+[ -f "$NOW_PLAYING_LIB" ] || { echo "libGizmateNowPlaying.dylib not found next to $BINARY_PATH" >&2; exit 1; }
+cp "$NOW_PLAYING_LIB" "$CONTENTS_DIR/Frameworks/"
+codesign --force --sign "$SIGN_IDENTITY" --options runtime "$CONTENTS_DIR/Frameworks/libGizmateNowPlaying.dylib"
+
 # The designated requirement is pinned so accessibility / screen-recording grants
 # survive rebuilds. Must stay in sync with CFBundleIdentifier in
 # Resources/Info.plist, which is com.gizmate.app: the old com.nugumi.app belongs

@@ -8,7 +8,9 @@ let package = Package(
         .macOS(.v14)
     ],
     products: [
-        .executable(name: "Gizmate", targets: ["Gizmate"])
+        .executable(name: "Gizmate", targets: ["Gizmate"]),
+        // Loaded by /usr/bin/perl, never by Gizmate: see NowPlaying.m.
+        .library(name: "GizmateNowPlaying", type: .dynamic, targets: ["GizmateNowPlaying"])
     ],
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle.git", from: "2.7.0"),
@@ -31,6 +33,12 @@ let package = Package(
                 .linkedFramework("Security"),
                 .linkedFramework("Foundation")
             ]
+        ),
+        .target(
+            name: "GizmateNowPlaying",
+            path: "Sources/GizmateNowPlaying",
+            publicHeadersPath: ".",
+            linkerSettings: [.linkedFramework("Foundation")]
         ),
         .executableTarget(
             name: "Gizmate",
