@@ -193,15 +193,15 @@ private struct ChatWelcome: View {
     ]
 
     private var shown: [Idea] {
-        (0..<6).map { Self.ideas[(page * 6 + $0) % Self.ideas.count] }
+        (0..<3).map { Self.ideas[(page * 3 + $0) % Self.ideas.count] }
     }
 
     var body: some View {
         VStack(spacing: 26) {
             VStack(spacing: 10) {
-                Text("Hi! What should we build?")
-                    .font(.system(size: 30, weight: .bold))
-                Text("Describe any tool. \(chat.agent.title) builds it into your ring or a screen edge, and you change it later just by asking.")
+                Text("What should we build?")
+                    .font(.system(size: 28, weight: .bold))
+                Text("Describe a tool. It lands on your ring or a screen edge.")
                     .font(.system(size: 14))
                     .foregroundStyle(FlowTheme.inkSecondary)
                     .multilineTextAlignment(.center)
@@ -223,7 +223,7 @@ private struct ChatWelcome: View {
         }
         .frame(maxWidth: 700)
         .frame(maxWidth: .infinity)
-        .padding(.top, 40)
+        .padding(.top, 110)
     }
 }
 
@@ -256,7 +256,7 @@ private struct IdeaCard: View {
                 Spacer(minLength: 0)
             }
             .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 124, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 108, alignment: .topLeading)
             .background(shape.fill(Color.primary.opacity(hovering ? 0.07 : 0.04)))
             .overlay(shape.strokeBorder(Color.primary.opacity(hovering ? 0.16 : 0.08)))
             .scaleEffect(hovering ? 1.015 : 1)
@@ -602,7 +602,7 @@ private struct ChatComposer: View {
                 if !chat.attachments.isEmpty {
                     attachmentRow
                 }
-                TextField(chat.items.isEmpty ? "Ask \(chat.agent.title) to make or change a gizmo" : "Ask anything",
+                TextField(chat.items.isEmpty ? "Describe a tool or a change" : "Ask anything",
                           text: $draft, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))

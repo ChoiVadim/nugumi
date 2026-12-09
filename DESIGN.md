@@ -830,9 +830,9 @@ then Home.
   on the right). The model popover switches the agent too, from a rail of icon buttons down its side (Orca's marks for Claude and Codex), and lists only what
   each CLI reports (Claude's `initialize`, Codex's `model/list`). Thinking starts at Medium for every model that has it, whatever the CLI's own config says. No header:
   only a new-chat button in the corner once a chat has started. An empty chat
-  asks "Hi! What should we build?" and offers six ideas as cards (a grey
+  asks "What should we build?" (no agent named: the composer's model button says which) and offers three ideas as cards (a grey
   icon tile, no colour: Vadim rejected tinted tiles, a short name, one line on what it does) from a pool of twelve
-  that "More ideas" turns over. They are picked to be shown to a friend and
+  that "More ideas" turns over (six was too busy). They are picked to be shown to a friend and
   to be buildable from the components Gizmate has; a press sends the idea's
   full request, so the agent starts building at once. Files dragged over the
   chat blur the whole panel under a "Drop files here" label, and a drop adds
