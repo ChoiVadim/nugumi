@@ -21,6 +21,21 @@ final class EdgeGlassHostTests: XCTestCase {
         }
     }
 
+    /// A bezel panel's flare is a concave shape `NSGlassEffectView` cannot
+    /// round itself, so the host masks the glass and re-cuts it on every resize.
+    func testLiquidGlassTakesTheFlareAsAMaskThatFollowsResizes() throws {
+        guard NSClassFromString("NSGlassEffectView") != nil else {
+            throw XCTSkip("Native Liquid Glass requires macOS 26")
+        }
+        let host = GlassHostView(frame: NSRect(x: 0, y: 0, width: 46, height: 150),
+                                 cornerRadius: 12, tintColor: nil, style: .regular,
+                                 cornerPath: { CGPath(rect: $0.insetBy(dx: 2, dy: 2), transform: nil) },
+                                 liquidGlass: true)
+        let mask = try XCTUnwrap(host.layer?.mask as? CAShapeLayer)
+        host.setFrameSize(NSSize(width: 46, height: 300))
+        XCTAssertEqual(mask.path?.boundingBox, CGRect(x: 2, y: 2, width: 42, height: 296))
+    }
+
     func testEdgeSurfaceUsesOnlyNativeRegularGlass() throws {
         guard NSClassFromString("NSGlassEffectView") != nil else {
             throw XCTSkip("Native Liquid Glass requires macOS 26")

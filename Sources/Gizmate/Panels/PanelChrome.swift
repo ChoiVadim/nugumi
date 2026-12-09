@@ -108,6 +108,10 @@ final class GlassHostView: NSView {
     private let material = ClampedCornerEffectView()
     private var liquidMaterial: NSView?
     private var transparentBacking = false
+    /// The shape a liquid glass view is cut to when it is not a rounded rect:
+    /// `NSGlassEffectView` only rounds outward, like `CALayer.cornerRadius`.
+    private var liquidShape: ((CGRect) -> CGPath)?
+    private let liquidMask = CAShapeLayer()
 
     /// `cornerPath` replaces the plain radius with a shape — the edge docks use
     /// it for the concave flare where the panel meets the bezel. nil keeps the
@@ -139,20 +143,21 @@ final class GlassHostView: NSView {
             if glass.responds(to: NSSelectorFromString("setContentView:")),
                glass.responds(to: NSSelectorFromString("setCornerRadius:")) {
                 glass.appearance = materialAppearance
-                glass.setValue(cornerRadius, forKey: "cornerRadius")
+                glass.setValue(cornerPath == nil ? cornerRadius : 0, forKey: "cornerRadius")
                 // Apple's regular material keeps content readable over bright backgrounds.
                 if glass.responds(to: NSSelectorFromString("setStyle:")) {
                     glass.setValue(0, forKey: "style")
                 }
                 glass.setValue(contentView, forKey: "contentView")
-                // A restrained rim keeps the glass contour legible without
-                // clipping Apple's material or its out-of-bounds shadow.
-                glass.wantsLayer = true
-                glass.layer?.cornerRadius = cornerRadius
-                glass.layer?.borderWidth = 0.5
-                glass.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
+                // Apple's own glass, untouched: it draws its own rim.
+                glass.frame = bounds
                 addSubview(glass)
                 liquidMaterial = glass
+                if let cornerPath {
+                    liquidShape = cornerPath
+                    liquidMask.path = cornerPath(bounds)
+                    layer?.mask = liquidMask
+                }
                 return
             }
         }
@@ -189,6 +194,12 @@ final class GlassHostView: NSView {
         if let liquidMaterial {
             liquidMaterial.frame = bounds
             contentView.frame = liquidMaterial.bounds
+            if let liquidShape {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                liquidMask.path = liquidShape(bounds)
+                CATransaction.commit()
+            }
 
         } else if transparentBacking {
             contentView.frame = bounds

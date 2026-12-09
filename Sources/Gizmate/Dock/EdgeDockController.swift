@@ -696,13 +696,9 @@ final class EdgeDockController {
             tintColor: nil,
             style: .regular,
             cornerPath: flared ? { toolbar ? DockGeometry.toolbarPath(for: dockEdge, in: $0) : DockGeometry.panelPath(for: dockEdge, in: $0) } : nil,
-            liquidGlass: false,
+            liquidGlass: true,
             materialAppearance: NSAppearance(named: .darkAqua)
         )
-        tintEdgeBackdrop(surface.contentView)
-        // The side rails darken from their bezel inward; the top panel, which
-        // has no rail, darkens from the top down.
-        if toolbar || edge == .top { addEdgeShade(to: surface.contentView) }
         view.translatesAutoresizingMaskIntoConstraints = false
         surface.contentView.addSubview(view)
         NSLayoutConstraint.activate([
@@ -714,25 +710,6 @@ final class EdgeDockController {
             view.bottomAnchor.constraint(equalTo: surface.contentView.bottomAnchor),
         ])
         return surface
-    }
-
-    /// Share both the blur and its dark tint: separate Liquid Glass views
-    /// adapt differently to a narrow black toolbar and a large content pane.
-    private func tintEdgeBackdrop(_ content: NSView) {
-        content.wantsLayer = true
-        content.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.42).cgColor
-    }
-
-    private func addEdgeShade(to content: NSView) {
-        let shade = EdgeGlassShadeView(edge: edge)
-        shade.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(shade)
-        NSLayoutConstraint.activate([
-            shade.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            shade.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            shade.topAnchor.constraint(equalTo: content.topAnchor),
-            shade.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-        ])
     }
 
     /// The resident's view, held off the glass on every side.
@@ -837,7 +814,7 @@ final class EdgeDockController {
             tintColor: nil,
             style: .regular,
             cornerPath: isTabStrip ? { DockGeometry.toolbarPath(for: dockEdge, in: $0) } : nil,
-            liquidGlass: false,
+            liquidGlass: true,
             transparent: separateSurfaces,
             materialAppearance: NSAppearance(named: .darkAqua)
         )
@@ -848,8 +825,6 @@ final class EdgeDockController {
         host.frame = hostBounds
         glass = host
 
-        if !separateSurfaces { tintEdgeBackdrop(host.contentView) }
-        if isTabStrip { addEdgeShade(to: host.contentView) }
 
         // Keep the content off the flare: the shape pulls in by
         // `inverseCornerRadius` on the bezel side. The top's flare is inside its

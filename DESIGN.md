@@ -656,12 +656,11 @@ the page. Content wider than its panel is a layout bug, never a scroll.
 
 ## 12. Edge surfaces
 
-Every edge draws on the HUD material with one dark tint, black at 42%, shared
-by the toolbar and the content: separate Liquid Glass views adapted differently
-to a narrow toolbar and a large pane, so the two read as different materials.
-The side toolbars have a black-to-glass gradient from the bezel inward
-(`EdgeGlassShadeView`); the top has no toolbar, so its one surface carries the
-same gradient from the top down. Content and toolbar are separate surfaces with
+Every edge is Apple's own Liquid Glass (`NSGlassEffectView`, regular style),
+with no tint or gradient of ours on top: Vadim asked on 2026-12-09 for the
+glass of a system menu, used as it is. It replaced the HUD material with a 42%
+black tint and a black-to-glass gradient at the bezel. The glass only rounds
+outward, so a flared shape is a mask on `GlassHostView`'s layer. Content and toolbar are separate surfaces with
 an 8pt transparent gap. Side panels request 414 × 520pt, clamped to the display
 (a 360 × 514pt page, `DockGeometry.sideContentSize`),
 with 12pt corners; the top panel is 620pt wide, a 596pt page (and a 64pt column of round
