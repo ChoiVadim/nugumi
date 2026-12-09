@@ -23,6 +23,8 @@ and nothing should be built that brings them back.
   - chat and page reading behind a one-time cloud consent;
   - notes, dictation, and Live's realtime session;
   - Quick Look, dragging in and out, and Finder's file rules and menu;
+  - other services' MCP servers (treg, Composio...) through `mcp`, set up as
+    `connections` in settings.json with a write-only key;
   - the system components in `Web/Components/` (windows, apps, audio,
     displays, media, menu bar, recorder, sensors, power, processes).
 

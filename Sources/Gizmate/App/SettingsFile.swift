@@ -124,6 +124,7 @@ final class SettingsFile {
                     ? (provider.hasCredentials ? "signed in" : "not signed in")
                     : (provider.hasCredentials ? "set" : "not set"))
             }),
+            "connections": MCPConnection.all().mapValues { ["url": $0.url, "auth": $0.auth == nil ? "not set" : "set"] },
             "shortcuts": shortcuts,
             "style": Dictionary(uniqueKeysWithValues: AppCategory.allCases.map { ($0.rawValue, s.writingStyle(for: $0).rawValue) }),
             "apps": Dictionary(uniqueKeysWithValues: AppCategory.allCases.map { ($0.rawValue, s.apps(for: $0).map(\.bundleID)) }),
@@ -217,6 +218,8 @@ final class SettingsFile {
 
         applyShortcuts(section("shortcuts"), app: app, snapshot: s, problems: &problems)
 
+        if let wanted = document["connections"] as? [String: Any] { applyConnections(wanted, problems: &problems) }
+
         for (name, value) in section("style") {
             guard let raw = value as? String else { continue }
             guard let category = AppCategory(rawValue: name) else { choice("style", name, AppCategory.allCases.map(\.rawValue)); continue }
@@ -251,6 +254,29 @@ final class SettingsFile {
         if let snippets = document["snippets"] as? [[String: Any]] {
             Self.sync(.snippet, snippets.map { (($0["trigger"] as? String) ?? "", ($0["text"] as? String) ?? "") }, store: app.snippets)
         }
+    }
+
+    /// A name left out of `connections` is removed; a key written over "set" replaces it, "" removes it.
+    private func applyConnections(_ wanted: [String: Any], problems: inout [String]) {
+        let before = MCPConnection.all()
+        var all = before.filter { wanted[$0.key] != nil && !(wanted[$0.key] is NSNull) }
+        for (name, value) in wanted where !(value is NSNull) {
+            guard let entry = value as? [String: Any], let url = (entry["url"] as? String)?.trimmingCharacters(in: .whitespaces),
+                  MCPConnection.allowed(url)
+            else {
+                problems.append("connections.\(name): {\"url\": \"https://...\", \"auth\": \"its key, or a header like x-api-key: abc\"}.")
+                continue
+            }
+            var connection = all[name] ?? MCPConnection(url: url)
+            connection.url = url
+            if let auth = (entry["auth"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !["set", "not set"].contains(auth) {
+                connection.auth = auth.isEmpty ? nil : auth
+            }
+            all[name] = connection
+        }
+        guard all != before else { return }
+        do { try MCPConnection.save(all) } catch { problems.append("connections: \(error.localizedDescription)") }
+        MCPComponent.forget()
     }
 
     private func applyShortcuts(_ shortcuts: [String: Any], app: GizmateApp, snapshot s: SettingsSnapshot, problems: inout [String]) {

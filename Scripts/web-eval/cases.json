@@ -1029,6 +1029,16 @@
       "request": "선택한 한국어 문장의 로마자 표기와 뜻을 보여주는 버튼을 만들어줘.",
       "from": "gap list 2026-12-03",
       "area": "everyday"
+    },
+    {
+      "id": "eval.mcp-place-reviews",
+      "request": "A ring button: I select a cafe or restaurant name and it shows its Google Maps rating and the three latest reviews, through my treg connection.",
+      "from": "gizmate.mcp"
+    },
+    {
+      "id": "eval.mcp-send-email",
+      "request": "A right-edge panel where I type a short note and it emails it to me through Composio's Gmail.",
+      "from": "gizmate.mcp"
     }
   ]
 }

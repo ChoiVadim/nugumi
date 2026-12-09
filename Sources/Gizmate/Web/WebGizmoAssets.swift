@@ -65,6 +65,11 @@ enum WebGizmoAssets {
       to add one, and the file goes back to "set". Subscriptions (openAICodex,
       anthropicClaudeCode through `claude`, antigravity through `agy`) sign in on
       the Providers page and take no key.
+    - `connections` in settings.json are MCP servers gizmos call through
+      `gizmate.mcp` (treg, Composio, any server with a URL): add
+      "name": {"url": "https://...", "auth": "its key"}, where auth is a bare token
+      (sent as Bearer) or a whole header like "x-api-key: abc". The key reads "set"
+      afterwards, like a provider's.
     - Do not edit README.md, AGENTS.md or the skills: Gizmate rewrites them.
       Anything worth remembering goes in CLAUDE.md.
     - Gizmate has no chat of its own and nothing here should add one: you are the chat.
@@ -1128,7 +1133,7 @@ enum WebGizmoAssets {
 
     A gizmo that lives only on the ring renders a preview with sample inputs, and
     nothing reaches the person's apps: paste, clipboard.write, notify, speak, open,
-    reveal, exec (unless `readOnly`), fs.write, toast and notes changes are logged as
+    reveal, exec (unless `readOnly`), mcp.call (unless the tool is readOnlyHint), fs.write, toast and notes changes are logged as
     "not performed" instead, and `gizmate.preview` is true. llm, fetch, fs.read and
     every reading (windows, audio, apps...) are real, so a preview shows real data:
     never put made-up samples in a gizmo for its picture. Choose
