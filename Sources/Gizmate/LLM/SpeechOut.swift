@@ -98,6 +98,21 @@ enum SpeechOut {
         return SpeechReceipt(engine: "OpenAI", voice: voice, voiceLanguage: nil, language: language ?? self.language(of: spoken), rate: rate.utteranceRate)
     }
 
+    /// An installed macOS voice by its identifier or name ("Ava", "com.apple.voice.premium.en-US.Ava").
+    static func installedVoice(_ named: String) -> AVSpeechSynthesisVoice? {
+        AVSpeechSynthesisVoice.speechVoices().first { $0.identifier == named }
+            ?? AVSpeechSynthesisVoice.speechVoices().first { $0.name.caseInsensitiveCompare(named) == .orderedSame }
+    }
+
+    /// Reads with the voice a gizmo chose, never OpenAI's: the choice is the point.
+    static func speak(_ text: String, rate: GizmoSpeechRate, voice: AVSpeechSynthesisVoice) {
+        stop()
+        let utterance = AVSpeechUtterance(string: String(text.prefix(inputLimit)))
+        utterance.rate = rate.utteranceRate
+        utterance.voice = voice
+        synthesizer.speak(utterance)
+    }
+
     static func stop() {
         player?.stop()
         player = nil

@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import ScreenCaptureKit
 import UniformTypeIdentifiers
@@ -263,11 +264,51 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             return true
 
         case "speak":
+            let chosen = (a["voice"] as? String).map { (name: $0, voice: SpeechOut.installedVoice($0)) }
+            if let chosen, chosen.voice == nil { throw WebGizmo.Problem("speak: no voice \(chosen.name) is installed. gizmate.voices() lists them") }
+            if let file = a["file"] as? String {
+                let url = Self.url(file, in: instance.gizmo)
+                guard acts("write speech to \(url.path)") else { return url.path }
+                // `say` writes the same voices to a file: AAC for .m4a, WAVE for .wav, AIFF otherwise.
+                var arguments = ["-o", url.path, "-f", "-"]
+                if let voice = chosen?.voice?.name { arguments += ["-v", voice] }
+                if let words = ["slow": 140, "fast": 230][string("rate")] { arguments += ["-r", "\(words)"] }
+                switch url.pathExtension.lowercased() {
+                case "m4a": arguments += ["--file-format=m4af", "--data-format=aac"]
+                case "wav": arguments += ["--file-format=WAVE", "--data-format=LEI16"]
+                default: break
+                }
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let text = string("text")
+                let status = try await Task.detached { () throws -> Int32 in
+                    let process = Process(), input = Pipe()
+                    process.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+                    process.arguments = arguments
+                    process.standardInput = input
+                    try process.run()
+                    input.fileHandleForWriting.write(Data(text.utf8))
+                    try? input.fileHandleForWriting.close()
+                    process.waitUntilExit()
+                    return process.terminationStatus
+                }.value
+                guard status == 0 else { throw WebGizmo.Problem("speak: could not write \(url.lastPathComponent)") }
+                return url.path
+            }
             guard acts("speak \(string("text").count) characters") else { return true }
+            if let voice = chosen?.voice {
+                SpeechOut.speak(string("text"), rate: GizmoSpeechRate.words[string("rate")] ?? .normal, voice: voice)
+                return true
+            }
             let receipt = SpeechOut.speak(string("text"), rate: GizmoSpeechRate.words[string("rate")] ?? .normal,
                                           language: a["language"] as? String)
             if let reason = receipt?.notRead { throw WebGizmo.Problem(reason) }
             return true
+
+        case "voices":
+            let qualities = [1: "default", 2: "enhanced", 3: "premium"]
+            return AVSpeechSynthesisVoice.speechVoices()
+                .sorted { ($0.quality.rawValue, $1.name) > ($1.quality.rawValue, $0.name) }
+                .map { ["id": $0.identifier, "name": $0.name, "language": $0.language, "quality": qualities[$0.quality.rawValue] ?? "default"] }
 
         case "open":
             let target = string("target")

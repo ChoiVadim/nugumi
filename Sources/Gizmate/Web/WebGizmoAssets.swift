@@ -446,6 +446,7 @@ enum WebGizmoAssets {
         setOptions: (options) => post('setOptions', { options }),
         notify: (title, body = '') => post('notify', { title: String(title), body: String(body) }),
         speak: (text, options = {}) => post('speak', { text: String(text), ...options }),
+        voices: () => post('voices'),
         open: (target, options = {}) => post('open', { target: String(target), ...options }),
         reveal: (path) => post('reveal', { path: String(path) }),
         exec: (command, options = {}) => post('exec', { command: String(command), ...options }),
@@ -1017,7 +1018,9 @@ enum WebGizmoAssets {
     clipboard.write(text | {text} | {image: path | dataURL} | {file: path | paths}): Promise<true>   // file: the file itself, as Finder copies it
     toast(text, {held?}?): Promise<true>          // a word at the pointer ("Copied"); toast(null) ends a held one
     notify(title, body?): Promise<true>
-    speak(text, {language?: 'ko-KR', rate?: 'slow' | 'normal' | 'fast'}?): Promise<true>
+    speak(text, {language?: 'ko-KR', rate?: 'slow' | 'normal' | 'fast', voice?, file?}?): Promise<true | string>
+        // voice: a macOS voice's name or id from voices(); file: write it there (.m4a, .wav, .aiff) instead of playing, returns the path
+    voices(): Promise<[{id, name, language, quality: 'premium' | 'enhanced' | 'default'}]>   // installed voices, best first
     open(urlOrPath, {app?: bundleID | path, args?}?): Promise<boolean>; reveal(path): Promise<true>; quickLook(paths, index?): Promise<true>
     // args: launch arguments, which start a new copy of the app as `open -na` does, urlOrPath going last:
     // open(url, {app: 'com.google.Chrome', args: ['--profile-directory=Profile 1']}) opens it in that Chrome profile
