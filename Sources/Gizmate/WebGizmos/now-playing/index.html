@@ -26,8 +26,8 @@
   </div>
 </div>
 <script>
-// What Music or Spotify is playing, with its cover. The buttons are the media keys, so they reach whatever plays.
-// media.on keeps the track current while the panel is closed; the bar ticks and resyncs only while it is open.
+// What the Mac is playing (a browser video, Music, Spotify), with Music and Spotify's cover. The buttons are the media keys, so they reach whatever plays.
+// media.on keeps Music and Spotify current while the panel is closed; the bar ticks and resyncs only while it is open.
 const $ = (id) => document.getElementById(id);
 const NO_ART = '<span class="secondary" data-symbol="music.note"></span>';
 
@@ -53,7 +53,7 @@ function draw() {
   $('play').firstElementChild.dataset.symbol = track?.playing ? 'pause.fill' : 'play.fill';
   $('title').textContent = track ? track.title || 'Unknown title' : 'Nothing playing';
   if (track) $('sub').textContent = [track.artist, track.album].filter(Boolean).join(' · ');
-  else $('sub').innerHTML = '<span class="tertiary">Start something in Music or Spotify</span>';
+  else $('sub').innerHTML = '<span class="tertiary">Play something: a video, Music or Spotify</span>';
   $('app').textContent = track?.app || '';
   const art = artURL(track?.artwork);
   if (art !== artShown || !$('cover').firstChild) {
