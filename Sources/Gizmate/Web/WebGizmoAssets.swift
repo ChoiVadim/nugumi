@@ -447,6 +447,7 @@ enum WebGizmoAssets {
         notify: (title, body = '') => post('notify', { title: String(title), body: String(body) }),
         speak: (text, options = {}) => post('speak', { text: String(text), ...options }),
         voices: () => post('voices'),
+        http: (url, options = {}) => post('http', { url: String(url), ...options }),
         open: (target, options = {}) => post('open', { target: String(target), ...options }),
         reveal: (path) => post('reveal', { path: String(path) }),
         exec: (command, options = {}) => post('exec', { command: String(command), ...options }),
@@ -966,7 +967,8 @@ enum WebGizmoAssets {
 
     - Persist with `localStorage`: it is this gizmo's own and survives restarts.
       Bigger things (pictures) go in `${gizmate.folder}/.gizmate/data/`.
-    - `fetch()` works against any site (no CORS from here).
+    - `fetch()` works against any site (no CORS from here). It is still a browser's request (Origin: null), which
+      some services refuse with 403: `gizmate.http()` sends the same request from the Mac, as curl does.
     - The camera and the microphone are the web's own: `navigator.mediaDevices.getUserMedia`
       into a `<video>` (macOS asks the person once). Open them only when the person asks, never on load.
     - `<img src>` takes any local file through `gizmate.fileURL(path)`, any file's
@@ -1061,6 +1063,8 @@ enum WebGizmoAssets {
         // a folder's size is 0, or with deep: true all it holds, as Get Info counts it (seconds for a big folder)
     fs.put(paths, folder, {copy?}?): Promise<string[]>   // Finder's rules: same disk moves, else copies; never overwrites
     fs.move(path, to): Promise<string>            // moves or renames a file to the path to, making its folder; never overwrites ("a 2.mov"); returns where it went
+    http(url, {method?, headers?, body?: string | object, timeout?}?): Promise<{status, headers, text}>   // a request from the Mac,
+        // not the page: no Origin or browser headers, for a service that refuses fetch(); an object body is sent as JSON
     fs.download(url, path?, {headers?}?): Promise<string>   // a file a service links to (a finished video, a picture) saved straight to disk,
         // to path or .gizmate/data/<its name>; never overwrites; returns where it went. Not through fetch + base64
     fs.trash(paths): Promise<true>

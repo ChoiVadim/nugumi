@@ -476,6 +476,26 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
                 return to.path
             }.value
 
+        case "http":
+            // The page's fetch is a browser's, from a file:// page (Origin: null, Sec-Fetch-*), and some services
+            // answer that with 403. This is the same request from the Mac, as curl sends it.
+            guard let target = URL(string: string("url")), ["http", "https"].contains(target.scheme ?? "") else {
+                throw WebGizmo.Problem("http: \(string("url")) is not an http(s) URL")
+            }
+            var request = URLRequest(url: target, timeoutInterval: (a["timeout"] as? NSNumber)?.doubleValue ?? 60)
+            request.httpMethod = (a["method"] as? String)?.uppercased() ?? "GET"
+            for (key, value) in a["headers"] as? [String: Any] ?? [:] { request.setValue("\(value)", forHTTPHeaderField: key) }
+            if let text = a["body"] as? String {
+                request.httpBody = Data(text.utf8)
+            } else if let body = a["body"], !(body is NSNull) {
+                request.httpBody = try JSONSerialization.data(withJSONObject: body)
+                if request.value(forHTTPHeaderField: "Content-Type") == nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+            }
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let http = response as? HTTPURLResponse
+            let headers = (http?.allHeaderFields ?? [:]).reduce(into: [String: String]()) { $0["\($1.key)".lowercased()] = "\($1.value)" }
+            return ["status": http?.statusCode ?? 0, "headers": headers, "text": String(decoding: data, as: UTF8.self)]
+
         case "fs.download":
             // A finished video or picture a service links to, straight to disk: through fetch it would cross the bridge as base64.
             guard let source = URL(string: string("url")), ["http", "https"].contains(source.scheme ?? "") else {
