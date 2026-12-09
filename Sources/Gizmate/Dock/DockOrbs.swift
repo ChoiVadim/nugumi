@@ -55,6 +55,39 @@ enum DockOrbs {
             layer.add(fade, forKey: "flyOutFade")
         }
     }
+
+    /// Back into the bezel, the reverse of `flyOut`: last out first in,
+    /// accelerating away. Held at the end, since the window is ordered out
+    /// after. Returns how long the whole column takes.
+    @discardableResult
+    static func flyBack(_ column: NSView, to edge: DockEdge) -> TimeInterval {
+        let travel = DockGeometry.floatInset + DockGeometry.orbSize + 24
+        let start = CACurrentMediaTime()
+        let stagger = 0.035, duration = 0.2
+        let discs = Array(column.subviews.reversed())
+        for (index, disc) in discs.enumerated() {
+            guard let layer = disc.layer else { continue }
+            let begin = start + Double(index) * stagger
+            let slide = CABasicAnimation(keyPath: "transform.translation.x")
+            slide.fromValue = 0
+            slide.toValue = edge == .left ? -travel : travel
+            slide.isAdditive = true
+            slide.timingFunction = CAMediaTimingFunction(controlPoints: 0.5, 0, 0.84, 0.4)
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 1
+            fade.toValue = 0
+            fade.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            for animation in [slide, fade] {
+                animation.duration = duration
+                animation.beginTime = begin
+                animation.fillMode = .both
+                animation.isRemovedOnCompletion = false
+            }
+            layer.add(slide, forKey: "flyBack")
+            layer.add(fade, forKey: "flyBackFade")
+        }
+        return Double(max(discs.count - 1, 0)) * stagger + duration
+    }
 }
 
 /// Lays its subviews out at fixed rects, in its own coordinates. The dock

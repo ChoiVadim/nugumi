@@ -676,10 +676,14 @@ thing side by side read as two apps.
   panel (16pt corners) 10pt beside the buttons and centred on them; the buttons
   stay exactly where they flew to, the open one on the light plate. The top
   opens a rounded rectangle 8pt under the menu bar, centred on the notch, with
-  its switcher column inside. A floating panel arrives and leaves by drifting
-  16pt toward its edge as it fades, since it was never part of the bezel. The
-  fly-out is an additive layer animation on each disc's host, the ancestor of
-  its glass (§9); a disc's own frame never moves.
+  its switcher column inside. A floating panel arrives by fading in while it
+  drifts 14pt off its edge into place (0.36 s), and leaves by drifting back as
+  it fades, since it was never part of the bezel. On close the buttons fly back
+  the way they came, last out first in, while the panel beside them fades.
+  Every one of these moves is an additive layer animation on an ancestor of the
+  glass (§9), never the window's alpha or frame: animating a fresh window put
+  the whole top panel on screen in one frame (recorded at 60 fps), which read
+  as it snapping open. A disc's own frame never moves.
 - **Black.** Flat black, no material (`GlassHostView(solidColor:)`), in the
   bezel shapes below: the strip and toolbar flaring into the edge, the top
   flush with it. This is the look the rest of this section describes.

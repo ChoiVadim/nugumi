@@ -460,6 +460,8 @@ final class EdgeDockController {
     }
 
     private weak var expandedSurface: NSView?
+    /// The Glass look's round buttons on screen now, to fly back on close.
+    private weak var orbColumn: NSView?
     private var surfaceCloseGeneration = 0
 
     private func transition(to next: DockState, surfaceDidClose: Bool = false, initialProximity: CGFloat? = nil) {
@@ -515,6 +517,7 @@ final class EdgeDockController {
                 self?.transition(to: .expanded(itemID: id))
             }
             install(view: orbs, isTabStrip: true)
+            orbColumn = orbs
             let margin = DockGeometry.floatShadowMargin
             panel.setFrame(column.insetBy(dx: -margin, dy: -margin), display: true)
             panel.alphaValue = 1
@@ -726,6 +729,7 @@ final class EdgeDockController {
             guard let self else { return }
             self.transition(to: Self.stateAfterTabClick(id, in: self.state))
         }
+        orbColumn = orbs
         let container = FramedLayoutView()
         container.place(orbs, at: column)
         container.place(content, at: rect)
@@ -821,6 +825,34 @@ final class EdgeDockController {
     private func present(frame: NSRect, animateFrame: Bool) {
         let margin = (panel.contentView as? DockContentView)?.shadowMargin ?? 0
         let frame = frame.insetBy(dx: -margin, dy: -margin)
+        // A floating panel arrives by its content's layer, not by the window:
+        // animating a fresh window's alpha and frame showed the glass whole on
+        // the first frame (recorded at 60 fps: nothing, then all of it), which
+        // read as the top panel snapping open. The round buttons already move
+        // this way, and the glass follows its ancestor's layer (DESIGN.md §9).
+        if floating, !animateFrame, let layer = glass?.layer {
+            panel.setFrame(frame, display: true)
+            panel.alphaValue = 1
+            panel.contentView?.layoutSubtreeIfNeeded()
+            panel.orderFrontRegardless()
+            let drift: CGFloat = 14
+            let slide = CABasicAnimation(keyPath: edge == .top ? "transform.translation.y" : "transform.translation.x")
+            // AppKit's y grows upward, so the top panel starts a little above where it lands.
+            slide.fromValue = edge == .top ? drift : edge == .left ? -drift : drift
+            slide.toValue = 0
+            slide.isAdditive = true
+            slide.duration = 0.36
+            slide.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 0.9, 0.3, 1)
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            fade.duration = 0.24
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            for animation in [slide, fade] { animation.fillMode = .backwards }
+            layer.add(slide, forKey: "arrive")
+            layer.add(fade, forKey: "arriveFade")
+            return
+        }
         if !animateFrame {
             // Every edge arrives out of its own bezel, the top one downward.
             panel.setFrame(retracted(frame), display: false)
@@ -833,9 +865,7 @@ final class EdgeDockController {
             // Decelerating rather than `.easeOut`: the panel arrives from
             // off-screen at speed and settles, which reads as coming out of the
             // bezel instead of being placed there.
-            context.timingFunction = CAMediaTimingFunction(
-                controlPoints: 0.16, 0.9, 0.24, 1
-            )
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.16, 0.9, 0.24, 1)
             panel.animator().setFrame(frame, display: true)
             panel.animator().alphaValue = 1
         }
@@ -864,9 +894,22 @@ final class EdgeDockController {
     /// inside it, and nothing has a new shape to snap to. Measured from
     /// `panel.frame` rather than from the frame the dock opened at.
     private func fadeOut() {
+        // The Glass look's buttons go back the way they came, last out first
+        // in, while the panel beside them fades where it is.
+        if floating, edge != .top, let orbs = orbColumn, orbs.window === panel {
+            let duration = DockOrbs.flyBack(orbs, to: edge)
+            if let surface = expandedSurface, surface.window === panel {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.16
+                    surface.animator().alphaValue = 0
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in self?.finishHiding() }
+            return
+        }
         let retract = retracted(panel.frame)
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.22
+            context.duration = floating ? 0.24 : 0.22
             // Accelerating away, the exact mirror of `present`'s decelerating
             // arrival: a panel that leaves the way it came reads as one thing
             // moving, not as two effects sharing an edge.
@@ -876,18 +919,22 @@ final class EdgeDockController {
             panel.animator().setFrame(retract, display: true)
             panel.animator().alphaValue = 0
         } completionHandler: { [weak self] in
-            // Only if nothing re-presented in the meantime: a result opened
-            // during this fade would otherwise be ordered out by it.
-            guard let self, self.state == .hidden else { return }
-            self.panel.orderOut(nil)
-            // Torn down, not just hidden: a hosted SwiftUI view keeps its
-            // lifecycle tasks while it is in a window, and a resident's
-            // onRefresh loop ran every ten seconds for seven minutes with
-            // nothing on screen (tester1 round 6, N3). Hidden means gone;
-            // the next reveal installs a fresh view, as it always did.
-            self.glass?.removeFromSuperview()
-            self.glass = nil
+            self?.finishHiding()
         }
+    }
+
+    private func finishHiding() {
+        // Only if nothing re-presented in the meantime: a result opened
+        // during this fade would otherwise be ordered out by it.
+        guard state == .hidden else { return }
+        panel.orderOut(nil)
+        // Torn down, not just hidden: a hosted SwiftUI view keeps its
+        // lifecycle tasks while it is in a window, and a resident's
+        // onRefresh loop ran every ten seconds for seven minutes with
+        // nothing on screen (tester1 round 6, N3). Hidden means gone;
+        // the next reveal installs a fresh view, as it always did.
+        glass?.removeFromSuperview()
+        glass = nil
     }
 
     /// `holdPrevious` keeps the outgoing surface on top for a few frames: a
