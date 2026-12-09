@@ -453,6 +453,7 @@ enum WebGizmoAssets {
           read: (path, options = {}) => post('fs.read', { path: String(path), ...options }),
           put: (paths, folder, options = {}) => post('fs.put', { paths: [].concat(paths), folder: String(folder), ...options }),
           move: (path, to) => post('fs.move', { path: String(path), to: String(to) }),
+          download: (url, path, options = {}) => post('fs.download', { url: String(url), ...(path == null ? {} : { path: String(path) }), ...options }),
           trash: (paths) => post('fs.trash', { paths: [].concat(paths) }),
           remove: (paths) => post('fs.remove', { paths: [].concat(paths) }),
           mkdir: (path) => post('fs.mkdir', { path: String(path) }),
@@ -1057,6 +1058,8 @@ enum WebGizmoAssets {
         // a folder's size is 0, or with deep: true all it holds, as Get Info counts it (seconds for a big folder)
     fs.put(paths, folder, {copy?}?): Promise<string[]>   // Finder's rules: same disk moves, else copies; never overwrites
     fs.move(path, to): Promise<string>            // moves or renames a file to the path to, making its folder; never overwrites ("a 2.mov"); returns where it went
+    fs.download(url, path?, {headers?}?): Promise<string>   // a file a service links to (a finished video, a picture) saved straight to disk,
+        // to path or .gizmate/data/<its name>; never overwrites; returns where it went. Not through fetch + base64
     fs.trash(paths): Promise<true>
     fs.remove(paths): Promise<true>               // deletes for good, only inside this gizmo's folder or a temporary folder
         // (fs.temp, screenshots, clipboard pictures); anywhere else use fs.trash
@@ -1134,7 +1137,7 @@ enum WebGizmoAssets {
 
     A gizmo that lives only on the ring renders a preview with sample inputs, and
     nothing reaches the person's apps: paste, clipboard.write, notify, speak, open,
-    reveal, exec (unless `readOnly`), mcp.call (unless the tool is readOnlyHint), agent, fs.write, toast and notes changes are logged as
+    reveal, exec (unless `readOnly`), mcp.call (unless the tool is readOnlyHint), agent, fs.write, fs.download, toast and notes changes are logged as
     "not performed" instead, and `gizmate.preview` is true. llm, fetch, fs.read and
     every reading (windows, audio, apps...) are real, so a preview shows real data:
     never put made-up samples in a gizmo for its picture. Choose

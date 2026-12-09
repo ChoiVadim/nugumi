@@ -435,6 +435,29 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
                 return to.path
             }.value
 
+        case "fs.download":
+            // A finished video or picture a service links to, straight to disk: through fetch it would cross the bridge as base64.
+            guard let source = URL(string: string("url")), ["http", "https"].contains(source.scheme ?? "") else {
+                throw WebGizmo.Problem("fs.download: \(string("url")) is not an http(s) URL")
+            }
+            let named = source.lastPathComponent.isEmpty || source.lastPathComponent == "/" ? "download" : source.lastPathComponent
+            let wanted = Self.url((a["path"] as? String) ?? ".gizmate/data/\(named)", in: instance.gizmo)
+            guard acts("download \(source.absoluteString) to \(wanted.path)") else { return wanted.path }
+            var request = URLRequest(url: source, timeoutInterval: 600)
+            for (key, value) in a["headers"] as? [String: Any] ?? [:] { request.setValue("\(value)", forHTTPHeaderField: key) }
+            let (file, response) = try await URLSession.shared.download(for: request)
+            if let status = (response as? HTTPURLResponse)?.statusCode, !(200..<300).contains(status) {
+                try? FileManager.default.removeItem(at: file)
+                throw WebGizmo.Problem("fs.download: HTTP \(status) from \(source.host ?? "")")
+            }
+            return try await Task.detached { () throws -> String in
+                let manager = FileManager.default
+                try manager.createDirectory(at: wanted.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let to = FolderHubDrop.destination(for: wanted, in: wanted.deletingLastPathComponent()) { manager.fileExists(atPath: $0.path) }
+                try manager.moveItem(at: file, to: to)
+                return to.path
+            }.value
+
         case "fs.mkdir":
             let url = Self.url(string("path"), in: instance.gizmo)
             guard acts("make the folder \(url.path)") else { return url.path }
