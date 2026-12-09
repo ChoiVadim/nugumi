@@ -35,6 +35,8 @@ struct ProvidersTab: View {
         Group {
             providerGroupCard(for: .subscription)
 
+            ConnectionsCard()
+
             AdvancedToggle(isOn: $showAdvanced)
                 .frame(maxWidth: .infinity, alignment: .trailing)
 
@@ -99,6 +101,83 @@ private struct AdvancedToggle: View {
         }
         .plainButton()
         .onHover { hovering = $0 }
+    }
+}
+
+/// The services gizmos and agents call through `gizmate.mcp`, each with the
+/// person's own key. Others an agent added to settings.json are listed to remove.
+private struct ConnectionsCard: View {
+    @State private var connections = MCPConnection.all()
+
+    private var others: [String] {
+        connections.keys.filter { name in !MCPPreset.all.contains { $0.name == name } }.sorted()
+    }
+
+    var body: some View {
+        SubCard {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Connections")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(FlowTheme.ink)
+                Text("Services your tools and agents can use, with your own key. Stored locally on this Mac.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(FlowTheme.inkSecondary)
+                ForEach(MCPPreset.all, id: \.name) { preset in
+                    if preset.name != MCPPreset.all.first?.name { Divider().background(FlowTheme.hairline) }
+                    row(title: preset.title, about: preset.about, connected: connections[preset.name]?.auth != nil) {
+                        SecondaryButton(title: connections[preset.name]?.auth == nil ? "Add key" : "Change", minWidth: 96) { addKey(preset) }
+                    } remove: { MCPConnection.set(preset.name, nil) }
+                }
+                ForEach(others, id: \.self) { name in
+                    Divider().background(FlowTheme.hairline)
+                    row(title: name, about: connections[name]?.url ?? "", connected: true) { EmptyView() } remove: { MCPConnection.set(name, nil) }
+                }
+            }
+        }
+        .onAppear { connections = MCPConnection.all() }
+    }
+
+    @ViewBuilder
+    private func row<Action: View>(title: String, about: String, connected: Bool, @ViewBuilder action: () -> Action,
+                                   remove: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            Group {
+                if connected {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 15)).foregroundStyle(FlowTheme.accent)
+                } else {
+                    Circle().strokeBorder(FlowTheme.inkTertiary, lineWidth: 1.5).frame(width: 13, height: 13)
+                }
+            }
+            .frame(width: 16)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(FlowTheme.ink)
+                Text(about).font(.system(size: 11)).foregroundStyle(FlowTheme.inkTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            action()
+            if connected {
+                SecondaryButton(title: "Remove", minWidth: 76) {
+                    remove()
+                    connections = MCPConnection.all()
+                }
+            }
+        }
+    }
+
+    private func addKey(_ preset: MCPPreset) {
+        Task { @MainActor in
+            // The selection readers stay quiet while the person copies a key from the service's site.
+            WebGizmos.shared.app?.isCloudSignInActive = true
+            _ = await CloudAPIKeyAlert.present(CloudAPIKeyAlert.Target(
+                name: preset.title, helpURL: preset.helpURL, existing: MCPPreset.key(in: connections[preset.name]),
+                note: "Paste your \(preset.title) key. It's stored locally on this Mac and only sent to \(preset.title).",
+                check: { await MCPComponent.check(preset.connection($0), as: preset.name, probe: preset.probe) },
+                save: { MCPConnection.set(preset.name, preset.connection($0)) }
+            ))
+            WebGizmos.shared.app?.isCloudSignInActive = false
+            connections = MCPConnection.all()
+        }
     }
 }
 

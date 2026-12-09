@@ -69,7 +69,8 @@ enum WebGizmoAssets {
       `gizmate.mcp` (treg, Composio, any server with a URL): add
       "name": {"url": "https://...", "auth": "its key"}, where auth is a bare token
       (sent as Bearer) or a whole header like "x-api-key: abc". The key reads "set"
-      afterwards, like a provider's.
+      afterwards, like a provider's. treg and Composio are on the Providers page,
+      where the person pastes their own key: when one is "not set", ask them to.
     - Do not edit README.md, AGENTS.md or the skills: Gizmate rewrites them.
       Anything worth remembering goes in CLAUDE.md.
     - Gizmate has no chat of its own and nothing here should add one: you are the chat.

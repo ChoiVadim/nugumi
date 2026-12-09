@@ -106,26 +106,45 @@ final class CloudAPIKeyAlert: NSObject {
         case cancelled
     }
 
+    /// What the key is for: a model provider, or a connection gizmos call (`gizmate.mcp`).
+    struct Target {
+        let name: String
+        let helpURL: URL
+        let existing: String
+        let note: String
+        let check: (String) async -> APIKeyValidator.Outcome
+        let save: (String) -> Void
+    }
+
     private var panel: NSPanel?
     private var finish: ((Outcome) -> Void)?
-    private let provider: CloudProvider
+    private let target: Target
     private let model = CloudAPIKeyModel()
 
-    private init(provider: CloudProvider) {
-        self.provider = provider
+    private init(target: Target) {
+        self.target = target
         super.init()
     }
 
     static func present(provider: CloudProvider) async -> Outcome {
-        await CloudAPIKeyAlert(provider: provider).run()
+        await present(Target(
+            name: provider.displayName, helpURL: provider.apiKeyHelpURL, existing: KeychainStore.apiKey(for: provider) ?? "",
+            note: "Paste your \(provider.displayName) API key. It's stored locally on this Mac and only sent to \(provider.displayName).",
+            check: { await APIKeyValidator.validate($0, for: provider) },
+            save: { KeychainStore.setAPIKey($0, for: provider) }
+        ))
+    }
+
+    static func present(_ target: Target) async -> Outcome {
+        await CloudAPIKeyAlert(target: target).run()
     }
 
     private func run() async -> Outcome {
-        model.key = KeychainStore.apiKey(for: provider) ?? ""
+        model.key = target.existing
         model.onSave = { [weak self] in self?.save() }
         model.onGetKey = { [weak self] in
             guard let self else { return }
-            NSWorkspace.shared.open(self.provider.apiKeyHelpURL)
+            NSWorkspace.shared.open(self.target.helpURL)
         }
         model.onCancel = { [weak self] in self?.finish?(.cancelled) }
 
@@ -137,8 +156,8 @@ final class CloudAPIKeyAlert: NSObject {
                 cont.resume(returning: o)
             }
             panel = SignInHUD.makePanel(
-                hosting: NSHostingView(rootView: CloudAPIKeyPanelView(model: model, providerName: provider.displayName)),
-                title: "Connect \(provider.displayName)"
+                hosting: NSHostingView(rootView: CloudAPIKeyPanelView(model: model, providerName: target.name, note: target.note)),
+                title: "Connect \(target.name)"
             )
         }
         finish = nil
@@ -152,15 +171,15 @@ final class CloudAPIKeyAlert: NSObject {
         guard !key.isEmpty, model.phase != .working else { return }
         model.phase = .working
         Task { @MainActor in
-            switch await APIKeyValidator.validate(key, for: provider) {
+            switch await target.check(key) {
             case .valid:
-                KeychainStore.setAPIKey(key, for: provider)
+                target.save(key)
                 finish?(.saved)
             case .invalid(let reason):
                 model.phase = .error(reason)
             case .networkUnreachable(let detail):
                 // Save anyway so the user isn't stuck offline; the host shows a note.
-                KeychainStore.setAPIKey(key, for: provider)
+                target.save(key)
                 finish?(.savedUnverified(detail))
             }
         }
@@ -184,6 +203,7 @@ final class CloudAPIKeyModel: ObservableObject {
 private struct CloudAPIKeyPanelView: View {
     @ObservedObject var model: CloudAPIKeyModel
     let providerName: String
+    let note: String
 
     private var isWorking: Bool { model.phase == .working }
     private var errorText: String? {
@@ -196,7 +216,7 @@ private struct CloudAPIKeyPanelView: View {
             Text("Connect \(providerName)")
                 .font(.system(size: 13.5, weight: .semibold))
                 .foregroundStyle(.white)
-            Text("Paste your \(providerName) API key. It's stored locally on this Mac and only sent to \(providerName) for translation.")
+            Text(note)
                 .font(.system(size: 11.5))
                 .foregroundStyle(Color.white.opacity(0.66))
                 .fixedSize(horizontal: false, vertical: true)

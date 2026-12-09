@@ -36,6 +36,44 @@ struct MCPConnection: Codable, Equatable {
         try JSONEncoder().encode(all).write(to: file, options: .atomic)
         try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }
+
+    /// Sets or removes one connection, from the Providers page: the next call starts over and settings.json follows.
+    @MainActor
+    static func set(_ name: String, _ connection: MCPConnection?) {
+        var connections = all()
+        connections[name] = connection
+        try? save(connections)
+        MCPComponent.forget()
+        SettingsFile.shared.scheduleWrite()
+    }
+}
+
+/// A service the Providers page offers by name, where a person pastes their own key.
+struct MCPPreset {
+    let name: String
+    let title: String
+    let about: String
+    let url: String
+    /// The header the key goes in; nil sends it as a Bearer.
+    let header: String?
+    let helpURL: URL
+    /// A tool that needs the key, called to check one (treg answers the rest without a key).
+    let probe: String?
+
+    func connection(_ key: String) -> MCPConnection { MCPConnection(url: url, auth: header.map { "\($0): \(key)" } ?? key) }
+
+    /// The key a stored connection holds, without its header name or "Bearer ".
+    static func key(in connection: MCPConnection?) -> String {
+        guard let value = connection?.header?.value else { return "" }
+        return value.hasPrefix("Bearer ") ? String(value.dropFirst(7)) : value
+    }
+
+    static let all = [
+        MCPPreset(name: "treg", title: "treg", about: "Live web data, and image, video and voice models, paid per call.",
+                  url: "https://treg.to/mcp/", header: nil, helpURL: URL(string: "https://treg.to")!, probe: "balance"),
+        MCPPreset(name: "composio", title: "Composio", about: "Gmail, Slack, Notion, GitHub and hundreds more apps you sign in to at Composio.",
+                  url: "https://connect.composio.dev/mcp", header: "x-consumer-api-key", helpURL: URL(string: "https://connect.composio.dev")!, probe: nil),
+    ]
 }
 
 /// `gizmate.mcp`: a client for the Model Context Protocol over Streamable HTTP,
@@ -111,8 +149,30 @@ enum MCPComponent: WebGizmoComponent {
 
     /// One JSON-RPC request, initializing the session first. A server that
     /// forgot the session (404) gets one fresh start.
-    private static func request(_ server: String, _ method: String, _ params: [String: Any], retried: Bool = false) async throws -> [String: Any] {
-        guard let connection = MCPConnection.all()[server] else {
+    /// Whether a key works: the server lists its tools with it, and a preset's probe tool answers without an error.
+    static func check(_ connection: MCPConnection, as name: String, probe: String?) async -> APIKeyValidator.Outcome {
+        sessions[name] = nil
+        defer { sessions[name] = nil; toolLists[name] = nil }
+        do {
+            _ = try await request(name, "tools/list", [:], using: connection)
+            guard let probe else { return .valid }
+            let result = try await request(name, "tools/call", ["name": probe, "arguments": [:] as [String: Any]], using: connection)
+            let text = (result["content"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined() ?? ""
+            if (result["isError"] as? Bool) == true { return .invalid(reason: String(text.prefix(200))) }
+            if let error = ((try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any])?["error"] as? String {
+                return .invalid(reason: error)
+            }
+            return .valid
+        } catch let error as URLError {
+            return .networkUnreachable(detail: error.localizedDescription)
+        } catch {
+            return .invalid(reason: (error as? LocalizedError)?.errorDescription ?? "\(error)")
+        }
+    }
+
+    private static func request(_ server: String, _ method: String, _ params: [String: Any], using override: MCPConnection? = nil,
+                                retried: Bool = false) async throws -> [String: Any] {
+        guard let connection = override ?? MCPConnection.all()[server] else {
             let names = MCPConnection.all().keys.sorted()
             throw WebGizmo.Problem("mcp: no connection \"\(server)\"" + (names.isEmpty
                 ? ". Add one to settings.json: \"connections\": {\"\(server)\": {\"url\": \"https://...\", \"auth\": \"its key\"}}"
@@ -131,7 +191,7 @@ enum MCPComponent: WebGizmoComponent {
             return try await post(connection, server, method: method, params: params, session: sessions[server]).result
         } catch SessionGone.gone where !retried {
             sessions[server] = nil
-            return try await request(server, method, params, retried: true)
+            return try await request(server, method, params, using: override, retried: true)
         }
     }
 
