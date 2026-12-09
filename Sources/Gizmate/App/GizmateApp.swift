@@ -100,8 +100,7 @@ final class GizmateApp: NSObject, NSApplicationDelegate {
     var snippetsWindowController: SnippetsWindowController?
     var mainWindowController: MainWindowController?
     /// Ollama model whose pull the user kicked off from the Providers setup card.
-    /// When it finishes we promote it to the everyday-text default once, mirroring
-    /// the retired onboarding window's `onOllamaReady` behavior.
+    /// When it finishes we promote it to the everyday-text default once.
     var pendingOllamaAutoSelectID: String?
     var accessibilityTrustTimer: Timer?
     var screenRecordingTrustTimer: Timer?

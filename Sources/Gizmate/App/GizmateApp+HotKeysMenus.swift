@@ -203,16 +203,6 @@ extension GizmateApp {
     }
 
     @MainActor
-    @objc private func openOnboardingWindow() {
-        presentEngineSetup()
-    }
-
-    @MainActor
-    @objc private func openPermissionsOnboardingWindow() {
-        presentPermissionsWindow(force: true)
-    }
-
-    @MainActor
     @objc private func openSnippetsWindow() {
         if let snippetsWindowController {
             snippetsWindowController.presentAndFocus()

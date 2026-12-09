@@ -28,9 +28,6 @@ final class GizmateSettingsBridge: ObservableObject {
 
     /// The Back button in the settings sidebar.
     func leaveSettings() { navigation.leaveSettings() }
-    /// Engine picked on the onboarding finale — that group's card leads the
-    /// Providers tab. `nil` keeps the default order.
-    @Published var engineSetupFocus: EngineSetupFocus?
     /// Non-nil while the "Choose a model" picker is open. Lives here (not in the
     /// section view) so the scrim is rendered at the window root and dims the
     /// sidebar too — a panel-scoped overlay can't paint past the detail column.

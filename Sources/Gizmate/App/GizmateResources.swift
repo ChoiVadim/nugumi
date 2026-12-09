@@ -1,7 +1,7 @@
 import Foundation
 
-/// The app's own resources: the wordmark, the ring glyphs, the Pixelify font,
-/// the onboarding videos. Everything reads them through here, never through
+/// The app's own resources: the wordmark, the ring glyphs, the Pixelify font.
+/// Everything reads them through here, never through
 /// `Bundle.module`.
 ///
 /// `Bundle.module` is code SwiftPM generates, and for an executable target it

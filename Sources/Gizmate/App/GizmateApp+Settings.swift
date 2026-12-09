@@ -332,8 +332,7 @@ extension GizmateApp: SettingsHost {
             bootstrap.refresh()
         case .startModelPull(let modelID):
             // Remember the model the user just requested so that when its pull
-            // finishes we can auto-promote it to the everyday-text default —
-            // mirroring the old onboarding window's onOllamaReady behavior.
+            // finishes we can auto-promote it to the everyday-text default.
             pendingOllamaAutoSelectID = modelID
             bootstrap.startModelPull(for: modelID)
         case .cancelModelPull(let modelID):

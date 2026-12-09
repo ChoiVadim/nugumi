@@ -1,8 +1,7 @@
 // MARK: - Sections
 
-/// The three ways to power Gizmate, as offered on the onboarding finale. Used
-/// to float the picked group to the top of the Providers page.
-enum EngineSetupFocus: String, CaseIterable, Hashable {
+/// The three groups of providers on the Providers page.
+enum ProviderGroup: String, CaseIterable, Hashable {
     case local, subscription, apiKeys
 }
 

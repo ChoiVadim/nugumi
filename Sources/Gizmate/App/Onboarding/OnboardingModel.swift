@@ -5,11 +5,8 @@ import Foundation
 // MARK: - Onboarding state machine
 
 /// One line on what Gizmate is, then the permissions checklist, and nothing
-/// else. Onboarding used to be an intro clip, a four-feature video tour and
-/// an engine-choice finale as well; all of that was Nugumi's, and a model is
-/// optional now (the agent can set one over MCP). What remains is the one
-/// thing a window is needed for: walking the user through two System
-/// Settings round-trips. The last step is not here at all: when this window
+/// else: the one thing a window is needed for is walking the person through
+/// two System Settings round-trips. The last step is not here at all: when this window
 /// closes, `showMainWindowOnFirstRunIfNeeded` opens the main window on Home,
 /// where the person's agent is waiting in the terminal (DESIGN.md §17).
 @MainActor

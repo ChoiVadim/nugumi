@@ -377,20 +377,13 @@ extension CloudProvider {
         }
     }
 
-    /// Order in which providers appear in the onboarding wizard's Cloud tab.
-    /// ChatGPT subscription (OAuth) first — it's the most-friction-free
-    /// option for users who already have a ChatGPT account — followed by
-    /// the API-key providers in their declaration order.
-    static var cloudOnboardingCases: [CloudProvider] {
-        // OAuth/subscription providers first (most-friction-free for users who
-        // already have an account), then the API-key providers in declaration
-        // order. usesOAuth providers must be listed explicitly since the filter
-        // below excludes them.
+    /// Subscriptions first, then the API-key providers in declaration order.
+    static var setupOrder: [CloudProvider] {
         [.openAICodex, .anthropicClaudeCode, .antigravity] + allCases.filter { !$0.usesOAuth }
     }
 
     /// Default model ID to assign to the everyday-text scope when the user
-    /// signs in / saves a key for this provider during onboarding. Picks a
+    /// signs in / saves a key for this provider. Picks a
     /// fast/cheap option from the provider's lineup.
     var preferredTextModelID: String {
         switch self {
@@ -405,7 +398,7 @@ extension CloudProvider {
     }
 
     /// Default model ID for Ask Gizmate (the multimodal scope) when this
-    /// provider's credentials get set during onboarding. Picks the flagship
+    /// provider's credentials get set. Picks the flagship
     /// vision model from the provider's lineup.
     var preferredAskModelID: String {
         switch self {

@@ -320,7 +320,7 @@ final class OllamaBootstrap {
 
     private func refreshCloudKeys() {
         var keys: [CloudProvider: BootstrapStepStatus] = [:]
-        for provider in CloudProvider.cloudOnboardingCases {
+        for provider in CloudProvider.setupOrder {
             let needsAction = provider.usesOAuth
                 ? "Sign in to \(provider.displayName) to use it."
                 : "Paste your \(provider.displayName) API key."

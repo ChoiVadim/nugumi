@@ -44,24 +44,12 @@ struct ProvidersTab: View {
                 }
             }
         }
-        // Someone who picked local or API keys on the onboarding finale meant it
-        // — open the drawer for them rather than hiding what they just chose.
-        .onAppear {
-            if let focus = bridge.engineSetupFocus, focus != .subscription {
-                showAdvanced = true
-            }
-        }
     }
 
-    /// Default order, except the engine picked during onboarding leads.
-    private var advancedGroups: [EngineSetupFocus] {
-        let base: [EngineSetupFocus] = [.local, .apiKeys]
-        guard let focus = bridge.engineSetupFocus, base.contains(focus) else { return base }
-        return [focus] + base.filter { $0 != focus }
-    }
+    private let advancedGroups: [ProviderGroup] = [.local, .apiKeys]
 
     @ViewBuilder
-    private func providerGroupCard(for group: EngineSetupFocus) -> some View {
+    private func providerGroupCard(for group: ProviderGroup) -> some View {
         switch group {
         case .local:
             VStack(alignment: .leading, spacing: 16) {
