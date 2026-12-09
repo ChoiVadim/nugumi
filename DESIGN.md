@@ -825,7 +825,7 @@ then Home.
   packed together and opening to their detail; approvals as inline cards; an
   AskUserQuestion card in the composer's place; the composer pinned under the
   column as Orca's is: a 12pt card with the attachments, the message, and one
-  toolbar (+ attach and the permission picker with Orca's four modes on the
+  toolbar (+ attach and the permission picker, an icon alone, with Orca's four modes on the
   left; the model with its effort and a round Send, Stop while the agent works,
   on the right). The model popover switches the agent too, from a rail of icon buttons down its side (Orca's marks for Claude and Codex), and lists only what
   each CLI reports (Claude's `initialize`, Codex's `model/list`). Thinking starts at Medium for every model that has it, whatever the CLI's own config says. No header:

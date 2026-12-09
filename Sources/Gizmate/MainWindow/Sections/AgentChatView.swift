@@ -485,15 +485,12 @@ private struct ChatComposer: View {
                 Button { chat.attach() } label: { Image(systemName: "plus").font(.system(size: 14)) }
                     .buttonStyle(GhostStyle(square: 32))
                     .help("Attach file")
+                // Orca's icon-only permission trigger; the mode's name is in the tooltip and the popover.
                 Button { permissionsOpen.toggle() } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: chat.effectivePermission.symbol).font(.system(size: 12))
-                        Text(chat.effectivePermission.title)
-                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
-                    }
+                    Image(systemName: chat.effectivePermission.symbol).font(.system(size: 13))
                 }
-                .buttonStyle(GhostStyle())
-                .help("Permissions")
+                .buttonStyle(GhostStyle(square: 32))
+                .help("Permissions: \(chat.effectivePermission.title)")
                 .popover(isPresented: $permissionsOpen, arrowEdge: .top) {
                     PermissionPicker(chat: chat) { permissionsOpen = false }
                 }
