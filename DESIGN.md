@@ -325,7 +325,7 @@ Mixed, but constrained: real `NSVisualEffectView` glass at the window layer, tra
 | Level           | Value                                   | Usage                   |
 | --------------- | --------------------------------------- | ----------------------- |
 | Sidebar         | `NSVisualEffectView.Material.sidebar`   | Behind the sidebar      |
-| Content         | `windowBackgroundColor`                 | The page beside it, opaque, as System Settings |
+| Content         | 3% fill + 8% hairline over the glass, 16pt corners, 10pt inset | The page beside it (`DetailCard`), see-through since 2026-12-09 |
 | Group           | `tertiarySystemFill`, 10pt corners      | `SubCard`, a group of rows |
 | Hairline        | `separatorColor`                        | Separators              |
 
@@ -830,8 +830,9 @@ then Home.
   on the right). The model popover switches the agent too, from a rail of icon buttons down its side (Orca's marks for Claude and Codex), and lists only what
   each CLI reports (Claude's `initialize`, Codex's `model/list`). Thinking starts at Medium for every model that has it, whatever the CLI's own config says. No header:
   only a new-chat button in the corner once a chat has started. The whole chat is
-  an inset panel (10pt from every edge, 16pt corners) over the window's glass,
-  not on the opaque detail card: a 3% fill and a hairline, nothing more. A missing or signed-out CLI fills the pane
+  an inset panel (10pt from every edge, 16pt corners) over the window's glass:
+  a 3% fill and a hairline, nothing more. Every other page (Ring, Edges, Tools,
+  the settings pages) sits on the same panel: it is `DetailCard` itself. A missing or signed-out CLI fills the pane
   with one install or sign-in step. Copy their choices before inventing one.
 - **Reopenable.** Help › Permissions opens the same window in review mode:
   it shows status, never closes itself, and Continue closes it. A window

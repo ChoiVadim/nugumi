@@ -31,9 +31,7 @@ extension View {
     }
 }
 
-/// The content side of the window: the window's own opaque background beside
-/// the sidebar's glass, as in System Settings. No scroll of its own; sections
-/// decide what scrolls.
+/// The content side of the window. No scroll of its own; sections decide what scrolls.
 /// `DetailCard` is generic, so a constant on it can't be named without a type
 /// argument. This holds the one measurement another view has to know.
 enum DetailCardMetrics {
@@ -43,13 +41,20 @@ enum DetailCardMetrics {
     static let leadingInset: CGFloat = 0
 }
 
+/// Every page sits on an inset, rounded panel over the window's glass
+/// (Vadim, 2026-12-09, Home first): 10pt from every edge, 16pt corners, a
+/// faint fill and a hairline, and no opaque background of its own.
 struct DetailCard<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         content()
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
+            .clipShape(shape)
+            .background(shape.fill(Color.primary.opacity(0.03)))
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.08)))
+            .padding(10)
     }
 }
 
