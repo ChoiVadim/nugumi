@@ -621,6 +621,15 @@ private struct ChatComposer: View {
             .contentShape(Rectangle())
             .onTapGesture { focused = true }
             .onAppear { focused = true }
+            // A request another page started (Tools' Edit with Agent), for the person to finish.
+            .onReceive(chat.$draftRequest) { request in
+                guard let request else { return }
+                chat.draftRequest = nil
+                // Focus first, text after: a field focused with text in it selects it
+                // all, and the first key typed would replace the request.
+                focused = true
+                DispatchQueue.main.async { draft = request }
+            }
         }
     }
 

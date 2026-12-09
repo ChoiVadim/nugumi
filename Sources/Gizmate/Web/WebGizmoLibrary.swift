@@ -147,6 +147,7 @@ extension WebGizmos {
         for edge in DockEdge.allCases where edgeIDs(edge).contains(gizmo.id) {
             out.append(["left": "Left edge", "right": "Right edge", "top": "Top edge"][edge.rawValue] ?? edge.rawValue)
         }
+        if gizmo.onDesktop, runs(gizmo) { out.append("Desktop") }
         if gizmo.places.contains(.background), runs(gizmo) { out.append("Background") }
         return out
     }

@@ -579,13 +579,21 @@ the page. Content wider than its panel is a layout bug, never a scroll.
   (`DockGeometry.topDefaultHeight`), not the side's full 514pt; only a gizmo
   that names `top` sets its own height. Homebrew moved up made a panel taller
   than half the screen.
-- **Tools lists every gizmo once, with where it is and one switch.** Ring and
+- **Tools shows every gizmo once, as a gallery of its own pictures.** Ring and
   Edges are pictures of places, so a gizmo that is in neither (one switched
-  off, and every background one) was on no page at all. The row states the
-  real place ("Ring › More", "Right edge", "Background", "Off"), and the switch
-  is `off` in `layout.json`: off takes the gizmo off the ring and every edge,
-  on lets its own `place` bring it back, so the three pages and the agent never
-  disagree.
+  off, and every background one) was on no page at all. Each card is the
+  gizmo's `.gizmate/preview.png` (its icon when the preview is one flat colour,
+  as a ring tool's is before it runs), its name and its real place ("Ring ›
+  More", "Right edge", "Desktop", "Background"), dimmed and marked Off when off.
+  The agent's own tools come first, under "Made by your agent", then "Built
+  in"; a search and the place filter sit on top. A click opens a sheet with
+  everything one tool takes: the switch, its shortcut, Open, Edit with Agent
+  (Home, with a request about it in the composer), Show in Finder and Delete
+  (to the Trash). The switch is `off` in `layout.json`: off takes the gizmo off
+  the ring and every edge, on lets its own `place` bring it back, so the three
+  pages and the agent never disagree. It replaced a list on 2026-12-09: 53 tall
+  rows of a name and a switch showed seven tools a screen, all alike, with
+  nothing to do but a switch the graphite accent made unreadable.
 - **One tool never configures itself in the main window.** A tool's own
   settings live in its own panel, beside what they change; a second view onto
   the same settings elsewhere is two places to keep in sync. A settings card

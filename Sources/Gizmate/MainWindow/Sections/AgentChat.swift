@@ -201,6 +201,8 @@ final class AgentChat: ObservableObject {
         case failed(String)
     }
 
+    /// Text for the composer to take as its draft, set from outside Home.
+    @Published var draftRequest: String?
     @Published private(set) var agent = CodingAgent(rawValue: UserDefaults.standard.string(forKey: agentKey) ?? "") ?? .claude
     @Published var permission = ChatPermission(rawValue: UserDefaults.standard.string(forKey: permissionKey) ?? "") ?? .acceptEdits {
         didSet {
