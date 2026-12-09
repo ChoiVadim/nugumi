@@ -37,10 +37,10 @@
     },
     {
       "id": "eval.cx-telegram-send",
-      "request": "A ring button that sends the selected text to my Telegram saved chat.",
+      "request": "A ring button that sends the selected text to a Telegram chat or group I pick, through my Telegram bot.",
       "from": "treg + Composio, 2026-12-09",
       "area": "messaging",
-      "evidence": "Composio TELEGRAM_SEND_MESSAGE"
+      "evidence": "Composio TELEGRAM_SEND_MESSAGE (a bot: it cannot post to a person's Saved Messages)"
     },
     {
       "id": "eval.cx-calendar-from-selection",
