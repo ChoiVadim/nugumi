@@ -1,6 +1,15 @@
 {
-  "originHash" : "9487db2a0fca282beafe5f3355d4decd30eaf400f9e2f2d6a88ba99b93ad6db0",
+  "originHash" : "5e574441b5853c37b06037ace1729f59fa88f69b955d60015456b9b2b8c6f55b",
   "pins" : [
+    {
+      "identity" : "permissionguide",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/fcjr/PermissionGuide.git",
+      "state" : {
+        "revision" : "4ac58f365cb3be74238ab43abaf7db9e4dcd7439",
+        "version" : "0.1.1"
+      }
+    },
     {
       "identity" : "sparkle",
       "kind" : "remoteSourceControl",

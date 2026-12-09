@@ -14,6 +14,9 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle.git", from: "2.7.0"),
+        // The drag-into-System-Settings guide (MIT): dims the screen but the list and
+        // docks Gizmate's icon beside it. Exact, because it is young and moves fast.
+        .package(url: "https://github.com/fcjr/PermissionGuide.git", exact: "0.1.1"),
     ],
     targets: [
         .target(
@@ -44,6 +47,7 @@ let package = Package(
             name: "Gizmate",
             dependencies: [
                 .product(name: "Sparkle", package: "Sparkle"),
+                .product(name: "PermissionGuide", package: "PermissionGuide"),
                 "CSQLCipher"
             ],
             resources: [

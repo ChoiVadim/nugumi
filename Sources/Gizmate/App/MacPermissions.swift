@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import AVFoundation
+import PermissionGuide
 import Contacts
 import CoreGraphics
 import EventKit
@@ -88,10 +89,15 @@ enum MacPermission: String, CaseIterable, Identifiable {
         return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!
     }
 
-    /// Panes whose list takes an app dropped onto it (they have a + button).
-    /// Only these get the drag panel.
-    var acceptsDraggedApp: Bool {
-        [.accessibility, .screenRecording, .fullDiskAccess].contains(self)
+    /// The lists an app is dragged into. These open PermissionGuide's guide
+    /// rather than the bare pane.
+    var guide: PermissionGuide.Permission? {
+        switch self {
+        case .accessibility: return .accessibility
+        case .screenRecording: return .screenRecording
+        case .fullDiskAccess: return .fullDiskAccess
+        default: return nil
+        }
     }
 
     private static var isAppBundle: Bool { Bundle.main.bundleURL.pathExtension == "app" }
@@ -136,7 +142,7 @@ enum MacPermission: String, CaseIterable, Identifiable {
     }
 
     /// Asks macOS's own dialog while it still can, and otherwise opens the
-    /// pane, with the drag panel where the list takes an app.
+    /// pane, or the drag guide where the list takes an app.
     @MainActor
     func request() async {
         let current = await status()
@@ -144,13 +150,6 @@ enum MacPermission: String, CaseIterable, Identifiable {
         // a process that asks for these without one. The pane still works.
         let canAsk = current == .notRequested && Self.isAppBundle
         switch self {
-        case .accessibility:
-            // Registers the Gizmate row without the stock dialog.
-            let probe = [kAXTrustedCheckOptionPrompt.takeRetainedValue() as String: false] as CFDictionary
-            _ = AXIsProcessTrustedWithOptions(probe)
-        case .screenRecording:
-            // Registers the row (and shows the stock dialog the first time).
-            _ = CGRequestScreenCaptureAccess()
         case .microphone where canAsk:
             _ = await AVCaptureDevice.requestAccess(for: .audio); return
         case .camera where canAsk:
@@ -171,12 +170,29 @@ enum MacPermission: String, CaseIterable, Identifiable {
         openSettings()
     }
 
-    /// Opens this permission's pane, and the drag panel beside it when the
-    /// pane's list takes an app. Every "Open settings" in the app comes here.
+    /// Opens this permission's pane. For a list an app is dragged into, that is
+    /// PermissionGuide's guide: the screen dims but the list, and Gizmate's
+    /// icon docks beside System Settings to drag in. Every "Open settings" in
+    /// the app comes here. Outside the .app there is no bundle to drag, so the
+    /// bare pane opens.
     @MainActor
     func openSettings() {
-        NSWorkspace.shared.open(settingsURL)
-        if acceptsDraggedApp, Self.isAppBundle { PermissionDragPanel.show(for: self) }
+        guard let guide, Self.isAppBundle else {
+            NSWorkspace.shared.open(settingsURL)
+            return
+        }
+        // ponytail: one manager per guide. A kept one polls, and probes a fresh
+        // copy of the app every 5 s, for as long as anything is missing.
+        let manager = PermissionManager(permissions: [guide])
+        // Already on: nothing to drag, so show the pane to turn it off in.
+        guard manager.status(of: guide) != .granted else {
+            NSWorkspace.shared.open(settingsURL)
+            return
+        }
+        Task { @MainActor in
+            await manager.guide(to: guide)
+            _ = manager // kept until the guide closes; its poll loop ends after
+        }
     }
 
     private static func map(_ status: AVAuthorizationStatus) -> Status {
@@ -222,164 +238,5 @@ enum MacPermission: String, CaseIterable, Identifiable {
             _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: config)
         }
         await Task.detached { _ = automationStatus(ask: true) }.value
-    }
-}
-
-// MARK: - Drag panel
-
-/// The small window that sits under System Settings while one of its lists is
-/// open, holding Gizmate's icon to drag into that list. Dropping an app there
-/// adds it switched on, which is shorter than finding Gizmate in a file dialog.
-/// It follows the System Settings window, and closes once the grant lands or
-/// System Settings goes away.
-@MainActor
-enum PermissionDragPanel {
-    private static var panel: NSPanel?
-    private static var timer: Timer?
-
-    static func show(for permission: MacPermission) {
-        close()
-        let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: 92),
-            styleMask: [.nonactivatingPanel, .fullSizeContentView, .borderless],
-            backing: .buffered,
-            defer: false
-        )
-        panel.level = .floating
-        panel.isFloatingPanel = true
-        panel.hidesOnDeactivate = false
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.contentView = NSHostingView(rootView: PermissionDragView(permission: permission, onClose: close))
-        self.panel = panel
-
-        var seenSettings = false
-        var ticks = 0
-        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
-            Task { @MainActor in
-                ticks += 1
-                if let frame = settingsWindowFrame() {
-                    seenSettings = true
-                    place(below: frame)
-                    if !panel.isVisible { panel.orderFrontRegardless() }
-                } else if seenSettings || ticks > 40 {
-                    // System Settings closed, or never came up in 10 s.
-                    close()
-                    return
-                }
-                // Each tick costs one cheap synchronous check; notifications
-                // never get here (no drag panel for them).
-                if ticks % 4 == 0, await permission.status() == .granted { close() }
-            }
-        }
-    }
-
-    static func close() {
-        timer?.invalidate()
-        timer = nil
-        panel?.orderOut(nil)
-        panel = nil
-    }
-
-    /// Under the window, centred, or inside its bottom edge when there is no
-    /// room below it on that screen.
-    private static func place(below window: NSRect) {
-        guard let panel else { return }
-        let size = panel.frame.size
-        let screen = NSScreen.screens.first { $0.frame.intersects(window) }?.visibleFrame ?? window
-        var origin = NSPoint(x: window.midX - size.width / 2, y: window.minY - size.height - 10)
-        if origin.y < screen.minY { origin.y = window.minY + 16 }
-        origin.x = min(max(origin.x, screen.minX + 8), screen.maxX - size.width - 8)
-        if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
-    }
-
-    /// System Settings' main window in AppKit coordinates. Window bounds come
-    /// without Screen Recording; only titles need it.
-    private static func settingsWindowFrame() -> NSRect? {
-        guard let pid = NSRunningApplication
-            .runningApplications(withBundleIdentifier: "com.apple.systempreferences").first?.processIdentifier,
-              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                as? [[String: Any]] else { return nil }
-        let rects = list.compactMap { info -> CGRect? in
-            guard info[kCGWindowOwnerPID as String] as? pid_t == pid,
-                  info[kCGWindowLayer as String] as? Int == 0,
-                  let bounds = info[kCGWindowBounds as String] as? NSDictionary else { return nil }
-            return CGRect(dictionaryRepresentation: bounds)
-        }
-        guard let cg = rects.max(by: { $0.width * $0.height < $1.width * $1.height }), cg.width > 200,
-              let primary = NSScreen.screens.first else { return nil }
-        // CoreGraphics counts y down from the primary screen's top.
-        return NSRect(x: cg.minX, y: primary.frame.maxY - cg.maxY, width: cg.width, height: cg.height)
-    }
-}
-
-private struct PermissionDragView: View {
-    let permission: MacPermission
-    let onClose: () -> Void
-
-    var body: some View {
-        HStack(spacing: 14) {
-            AppIconDragSource()
-                .frame(width: 56, height: 56)
-                .padding(6)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                )
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Drag Gizmate into the list above")
-                    .font(.system(size: 13, weight: .semibold))
-                Text("It is added to \(permission.title) and switched on.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 20, height: 20)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .frame(maxHeight: .infinity, alignment: .top)
-        }
-        .padding(12)
-        .frame(width: 400, height: 92)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.12)))
-        .environment(\.colorScheme, .dark)
-    }
-}
-
-/// Gizmate's icon as a real file drag of the app bundle: what Finder would
-/// hand System Settings if the person dragged it from Applications.
-private struct AppIconDragSource: NSViewRepresentable {
-    func makeNSView(context: Context) -> DragView { DragView() }
-    func updateNSView(_ nsView: DragView, context: Context) {}
-
-    final class DragView: NSView, NSDraggingSource {
-        private let url = Bundle.main.bundleURL
-        private lazy var icon = NSWorkspace.shared.icon(forFile: url.path)
-
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-        override var mouseDownCanMoveWindow: Bool { false }
-        override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
-
-        override func draw(_ dirtyRect: NSRect) { icon.draw(in: bounds) }
-
-        override func mouseDown(with event: NSEvent) {
-            let item = NSDraggingItem(pasteboardWriter: url as NSURL)
-            item.setDraggingFrame(bounds, contents: icon)
-            beginDraggingSession(with: [item], event: event, source: self)
-        }
-
-        func draggingSession(_ session: NSDraggingSession,
-                             sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-            context == .outsideApplication ? [.copy, .generic, .link] : []
-        }
     }
 }

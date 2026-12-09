@@ -50,9 +50,10 @@ struct PermissionsPage: View {
 
     private func buttonTitle(_ permission: MacPermission, _ status: MacPermission.Status) -> String {
         switch status {
+        case .granted: return "Open Settings"
         case .notRequested: return "Allow"
         case .unknown where permission == .automation: return "Allow"
-        default: return "Open Settings"
+        default: return permission.guide == nil ? "Open Settings" : "Allow"
         }
     }
 
