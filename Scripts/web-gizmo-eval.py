@@ -36,7 +36,8 @@ as examples, do not change them; other eval-* folders are not examples), and wha
 into a gizmo's .gizmate folder. Do not read Gizmate's source code or repository, and do not \
 search the web about Gizmate.
 - Build it end to end in ~/Gizmos/{id}/ (exactly this id), on the ring or the edge the request \
-names (the ring when it names no place), and check it the way the README says.
+names (the ring when it names no place), and check it the way the README says. Make no other \
+folder in ~/Gizmos: probe from that one.
 - Nobody will answer a question in this session. When the request leaves a choice open, choose \
 what a careful agent would and say what you chose.
 - If it cannot be built as asked, stop and say so rather than delivering half of it.

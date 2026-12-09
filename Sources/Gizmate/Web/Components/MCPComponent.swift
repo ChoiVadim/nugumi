@@ -98,7 +98,8 @@ enum MCPComponent: WebGizmoComponent {
         // a tool that fails rejects with its text. Most answer in content[0].text, often JSON to parse.
         // A preview runs only tools with annotations.readOnlyHint; any other is not performed and resolves null.
         // ~/Gizmos/.gizmate/connections/<server>.json lists each server's tools with their inputSchema: read it first.
-        // To see a tool's real answer once, call it from a throwaway gizmo placed in background, read its log, delete it
+        // To see a tool's real answer once, place the gizmo you are building in background for a moment, call it from
+        // its own page, read its log, then put its place and page back. A second probe folder is one more thing to delete
     """
 
     static let protocolVersion = "2025-06-18"
