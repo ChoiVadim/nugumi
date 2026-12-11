@@ -73,12 +73,14 @@ extension GizmateApp {
     }
 
     /// `gizmate.notify` in the packaged app; asks for permission the first time.
-    nonisolated static func postGizmoNotification(title: String, body: String) {
+    nonisolated static func postGizmoNotification(title: String, body: String, click: (gizmo: String, id: String)? = nil) {
         func show() {
             let content = UNMutableNotificationContent()
             content.title = title
             content.body = body
             content.sound = .default
+            if let click { content.userInfo = ["gizmo": click.gizmo, "click": click.id] }
+            UNUserNotificationCenter.current().delegate = GizmoNotificationClicks.shared
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "gizmate.gizmo.\(UUID().uuidString)",
                                                                        content: content, trigger: nil))
         }
@@ -90,5 +92,29 @@ extension GizmateApp {
             default: break
             }
         }
+    }
+}
+
+/// A click on a gizmo's banner goes back to the page that posted it (`notify(..., {onClick})`).
+final class GizmoNotificationClicks: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
+    static let shared = GizmoNotificationClicks()
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let info = response.notification.request.content.userInfo
+        if let gizmo = info["gizmo"] as? String, let click = info["click"] as? String {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    WebGizmos.shared.allInstances.filter { $0.gizmo.id == gizmo }.forEach { $0.emit("notify:\(click)", [:]) }
+                }
+            }
+        }
+        completionHandler()
+    }
+
+    /// Shown while Gizmate is in front too: a gizmo's banner is for now.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
     }
 }

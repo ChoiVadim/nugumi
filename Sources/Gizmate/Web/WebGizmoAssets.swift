@@ -394,7 +394,7 @@ enum WebGizmoAssets {
       window.gizmate = {
         ...__GIZMO__,
         selection: () => post('selection'),
-        finderSelection: () => post('finderSelection'),
+        finderSelection: (options = {}) => post('finderSelection', options),
         finderFolder: () => post('finderFolder'),
         frontApp: () => post('frontApp'),
         clipboard: {
@@ -444,7 +444,11 @@ enum WebGizmoAssets {
           unwrap: (text) => post('text.unwrap', { text: String(text) }),
         },
         setOptions: (options) => post('setOptions', { options }),
-        notify: (title, body = '') => post('notify', { title: String(title), body: String(body) }),
+        notify: (title, body = '', options = {}) => {
+          let click = null;
+          if (typeof options.onClick === 'function') { click = 'n' + Math.random().toString(36).slice(2); listeners['notify:' + click] = [() => options.onClick()]; }
+          return post('notify', { title: String(title), body: String(body), click });
+        },
         speak: (text, options = {}) => post('speak', { text: String(text), ...options }),
         voices: () => post('voices'),
         http: (url, options = {}) => post('http', { url: String(url), ...options }),
@@ -996,7 +1000,8 @@ enum WebGizmoAssets {
 
     // What the person has
     selection(): Promise<string>                  // selected text ("" if none). Ring: captured at the press
-    finderSelection(): Promise<string[]>          // paths selected in Finder (or files on the clipboard)
+    finderSelection({clipboard?: false}?): Promise<string[]>   // paths selected in Finder, or files on the clipboard when none are;
+        // clipboard: false gives only Finder's selection, empty when nothing is selected
     finderFolder(): Promise<string | null>        // the folder of Finder's front window, the Desktop when none is open: where a new file goes
     frontApp(): Promise<{name, bundleID, pid} | null>
     clipboard.read(): Promise<{text?, image?, file?, files?}>   // image: path of a PNG; file: a copied file's path; files: all of them when several
@@ -1025,7 +1030,7 @@ enum WebGizmoAssets {
         // characters before the caret first (a snippet replacing its trigger, heard with keys.on)
     clipboard.write(text | {text} | {image: path | dataURL} | {file: path | paths}): Promise<true>   // file: the file itself, as Finder copies it
     toast(text, {held?}?): Promise<true>          // a word at the pointer ("Copied"); toast(null) ends a held one
-    notify(title, body?): Promise<true>
+    notify(title, body?, {onClick?}?): Promise<true>   // a banner; onClick runs when the person clicks it (the installed app; a development build cannot hear clicks)
     speak(text, {language?: 'ko-KR', rate?: 'slow' | 'normal' | 'fast', voice?, file?}?): Promise<true | string>
         // voice: a macOS voice's name or id from voices(); file: write it there (.m4a, .wav, .aiff) instead of playing, returns the path
     voices(): Promise<[{id, name, language, quality: 'premium' | 'enhanced' | 'default'}]>   // installed voices, best first

@@ -11,6 +11,7 @@ enum BrowserComponent: WebGizmoComponent {
           tabs: (options = {}) => post('browser.tabs', options),
           focus: (tab) => post('browser.focus', { tabs: [tab] }),
           close: (tabs) => post('browser.close', { tabs: [].concat(tabs) }),
+          run: (js, tab) => post('browser.run', { js: String(js), ...(tab ? { tab } : {}) }),
         },
     """
 
@@ -18,6 +19,9 @@ enum BrowserComponent: WebGizmoComponent {
     // Browser tabs: Safari, Chrome, Arc, Aside, Brave, Edge, Vivaldi, Opera, Chromium, whichever are running (macOS asks once each; Firefox cannot be read)
     browser.tabs({app?: bundleID}?): Promise<{app, bundleID, window, index, title, url, active}[]>   // window by window, front first
     browser.focus(tab); browser.close(tabs)       // a tab or tabs as browser.tabs gave them
+    browser.run(js, tab?): Promise<string>        // runs JavaScript in the page (the front browser's front tab, or tab) and returns its
+        // last value as text (JSON for an object): document.designMode = 'on', a page's own data. Safari needs Develop › Allow
+        // JavaScript from Apple Events, Chrome and its kin View › Developer › Allow JavaScript from Apple Events; the error says which
     """
 
     /// Bundle ID and the name its dictionary answers to; Safari names a tab's title `name`.
@@ -47,6 +51,24 @@ enum BrowserComponent: WebGizmoComponent {
                 tabs += found.map { $0.merging(["app": browser.name, "bundleID": browser.id]) { $1 } }
             }
             return tabs
+        case "run":
+            let tab = call.args["tab"] as? [String: Any]
+            let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            let running = browsers.filter { browser in
+                NSRunningApplication.runningApplications(withBundleIdentifier: browser.id).contains { $0.activationPolicy == .regular }
+            }
+            guard let browser = browsers.first(where: { $0.id == (tab?["bundleID"] as? String) })
+                    ?? running.first(where: { $0.id == front }) ?? running.first else {
+                throw WebGizmo.Problem("browser.run: no browser with a scripting dictionary is running")
+            }
+            guard call.acts("run JavaScript in \(browser.name)") else { return "" }
+            let result = await script(run, browser.name, "\(tab?["window"] ?? "")", "\(tab?["index"] ?? "")", call.string("js"))
+            guard result["code"] as? Int32 == 0 else {
+                let error = (result["stderr"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let menu = browser.id == "com.apple.Safari" ? "Safari's Develop menu" : "\(browser.name)'s View › Developer menu"
+                throw WebGizmo.Problem("browser.run: \(browser.name) would not run it (\(error)). Turn on Allow JavaScript from Apple Events in \(menu)")
+            }
+            return (result["stdout"] as? String ?? "").trimmingCharacters(in: .newlines)
         case "focus", "close":
             let tabs = call.args["tabs"] as? [[String: Any]] ?? []
             guard call.acts("\(call.name) \(tabs.count) browser tabs") else { return true }
@@ -85,6 +107,16 @@ enum BrowserComponent: WebGizmoComponent {
       ids.forEach((id, w) => (urls[w] || []).forEach((url, t) => out.push({ window: id, index: t + 1,
         title: (titles[w] || [])[t] || '', url: url || '', active: safari ? active[w] === t + 1 : active[w] === (tabIDs[w] || [])[t] })));
       return JSON.stringify(out);
+    }
+    """
+
+    private static let run = """
+    function run(argv) {
+      const app = Application(argv[0]), safari = argv[0] === 'Safari';
+      const window = argv[1] ? app.windows.byId(isNaN(argv[1]) ? argv[1] : Number(argv[1])) : app.windows[0];
+      const tab = argv[2] ? window.tabs[Number(argv[2]) - 1] : (safari ? window.currentTab : window.activeTab);
+      const out = safari ? app.doJavaScript(argv[3], { in: tab }) : tab.execute({ javascript: argv[3] });
+      return out === undefined || out === null ? '' : (typeof out === 'string' ? out : JSON.stringify(out));
     }
     """
 

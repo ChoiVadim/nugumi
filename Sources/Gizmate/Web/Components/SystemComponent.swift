@@ -10,6 +10,7 @@ enum SystemComponent: WebGizmoComponent {
         system: {
           info: () => post('system.info'),
           usage: () => post('system.usage'),
+          processes: (options = {}) => post('system.processes', options),
           lock: () => post('system.lock'),
           idle: () => post('system.idle'),
           on: (type, fn) => {
@@ -21,7 +22,10 @@ enum SystemComponent: WebGizmoComponent {
 
     static let docs = """
     // The Mac itself
-    system.info(): Promise<{os, model, name, uptime, locked, dark, thermal: 'nominal'|'fair'|'serious'|'critical'}>
+    system.info(): Promise<{os, version, build, model, modelName, chip, memory, serial, name, uptime, locked, dark, thermal: 'nominal'|'fair'|'serious'|'critical'}>
+        // model: Mac16,5; modelName: MacBook Pro (16-inch, 2024); chip: Apple M4 Max; memory in bytes
+    system.processes({all?}?): Promise<{pid, ppid, name, command, tty, cpu, memory}[]>   // the person's processes (all: every user's),
+        // busiest first: cpu in % of one core, memory in bytes, tty like 'ttys003' for one running in a terminal, else ''
     system.usage(): Promise<{cpu, cores, memory: {total, used, app, wired, compressed, cached, swap, pressure: 'normal'|'warning'|'critical'}}>
         // cpu 0–1 over all cores since the last call (the last ¼ s on the first); memory in bytes, counted as Activity Monitor does
     system.lock()                                 // locks the screen now
@@ -47,6 +51,8 @@ enum SystemComponent: WebGizmoComponent {
             guard let symbol = dlsym(login, "SACLockScreenImmediate") else { throw WebGizmo.Problem("system.lock: this macOS has no way to lock from an app") }
             unsafeBitCast(symbol, to: Lock.self)()
             return true
+        case "processes":
+            return await processes(all: call.bool("all") == true)
         case "info":
             break
         default:
@@ -56,11 +62,53 @@ enum SystemComponent: WebGizmoComponent {
         sysctlbyname("hw.model", &model, &size, nil, 0)
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
         let thermal: [ProcessInfo.ThermalState: String] = [.nominal: "nominal", .fair: "fair", .serious: "serious", .critical: "critical"]
+        var chip = [CChar](repeating: 0, count: 128), chipSize = chip.count
+        sysctlbyname("machdep.cpu.brand_string", &chip, &chipSize, nil, 0)
+        let version = ProcessInfo.processInfo.operatingSystemVersion
+        var build = [CChar](repeating: 0, count: 32), buildSize = build.count
+        sysctlbyname("kern.osversion", &build, &buildSize, nil, 0)
         return ["os": ProcessInfo.processInfo.operatingSystemVersionString, "model": String(cString: model),
+                "version": "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)", "build": String(cString: build),
+                "modelName": platform("product-name") ?? String(cString: model), "chip": String(cString: chip),
+                "memory": ProcessInfo.processInfo.physicalMemory, "serial": platform("IOPlatformSerialNumber") ?? "",
                 "name": Host.current().localizedName ?? "", "uptime": Int(ProcessInfo.processInfo.systemUptime),
                 "locked": session?["CGSSessionScreenIsLocked"] as? Bool ?? false,
                 "dark": UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark",
                 "thermal": thermal[ProcessInfo.processInfo.thermalState] ?? "nominal"]
+    }
+}
+
+extension SystemComponent {
+    /// A property of the Mac's platform device: its serial number, its marketing name.
+    static func platform(_ key: String) -> String? {
+        // The marketing name is on the device tree's product node; the serial on the platform device.
+        let device = key == "product-name" ? IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/product")
+            : IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))
+        defer { IOObjectRelease(device) }
+        guard device != 0, let value = IORegistryEntryCreateCFProperty(device, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() else { return nil }
+        if let text = value as? String { return text }
+        if let data = value as? Data { return String(decoding: data, as: UTF8.self).trimmingCharacters(in: CharacterSet(charactersIn: "\0")) }
+        return nil
+    }
+
+    /// ps twice: the fixed columns with the executable last, then the whole command line, joined by pid.
+    static func processes(all: Bool) async -> [[String: Any]] {
+        let who = all ? "-ax" : "-x -U \(getuid())"
+        let columns = await WebGizmoBridge.exec("ps \(who) -o pid=,ppid=,pcpu=,rss=,tty=,comm=", args: [], cwd: FileManager.default.temporaryDirectory, stdin: nil, timeout: 10)
+        let lines = await WebGizmoBridge.exec("ps \(who) -o pid=,args=", args: [], cwd: FileManager.default.temporaryDirectory, stdin: nil, timeout: 10)
+        var commands: [Int: String] = [:]
+        for line in (lines["stdout"] as? String ?? "").split(separator: "\n") {
+            let parts = line.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 1)
+            if parts.count == 2, let pid = Int(parts[0]) { commands[pid] = String(parts[1]) }
+        }
+        return (columns["stdout"] as? String ?? "").split(separator: "\n").compactMap { line -> [String: Any]? in
+            let parts = line.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 5, omittingEmptySubsequences: true)
+            guard parts.count == 6, let pid = Int(parts[0]) else { return nil }
+            let tty = String(parts[4]) == "??" ? "" : String(parts[4])
+            let path = String(parts[5])
+            return ["pid": pid, "ppid": Int(parts[1]) ?? 0, "cpu": Double(parts[2]) ?? 0, "memory": (Int(parts[3]) ?? 0) * 1024,
+                    "tty": tty, "name": (path as NSString).lastPathComponent, "command": commands[pid] ?? path]
+        }.sorted { ($0["cpu"] as? Double ?? 0) > ($1["cpu"] as? Double ?? 0) }
     }
 }
 

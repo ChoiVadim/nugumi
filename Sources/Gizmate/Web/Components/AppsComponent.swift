@@ -21,7 +21,10 @@ enum AppsComponent: WebGizmoComponent {
           list: (options = {}) => post('menus.list', options),
           press: (path) => post('menus.press', { path }),
         },
-        spotlight: { search: (query, options = {}) => post('spotlight.search', { query: String(query), ...options }) },
+        spotlight: {
+          search: (query, options = {}) => post('spotlight.search', { query: String(query), ...options }),
+          info: (path) => post('spotlight.info', { path: String(path) }),
+        },
     """
 
     static let docs = """
@@ -36,6 +39,8 @@ enum AppsComponent: WebGizmoComponent {
     menus.press(path): Promise<true>
     // Spotlight
     spotlight.search(query, {limit?, onlyIn?: folder, kind?: 'app'|'folder'|'image'|'pdf'|'document'}?): Promise<{name, path, kind, modified}[]>
+    spotlight.info(path): Promise<{[attribute]: value}>   // every Spotlight attribute of a file, as mdls shows them:
+        // kMDItemDateAdded (when it came into its folder), kMDItemWhereFroms (the page it was downloaded from), kMDItemContentType...; dates in ms
         // names containing query, newest first; in the home folder unless onlyIn says otherwise (apps: everywhere)
     """
 
@@ -189,6 +194,20 @@ enum SpotlightComponent: WebGizmoComponent {
     static let docs = ""
 
     static func call(_ call: WebGizmoCall) async throws -> Any? {
+        if call.name == "info" {
+            let url = WebGizmoBridge.url(call.string("path"), in: call.instance.gizmo)
+            guard let item = MDItemCreateWithURL(nil, url as CFURL), let names = MDItemCopyAttributeNames(item),
+                  let values = MDItemCopyAttributes(item, names) as? [String: Any] else {
+                throw WebGizmo.Problem("spotlight.info: Spotlight has nothing on \(url.path)")
+            }
+            func plain(_ value: Any) -> Any {
+                if let date = value as? Date { return date.timeIntervalSince1970 * 1000 }
+                if let list = value as? [Any] { return list.map(plain) }
+                if value is String || value is NSNumber { return value }
+                return "\(value)"
+            }
+            return values.mapValues(plain)
+        }
         guard call.name == "search" else { throw call.unknown() }
         let words = call.string("query").replacingOccurrences(of: "\"", with: "")
         guard !words.isEmpty else { return [] }

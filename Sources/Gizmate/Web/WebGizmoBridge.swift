@@ -78,6 +78,8 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
         case "finderSelection":
             if preview { return test["files"] ?? [] }
             if !instance.files.isEmpty { return instance.files }
+            // {clipboard: false}: only what Finder has selected, so "nothing selected" is an empty list.
+            if a["clipboard"] as? Bool == false { return FinderSelection.current().map(\.path) }
             return ToolContext.readFiles().map(\.path)
 
         case "finderFolder":
@@ -255,7 +257,8 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
         case "notify":
             guard acts("notify \"\(string("title"))\"") else { return true }
             if app.isRunningFromAppBundle {
-                GizmateApp.postGizmoNotification(title: string("title"), body: string("body"))
+                GizmateApp.postGizmoNotification(title: string("title"), body: string("body"),
+                                                 click: (a["click"] as? String).map { (instance.gizmo.id, $0) })
             } else {
                 // ponytail: `swift run` has no bundle for UNUserNotificationCenter; osascript shows it instead.
                 _ = await Self.exec("osascript -e 'on run argv' -e 'display notification (item 2 of argv) with title (item 1 of argv)' -e 'end run' \"$1\" \"$2\"",

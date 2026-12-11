@@ -1,3 +1,4 @@
+import CoreMediaIO
 import AppKit
 import AudioToolbox
 import CoreAudio
@@ -17,6 +18,7 @@ enum AudioComponent: WebGizmoComponent {
           setMuted: (muted, options = {}) => post('audio.setMuted', { muted, ...options }),
           muteMicrophones: (muted = true) => post('audio.muteMicrophones', { muted }),
           apps: () => post('audio.apps'),
+          inUse: () => post('audio.inUse'),
           setAppVolume: (app, volume) => post('audio.setAppVolume', { app: String(app), volume }),
           on: (fn) => sub('audio', fn),
         },
@@ -32,6 +34,8 @@ enum AudioComponent: WebGizmoComponent {
     audio.on((event) => void)                     // {type: 'devices' | 'defaultOutput' | 'defaultInput'} when devices come, go or change;
         // {type: 'volume', uid, input} when a device's volume or mute changes, from anywhere
     audio.apps(): Promise<{pid, name, bundleID, path, playing, volume}[]>   // apps that use sound, playing first; icon: thumbnail(path)
+    audio.inUse(): Promise<{microphone, camera, devices: [name]}>   // whether any app is recording from a microphone or a camera right now
+        // (a call, a recording): devices names the microphones in use
     audio.setAppVolume(app, 0–2)                  // one app's own volume: bundle ID or pid; 1 as it is, 0 silent, 2 twice as loud (macOS 14.4+)
     """
 
@@ -44,6 +48,9 @@ enum AudioComponent: WebGizmoComponent {
     static func call(_ call: WebGizmoCall) async throws -> Any? {
         listen()
         switch call.name {
+        case "inUse":
+            let busy = CoreAudioDevice.all().filter { $0.hasInput && $0.runningSomewhere }
+            return ["microphone": !busy.isEmpty, "camera": CameraUse.anyRunning(), "devices": busy.map(\.name)]
         case "devices":
             return CoreAudioDevice.all().map(\.json)
         case "setDefault":
@@ -189,6 +196,8 @@ struct CoreAudioDevice {
     var name: String { string(kAudioObjectPropertyName) }
     var uid: String { string(kAudioDevicePropertyDeviceUID) }
     var hasInput: Bool { channels(input: true) > 0 }
+    /// Some app has this device running: recording from it, for an input.
+    var runningSomewhere: Bool { (Self.get(id, Self.address(kAudioDevicePropertyDeviceIsRunningSomewhere), UInt32(0)) ?? 0) != 0 }
     var hasOutput: Bool { channels(input: false) > 0 }
 
     var transport: String {
@@ -275,5 +284,24 @@ struct CoreAudioDevice {
 
     static func setDefault(_ device: AudioDeviceID, kind: String) -> Bool {
         set(AudioObjectID(kAudioObjectSystemObject), address(selectors[kind] ?? kAudioHardwarePropertyDefaultOutputDevice), device)
+    }
+}
+
+/// Whether any camera is running, from Core Media IO: the green light's own answer.
+enum CameraUse {
+    static func anyRunning() -> Bool {
+        func address(_ selector: Int) -> CMIOObjectPropertyAddress {
+            CMIOObjectPropertyAddress(mSelector: CMIOObjectPropertySelector(selector), mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
+                                      mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain))
+        }
+        var devices = address(kCMIOHardwarePropertyDevices), size: UInt32 = 0, used: UInt32 = 0
+        let system = CMIOObjectID(kCMIOObjectSystemObject)
+        guard CMIOObjectGetPropertyDataSize(system, &devices, 0, nil, &size) == 0 else { return false }
+        var ids = [CMIODeviceID](repeating: 0, count: Int(size) / MemoryLayout<CMIODeviceID>.size)
+        guard CMIOObjectGetPropertyData(system, &devices, 0, nil, size, &used, &ids) == 0 else { return false }
+        return ids.contains { id in
+            var running = address(kCMIODevicePropertyDeviceIsRunningSomewhere), value: UInt32 = 0, got: UInt32 = 0
+            return CMIOObjectGetPropertyData(id, &running, 0, nil, UInt32(MemoryLayout<UInt32>.size), &got, &value) == 0 && value != 0
+        }
     }
 }

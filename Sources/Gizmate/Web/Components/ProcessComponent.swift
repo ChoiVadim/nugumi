@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// `gizmate.spawn`: a program that keeps running, with its output a line at
 /// a time, input written to it, and a way to stop it. `exec` is for a
@@ -20,12 +20,16 @@ enum ProcessComponent: WebGizmoComponent {
           return { id, started, done, write: (text) => post('process.write', { id, text: String(text) }),
                    kill: (signal = 'TERM') => post('process.kill', { id, signal }) };
         },
+        terminal: (command, options = {}) => post('process.terminal', { command: String(command ?? ''), ...options }),
     """
 
     static let docs = """
     // Programs that keep running
     spawn(command, {args?, cwd?, env?, onLine?: (line, 'stdout'|'stderr') => void}?): {id, started: Promise, done: Promise<{code}>, write(text), kill(signal?)}
         // zsh -c command with args as "$1"..., output a line at a time; it stops when the gizmo closes (a resident: when Gizmate quits)
+    terminal(command?, {cwd?, app?: 'ghostty' | 'iterm' | 'terminal'}?): Promise<string>   // the person's own terminal app, in front:
+        // a new tab in cwd (Terminal: a window) that runs command and stays open for them. app defaults to the one running, then
+        // installed, in that order; returns which. For something they watch or answer; exec and spawn are for output you read
     """
 
     static func call(_ call: WebGizmoCall) async throws -> Any? {
@@ -76,6 +80,9 @@ enum ProcessComponent: WebGizmoComponent {
             try process.run()
             call.instance.processes[id] = (process, input)
             return Int(process.processIdentifier)
+        case "terminal":
+            return try await Terminals.open(call.string("command"), cwd: (call.args["cwd"] as? String).map { WebGizmoBridge.url($0, in: call.instance.gizmo).path },
+                                            app: call.args["app"] as? String, call: call)
         case "write":
             guard let running = call.instance.processes[id] else { throw WebGizmo.Problem("process.write: \(id) is not running") }
             running.input.fileHandleForWriting.write(Data(call.string("text").utf8))
@@ -87,5 +94,72 @@ enum ProcessComponent: WebGizmoComponent {
         default:
             throw call.unknown()
         }
+    }
+}
+
+/// `gizmate.terminal`: a command in the person's own terminal, through each app's scripting dictionary.
+enum Terminals {
+    private static let apps: [(name: String, id: String)] = [("ghostty", "com.mitchellh.ghostty"), ("iterm", "com.googlecode.iterm2"), ("terminal", "com.apple.Terminal")]
+
+    @MainActor
+    static func open(_ command: String, cwd: String?, app wanted: String?, call: WebGizmoCall) async throws -> String {
+        let installed = apps.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.id) != nil }
+        let running = installed.filter { !NSRunningApplication.runningApplications(withBundleIdentifier: $0.id).isEmpty }
+        let named: (name: String, id: String)? = wanted.flatMap { name in installed.first { $0.name == name.lowercased() } }
+        guard let app = wanted == nil ? (running.first ?? installed.first) : named else {
+            throw WebGizmo.Problem("terminal: \(wanted ?? "no terminal") is not installed")
+        }
+        guard call.acts("open \(app.name) and run \(command)") else { return app.name }
+        let directory = cwd ?? FileManager.default.homeDirectoryForCurrentUser.path
+        func quoted(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        let line = "cd \(quoted(directory))" + (command.isEmpty ? "" : " && \(command)")
+        let source: String
+        switch app.name {
+        case "ghostty":
+            source = """
+            on run argv
+              tell application "Ghostty"
+                activate
+                set cfg to new surface configuration
+                set initial working directory of cfg to item 1 of argv
+                if item 2 of argv is not "" then set initial input of cfg to (item 2 of argv) & return
+                if (count of windows) is 0 then
+                  new window with configuration cfg
+                else
+                  new tab in front window with configuration cfg
+                end if
+              end tell
+            end run
+            """
+        case "iterm":
+            source = """
+            on run argv
+              tell application "iTerm"
+                activate
+                if (count of windows) is 0 then
+                  create window with default profile
+                else
+                  tell current window to create tab with default profile
+                end if
+                tell current session of current window to write text (item 3 of argv)
+              end tell
+            end run
+            """
+        default:
+            source = """
+            on run argv
+              tell application "Terminal"
+                activate
+                do script (item 3 of argv)
+              end tell
+            end run
+            """
+        }
+        let result = await WebGizmoBridge.exec("osascript -e \"$1\" \"$2\" \"$3\" \"$4\"", args: [source, directory, command, line],
+                                               cwd: FileManager.default.temporaryDirectory, stdin: nil, timeout: 20)
+        guard result["code"] as? Int32 == 0 else {
+            throw WebGizmo.Problem("terminal: \(app.name) would not open it: \((result["stderr"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines))")
+        }
+        return app.name
     }
 }

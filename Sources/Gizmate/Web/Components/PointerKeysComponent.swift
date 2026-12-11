@@ -11,6 +11,7 @@ enum PointerComponent: WebGizmoComponent {
         pointer: {
           position: () => post('pointer.position'),
           scroll: (dy, dx = 0) => post('pointer.scroll', { dy, dx }),
+          move: (x, y) => post('pointer.move', { x, y }),
           on: (fn) => { sub('pointer', fn); post('pointer.listen').catch(() => {}); },
         },
     """
@@ -19,6 +20,7 @@ enum PointerComponent: WebGizmoComponent {
     // The pointer and the keyboard in every app (Accessibility). Points from the top-left of the main display
     pointer.position(): Promise<{x, y, screen}>
     pointer.scroll(dy, dx?)                       // scrolls what is under the pointer by points, as a trackpad would: dy > 0 goes down the page
+    pointer.move(x, y)                            // puts the pointer there, in the same points as position: to keep it off an edge, say
     pointer.on((event) => void)                   // {type: 'move' | 'down' | 'up' | 'scroll', button: 'left' | 'right' | 'other', x, y, clicks, dx?, dy?};
         // moves come at most 30 a second; clicks on Gizmate's own windows are not heard
     """
@@ -30,6 +32,13 @@ enum PointerComponent: WebGizmoComponent {
         switch call.name {
         case "position":
             return point(NSEvent.mouseLocation)
+        case "move":
+            guard let x = call.number("x"), let y = call.number("y") else { throw WebGizmo.Problem("pointer.move: x and y") }
+            guard call.acts("move the pointer") else { return true }
+            CGWarpMouseCursorPosition(CGPoint(x: x, y: y))
+            // A warp leaves the cursor detached from the mouse for a moment; this joins them again at once.
+            CGAssociateMouseAndMouseCursorPosition(1)
+            return true
         case "scroll":
             guard call.acts("scroll what is under the pointer") else { return true }
             let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,

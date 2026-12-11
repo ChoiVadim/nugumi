@@ -1,3 +1,4 @@
+import WebKit
 import AppKit
 import PDFKit
 
@@ -12,6 +13,7 @@ enum PDFComponent: WebGizmoComponent {
           render: (path, options = {}) => post('pdf.render', { path: String(path), ...options }),
           merge: (paths, options = {}) => post('pdf.merge', { paths: [].concat(paths).map(String), ...options }),
           compress: (path, options = {}) => post('pdf.compress', { path: String(path), ...options }),
+          fromURL: (url, options = {}) => post('pdf.fromURL', { url: String(url), ...options }),
         },
     """
 
@@ -22,6 +24,8 @@ enum PDFComponent: WebGizmoComponent {
     pdf.render(path, {page?: 1, width?: 1600}?): Promise<path>   // one page as a PNG
     pdf.merge(paths, {out?}?): Promise<path>      // one PDF, in the order given
     pdf.compress(path, {out?}?): Promise<{path, before, after}>   // pictures re-saved as JPEG for the screen; bytes
+    pdf.fromURL(url, {out?, width?: 1024}?): Promise<path>   // a web page saved as one long PDF page, as it looks loaded;
+        // out defaults to .gizmate/data/<page title>.pdf and never overwrites
     """
 
     static func call(_ call: WebGizmoCall) async throws -> Any? {
@@ -33,6 +37,19 @@ enum PDFComponent: WebGizmoComponent {
             return document
         }
         switch call.name {
+        case "fromURL":
+            guard let url = URL(string: call.string("url")), ["http", "https", "file"].contains(url.scheme ?? "") else {
+                throw WebGizmo.Problem("pdf.fromURL: \(call.string("url")) is not a web address")
+            }
+            guard call.acts("save \(url.absoluteString) as a PDF") else { return "" }
+            let (data, title) = try await PageToPDF.render(url, width: call.number("width") ?? 1024)
+            let name = (title.isEmpty ? (url.host ?? "page") : title).replacingOccurrences(of: "/", with: "-").prefix(80)
+            let wanted = WebGizmoBridge.url((call.args["out"] as? String) ?? ".gizmate/data/\(name).pdf", in: gizmo)
+            let manager = FileManager.default
+            try manager.createDirectory(at: wanted.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let to = FolderHubDrop.destination(for: wanted, in: wanted.deletingLastPathComponent()) { manager.fileExists(atPath: $0.path) }
+            try data.write(to: to)
+            return to.path
         case "text":
             let document = try open(call.string("path"))
             let from = max(call.args["from"] as? Int ?? 1, 1), to = min(call.args["to"] as? Int ?? document.pageCount, document.pageCount)
@@ -79,5 +96,34 @@ enum PDFComponent: WebGizmoComponent {
         default:
             throw call.unknown()
         }
+    }
+}
+
+/// A page loaded in a web view of its own, off screen, and drawn whole into a PDF.
+@MainActor
+final class PageToPDF: NSObject, WKNavigationDelegate {
+    private var finished: CheckedContinuation<Void, Error>?
+
+    static func render(_ url: URL, width: Double) async throws -> (Data, String) {
+        let loader = PageToPDF()
+        let view = WKWebView(frame: NSRect(x: 0, y: 0, width: width, height: 800))
+        view.navigationDelegate = loader
+        try await withCheckedThrowingContinuation { continuation in
+            loader.finished = continuation
+            view.load(URLRequest(url: url, timeoutInterval: 60))
+        }
+        // Pages that build themselves after load get a moment, then the frame grows to the whole page.
+        try await Task.sleep(nanoseconds: 800_000_000)
+        let height = (try? await view.evaluateJavaScript("Math.max(document.body.scrollHeight, document.documentElement.scrollHeight)") as? Double) ?? 800
+        view.frame.size.height = min(max(height, 400), 30000)
+        let title = (try? await view.evaluateJavaScript("document.title") as? String) ?? ""
+        let data = try await view.pdf(configuration: WKPDFConfiguration())
+        return (data, title.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finished?.resume(); finished = nil }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { finished?.resume(throwing: error); finished = nil }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        finished?.resume(throwing: error); finished = nil
     }
 }
