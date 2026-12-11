@@ -397,6 +397,7 @@ enum WebGizmoAssets {
         selection: () => post('selection'),
         finderSelection: (options = {}) => post('finderSelection', options),
         finderFolder: () => post('finderFolder'),
+        finderRecentFolders: () => post('finderRecentFolders'),
         frontApp: () => post('frontApp'),
         clipboard: {
           read: () => post('clipboard.read'),
@@ -453,6 +454,22 @@ enum WebGizmoAssets {
         speak: (text, options = {}) => post('speak', { text: String(text), ...options }),
         voices: () => post('voices'),
         http: (url, options = {}) => post('http', { url: String(url), ...options }),
+        every: (spec, fn) => {
+          const units = { s: 1000, m: 60000, h: 3600000, d: 86400000 };
+          const match = String(spec).match(/^(\d+(?:\.\d+)?)\s*([smhd])$/);
+          const ms = match ? Number(match[1]) * units[match[2]] : Number(spec) * 60000;
+          if (!(ms >= 1000)) throw new Error('every: write it like "30m", "1h" or "45s"');
+          const key = 'gizmate.every:' + spec;
+          const last = () => { try { return Number(localStorage.getItem(key) || 0) } catch (e) { return 0 } };
+          if (!last()) { try { localStorage.setItem(key, String(Date.now())) } catch (e) {} }
+          const check = () => {
+            if (Date.now() - last() < ms) return;
+            try { localStorage.setItem(key, String(Date.now())) } catch (e) {}
+            try { fn() } catch (e) { console.error('every ' + spec + ': ' + (e.message || e)) }
+          };
+          setInterval(check, Math.min(ms, 30000));
+          sub('system', (e) => { if (e.type === 'wake' || e.type === 'unlock') setTimeout(check, 3000) });
+        },
         daily: (time, fn, options = {}) => {
           const [h, m = 0] = String(time).split(':').map(Number);
           const days = options.days ? [].concat(options.days) : null;
@@ -1029,6 +1046,7 @@ enum WebGizmoAssets {
     finderSelection({clipboard?: false}?): Promise<string[]>   // paths selected in Finder, or files on the clipboard when none are;
         // clipboard: false gives only Finder's selection, empty when nothing is selected
     finderFolder(): Promise<string | null>        // the folder of Finder's front window, the Desktop when none is open: where a new file goes
+    finderRecentFolders(): Promise<{name, path}[]>   // Finder's Go › Recent Folders, newest first
     frontApp(): Promise<{name, bundleID, pid} | null>
     clipboard.read(): Promise<{text?, image?, file?, files?}>   // image: path of a PNG; file: a copied file's path; files: all of them when several
     screenshot(mode?: 'area' | 'text' | 'screen' | 'window' | 'draw' | 'drawArea', {id}?): Promise<{path, text?, rect?} | null>
@@ -1105,7 +1123,9 @@ enum WebGizmoAssets {
         // file: that file is the body, sent from disk (an upload to Drive, S3, a resumable session)
     daily('09:00', (due) => {...}, {days?: [1,2,3,4,5], catchUp?: true}?)   // runs fn every day at that local time (days: 0 Sunday);
         // a time missed while the Mac slept or Gizmate was closed runs once on wake or launch (catchUp false skips it). Lives as
-        // long as the page: a resident gizmo (background or an edge). For "every hour", setInterval is enough
+        // long as the page: a resident gizmo (background or an edge)
+    every('1h', fn)                               // every 45s, 30m, 1h or 1d, counted across reloads; a turn missed while the Mac
+        // slept runs once on wake. For a resident gizmo
     fs.download(url, path?, {headers?}?): Promise<string>   // a file a service links to (a finished video, a picture) saved straight to disk,
         // to path or .gizmate/data/<its name>; never overwrites; returns where it went. Not through fetch + base64
     fs.trash(paths): Promise<true>

@@ -14,6 +14,8 @@ enum PowerComponent: WebGizmoComponent {
           keepAwake: (options = {}) => post('power.keepAwake', options),
           allowSleep: (id) => post('power.allowSleep', { id }),
           sleepDisplay: () => post('power.sleepDisplay'),
+          lowPowerMode: () => post('power.lowPowerMode'),
+          setLowPowerMode: (on, options = {}) => post('power.setLowPowerMode', { on: !!on, ...options }),
         },
     """
 
@@ -23,6 +25,9 @@ enum PowerComponent: WebGizmoComponent {
         // health in percent of design capacity; temperature °C; watts negative while discharging
     power.keepAwake({display?: bool, reason?}?): Promise<id>   // the Mac (display too with display: true) stays awake until allowSleep(id) or the gizmo closes
     power.allowSleep(id); power.sleepDisplay()
+    power.lowPowerMode(): Promise<{on, battery, ac}>   // on: in effect now; battery and ac: whether it is set for each power source
+    power.setLowPowerMode(on, {source?: 'battery' | 'ac' | 'all'}?): Promise<true>   // macOS asks for an administrator's password
+        // each time (pmset is root's). source defaults to all. Not run in a preview
     """
 
     static func call(_ call: WebGizmoCall) async throws -> Any? {
@@ -42,6 +47,26 @@ enum PowerComponent: WebGizmoComponent {
         case "allowSleep":
             guard let id = (call.args["id"] as? NSNumber)?.uint32Value, call.instance.assertions.remove(id) != nil else { return false }
             return IOPMAssertionRelease(id) == kIOReturnSuccess
+        case "lowPowerMode":
+            let custom = await WebGizmoBridge.exec("/usr/bin/pmset -g custom", args: [], cwd: FileManager.default.temporaryDirectory, stdin: nil, timeout: 10)
+            var section = "", modes: [String: Bool] = [:]
+            for line in (custom["stdout"] as? String ?? "").split(separator: "\n") {
+                if line.hasSuffix(":") { section = line.lowercased().hasPrefix("battery") ? "battery" : "ac"; continue }
+                let parts = line.split(separator: " ", omittingEmptySubsequences: true)
+                if parts.count >= 2, ["powermode", "lowpowermode"].contains(String(parts[0])) { modes[section] = parts[1] != "0" }
+            }
+            return ["on": ProcessInfo.processInfo.isLowPowerModeEnabled, "battery": modes["battery"] ?? false, "ac": modes["ac"] ?? false]
+        case "setLowPowerMode":
+            let flag = ["battery": "-b", "ac": "-c"][call.string("source")] ?? "-a"
+            guard call.acts("turn Low Power Mode \(call.bool("on") == true ? "on" : "off")") else { return true }
+            let command = "/usr/bin/pmset \(flag) powermode \(call.bool("on") == true ? 1 : 0)"
+            let result = await WebGizmoBridge.exec("osascript -e 'on run argv' -e 'do shell script (item 1 of argv) with administrator privileges' -e 'end run' \"$1\"",
+                                                   args: [command], cwd: FileManager.default.temporaryDirectory, stdin: nil, timeout: 300)
+            guard result["code"] as? Int == 0 else {
+                let error = (result["stderr"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                throw WebGizmo.Problem(error.contains("-128") ? "power.setLowPowerMode: the person cancelled" : "power.setLowPowerMode: \(error)")
+            }
+            return true
         case "sleepDisplay":
             guard call.acts("put the display to sleep") else { return true }
             try Process.run(URL(fileURLWithPath: "/usr/bin/pmset"), arguments: ["displaysleepnow"])

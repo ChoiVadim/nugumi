@@ -82,6 +82,16 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             if a["clipboard"] as? Bool == false { return FinderSelection.current().map(\.path) }
             return ToolContext.readFiles().map(\.path)
 
+        case "finderRecentFolders":
+            // Finder's Go › Recent Folders, as bookmarks in its preferences.
+            let recents = CFPreferencesCopyAppValue("FXRecentFolders" as CFString, "com.apple.finder" as CFString) as? [[String: Any]] ?? []
+            return recents.compactMap { item -> [String: Any]? in
+                var stale = false
+                guard let bookmark = item["file-bookmark"] as? Data,
+                      let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &stale) else { return nil }
+                return ["name": item["name"] as? String ?? url.lastPathComponent, "path": url.path]
+            }
+
         case "finderFolder":
             if preview { return test["folder"] ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop").path }
             return FinderSelection.folder() ?? NSNull()

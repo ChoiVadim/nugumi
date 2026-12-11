@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// `gizmate.shortcuts` and `gizmate.focus`: the person's own Shortcuts, and which
 /// Focus is on. Apple gives apps no way to turn a Focus on or off; a Shortcut
@@ -14,6 +14,7 @@ enum ShortcutsComponent: WebGizmoComponent {
         focus: {
           status: () => post('shortcuts.focus'),
           modes: () => post('shortcuts.focusModes'),
+          set: (on = true) => post('shortcuts.focusSet', { on: !!on }),
         },
     """
 
@@ -23,8 +24,10 @@ enum ShortcutsComponent: WebGizmoComponent {
     shortcuts.run(name, input?): Promise<string>  // runs one with text input; resolves with its output as text. Not run in a preview
     focus.status(): Promise<{on, id?, name?}>     // the Focus on now (Do Not Disturb, Work...), read from macOS's own record
     focus.modes(): Promise<{id, name}[]>          // the Focuses they have
-        // Turning a Focus on or off: Apple lets no app do it. A Shortcut with Set Focus does, so a tool that needs it asks the
-        // person once to make one (say "Focus On" and "Focus Off") and runs it with shortcuts.run; check with focus.status
+    focus.set(on?): Promise<{on}>                // Do Not Disturb on (until turned off) or off. Apple lets no app do this itself, so the
+        // first time Gizmate hands Shortcuts two small shortcuts of its own (Gizmate Focus On and Off) and the person presses
+        // Add Shortcut on each; it waits for that (3 minutes), then runs them. Resolves with focus.status() after. Not in a preview.
+        // Another Focus (Work, Sleep): the person's own Shortcut with Set Focus, through shortcuts.run
     """
 
     private static var focusFolder: URL { FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/DoNotDisturb/DB") }
@@ -61,6 +64,17 @@ enum ShortcutsComponent: WebGizmoComponent {
             return ["on": true, "id": mode, "name": modes.first { $0["id"] == mode }?["name"] ?? mode]
         case "focusModes":
             return focusModes()
+        case "focusSet":
+            let on = call.bool("on") != false
+            guard call.acts("turn Do Not Disturb \(on ? "on" : "off")") else { return ["on": on] }
+            let name = on ? "Gizmate Focus On" : "Gizmate Focus Off"
+            try await FocusShortcuts.ensure(name)
+            let result = await WebGizmoBridge.exec("/usr/bin/shortcuts run \"$1\"", args: [name], cwd: temp, stdin: nil, timeout: 60)
+            guard result["code"] as? Int == 0 else {
+                throw WebGizmo.Problem("focus.set: \((result["stderr"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines))")
+            }
+            try? await Task.sleep(for: .seconds(1))
+            return try await self.call(WebGizmoCall(name: "focus", args: [:], instance: call.instance, app: call.app))
         default:
             throw call.unknown()
         }
@@ -79,5 +93,44 @@ enum ShortcutsComponent: WebGizmoComponent {
             guard let name = ((value as? [String: Any])?["mode"] as? [String: Any])?["name"] as? String else { return nil }
             return ["id": id, "name": name]
         }.sorted { $0["name"]! < $1["name"]! }
+    }
+}
+
+/// Gizmate's two Do Not Disturb shortcuts, made here and signed on this Mac,
+/// then handed to Shortcuts, which asks the person to add each (no app may
+/// add one silently). The action is Shortcuts' own Set Focus.
+enum FocusShortcuts {
+    static func ensure(_ name: String) async throws {
+        let temp = FileManager.default.temporaryDirectory
+        func installed() async -> Bool {
+            let list = await WebGizmoBridge.exec("/usr/bin/shortcuts list", args: [], cwd: temp, stdin: nil, timeout: 20)
+            return (list["stdout"] as? String ?? "").split(separator: "\n").contains { $0 == name }
+        }
+        if await installed() { return }
+        let on = name.hasSuffix("On")
+        var parameters: [String: Any] = ["Enabled": on]
+        if on { parameters["AssertionType"] = "Turned Off" }
+        let workflow: [String: Any] = [
+            "WFWorkflowActions": [["WFWorkflowActionIdentifier": "is.workflow.actions.dnd.set", "WFWorkflowActionParameters": parameters]],
+            "WFWorkflowClientVersion": "2607.0.2", "WFWorkflowMinimumClientVersion": 900, "WFWorkflowMinimumClientVersionString": "900",
+            "WFWorkflowIcon": ["WFWorkflowIconStartColor": 4282601983, "WFWorkflowIconGlyphNumber": 59511],
+            "WFWorkflowImportQuestions": [], "WFWorkflowInputContentItemClasses": [], "WFWorkflowOutputContentItemClasses": [],
+            "WFWorkflowTypes": [], "WFWorkflowHasShortcutInputVariables": false, "WFQuickActionSurfaces": [],
+        ]
+        let folder = temp.appending(path: "gizmate-focus-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let unsigned = folder.appending(path: "unsigned.shortcut"), signed = folder.appending(path: "\(name).shortcut")
+        try PropertyListSerialization.data(fromPropertyList: workflow, format: .binary, options: 0).write(to: unsigned)
+        let signing = await WebGizmoBridge.exec("/usr/bin/shortcuts sign --mode anyone --input \"$1\" --output \"$2\"", args: [unsigned.path, signed.path],
+                                                cwd: temp, stdin: nil, timeout: 60)
+        guard signing["code"] as? Int == 0, FileManager.default.fileExists(atPath: signed.path) else {
+            throw WebGizmo.Problem("focus.set: Shortcuts would not sign Gizmate's shortcut: \(signing["stderr"] as? String ?? "")")
+        }
+        _ = await MainActor.run { NSWorkspace.shared.open(signed) }
+        for _ in 0..<60 {
+            try await Task.sleep(for: .seconds(3))
+            if await installed() { return }
+        }
+        throw WebGizmo.Problem("focus.set: \(name) was not added in Shortcuts; press Add Shortcut there, then try again")
     }
 }

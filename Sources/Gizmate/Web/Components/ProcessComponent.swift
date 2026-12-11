@@ -21,6 +21,7 @@ enum ProcessComponent: WebGizmoComponent {
                    kill: (signal = 'TERM') => post('process.kill', { id, signal }) };
         },
         terminal: (command, options = {}) => post('process.terminal', { command: String(command ?? ''), ...options }),
+        focusTerminal: (tty) => post('process.focusTerminal', { tty: String(tty) }),
     """
 
     static let docs = """
@@ -30,6 +31,8 @@ enum ProcessComponent: WebGizmoComponent {
     terminal(command?, {cwd?, app?: 'ghostty' | 'iterm' | 'terminal'}?): Promise<string>   // the person's own terminal app, in front:
         // a new tab in cwd (Terminal: a window) that runs command and stays open for them. app defaults to the one running, then
         // installed, in that order; returns which. For something they watch or answer; exec and spawn are for output you read
+    focusTerminal(tty): Promise<boolean>          // brings the terminal tab on that tty ('ttys003', as system.processes gives) to the
+        // front in Ghostty, iTerm or Terminal: jump to the agent that asked for you. false when no open tab has it
     """
 
     static func call(_ call: WebGizmoCall) async throws -> Any? {
@@ -83,6 +86,9 @@ enum ProcessComponent: WebGizmoComponent {
         case "terminal":
             return try await Terminals.open(call.string("command"), cwd: (call.args["cwd"] as? String).map { WebGizmoBridge.url($0, in: call.instance.gizmo).path },
                                             app: call.args["app"] as? String, call: call)
+        case "focusTerminal":
+            guard call.acts("bring the terminal on \(call.string("tty")) forward") else { return true }
+            return await Terminals.focus(tty: call.string("tty"))
         case "write":
             guard let running = call.instance.processes[id] else { throw WebGizmo.Problem("process.write: \(id) is not running") }
             running.input.fileHandleForWriting.write(Data(call.string("text").utf8))
@@ -100,6 +106,71 @@ enum ProcessComponent: WebGizmoComponent {
 /// `gizmate.terminal`: a command in the person's own terminal, through each app's scripting dictionary.
 enum Terminals {
     private static let apps: [(name: String, id: String)] = [("ghostty", "com.mitchellh.ghostty"), ("iterm", "com.googlecode.iterm2"), ("terminal", "com.apple.Terminal")]
+
+    /// The tab whose tty this is, in whichever terminal has it, brought to the front.
+    @MainActor
+    static func focus(tty: String) async -> Bool {
+        let path = tty.hasPrefix("/dev/") ? tty : "/dev/" + tty
+        let scripts: [(id: String, source: String)] = [
+            ("com.mitchellh.ghostty", """
+            on run argv
+              tell application "Ghostty"
+                repeat with t in terminals
+                  if tty of t is (item 1 of argv) then
+                    focus t
+                    activate
+                    return "found"
+                  end if
+                end repeat
+              end tell
+              return ""
+            end run
+            """),
+            ("com.googlecode.iterm2", """
+            on run argv
+              tell application "iTerm"
+                repeat with w in windows
+                  repeat with t in tabs of w
+                    repeat with s in sessions of t
+                      if tty of s is (item 1 of argv) then
+                        select w
+                        select t
+                        select s
+                        activate
+                        return "found"
+                      end if
+                    end repeat
+                  end repeat
+                end repeat
+              end tell
+              return ""
+            end run
+            """),
+            ("com.apple.Terminal", """
+            on run argv
+              tell application "Terminal"
+                repeat with w in windows
+                  repeat with t in tabs of w
+                    if tty of t is (item 1 of argv) then
+                      set selected of t to true
+                      set index of w to 1
+                      activate
+                      return "found"
+                    end if
+                  end repeat
+                end repeat
+              end tell
+              return ""
+            end run
+            """),
+        ]
+        for script in scripts where !NSRunningApplication.runningApplications(withBundleIdentifier: script.id).isEmpty {
+            let result = await WebGizmoBridge.exec("osascript -e \"$1\" \"$2\"", args: [script.source, path],
+                                                   cwd: FileManager.default.temporaryDirectory, stdin: nil, timeout: 10)
+            if (result["stdout"] as? String ?? "").contains("found") { return true }
+        }
+        return false
+    }
 
     @MainActor
     static func open(_ command: String, cwd: String?, app wanted: String?, call: WebGizmoCall) async throws -> String {
