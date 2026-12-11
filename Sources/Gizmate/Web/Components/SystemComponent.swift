@@ -105,7 +105,7 @@ extension SystemComponent {
             let parts = line.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 5, omittingEmptySubsequences: true)
             guard parts.count == 6, let pid = Int(parts[0]) else { return nil }
             let tty = String(parts[4]) == "??" ? "" : String(parts[4])
-            let path = String(parts[5])
+            let path = parts[5].trimmingCharacters(in: .whitespaces)
             return ["pid": pid, "ppid": Int(parts[1]) ?? 0, "cpu": Double(parts[2]) ?? 0, "memory": (Int(parts[3]) ?? 0) * 1024,
                     "tty": tty, "name": (path as NSString).lastPathComponent, "command": commands[pid] ?? path]
         }.sorted { ($0["cpu"] as? Double ?? 0) > ($1["cpu"] as? Double ?? 0) }

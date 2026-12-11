@@ -453,6 +453,33 @@ enum WebGizmoAssets {
         speak: (text, options = {}) => post('speak', { text: String(text), ...options }),
         voices: () => post('voices'),
         http: (url, options = {}) => post('http', { url: String(url), ...options }),
+        daily: (time, fn, options = {}) => {
+          const [h, m = 0] = String(time).split(':').map(Number);
+          const days = options.days ? [].concat(options.days) : null;
+          const key = 'gizmate.daily:' + time + ':' + (days || []).join(',');
+          // The last time it was due at or before now, on one of its days.
+          const latest = (now) => {
+            for (let back = 0; back < 8; back++) {
+              const at = new Date(now); at.setDate(at.getDate() - back); at.setHours(h, m, 0, 0);
+              if (at <= now && (!days || days.includes(at.getDay()))) return at;
+            }
+            return null;
+          };
+          const store = (t) => { try { localStorage.setItem(key, String(t)) } catch (e) {} };
+          const last = () => { try { return Number(localStorage.getItem(key) || 0) } catch (e) { return 0 } };
+          // Set up after today's time has passed: the first run is the next one, not a late one now.
+          if (!last()) { const at = latest(new Date()); store(at ? at.getTime() : Date.now()); }
+          const check = () => {
+            const now = new Date(), at = latest(now);
+            if (!at || last() >= at.getTime()) return;
+            store(now.getTime());
+            if (options.catchUp === false && now - at > 5 * 60 * 1000) return;
+            try { fn(at) } catch (e) { console.error('daily ' + time + ': ' + (e.message || e)) }
+          };
+          setInterval(check, 30 * 1000);
+          sub('system', (e) => { if (e.type === 'wake' || e.type === 'unlock') setTimeout(check, 3000) });
+          check();
+        },
         open: (target, options = {}) => post('open', { target: String(target), ...options }),
         reveal: (path) => post('reveal', { path: String(path) }),
         exec: (command, options = {}) => post('exec', { command: String(command), ...options }),
@@ -1073,8 +1100,12 @@ enum WebGizmoAssets {
         // a folder's size is 0, or with deep: true all it holds, as Get Info counts it (seconds for a big folder)
     fs.put(paths, folder, {copy?}?): Promise<string[]>   // Finder's rules: same disk moves, else copies; never overwrites
     fs.move(path, to): Promise<string>            // moves or renames a file to the path to, making its folder; never overwrites ("a 2.mov"); returns where it went
-    http(url, {method?, headers?, body?: string | object, timeout?}?): Promise<{status, headers, text}>   // a request from the Mac,
+    http(url, {method?, headers?, body?: string | object, file?: path, timeout?}?): Promise<{status, headers, text}>   // a request from the Mac,
         // not the page: no Origin or browser headers, for a service that refuses fetch(); an object body is sent as JSON
+        // file: that file is the body, sent from disk (an upload to Drive, S3, a resumable session)
+    daily('09:00', (due) => {...}, {days?: [1,2,3,4,5], catchUp?: true}?)   // runs fn every day at that local time (days: 0 Sunday);
+        // a time missed while the Mac slept or Gizmate was closed runs once on wake or launch (catchUp false skips it). Lives as
+        // long as the page: a resident gizmo (background or an edge). For "every hour", setInterval is enough
     fs.download(url, path?, {headers?}?): Promise<string>   // a file a service links to (a finished video, a picture) saved straight to disk,
         // to path or .gizmate/data/<its name>; never overwrites; returns where it went. Not through fetch + base64
     fs.trash(paths): Promise<true>
@@ -1131,6 +1162,9 @@ enum WebGizmoAssets {
     with `exec`, e.g. `gizmate.exec('uv run main.py "$1"', {args: [path]})`
     (`uv` reads PEP 723 dependencies from the script itself). Run it yourself in
     your own shell before wiring it in.
+
+    A command-line tool the person has (git, gh, op, ffmpeg, a vendor's CLI): `exec` it. That is the way,
+    not a gap: Gizmate has no call of its own for each tool.
 
     Another app: `exec('osascript -e ...')` for apps with a scripting dictionary
     (Music, Finder, Safari, Mail, Calendar, Reminders, System Events'

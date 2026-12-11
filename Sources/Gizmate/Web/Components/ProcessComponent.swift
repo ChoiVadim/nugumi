@@ -157,7 +157,7 @@ enum Terminals {
         }
         let result = await WebGizmoBridge.exec("osascript -e \"$1\" \"$2\" \"$3\" \"$4\"", args: [source, directory, command, line],
                                                cwd: FileManager.default.temporaryDirectory, stdin: nil, timeout: 20)
-        guard result["code"] as? Int32 == 0 else {
+        guard result["code"] as? Int == 0 else {
             throw WebGizmo.Problem("terminal: \(app.name) would not open it: \((result["stderr"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines))")
         }
         return app.name

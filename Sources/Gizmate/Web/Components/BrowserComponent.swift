@@ -63,12 +63,14 @@ enum BrowserComponent: WebGizmoComponent {
             }
             guard call.acts("run JavaScript in \(browser.name)") else { return "" }
             let result = await script(run, browser.name, "\(tab?["window"] ?? "")", "\(tab?["index"] ?? "")", call.string("js"))
-            guard result["code"] as? Int32 == 0 else {
+            guard result["code"] as? Int == 0 else {
                 let error = (result["stderr"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 let menu = browser.id == "com.apple.Safari" ? "Safari's Develop menu" : "\(browser.name)'s View › Developer menu"
                 throw WebGizmo.Problem("browser.run: \(browser.name) would not run it (\(error)). Turn on Allow JavaScript from Apple Events in \(menu)")
             }
-            return (result["stdout"] as? String ?? "").trimmingCharacters(in: .newlines)
+            // osascript prints a JXA string in quotes: the value is the JSON string inside them.
+            let printed = (result["stdout"] as? String ?? "").trimmingCharacters(in: .newlines)
+            return (try? JSONSerialization.jsonObject(with: Data(printed.utf8), options: .fragmentsAllowed) as? String) ?? printed
         case "focus", "close":
             let tabs = call.args["tabs"] as? [[String: Any]] ?? []
             guard call.acts("\(call.name) \(tabs.count) browser tabs") else { return true }
@@ -78,7 +80,7 @@ enum BrowserComponent: WebGizmoComponent {
                     throw WebGizmo.Problem("browser.\(call.name): pass tabs as browser.tabs() gave them")
                 }
                 let result = await script(call.name == "close" ? close : focus, name, "\(tab["window"] ?? "")", "\(index)")
-                if result["code"] as? Int32 != 0 { throw WebGizmo.Problem("browser.\(call.name): \(result["stderr"] as? String ?? "")") }
+                if result["code"] as? Int != 0 { throw WebGizmo.Problem("browser.\(call.name): \(result["stderr"] as? String ?? "")") }
             }
             return true
         default:

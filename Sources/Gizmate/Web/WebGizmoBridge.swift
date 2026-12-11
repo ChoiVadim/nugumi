@@ -488,7 +488,13 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             var request = URLRequest(url: target, timeoutInterval: (a["timeout"] as? NSNumber)?.doubleValue ?? 60)
             request.httpMethod = (a["method"] as? String)?.uppercased() ?? "GET"
             for (key, value) in a["headers"] as? [String: Any] ?? [:] { request.setValue("\(value)", forHTTPHeaderField: key) }
-            if let text = a["body"] as? String {
+            if let file = a["file"] as? String {
+                // A file sent as it is (an upload): straight from disk, never through the page.
+                let (data, response) = try await URLSession.shared.upload(for: request, fromFile: Self.url(file, in: instance.gizmo))
+                let http = response as? HTTPURLResponse
+                let headers = (http?.allHeaderFields ?? [:]).reduce(into: [String: String]()) { $0["\($1.key)".lowercased()] = "\($1.value)" }
+                return ["status": http?.statusCode ?? 0, "headers": headers, "text": String(decoding: data, as: UTF8.self)]
+            } else if let text = a["body"] as? String {
                 request.httpBody = Data(text.utf8)
             } else if let body = a["body"], !(body is NSNull) {
                 request.httpBody = try JSONSerialization.data(withJSONObject: body)
