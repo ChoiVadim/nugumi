@@ -95,6 +95,8 @@ async function whoAmI() {
 
 // --- Reading ----------------------------------------------------------------------------------------------
 async function loadConvos() {
+  // A preview makes no Composio calls: say what will be here rather than show their absence as an error.
+  if (gizmate.preview) { $('main').innerHTML = '<div class="empty">Your Instagram conversations show here, newest first. Open one to read and reply.</div>'; return }
   try {
     await whoAmI().catch((e) => { if (disconnectedError(readable(e))) throw e });
     let d;

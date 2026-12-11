@@ -169,6 +169,8 @@ function render(messages) {
 }
 
 async function refresh(force = false) {
+  // A preview makes no Composio calls: say what will be here rather than show their absence as an error.
+  if (gizmate.preview) { setStatus(''); return showEmpty('Your unread Gmail shows here, newest first, each with a one-line summary.') }
   if (busy) return;
   if (!force && Date.now() - lastRun < 60 * 1000) return;
   busy = true; lastRun = Date.now();

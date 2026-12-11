@@ -1,9 +1,10 @@
 <style>
   html, body { height: 100%; }
-  body { display: flex; flex-direction: column; gap: 10px; }
+  body { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
   textarea { width: 100%; box-sizing: border-box; resize: none; }
   #draft { height: 84px; min-height: 84px; flex: none; }
-  .module { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+  /* Never squeezed below its own header and a few lines: a short window scrolls instead of overlapping. */
+  .module { display: flex; flex-direction: column; gap: 8px; min-height: 104px; flex-shrink: 0; }
   .module textarea { flex: 1; min-height: 40px; height: auto; }
   #liBox { flex: 3; }
   #xBox { flex: 2; }
