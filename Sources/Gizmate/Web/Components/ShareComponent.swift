@@ -10,28 +10,45 @@ enum ShareComponent: WebGizmoComponent {
 
     static let js = """
         share: {
-          link: (path) => post('share.link', { path: String(path) }),
+          link: (path, options = {}) => post('share.link', { path: String(path), ...options }),
         },
     """
 
     static let docs = """
     // Sharing a file by link
-    share.link(path): Promise<{url, via: 'icloud' | 'drive', id?}>   // a link anyone with it can open: a recording, a PDF, a folder's zip.
-        // A file in iCloud Drive is published by macOS; another goes to the person's Google Drive (Composio, asked for once) and is
-        // shared as "anyone with the link". It is their file there: say so in the tool. Not run in a preview
+    share.link(path, {anyone?: true, name?}?): Promise<{url, via: 'icloud' | 'drive', id?, name}>   // a file or a folder (sent as
+        // a .zip) as a link: a recording, a PDF, a project. A file in iCloud Drive is published by macOS; another goes to the person's
+        // Google Drive (Composio, asked for once), straight from disk. anyone: false only uploads it, a link for them alone;
+        // otherwise it is shared as "anyone with the link". It is their file there: say so in the tool. Not run in a preview
     """
 
     static func call(_ call: WebGizmoCall) async throws -> Any? {
         guard call.name == "link" else { throw call.unknown() }
-        let url = WebGizmoBridge.url(call.string("path"), in: call.instance.gizmo)
-        guard FileManager.default.fileExists(atPath: url.path) else { throw WebGizmo.Problem("share.link: there is no file \(url.path)") }
-        guard call.acts("share \(url.lastPathComponent) by link") else { return ["url": "", "via": "drive"] }
-        if FileManager.default.isUbiquitousItem(at: url) {
+        var url = WebGizmoBridge.url(call.string("path"), in: call.instance.gizmo)
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) else { throw WebGizmo.Problem("share.link: there is no file \(url.path)") }
+        let anyone = call.bool("anyone") != false
+        guard call.acts("\(anyone ? "share" : "upload") \(url.lastPathComponent)") else { return ["url": "", "via": "drive", "name": url.lastPathComponent] }
+        if anyone, !isFolder.boolValue, FileManager.default.isUbiquitousItem(at: url) {
             var expiry: NSDate?
             let link = try FileManager.default.url(forPublishingUbiquitousItemAt: url, expiration: &expiry)
-            return ["url": link.absoluteString, "via": "icloud"]
+            return ["url": link.absoluteString, "via": "icloud", "name": url.lastPathComponent]
         }
-        return try await drive(url, asker: call.instance.gizmo.name)
+        // A folder goes as one .zip, the way Finder's Compress makes it.
+        var zipped: URL?
+        if isFolder.boolValue {
+            let zip = FileManager.default.temporaryDirectory.appending(path: "gizmate-share-\(UUID().uuidString)").appending(path: url.lastPathComponent + ".zip")
+            try FileManager.default.createDirectory(at: zip.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let result = await WebGizmoBridge.exec("/usr/bin/ditto -c -k --sequesterRsrc --keepParent \"$1\" \"$2\"", args: [url.path, zip.path],
+                                                   cwd: FileManager.default.temporaryDirectory, stdin: nil, timeout: 600)
+            guard result["code"] as? Int == 0 else { throw WebGizmo.Problem("share.link: could not zip \(url.lastPathComponent)") }
+            zipped = zip
+            url = zip
+        }
+        defer { if let zipped { try? FileManager.default.removeItem(at: zipped.deletingLastPathComponent()) } }
+        var shared = try await drive(url, name: call.args["name"] as? String, anyone: anyone, asker: call.instance.gizmo.name)
+        shared["name"] = (call.args["name"] as? String) ?? url.lastPathComponent
+        return shared
     }
 
     /// One raw Google Drive request through Composio's connection: its status, headers and body.
@@ -56,11 +73,11 @@ enum ShareComponent: WebGizmoComponent {
         return (status, data["headers"] as? [String: Any] ?? [:], data["data"])
     }
 
-    private static func drive(_ file: URL, asker: String) async throws -> [String: Any] {
+    private static func drive(_ file: URL, name: String?, anyone: Bool, asker: String) async throws -> [String: Any] {
         let type = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
         // A resumable session: Drive names an upload address and the bytes go there from disk, any size.
         let session = try await drive("POST", "https://www.googleapis.com/upload/drive/v3/files", query: ["uploadType": "resumable", "fields": "id"],
-                                      body: ["name": file.lastPathComponent, "mimeType": type], asker: asker)
+                                      body: ["name": name ?? file.lastPathComponent, "mimeType": type], asker: asker)
         let location = session.headers.first { $0.key.lowercased() == "location" }?.value
         guard let address = ((location as? [String])?.first ?? location as? String).flatMap(URL.init(string:)) else {
             throw WebGizmo.Problem("share.link: Google Drive gave no upload address")
@@ -73,7 +90,9 @@ enum ShareComponent: WebGizmoComponent {
               let id = ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any])?["id"] as? String else {
             throw WebGizmo.Problem("share.link: the upload failed: \(String(decoding: body, as: UTF8.self).prefix(200))")
         }
-        _ = try await drive("POST", "https://www.googleapis.com/drive/v3/files/\(id)/permissions", body: ["role": "reader", "type": "anyone"], asker: asker)
+        if anyone {
+            _ = try await drive("POST", "https://www.googleapis.com/drive/v3/files/\(id)/permissions", body: ["role": "reader", "type": "anyone"], asker: asker)
+        }
         return ["url": "https://drive.google.com/file/d/\(id)/view", "via": "drive", "id": id]
     }
 }
