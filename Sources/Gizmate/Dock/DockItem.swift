@@ -24,6 +24,8 @@ struct DockItem {
     /// allows, and two rows of cards on a 580pt edge would be a shelf with
     /// its bottom half missing.
     var preferredTopHeight: ((_ contentWidth: CGFloat) -> CGFloat)? = nil
+    /// Files dropped on this tab, handed to the tool as if dropped on its page; nil when it takes none.
+    var receiveFiles: (([String]) -> Void)? = nil
     let makeView: () -> NSView
 
     /// Across the strip: every tab is the same size, its icon and nothing

@@ -464,6 +464,30 @@ final class EdgeDockController {
     private weak var orbColumn: NSView?
     private var surfaceCloseGeneration = 0
 
+    /// Files dropped on a tab: that tool opens and gets them as a drop on its page.
+    private func deliver(_ urls: [URL], to id: String) {
+        guard let item = dockItems().first(where: { $0.id == id }) else { return }
+        if case .expanded(let open) = state, open == id {} else { springOpen(id) }
+        item.receiveFiles?(urls.map(\.path))
+    }
+
+    /// A tool opened by a file held over its button: the panel's content cross-fades to it, Standard
+    /// timing (DESIGN.md §6), instead of the one tool cutting to the other under the pointer. A fade,
+    /// so the glass is never moved by its frame (§9).
+    private func springOpen(_ id: String) {
+        if let content = panel.contentView, panel.isVisible {
+            content.wantsLayer = true
+        }
+        if let layer = panel.contentView?.layer, panel.isVisible {
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = 0.22
+            fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(fade, forKey: "springOpen")
+        }
+        transition(to: .expanded(itemID: id))
+    }
+
     private func transition(to next: DockState, surfaceDidClose: Bool = false, initialProximity: CGFloat? = nil) {
         if state == .hidden { look = store.style }
         // A floating top panel has no strip under the notch to fall back to.
@@ -513,7 +537,9 @@ final class EdgeDockController {
         case .strip where floating:
             let column = DockGeometry.orbColumnFrame(edge: edge, count: items.count,
                                                      screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
-            let orbs = DockOrbs.column(items: items, activeID: nil) { [weak self] id in
+            let orbs = DockOrbs.column(items: items, activeID: nil,
+                                       onSpring: { [weak self] id in self?.springOpen(id) },
+                                       onFiles: { [weak self] id, urls in self?.deliver(urls, to: id) }) { [weak self] id in
                 self?.transition(to: .expanded(itemID: id))
             }
             install(view: orbs, isTabStrip: true)
@@ -534,7 +560,9 @@ final class EdgeDockController {
                     edge: edge
                 ) { [weak self] id in
                     self?.transition(to: .expanded(itemID: id))
-                }
+                },
+                dropsOn: items,
+                onSpring: { [weak self] id in self?.springOpen(id) }
             ), isTabStrip: true)
             stripProximity = initialProximity ?? 1
             let stripFrame = DockGeometry.stripFrame(edge, tabBreadths: items.map(\.tabBreadth),
@@ -668,6 +696,12 @@ final class EdgeDockController {
             ) { [weak self] id in
                 guard let self else { return }
                 self.transition(to: Self.stateAfterTabClick(id, in: self.state))
+            },
+            dropsOn: items,
+            // A file from the tool that is open, held over another's tab, opens that one to drop it in.
+            onSpring: { [weak self] id in
+                guard let self, case .expanded(let open) = self.state, open != id else { return }
+                self.springOpen(id)
             }
         )
 
@@ -725,7 +759,15 @@ final class EdgeDockController {
                                   flyOut: Bool) -> NSView {
         let content = edgeSurface(margined(active.makeView()))
         expandedSurface = content
-        let orbs = DockOrbs.column(items: items, activeID: active.id) { [weak self] id in
+        let orbs = DockOrbs.column(
+            items: items, activeID: active.id,
+            // A file from the open tool, held over another's button, opens that one to drop it in.
+            onSpring: { [weak self] id in
+                guard let self, case .expanded(let open) = self.state, open != id else { return }
+                self.springOpen(id)
+            },
+            onFiles: { [weak self] id, urls in self?.deliver(urls, to: id) }
+        ) { [weak self] id in
             guard let self else { return }
             self.transition(to: Self.stateAfterTabClick(id, in: self.state))
         }
@@ -826,6 +868,28 @@ final class EdgeDockController {
     private func hostingView(_ view: some View) -> NSView {
         let host = FirstMouseHostingView(rootView: view)
         host.translatesAutoresizingMaskIntoConstraints = false
+        return host
+    }
+
+    /// A tab strip that files can be brought to: the tab under the file springs open, and
+    /// a drop on it goes to that tool. The strip centres its tabs along its length, so the
+    /// tab under a point is worked out from the same sizes it lays them out with.
+    private func hostingView(_ view: some View, dropsOn items: [DockItem], onSpring: @escaping (String) -> Void) -> NSView {
+        let host = DropHostingView(rootView: view)
+        host.translatesAutoresizingMaskIntoConstraints = false
+        let edge = edge
+        host.target = { [weak host] point in
+            guard let host, !items.isEmpty else { return nil }
+            let extent = DockGeometry.tabExtent(for: edge), spacing = DockGeometry.tabSpacing
+            let total = CGFloat(items.count) * extent + CGFloat(items.count - 1) * spacing
+            // Along the strip, from its first tab: down a side strip (AppKit's y grows up), across the top one.
+            let along = edge == .top ? point.x - (host.bounds.width - total) / 2 : (host.bounds.height + total) / 2 - point.y
+            guard along >= 0, along <= total else { return nil }
+            let index = min(Int(along / (extent + spacing)), items.count - 1)
+            return items[index].id
+        }
+        host.onSpring = onSpring
+        host.onFiles = { [weak self] id, urls in self?.deliver(urls, to: id) }
         return host
     }
 

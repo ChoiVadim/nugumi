@@ -1155,7 +1155,8 @@ enum WebGizmoAssets {
     on('show', () => void)                        // its panel or window opened
     on('clipboard', ({text?, image?, file?}) => void) // every copy the person makes
     on('notes', ({notes, tags}) => void)          // Gizmate's notes changed, by anyone
-    on('drop', ({paths, x, y, option}) => void); on('dragover', ({x, y}) => void)  // files dropped on the page
+    on('drop', ({paths, x, y, option, tab?}) => void); on('dragover', ({x, y}) => void)  // files dropped on the page;
+        // an edge tool also gets the files dropped on its button (tab: true), from Finder or from another tool on the edge
     on('live', (event) => void)
     show(options?): Promise<true>                 // an edge panel opens; a background gizmo, or a ring press, gets a window of its own:
         // at: 'pointer' (default) 'bottomRight' 'center' 'top' 'bottom', on the screen under the pointer or on screen: id (windows.screens);

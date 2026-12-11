@@ -9,7 +9,8 @@ import SwiftUI
 /// layer transform, and the fly-out is a transform (DESIGN.md §9).
 @MainActor
 enum DockOrbs {
-    static func column(items: [DockItem], activeID: String?, onPick: @escaping (String) -> Void) -> FramedLayoutView {
+    static func column(items: [DockItem], activeID: String?, onSpring: ((String) -> Void)? = nil,
+                       onFiles: ((String, [URL]) -> Void)? = nil, onPick: @escaping (String) -> Void) -> FramedLayoutView {
         let column = FramedLayoutView()
         let size = DockGeometry.orbSize
         let length = DockGeometry.orbColumnLength(count: items.count)
@@ -17,7 +18,12 @@ enum DockOrbs {
             let disc = GlassHostView(frame: NSRect(x: 0, y: 0, width: size, height: size),
                                      cornerRadius: size / 2, tintColor: nil, style: .regular,
                                      liquidGlass: true, materialAppearance: NSAppearance(named: .darkAqua))
-            let button = FirstMouseHostingView(rootView: OrbButton(item: item, isActive: item.id == activeID) { onPick(item.id) })
+            let button = DropHostingView(rootView: OrbButton(item: item, isActive: item.id == activeID) { onPick(item.id) })
+            button.target = { _ in item.id }
+            button.glows = true
+            button.grows = disc
+            button.onSpring = onSpring
+            button.onFiles = onFiles
             button.frame = disc.contentView.bounds
             button.autoresizingMask = [.width, .height]
             disc.contentView.addSubview(button)
@@ -87,6 +93,132 @@ enum DockOrbs {
             layer.add(fade, forKey: "flyBackFade")
         }
         return Double(max(discs.count - 1, 0)) * stagger + duration
+    }
+}
+
+/// Buttons that files can be brought to: held over one for a moment, that tool
+/// opens (springs, as a Finder folder does); dropped on it, the files go to the
+/// tool as a drop on its page. How a file from one tool on an edge reaches
+/// another: Files to Cloud without leaving the edge. `target` names the tool
+/// under a point: a round button is one tool, a tab strip has one per tab.
+final class DropHostingView<Content: View>: NSHostingView<Content> {
+    var target: (NSPoint) -> String? = { _ in nil }
+    var onSpring: ((String) -> Void)?
+    var onFiles: ((String, [URL]) -> Void)?
+    private var spring: Timer?
+    private var hovered: String?
+    /// How long a file rests on a button before the tool opens: Finder's spring-loading feel.
+    static var springDelay: TimeInterval { 0.5 }
+
+    required init(rootView: Content) {
+        super.init(rootView: rootView)
+        safeAreaRegions = []
+        wantsLayer = true
+        registerForDraggedTypes([.fileURL])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    private func files(_ info: any NSDraggingInfo) -> [URL] {
+        info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    }
+
+    /// A round button glows while a file is over it; a strip says it by opening the tab.
+    var glows = false
+    /// The glass disc that swells a little under a file and blinks when it springs. Moved by its own
+    /// layer's transform, never its frame (DESIGN.md §9).
+    weak var grows: NSView?
+    private var lit = false
+
+    private func highlight(_ on: Bool) {
+        guard glows, on != lit else { return }
+        lit = on
+        guard let layer else { return }
+        layer.cornerRadius = bounds.height / 2
+        // Micro timing (§6): in quickly, out a touch slower, both easing out.
+        let glow = CABasicAnimation(keyPath: "backgroundColor")
+        glow.fromValue = layer.presentation()?.backgroundColor ?? layer.backgroundColor
+        glow.toValue = on ? NSColor.white.withAlphaComponent(0.28).cgColor : NSColor.clear.cgColor
+        glow.duration = on ? 0.12 : 0.15
+        glow.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer.backgroundColor = glow.toValue as! CGColor
+        layer.add(glow, forKey: "glow")
+        scale(on ? 1.08 : 1, spring: true)
+    }
+
+    /// The disc's scale about its centre; an NSView's layer turns about its corner.
+    private func scale(_ factor: CGFloat, spring: Bool) {
+        guard let disc = grows?.layer else { return }
+        let centre = CGPoint(x: disc.bounds.midX, y: disc.bounds.midY)
+        var target = CATransform3DMakeTranslation(centre.x, centre.y, 0)
+        target = CATransform3DScale(target, factor, factor, 1)
+        target = CATransform3DTranslate(target, -centre.x, -centre.y, 0)
+        let move = CASpringAnimation(keyPath: "transform")
+        move.fromValue = NSValue(caTransform3D: disc.presentation()?.transform ?? disc.transform)
+        move.toValue = NSValue(caTransform3D: target)
+        move.stiffness = spring ? 320 : 500
+        move.damping = spring ? 22 : 26
+        move.duration = move.settlingDuration
+        disc.transform = target
+        disc.add(move, forKey: "swell")
+    }
+
+    /// The button blinks as its tool opens, as a Finder folder does when it springs.
+    private func blink() {
+        guard let disc = grows?.layer else { return }
+        let centre = CGPoint(x: disc.bounds.midX, y: disc.bounds.midY)
+        func at(_ f: CGFloat) -> NSValue {
+            var t = CATransform3DMakeTranslation(centre.x, centre.y, 0)
+            t = CATransform3DScale(t, f, f, 1)
+            return NSValue(caTransform3D: CATransform3DTranslate(t, -centre.x, -centre.y, 0))
+        }
+        let pulse = CAKeyframeAnimation(keyPath: "transform")
+        pulse.values = [at(1.08), at(1.16), at(1.0)]
+        pulse.keyTimes = [0, 0.4, 1]
+        pulse.duration = 0.28
+        pulse.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeInEaseOut)]
+        disc.add(pulse, forKey: "blink")
+    }
+
+    private func track(_ info: any NSDraggingInfo) -> NSDragOperation {
+        guard onSpring != nil || onFiles != nil, !files(info).isEmpty,
+              let id = target(convert(info.draggingLocation, from: nil)) else { leave(); return [] }
+        if id != hovered {
+            hovered = id
+            highlight(true)
+            spring?.invalidate()
+            spring = Timer.scheduledTimer(withTimeInterval: Self.springDelay, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let id = self.hovered else { return }
+                    self.blink()
+                    self.onSpring?(id)
+                }
+            }
+        }
+        return onFiles != nil ? .copy : .generic
+    }
+
+    private func leave() {
+        spring?.invalidate()
+        hovered = nil
+        highlight(false)
+    }
+
+    override func draggingEntered(_ info: any NSDraggingInfo) -> NSDragOperation { track(info) }
+    override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation { track(info) }
+    override func draggingExited(_ info: (any NSDraggingInfo)?) { leave() }
+    override func draggingEnded(_ info: any NSDraggingInfo) { leave() }
+
+    override func performDragOperation(_ info: any NSDraggingInfo) -> Bool {
+        let id = target(convert(info.draggingLocation, from: nil))
+        leave()
+        let urls = files(info)
+        guard let id, let onFiles, !urls.isEmpty else { return false }
+        onFiles(id, urls)
+        return true
     }
 }
 

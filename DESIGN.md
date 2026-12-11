@@ -668,6 +668,21 @@ the page. Content wider than its panel is a layout bug, never a scroll.
   `NSHostingView` says no, and the first press is spent on the window.
   `FirstMouseHostingView` is the hosting view for the tab rail; a new SwiftUI
   surface in any non-activating panel uses it, not `NSHostingView`.
+- **A file brought to a tool's button springs it open.** Held over a button
+  (round in Glass, a tab in Black) for half a second, the tool opens, as a
+  Finder folder or a Dock app does; dropped on the button, the files go to the
+  tool as a drop on its page (`tab: true`). That is how a file moves from one
+  tool to another on the same edge, Files to Cloud, without leaving it, and how
+  a file from Finder reaches a tool whose panel is closed. Only tools whose
+  page hears `drop` take files; the others still spring open. The button glows
+  in (120 ms) and swells to 1.08 on a spring while a file is over it, blinks
+  (1.08, 1.16, 1.0 in 280 ms) as it springs, and the panel cross-fades to the
+  new tool (220 ms) rather than cutting: a switch the person did not click
+  should not look like a jump. It is AppKit (`DropHostingView`, registered for file
+  URLs), not SwiftUI's `.onDrop`: inside the dock's hosting views `.onDrop`
+  never fired (2026-12-11). Both looks draw their buttons differently
+  (`DockOrbs` for Glass, `DockTabStrip` for Black), so a change to how buttons
+  behave goes in both.
 
 ## 12. Edge surfaces
 

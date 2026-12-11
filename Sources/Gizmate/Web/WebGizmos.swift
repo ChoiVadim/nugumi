@@ -64,8 +64,11 @@ final class WebGizmos: ObservableObject {
             guard let instance = live[gizmo.id] else { return nil }
             // A side gizmo moved to the top carries the side's full height; the top is a glance.
             let height = gizmo.places.contains(.top) ? gizmo.size.height : DockGeometry.topDefaultHeight
+            // A tool whose page hears drops takes files dropped on its tab: from Finder, or from the tool beside it.
+            let receive: (([String]) -> Void)? = instance.events.contains("drop")
+                ? { [weak instance] paths in instance?.emit("drop", ["paths": paths, "x": 0, "y": 0, "option": false, "tab": true]) } : nil
             return DockItem(id: Self.dockID(gizmo.id), title: gizmo.name, icon: gizmo.icon,
-                            preferredTopHeight: edge == .top ? { _ in height } : nil) { instance.viewForDock() }
+                            preferredTopHeight: edge == .top ? { _ in height } : nil, receiveFiles: receive) { instance.viewForDock() }
         }
     }
 
