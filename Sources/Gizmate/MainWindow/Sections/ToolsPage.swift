@@ -290,6 +290,10 @@ private struct ToolSheet: View {
                     Text("~/Gizmos/\(gizmo.id)").font(.system(size: 11)).foregroundStyle(FlowTheme.inkSecondary)
                 }
                 Spacer()
+                // Seen, and Esc on it: the hidden zero-size Esc button alone left the sheet with no way out.
+                RowIconButton(symbol: "xmark", action: close)
+                    .keyboardShortcut(.cancelAction)
+                    .help("Close")
             }
             ToolPreview(gizmo: gizmo)
                 .frame(height: 220)
@@ -334,9 +338,6 @@ private struct ToolSheet: View {
         }
         .padding(20)
         .frame(width: 460)
-        .background(alignment: .topTrailing) {
-            Button("Close", action: close).keyboardShortcut(.cancelAction).opacity(0).frame(width: 0, height: 0)
-        }
     }
 
     /// A tool that calls treg or Composio asks for the person's key before it goes on; cancelled, it stays off.
