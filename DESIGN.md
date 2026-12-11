@@ -366,6 +366,7 @@ the page. Content wider than its panel is a layout bug, never a scroll.
 | --------------------------------- | ------------------------------------------------------------------------------------- |
 | SwiftUI `ScrollView`, main window | `.background(ScrollerConfigurator())` inside the content                              |
 | An `NSScrollView` you own         | `scrollerStyle = .overlay`, `autohidesScrollers = true`, `scrollerKnobStyle = .light` |
+| A gizmo page (WKWebView)          | Nothing to do: the kit hides WebKit's scrollbars and draws its own overlay thumb (`.g-scroller`). WKWebView keeps a track open even when macOS prefers overlay, and a styled `::-webkit-scrollbar` always takes room, so never style one |
 
 - **A scroll view nested in a list must pass the wheel through.** An
   `NSScrollView` swallows `scrollWheel` even with nothing to scroll, so a text

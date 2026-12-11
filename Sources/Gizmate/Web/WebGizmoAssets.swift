@@ -174,6 +174,8 @@ enum WebGizmoAssets {
        is as tall as what the page shows and never stands half empty. An
        edge panel has the dock's size (a side 360×514, the top 596 wide and
        `size` tall): a list scrolls inside it, anything shorter sits at the top.
+       A list that scrolls takes no room for a scrollbar: the kit draws macOS's
+       overlay thumb while it scrolls. Never style `::-webkit-scrollbar`.
     15. Nothing yet is said in words, not drawn as a card: one `.empty` line
        that names the next step ("Nothing copied yet."). No empty module. While
        the page reads, the same line says what it is reading ("Reading
@@ -720,6 +722,50 @@ enum WebGizmoAssets {
       Object.defineProperty(HTMLInputElement.prototype, 'value', { ...value,
         set(v) { value.set.call(this, v); if (this.type === 'range') fill(this) } });
       document.addEventListener('input', (e) => { if (e.target.type === 'range') fill(e.target) }, true);
+      // macOS's overlay scroller: the page's scrollbars take no room (the gutters stay even), and a
+      // thumb shows over the edge of whatever is scrolling, fades out a moment after, and can be dragged.
+      (() => {
+        const bar = document.createElement('div');
+        bar.className = 'g-scroller';
+        let target = null, timer = 0, drag = null;
+        const metrics = () => {
+          const root = target === document.scrollingElement;
+          const r = root ? { top: 0, height: innerHeight, right: innerWidth } : target.getBoundingClientRect();
+          const track = r.height - 6, span = target.scrollHeight - target.clientHeight;
+          const h = Math.max(24, track * target.clientHeight / target.scrollHeight);
+          return { r, track, span, h };
+        };
+        const place = () => {
+          const { r, track, span, h } = metrics();
+          bar.style.height = h + 'px';
+          bar.style.top = r.top + 3 + (track - h) * target.scrollTop / span + 'px';
+          bar.style.left = r.right - 10 + 'px';
+        };
+        const show = (el) => {
+          target = el;
+          if (!bar.isConnected) document.documentElement.append(bar);
+          place();
+          bar.classList.add('on');
+          clearTimeout(timer);
+          timer = setTimeout(() => drag || bar.classList.remove('on'), 900);
+        };
+        addEventListener('scroll', (e) => {
+          const el = e.target === document ? document.scrollingElement : e.target;
+          if (el && el.nodeType === 1 && el.scrollHeight > el.clientHeight + 1) show(el);
+        }, true);
+        bar.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          bar.setPointerCapture(e.pointerId);
+          drag = { y: e.clientY, top: target.scrollTop };
+          bar.classList.add('drag');
+        });
+        bar.addEventListener('pointermove', (e) => {
+          if (!drag) return;
+          const { track, span, h } = metrics();
+          target.scrollTop = drag.top + (e.clientY - drag.y) * span / (track - h);
+        });
+        bar.addEventListener('pointerup', () => { drag = null; bar.classList.remove('drag'); show(target) });
+      })();
       document.addEventListener('DOMContentLoaded', () => {
         const style = document.createElement('style');
         style.textContent = __CSS__;
@@ -919,10 +965,14 @@ enum WebGizmoAssets {
     .g-foot { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--separator); color: var(--label-3); }
     .g-foot input { flex: 1; background: transparent; box-shadow: none; padding: 2px 0; }
     .g-shimmer { color: var(--label-3); animation: g-pulse 1.2s ease-in-out infinite; }
+    :where(*) { scrollbar-width: none; }
+    ::-webkit-scrollbar { display: none; }
+    .g-scroller { position: fixed; z-index: 2147483647; width: 7px; border-radius: 4px; background: rgba(255,255,255,.45);
+      box-shadow: 0 0 0 .5px rgba(0,0,0,.25); opacity: 0; pointer-events: none; transition: opacity .3s .1s, width .12s, margin .12s; }
+    .g-scroller.on { opacity: 1; pointer-events: auto; transition: opacity .1s, width .12s, margin .12s; }
+    .g-scroller:hover, .g-scroller.drag { width: 11px; margin-left: -4px; background: rgba(255,255,255,.6); }
     @keyframes g-pulse { 50% { opacity: .45; } }
     @media (prefers-reduced-motion: reduce) { :where(*) { transition: none !important; } }
-    ::-webkit-scrollbar { width: 8px; height: 8px; }
-    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.28); border-radius: 4px; border: 2px solid transparent; background-clip: content-box; }
     """
 
     static let readme = #"""
