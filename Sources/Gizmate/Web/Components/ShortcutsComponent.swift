@@ -25,7 +25,9 @@ enum ShortcutsComponent: WebGizmoComponent {
     focus.status(): Promise<{on, id?, name?}>     // the Focus on now (Do Not Disturb, Work...), read from macOS's own record
     focus.modes(): Promise<{id, name}[]>          // the Focuses they have
     focus.set(on?, {focus?: name | id}?): Promise<{on, id?, name?}>   // a Focus on (until turned off) or off: Do Not Disturb, or the one
-        // named ('Work', as focus.modes() lists them; a Focus the person has not made in System Settings cannot be turned on).
+        // named ('Work', as focus.modes() lists them). A Focus the person has not made yet is not a reason to stop: build the
+        // tool, and when focus.modes() lacks it, show a step that opens System Settings › Focus
+        // (open('x-apple.systempreferences:com.apple.Focus-Settings.extension')) and asks them to add it, as a Connect… button does.
         // Apple lets no app do this itself, so the first time for each Focus Gizmate hands Shortcuts two small shortcuts of its own
         // (Gizmate Focus On / Off) and the person presses Add Shortcut on each; it waits for that (3 minutes), then runs them.
         // Resolves with focus.status() after. Not in a preview
