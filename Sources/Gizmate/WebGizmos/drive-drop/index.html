@@ -1,93 +1,250 @@
 <style>
-  body { min-height: 100vh; }
-  .head { margin-bottom: 8px; }
-  .zone { border: 1.5px dashed var(--separator); border-radius: 12px; padding: 18px 12px; text-align: center; margin-bottom: 8px; }
-  body.drop .zone { border-color: var(--accent); color: var(--label); }
-  #box { padding: 2px 12px; }
-  .thumb { width: 32px; height: 32px; flex: none; display: grid; place-items: center; font-size: 18px; color: var(--label-2); }
-  .thumb img { max-width: 32px; max-height: 32px; object-fit: contain; }
-  .one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .failed .subheadline { color: var(--red); white-space: normal; }
-  .actions { display: flex; gap: 4px; flex: none; }
+  body { height: 100vh; display: flex; flex-direction: column; gap: 8px; }
+  .bar { flex: none; display: flex; align-items: center; gap: 4px; }
+  .bar input[type=search] { flex: 1; min-width: 0; }
+  .filters { flex: none; }
+  .grid { flex: 1; overflow: auto; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; align-content: start;
+          border-radius: 18px; outline: 1.5px dashed transparent; outline-offset: -1.5px; transition: outline-color .12s ease-out; }
+  .grid.drop { outline-color: var(--accent); }
+  .cell { padding: 8px 6px 6px; text-align: center; position: relative; transition: opacity .15s ease-out; }
+  .cell.sel { box-shadow: inset 0 0 0 2px var(--accent); }
+  .thumb { height: 72px; display: grid; place-items: center; overflow: hidden; border-radius: 6px; font-size: 30px; color: var(--label-2); }
+  .thumb img { max-width: 100%; max-height: 72px; object-fit: contain; border-radius: 4px; }
+  .name { margin-top: 4px; height: 30px; overflow: hidden; word-break: break-word; }
+  .badge { position: absolute; top: 6px; right: 6px; font-size: 10px; color: var(--label-3); }
+  .cell.getting .thumb, .cell.up .thumb { animation: g-pulse 1.2s ease-in-out infinite; }
+  .cell.failed .subheadline { color: var(--red); }
 </style>
-<div class="row head"><span id="count" class="subheadline secondary grow"></span><button id="clear">Clear</button></div>
-<div class="zone secondary">Drop files or folders to put them in Google Drive</div>
-<div class="module"><div class="list">
-  <label class="row"><span class="grow">Anyone with the link can open</span><input type="checkbox" class="switch" id="anyone"></label>
+<div class="bar">
+  <input type="search" id="search" placeholder="Search Drive">
+  <button class="plain" id="anyone" title="New uploads: anyone with the link can open them"><span data-symbol="link"></span></button>
+  <button class="plain" id="refresh" title="Refresh"><span data-symbol="arrow.clockwise"></span></button>
+</div>
+<div class="bar"><div class="segmented filters" id="filters">
+  <button data-f="" class="selected">All</button><button data-f="image">Images</button><button data-f="video">Videos</button><button data-f="doc">Docs</button>
 </div></div>
-<div class="module" id="box" hidden><div class="list" id="list"></div></div>
+<div class="grid" id="grid"><div class="empty">Loading your Drive…</div></div>
 <script>
-// Files dropped here (or sent from Finder's Quick Actions) go to the person's own Google Drive through their
-// Composio connection, one at a time, straight from disk; a folder goes as a .zip. gizmate.share.link does the work.
+// Your Google Drive on the edge, through your Composio connection: the newest files with their previews.
+// Drag a card out to Files, Finder or any app (small files are fetched ahead, so they are on disk when the drag
+// starts; a big one is fetched on the press), double-click or Space for Quick Look, right-click for links.
+// Drop files or folders here, or on this tool's button, to put them in Drive (gizmate.share.link).
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const size = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(1)} GB`;
+const CACHE = `${gizmate.folder}/.gizmate/data/cache`;
+const AHEAD_MB = 25, AHEAD_COUNT = 12;
+// Google's own files have no bytes of their own: they come down exported.
+const EXPORT = {
+  'application/vnd.google-apps.document': ['application/pdf', '.pdf'],
+  'application/vnd.google-apps.presentation': ['application/pdf', '.pdf'],
+  'application/vnd.google-apps.spreadsheet': ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.xlsx'],
+  'application/vnd.google-apps.drawing': ['image/png', '.png'],
+};
+const SYMBOL = (m) => m.startsWith('image/') ? 'photo' : m.startsWith('video/') ? 'film' : m.startsWith('audio/') ? 'waveform'
+  : m.includes('spreadsheet') ? 'tablecells' : m.includes('presentation') ? 'rectangle.on.rectangle' : m.includes('folder') ? 'folder'
+  : m.includes('pdf') || m.includes('document') ? 'doc.richtext' : 'doc';
 
-let uploads = JSON.parse(localStorage.getItem('uploads') || '[]');
-const save = () => localStorage.setItem('uploads', JSON.stringify(uploads.filter((u) => u.state !== 'uploading').slice(0, 100)));
-$('anyone').checked = localStorage.getItem('anyone') !== 'no';
-$('anyone').onchange = () => localStorage.setItem('anyone', $('anyone').checked ? 'yes' : 'no');
+let files = [], uploads = [], selected = new Set(), filter = '', query = '', loadedAt = 0;
+const local = {};           // Drive id → path on disk, once fetched
+const getting = new Map();  // Drive id → the fetch in flight
+let anyone = localStorage.getItem('anyone') !== 'no';
+const paintAnyone = () => { $('anyone').classList.toggle('on', anyone); $('anyone').title = anyone ? 'New uploads: anyone with the link can open them' : 'New uploads: only you' };
+$('anyone').onclick = () => { anyone = !anyone; localStorage.setItem('anyone', anyone ? 'yes' : 'no'); paintAnyone(); gizmate.toast(anyone ? 'Uploads shared by link' : 'Uploads private') };
+paintAnyone();
 
-let queue = Promise.resolve();
-function add(paths) {
-  for (const path of [].concat(paths || [])) {
-    const item = { id: crypto.randomUUID(), path, name: path.split('/').pop(), state: 'waiting', anyone: $('anyone').checked, at: Date.now() };
-    uploads.unshift(item);
-    queue = queue.then(() => upload(item));
-  }
-  draw();
+const text = (r) => (r?.content || []).map((c) => c.text || '').join('');
+async function drive(method, endpoint, query, body) {
+  const r = await gizmate.mcp.call('composio', 'COMPOSIO_PROXY_EXECUTE', { toolkit_slug: 'googledrive', method, endpoint,
+    ...(body ? { body } : {}),
+    ...(query ? { parameters: Object.entries(query).map(([name, value]) => ({ name, value: String(value), type: 'query' })) } : {}) });
+  if (!r) throw new Error('Not in a preview');
+  const out = JSON.parse(text(r) || '{}');
+  if (!out.successful) throw new Error(out.error || 'Google Drive did not answer');
+  if (out.data.status >= 300) throw new Error(`Google Drive said ${out.data.status}`);
+  return out.data.data;
 }
 
-async function upload(item) {
-  item.state = 'uploading'; draw();
+async function load() {
+  const q = ['trashed = false', "mimeType != 'application/vnd.google-apps.folder'"];
+  if (filter === 'image') q.push("mimeType contains 'image/'");
+  if (filter === 'video') q.push("mimeType contains 'video/'");
+  if (filter === 'doc') q.push("(mimeType contains 'pdf' or mimeType contains 'document' or mimeType contains 'spreadsheet' or mimeType contains 'presentation' or mimeType contains 'text/')");
+  if (query) q.push(`name contains '${query.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`);
   try {
-    const st = await gizmate.fs.stat(item.path).catch(() => null);
-    if (st && !st.isDirectory) item.size = st.size;
-    const r = await gizmate.share.link(item.path, { anyone: item.anyone });
-    if (!r.url) { item.state = 'failed'; item.error = 'Not uploaded in a preview'; }
-    else {
-      Object.assign(item, { state: 'done', url: r.url, uploaded: r.name });
-      // One file: its link is what they came for, so it is on the clipboard already.
-      if (uploads.filter((u) => u.state === 'waiting' || u.state === 'uploading').length === 0) {
-        await gizmate.clipboard.write(r.url);
-        gizmate.toast(item.anyone ? 'Link copied' : 'In Drive, link copied');
-      }
-    }
+    const data = await drive('GET', 'https://www.googleapis.com/drive/v3/files', { pageSize: 60, orderBy: 'modifiedTime desc', q: q.join(' and '),
+      fields: 'files(id,name,mimeType,size,modifiedTime,thumbnailLink,webViewLink)' });
+    files = data.files || [];
+    loadedAt = Date.now();
+    selected = new Set([...selected].filter((id) => files.some((f) => f.id === id)));
+    draw();
+    ahead();
   } catch (e) {
-    item.state = 'failed'; item.error = String(e.message || e).replace(/^share\.link: /, '');
+    $('grid').innerHTML = `<div class="error">${esc(String(e.message || e))}</div>`;
   }
-  save(); draw();
 }
 
-function status(u) {
-  if (u.state === 'waiting') return 'Waiting';
-  if (u.state === 'uploading') return 'Uploading' + (u.size ? ` ${size(u.size)}` : '') + '…';
-  if (u.state === 'failed') return u.error;
-  return (u.anyone ? 'Anyone with the link' : 'Only you') + (u.size ? ` · ${size(u.size)}` : '') + (u.uploaded && u.uploaded !== u.name ? ` · ${u.uploaded}` : '');
+const fileName = (f) => f.name + (EXPORT[f.mimeType] && !f.name.endsWith(EXPORT[f.mimeType][1]) ? EXPORT[f.mimeType][1] : '');
+const fetchable = (f) => !f.mimeType.startsWith('application/vnd.google-apps.') || EXPORT[f.mimeType];
+
+// The file on disk: from the cache, or down from Drive once and kept.
+function fetchLocal(f) {
+  if (local[f.id]) return Promise.resolve(local[f.id]);
+  if (getting.has(f.id)) return getting.get(f.id);
+  const target = `${CACHE}/${f.id}/${fileName(f)}`;
+  const job = (async () => {
+    const st = await gizmate.fs.stat(target).catch(() => null);
+    if (st && !st.isDirectory) return (local[f.id] = target);
+    if (!fetchable(f)) throw new Error('Google keeps this kind of file only on the web');
+    mark(f.id, 'getting', true);
+    const r = await gizmate.mcp.call('composio', 'COMPOSIO_MULTI_EXECUTE_TOOL', { tools: [{ tool_slug: 'GOOGLEDRIVE_DOWNLOAD_FILE',
+      arguments: { fileId: f.id, ...(EXPORT[f.mimeType] ? { mime_type: EXPORT[f.mimeType][0] } : {}) } }],
+      sync_response_to_workbench: false, thought: 'Fetch a Drive file to show or drag it', current_step: 'FETCH', current_step_metric: '1/1' });
+    const out = JSON.parse(text(r) || '{}');
+    const url = out?.data?.results?.[0]?.response?.data?.downloaded_file_content?.s3url;
+    if (!url) throw new Error(out?.data?.results?.[0]?.error || out.error || 'Drive gave no file');
+    return (local[f.id] = await gizmate.fs.download(url, target));
+  })().finally(() => { getting.delete(f.id); mark(f.id, 'getting', false); armDrag(f.id) });
+  getting.set(f.id, job);
+  return job;
+}
+
+// Small files come down ahead, a few at a time, so dragging them out just works.
+let aheadRun = 0;
+async function ahead() {
+  const run = ++aheadRun;
+  const list = files.filter((f) => fetchable(f) && (!f.size || +f.size < AHEAD_MB * 1048576)).slice(0, AHEAD_COUNT);
+  for (const f of list) { if (run !== aheadRun) return; await fetchLocal(f).catch(() => {}) }
 }
 
 function draw() {
-  $('count').textContent = uploads.length ? `${uploads.length} upload${uploads.length === 1 ? '' : 's'}` : '';
-  $('clear').hidden = $('box').hidden = !uploads.length;
-  $('list').innerHTML = uploads.map((u) => `<div class="row item ${u.state === 'failed' ? 'failed' : ''}" data-id="${u.id}">
-      <div class="thumb">${u.state === 'uploading' ? '<span class="g-shimmer" data-symbol="arrow.up.circle"></span>' : `<img src="${gizmate.thumbnail(u.path, 32)}" alt="">`}</div>
-      <div class="grow"><div class="one" title="${esc(u.path)}">${esc(u.name)}</div><div class="subheadline secondary one">${esc(status(u))}</div></div>
-      <div class="actions">${u.state === 'done' ? `<button class="copy" title="Copy the link">Copy Link</button><button class="open" title="Open it in Google Drive">Open</button>`
-        : u.state === 'failed' ? '<button class="retry">Try Again</button>' : ''}</div></div>`).join('');
-  for (const row of $('list').querySelectorAll('.item')) {
-    const u = uploads.find((x) => x.id === row.dataset.id);
-    row.querySelector('.copy')?.addEventListener('click', async () => { await gizmate.clipboard.write(u.url); gizmate.toast('Link copied') });
-    row.querySelector('.open')?.addEventListener('click', () => gizmate.open(u.url));
-    row.querySelector('.retry')?.addEventListener('click', () => { u.state = 'waiting'; delete u.error; queue = queue.then(() => upload(u)); draw() });
+  const cards = uploads.map((u) => `<div class="module cell up ${u.state === 'failed' ? 'failed' : ''}" data-up="${u.id}">
+      <div class="thumb"><img src="${gizmate.thumbnail(u.path, 72)}" alt=""></div>
+      <div class="name callout">${esc(u.name)}</div><div class="subheadline secondary">${u.state === 'failed' ? esc(u.error) : 'Uploading…'}</div></div>`);
+  cards.push(...files.map((f) => `<div class="module cell ${selected.has(f.id) ? 'sel' : ''}" data-id="${f.id}" data-drag-files='${local[f.id] ? esc(JSON.stringify([local[f.id]])) : '[]'}'>
+      ${local[f.id] ? '' : '<span class="badge" data-symbol="icloud" title="In Drive; fetched when you open or drag it"></span>'}
+      <div class="thumb">${f.thumbnailLink ? `<img src="${esc(f.thumbnailLink)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'), {className: 'fallback'}))">` : ''}<span data-symbol="${SYMBOL(f.mimeType)}"${f.thumbnailLink ? ' hidden' : ''}></span></div>
+      <div class="name callout">${esc(f.name)}</div><div class="subheadline secondary">${f.size ? size(+f.size) : 'Google file'}</div></div>`));
+  $('grid').innerHTML = cards.length ? cards.join('') : `<div class="empty">${query || filter ? 'Nothing matches.' : 'Your Drive is empty.'}</div>`;
+  for (const img of $('grid').querySelectorAll('.thumb img')) img.addEventListener('error', () => { img.nextElementSibling?.removeAttribute('hidden'); img.remove() });
+  for (const cell of $('grid').querySelectorAll('[data-id]')) wire(cell, files.find((f) => f.id === cell.dataset.id));
+}
+
+const mark = (id, cls, on) => document.querySelector(`[data-id="${id}"]`)?.classList.toggle(cls, on);
+function armDrag(id) {
+  const cell = document.querySelector(`[data-id="${id}"]`);
+  if (!cell) return;
+  const paths = [...(selected.has(id) ? selected : [id])].map((x) => local[x]).filter(Boolean);
+  cell.dataset.dragFiles = JSON.stringify(paths);
+  if (local[id]) cell.querySelector('.badge')?.remove();
+}
+const paint = () => $('grid').querySelectorAll('[data-id]').forEach((c) => c.classList.toggle('sel', selected.has(c.dataset.id)));
+
+function wire(cell, f) {
+  cell.onmousedown = (e) => {
+    if (e.button !== 0) return;
+    if (!selected.has(f.id) && !e.metaKey) { selected = new Set([f.id]); paint() }
+    armDrag(f.id);
+    // Not on disk yet: fetch it now, and the next drag carries it.
+    if (!local[f.id] && fetchable(f)) fetchLocal(f).catch((err) => gizmate.toast(err.message));
+  };
+  cell.onclick = (e) => {
+    if (e.metaKey) selected.has(f.id) ? selected.delete(f.id) : selected.add(f.id); else selected = new Set([f.id]);
+    paint();
+  };
+  cell.ondblclick = () => look([f]);
+  cell.oncontextmenu = (e) => { e.preventDefault(); if (!selected.has(f.id)) { selected = new Set([f.id]); paint() } menu(f) };
+}
+
+async function look(list) {
+  try {
+    const paths = await Promise.all(list.filter(fetchable).map(fetchLocal));
+    if (paths.length) gizmate.quickLook(paths); else gizmate.open(list[0].webViewLink);
+  } catch (e) { gizmate.toast(e.message) }
+}
+
+async function shareLink(f) {
+  try {
+    await drive('POST', `https://www.googleapis.com/drive/v3/files/${f.id}/permissions`, null, { role: 'reader', type: 'anyone' });
+    await gizmate.clipboard.write(f.webViewLink); gizmate.toast('Link copied, anyone can open it');
+  } catch (e) { gizmate.toast(e.message) }
+}
+
+// macOS's own menu at the pointer (gizmate.menu).
+async function menu(f) {
+  const many = selected.size > 1;
+  const pick = await gizmate.menu([
+    { title: many ? `Quick Look ${selected.size} Files` : 'Quick Look', id: 'look', symbol: 'eye' },
+    { title: 'Open in Drive', id: 'open', symbol: 'safari', enabled: !many },
+    { separator: true },
+    { title: 'Copy Link', id: 'copy', symbol: 'link', enabled: !many },
+    { title: 'Share by Link', id: 'share', symbol: 'person.2', enabled: !many },
+    { separator: true },
+    { title: many ? `Save ${selected.size} Files to Downloads` : 'Save to Downloads', id: 'save', symbol: 'arrow.down.circle' },
+  ]);
+  const chosen = files.filter((g) => selected.has(g.id));
+  if (pick === 'look') look(chosen);
+  if (pick === 'open') gizmate.open(f.webViewLink);
+  if (pick === 'copy') { await gizmate.clipboard.write(f.webViewLink); gizmate.toast('Link copied') }
+  if (pick === 'share') shareLink(f);
+  if (pick === 'save') {
+    try {
+      const paths = await Promise.all(chosen.filter(fetchable).map(fetchLocal));
+      await gizmate.fs.put(paths, `${gizmate.home}/Downloads`, { copy: true });
+      gizmate.toast(paths.length > 1 ? `${paths.length} files in Downloads` : 'In Downloads');
+    } catch (e) { gizmate.toast(e.message) }
   }
 }
 
-gizmate.on('dragover', ({ x }) => document.body.classList.toggle('drop', x !== null));
-gizmate.on('drop', ({ paths }) => { document.body.classList.remove('drop'); add(paths) });
-// Finder's right-click Quick Action, or a ring press with files selected in Finder.
-gizmate.on('press', ({ files }) => { if (files?.length) { add(files); gizmate.show() } });
-// Other gizmos send files here too: gizmate.send('drive-drop', { add: paths }).
+// Uploads: dropped on the panel, on this tool's button, or sent from Finder's Quick Actions.
+let queue = Promise.resolve();
+function add(paths) {
+  for (const path of [].concat(paths || [])) {
+    // Our own cards dragged back onto us are already in Drive.
+    if (path.startsWith(CACHE)) continue;
+    const u = { id: crypto.randomUUID(), path, name: path.split('/').pop(), state: 'waiting' };
+    uploads.unshift(u);
+    queue = queue.then(() => upload(u));
+  }
+  draw();
+}
+async function upload(u) {
+  try {
+    const r = await gizmate.share.link(u.path, { anyone });
+    if (!r.url) throw new Error('Not uploaded in a preview');
+    uploads = uploads.filter((x) => x !== u);
+    if (!uploads.length) { await gizmate.clipboard.write(r.url); gizmate.toast(anyone ? 'In Drive, link copied' : 'In Drive') }
+    await load();
+  } catch (e) { u.state = 'failed'; u.error = String(e.message || e).replace(/^share\.link: /, ''); draw() }
+}
+
+gizmate.on('dragover', ({ x }) => $('grid').classList.toggle('drop', x !== null));
+gizmate.on('drop', ({ paths }) => { $('grid').classList.remove('drop'); add(paths) });
+gizmate.on('press', ({ files: dropped }) => { if (dropped?.length) { add(dropped); gizmate.show() } });
 gizmate.on('message', ({ data }) => { if (data?.add) add(data.add) });
-$('clear').onclick = () => { uploads = uploads.filter((u) => u.state === 'waiting' || u.state === 'uploading'); save(); draw() };
-draw();
+
+$('filters').querySelectorAll('button').forEach((b) => b.onclick = () => {
+  $('filters').querySelectorAll('button').forEach((x) => x.classList.toggle('selected', x === b));
+  filter = b.dataset.f; load();
+});
+let typing;
+$('search').oninput = () => { clearTimeout(typing); typing = setTimeout(() => { query = $('search').value.trim(); load() }, 350) };
+$('refresh').onclick = () => load();
+// By key position (e.code), so it works in any keyboard layout.
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && document.activeElement !== $('search') && selected.size) { e.preventDefault(); look(files.filter((f) => selected.has(f.id))) }
+});
+// A card dragged into Files is moved there, out of the cache: it is fetched again the next time.
+gizmate.fs.mkdir(CACHE).then(() => gizmate.watch(CACHE, async () => {
+  for (const [id, path] of Object.entries(local)) {
+    if (await gizmate.fs.stat(path).catch(() => null)) continue;
+    delete local[id];
+    const cell = document.querySelector(`[data-id="${id}"]`);
+    if (cell && !cell.querySelector('.badge')) cell.insertAdjacentHTML('afterbegin', '<span class="badge" data-symbol="icloud"></span>');
+    armDrag(id);
+  }
+})).catch(() => {});
+// Preview links last a few hours: an hour on, the list is read again when the panel opens.
+gizmate.on('show', () => { if (Date.now() - loadedAt > 3600 * 1000) load() });
+load();
 </script>
