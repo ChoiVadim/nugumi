@@ -148,7 +148,8 @@ enum WebGizmoAssets {
        the gizmo: no title heading.
     9. A ring tool's window already has Gizmate's bar (✕, name, pin): no close
        button, title or drag handle of your own.
-    10. Every control shows hover, pressed, disabled and focus (the kit does).
+    10. Every control shows pressed, disabled and focus, and hover where macOS
+       shows one (a menu item, a plain button); the kit does.
        An icon-only button has a `title` attribute, its tooltip.
     11. Words: Title Case for buttons, menu items and segments ("Charge to Full
        Now"), sentence case for everything else. "…" on a button or item that asks
@@ -189,7 +190,7 @@ enum WebGizmoAssets {
     <!-- Buttons: 24px, rounded; .large is a 28px capsule -->
     <button>Edit Controls</button>
     <button class="primary">Install</button>            <!-- the one accent button -->
-    <button class="destructive">Move to Trash</button>
+    <button class="destructive">Move to Trash</button>  <!-- drawn as any push button, as macOS 26 draws one -->
     <button class="plain" title="Settings"><span data-symbol="gearshape"></span></button>
 
     <!-- A round button, as in Control Center; .on is a white disc, .on.accent the accent -->
@@ -674,22 +675,23 @@ enum WebGizmoAssets {
 
     /// The gizmo kit: macOS's own controls and colours as CSS, at zero
     /// specificity so any rule a page writes wins. Values are AppKit's in Dark
-    /// Mode (measured on macOS 26) and the HIG's; `~/Gizmos/DESIGN.md` is the
+    /// Mode (measured on macOS 26 with `Scripts/kit-compare.swift`, which draws the
+    /// kit beside AppKit's own controls on the same glass) and the HIG's; `~/Gizmos/DESIGN.md` is the
     /// guide an agent builds from. `__ACCENT__` is the person's accent colour,
     /// which WebKit does not know.
     private static let css = """
     [hidden] { display: none !important; }
     :root { color-scheme: dark; --accent: __ACCENT__;
-      --label: rgba(255,255,255,.85); --label-2: rgba(255,255,255,.55); --label-3: rgba(255,255,255,.25);
+      --label: rgba(255,255,255,.9); --label-2: rgba(255,255,255,.55); --label-3: rgba(255,255,255,.25);
       --label-4: rgba(255,255,255,.10); --separator: rgba(255,255,255,.10);
       --fill: rgba(255,255,255,.10); --fill-2: rgba(255,255,255,.08); --fill-3: rgba(255,255,255,.05);
-      --control: rgba(255,255,255,.16); --rim: rgba(255,255,255,.12); --on: #fff; --on-label: rgba(0,0,0,.85);
+      --control: rgba(255,255,255,.125); --accent-on: color-mix(in srgb, var(--accent) 93%, #fff); --rim: rgba(255,255,255,.12); --on: #fff; --on-label: rgba(0,0,0,.85);
       --red: rgb(255,66,69); --orange: rgb(255,146,48); --yellow: rgb(255,214,0); --green: rgb(48,209,88);
       --blue: rgb(0,145,255); --purple: rgb(219,52,242); --pink: rgb(255,55,95); --teal: rgb(0,210,224);
       --ink: var(--label); --ink-2: var(--label-2); --ink-3: var(--label-3); --card: var(--fill-2);
       --hairline: var(--separator); --danger: var(--red); --accent-soft: var(--fill); }
     :where(html, body) { margin: 0; background: transparent; color: var(--label);
-      font: 13px/16px system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
+      font: 13px/16px system-ui, -apple-system, sans-serif; }
     :where(body) { padding: 12px; box-sizing: border-box; cursor: default; }
     :where(*, *::before, *::after) { box-sizing: border-box; }
     :where(h1, .title) { font-size: 15px; line-height: 20px; font-weight: 600; margin: 0 0 8px; }
@@ -715,20 +717,18 @@ enum WebGizmoAssets {
       background: currentColor; -webkit-mask: var(--sf) center / contain no-repeat; }
 
     :where(button, .button) { font: 13px/16px system-ui, -apple-system, sans-serif; color: var(--label); min-height: 24px;
-      padding: 0 12px; border: 0; border-radius: 7px; background: var(--control); box-shadow: inset 0 0 0 .5px var(--rim);
+      padding: 0 12px; border: 0; border-radius: 6px; background: var(--control);
       display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
-    :where(button:hover, .button:hover) { background: rgba(255,255,255,.22); }
-    :where(button:active, .button:active) { background: rgba(255,255,255,.30); }
-    :where(button:disabled) { color: var(--label-3); background: var(--fill-3); }
+    :where(button:active, .button:active) { background: rgba(255,255,255,.2); }
+    :where(button:disabled) { color: rgba(255,255,255,.33); background: rgba(255,255,255,.065); }
     :where(button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible) {
       outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 1px; }
     :where(button.primary) { background: var(--accent); color: #fff; box-shadow: none; }
     :where(button.primary:hover) { background: color-mix(in srgb, var(--accent) 85%, #fff); }
     :where(button.primary:disabled, button.circle:disabled) { background: var(--fill-3); color: var(--label-3); }
-    :where(button.destructive) { color: var(--red); }
     :where(button.plain) { background: transparent; box-shadow: none; padding: 0 6px; }
     :where(button.plain:hover) { background: var(--fill); }
-    :where(button.large) { min-height: 28px; padding: 0 16px; border-radius: 14px; }
+    :where(button.large) { min-height: 28px; padding: 0 14px; border-radius: 14px; }
     :where(button.circle) { width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 50%; font-size: 13px;
       background: var(--fill); box-shadow: none; }
     :where(button.circle.large) { width: 38px; height: 38px; font-size: 17px; }
@@ -738,42 +738,41 @@ enum WebGizmoAssets {
 
     :where(input:not([type]), input[type=text], input[type=search], input[type=email], input[type=url],
       input[type=number], input[type=password], textarea) { font: 13px/16px system-ui, -apple-system, sans-serif;
-      color: var(--label); background: var(--fill-3); border: 0; box-shadow: inset 0 0 0 1px var(--separator);
-      border-radius: 7px; padding: 4px 8px; min-height: 24px; }
-    :where(input[type=search]) { border-radius: 12px; padding: 4px 10px 4px 27px;
-      background: var(--fill-3) url("sf://magnifyingglass?size=12&weight=medium&color=%238c8c8c") 9px center / 12px no-repeat; }
-    :where(input, textarea)::placeholder { color: var(--label-2); }
+      color: var(--label); background: #202021; border: 0; box-shadow: 0 0 0 1px rgba(255,255,255,.047);
+      border-radius: 5.5px; padding: 4px 6px; min-height: 24px; }
+    :where(input[type=search]) { border-radius: 12px; padding: 4px 10px 4px 24px;
+      background: #202021 url("sf://magnifyingglass?size=14&weight=regular&color=%23999999") 6px center / 15.5px no-repeat; }
+    :where(input, textarea)::placeholder { color: rgba(255,255,255,.5); }
     :where(select) { -webkit-appearance: none; appearance: none; font: 13px/16px system-ui, -apple-system, sans-serif;
-      color: var(--label); min-height: 24px; padding: 0 26px 0 10px; border: 0; border-radius: 7px;
-      background: var(--control) url("sf://chevron.up.chevron.down?size=10&weight=semibold&color=%23ffffff") right 8px center / 9px no-repeat;
-      box-shadow: inset 0 0 0 .5px var(--rim); }
+      color: var(--label); min-height: 24px; padding: 0 36px 0 12px; border: 0; border-radius: 6px;
+      background: var(--control) url("sf://chevron.up.chevron.down?size=10&weight=bold&color=%23ebebeb") right 8px center / 10.5px no-repeat; }
     :where(input[type=checkbox]:not([switch]):not(.switch), input[type=radio]) { -webkit-appearance: none; appearance: none;
-      width: 14px; height: 14px; margin: 0; flex: none; background: var(--control); box-shadow: inset 0 0 0 .5px var(--rim);
-      border-radius: 4px; vertical-align: -2px; }
+      width: 16px; height: 16px; margin: 0; flex: none; background: rgba(255,255,255,.17); border-radius: 5.5px; vertical-align: -3px; }
     :where(input[type=radio]) { border-radius: 50%; }
-    :where(input[type=checkbox]:not([switch]):not(.switch):checked) { background: var(--accent)
-      url("sf://checkmark?size=10&weight=bold&color=%23ffffff") center / 9px no-repeat; box-shadow: none; }
-    :where(input[type=radio]:checked) { background: radial-gradient(circle, #fff 3px, var(--accent) 3.5px); box-shadow: none; }
-    :where(input[type=checkbox][switch], input.switch) { -webkit-appearance: none; appearance: none; width: 32px; height: 18px;
-      margin: 0; flex: none; border-radius: 9px; vertical-align: middle;
-      background: radial-gradient(circle 7px at 9px 50%, #fff 6.5px, transparent 7px), var(--fill); transition: background .15s; }
-    :where(input[type=checkbox][switch]:checked, input.switch:checked) {
-      background: radial-gradient(circle 7px at calc(100% - 9px) 50%, #fff 6.5px, transparent 7px), var(--accent); }
+    :where(input[type=checkbox]:not([switch]):not(.switch):checked) { background: var(--accent-on)
+      url("sf://checkmark?size=13&weight=heavy&color=%23ffffff") center / 13.5px no-repeat; }
+    :where(input[type=radio]:checked) { background: radial-gradient(circle, #fff 2.25px, transparent 2.75px) center / 6px 6px no-repeat, var(--accent-on); }
+    :where(input[type=checkbox][switch], input.switch) { -webkit-appearance: none; appearance: none; width: 54px; height: 24px;
+      margin: 0; flex: none; border-radius: 12px; vertical-align: middle; --x: 2px; --k: #e5e6e8; background: rgba(255,255,255,.16); }
+    :where(input[type=checkbox][switch], input.switch)::before { content: ""; display: block; width: 32px; height: 20px;
+      margin: 2px 0 0 var(--x); border-radius: 10px; background: var(--k); box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 2px 10px rgba(0,0,0,.06); }
+    :where(input[type=checkbox][switch]:checked, input.switch:checked) { --x: 20px; --k: #efefef; background: var(--accent-on); }
     :where(input[type=range]) { -webkit-appearance: none; appearance: none; width: 100%; height: 18px; margin: 0;
       background: transparent; --value: 50%; }
-    :where(input[type=range])::-webkit-slider-runnable-track { height: 5px; border-radius: 2.5px;
-      background: linear-gradient(to right, var(--label) var(--value), rgba(255,255,255,.18) var(--value)); }
-    :where(input[type=range])::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5.5px;
-      border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); opacity: 0; transition: opacity .15s; }
-    :where(input[type=range]:hover, input[type=range]:active, input[type=range]:focus-visible)::-webkit-slider-thumb { opacity: 1; }
-    :where(progress) { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border: 0; }
-    :where(progress)::-webkit-progress-bar { background: rgba(255,255,255,.18); border-radius: 3px; }
-    :where(progress)::-webkit-progress-value { background: var(--label); border-radius: 3px; }
+    :where(input[type=range])::-webkit-slider-runnable-track { height: 6px; border-radius: 3px;
+      background: linear-gradient(to right, var(--accent-on) var(--value), rgba(255,255,255,.17) var(--value)); }
+    :where(input[type=range])::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 16px; margin-top: -5px;
+      border-radius: 8px; background: #e0e1e3; box-shadow: 0 1px 5px rgba(0,0,0,.09), 0 2px 12px rgba(0,0,0,.05); }
+    :where(progress) { -webkit-appearance: none; appearance: none; width: 100%; height: 8px; border: 0; }
+    :where(progress)::-webkit-progress-bar { background: rgba(255,255,255,.082); border-radius: 4px; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.04); }
+    :where(progress)::-webkit-progress-value { background: var(--accent); border-radius: 4px; }
 
-    :where(.segmented) { display: inline-flex; padding: 2px; gap: 2px; border-radius: 8px; background: var(--fill-2); }
-    :where(.segmented > button) { flex: 1; min-height: 20px; padding: 0 10px; border-radius: 6px; background: transparent; box-shadow: none; }
-    :where(.segmented > button:hover) { background: var(--fill-3); }
-    :where(.segmented > .selected, .segmented > [aria-selected="true"]) { background: rgba(255,255,255,.24); }
+    :where(.segmented) { display: inline-flex; border-radius: 6px; background: var(--control); }
+    :where(.segmented > button) { flex: 1; padding: 0 10px 0 11.5px; background: transparent; }
+    :where(.segmented > button:first-child) { padding: 0 10.5px 0 10px; }
+    :where(.segmented > :not(.selected, [aria-selected="true"]) + button:not(.selected, [aria-selected="true"])) {
+      background: linear-gradient(rgba(255,255,255,.19), rgba(255,255,255,.19)) left center / 1px 14px no-repeat; }
+    :where(.segmented > .selected, .segmented > [aria-selected="true"]) { background: var(--accent-on); color: #fff; }
 
     :where(.module, .card) { background: var(--fill-2); border-radius: 18px; padding: 12px; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.16); }
     :where(.tile) { display: flex; align-items: center; gap: 10px; }
