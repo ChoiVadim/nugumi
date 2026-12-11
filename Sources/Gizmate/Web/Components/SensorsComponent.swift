@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import IOKit
 
 /// `gizmate.sensors`: temperatures and fans from the System Management
@@ -8,17 +8,101 @@ enum SensorsComponent: WebGizmoComponent {
     static let namespace = "sensors"
 
     static let js = """
-        sensors: { read: () => post('sensors.read') },
+        sensors: {
+          read: () => post('sensors.read'),
+          setFan: (fan, rpm) => post('sensors.setFan', { fan: Number(fan), rpm: rpm === 'auto' ? 'auto' : Number(rpm) }),
+          resetFans: () => post('sensors.resetFans'),
+        },
     """
 
     static let docs = """
     sensors.read(): Promise<{cpu, gpu, temperatures: [{key, value}], fans: [{index, rpm, min, max}]}>
         // °C; cpu and gpu are averages of their sensors, null on a Mac that reports none
+    sensors.setFan(fan, rpm | 'auto'): Promise<number | 'auto'>   // holds a fan at rpm (kept within its own min..max, which read gives)
+        // or gives it back to the Mac. The first time, macOS's password window installs Gizmate's small fan helper as root; after
+        // that no more asking. Fans go back to the Mac when Gizmate quits. For a curve: read temperatures and set every few seconds
+    sensors.resetFans()                           // every fan back to the Mac's own control
     """
 
     static func call(_ call: WebGizmoCall) async throws -> Any? {
-        guard call.name == "read" else { throw call.unknown() }
-        return try await Task.detached { try SMC.shared.readings() }.value
+        switch call.name {
+        case "read":
+            return try await Task.detached { try SMC.shared.readings() }.value
+        case "setFan":
+            let fan = Int(call.number("fan") ?? 0)
+            let auto = call.args["rpm"] as? String == "auto"
+            guard auto || call.number("rpm") != nil else { throw WebGizmo.Problem("sensors.setFan: rpm is a number or 'auto'") }
+            guard call.acts(auto ? "give fan \(fan) back to the Mac" : "hold fan \(fan) at \(Int(call.number("rpm") ?? 0)) rpm") else { return auto ? "auto" : 0 }
+            let output = try await FanHelper.run(auto ? ["auto", "\(fan)"] : ["set", "\(fan)", "\(Int(call.number("rpm") ?? 0))"])
+            if !auto { FanHelper.held = true }
+            return auto ? "auto" as Any : (Int(output) ?? 0) as Any
+        case "resetFans":
+            guard call.acts("give every fan back to the Mac") else { return true }
+            _ = try await FanHelper.run(["reset"])
+            FanHelper.held = false
+            return true
+        default:
+            throw call.unknown()
+        }
+    }
+}
+
+/// `gizmate-fan` (Sources/GizmateFan): writing the SMC needs root, so the helper
+/// is installed once, setuid root, where only an administrator can replace it.
+/// It writes nothing but fan modes and targets within each fan's own limits.
+@MainActor
+enum FanHelper {
+    static let installed = URL(fileURLWithPath: "/Library/PrivilegedHelperTools/com.gizmate.fan")
+    static var held = false {
+        didSet { if held { watchQuit() } }
+    }
+    private static var watching = false
+
+    /// Next to the binary under `swift build`, in Contents/Helpers inside the .app.
+    private static var bundled: URL? {
+        let dir = Bundle.main.executableURL!.deletingLastPathComponent()
+        return [dir.appending(path: "gizmate-fan"), dir.appending(path: "../Helpers/gizmate-fan").standardized]
+            .first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    private static func current() -> Bool {
+        guard let bundled, let attributes = try? FileManager.default.attributesOfItem(atPath: installed.path),
+              (attributes[.ownerAccountID] as? NSNumber)?.intValue == 0,
+              ((attributes[.posixPermissions] as? NSNumber)?.intValue ?? 0) & 0o4000 != 0 else { return false }
+        return FileManager.default.contentsEqual(atPath: bundled.path, andPath: installed.path)
+    }
+
+    static func run(_ arguments: [String]) async throws -> String {
+        if !current() {
+            guard let bundled else { throw WebGizmo.Problem("sensors.setFan: this build has no gizmate-fan (run swift build)") }
+            let install = "mkdir -p /Library/PrivilegedHelperTools && cp \"$1\" \(installed.path) && chown root:wheel \(installed.path) && chmod 4755 \(installed.path)"
+            let script = "do shell script \"/bin/sh -c \" & quoted form of (item 1 of argv) & \" sh \" & quoted form of (item 2 of argv) with administrator privileges"
+            let result = await WebGizmoBridge.exec("osascript -e 'on run argv' -e \"$1\" -e 'end run' \"$2\" \"$3\"", args: [script, install, bundled.path],
+                                                   cwd: FileManager.default.temporaryDirectory, stdin: nil, timeout: 300)
+            guard result["code"] as? Int == 0, current() else {
+                let error = (result["stderr"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                throw WebGizmo.Problem(error.contains("-128") ? "sensors.setFan: the person cancelled the password window" : "sensors.setFan: the fan helper did not install: \(error)")
+            }
+        }
+        let result = await WebGizmoBridge.exec("\"$0\" \"$@\"".replacingOccurrences(of: "\"$0\"", with: installed.path), args: arguments,
+                                               cwd: FileManager.default.temporaryDirectory, stdin: nil, timeout: 20)
+        guard result["code"] as? Int == 0 else {
+            throw WebGizmo.Problem("sensors.setFan: \((result["stderr"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines))")
+        }
+        return (result["stdout"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// A fan held when Gizmate quits goes back to the Mac, not left at a gizmo's last speed.
+    private static func watchQuit() {
+        guard !watching else { return }
+        watching = true
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+            let process = Process()
+            process.executableURL = installed
+            process.arguments = ["reset"]
+            try? process.run()
+            process.waitUntilExit()
+        }
     }
 }
 

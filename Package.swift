@@ -10,7 +10,9 @@ let package = Package(
     products: [
         .executable(name: "Gizmate", targets: ["Gizmate"]),
         // Loaded by /usr/bin/perl, never by Gizmate: see NowPlaying.m.
-        .library(name: "GizmateNowPlaying", type: .dynamic, targets: ["GizmateNowPlaying"])
+        .library(name: "GizmateNowPlaying", type: .dynamic, targets: ["GizmateNowPlaying"]),
+        // The fan writer sensors.setFan installs as root once (Sources/GizmateFan).
+        .executable(name: "gizmate-fan", targets: ["GizmateFan"])
     ],
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle.git", from: "2.7.0"),
@@ -42,6 +44,11 @@ let package = Package(
             path: "Sources/GizmateNowPlaying",
             publicHeadersPath: ".",
             linkerSettings: [.linkedFramework("Foundation")]
+        ),
+        .executableTarget(
+            name: "GizmateFan",
+            path: "Sources/GizmateFan",
+            linkerSettings: [.linkedFramework("IOKit")]
         ),
         .executableTarget(
             name: "Gizmate",

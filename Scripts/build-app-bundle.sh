@@ -163,6 +163,13 @@ NOW_PLAYING_LIB="$(dirname "$BINARY_PATH")/libGizmateNowPlaying.dylib"
 cp "$NOW_PLAYING_LIB" "$CONTENTS_DIR/Frameworks/"
 codesign --force --sign "$SIGN_IDENTITY" --options runtime "$CONTENTS_DIR/Frameworks/libGizmateNowPlaying.dylib"
 
+# sensors.setFan installs this as root once (Sources/GizmateFan); FanHelper looks for it in Helpers.
+FAN_HELPER="$(dirname "$BINARY_PATH")/gizmate-fan"
+[ -f "$FAN_HELPER" ] || { echo "gizmate-fan not found next to $BINARY_PATH" >&2; exit 1; }
+mkdir -p "$CONTENTS_DIR/Helpers"
+cp "$FAN_HELPER" "$CONTENTS_DIR/Helpers/"
+codesign --force --sign "$SIGN_IDENTITY" --options runtime "$CONTENTS_DIR/Helpers/gizmate-fan"
+
 # The designated requirement is pinned so accessibility / screen-recording grants
 # survive rebuilds. Must stay in sync with CFBundleIdentifier in
 # Resources/Info.plist, which is com.gizmate.app: the old com.nugumi.app belongs
