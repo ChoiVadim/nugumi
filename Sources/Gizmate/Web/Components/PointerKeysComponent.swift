@@ -12,6 +12,7 @@ enum PointerComponent: WebGizmoComponent {
           position: () => post('pointer.position'),
           scroll: (dy, dx = 0) => post('pointer.scroll', { dy, dx }),
           move: (x, y) => post('pointer.move', { x, y }),
+          scrollDirection: (options = {}) => post('pointer.scrollDirection', options),
           on: (fn) => { sub('pointer', fn); post('pointer.listen').catch(() => {}); },
         },
     """
@@ -21,6 +22,8 @@ enum PointerComponent: WebGizmoComponent {
     pointer.position(): Promise<{x, y, screen}>
     pointer.scroll(dy, dx?)                       // scrolls what is under the pointer by points, as a trackpad would: dy > 0 goes down the page
     pointer.move(x, y)                            // puts the pointer there, in the same points as position: to keep it off an edge, say
+    pointer.scrollDirection({mouse?: 'reversed' | 'as is', trackpad?: 'reversed' | 'as is'})   // turns one device's scrolling around,
+        // on top of System Settings' one switch (a wheel mouse one way, the trackpad the other); 'as is' for both stops it. Until Gizmate quits
     pointer.on((event) => void)                   // {type: 'move' | 'down' | 'up' | 'scroll', button: 'left' | 'right' | 'other', x, y, clicks, dx?, dy?};
         // moves come at most 30 a second; clicks on Gizmate's own windows are not heard
     """
@@ -32,6 +35,10 @@ enum PointerComponent: WebGizmoComponent {
         switch call.name {
         case "position":
             return point(NSEvent.mouseLocation)
+        case "scrollDirection":
+            guard call.acts("change the scroll direction") else { return true }
+            try ScrollFlip.set(mouse: call.string("mouse") == "reversed", trackpad: call.string("trackpad") == "reversed")
+            return true
         case "move":
             guard let x = call.number("x"), let y = call.number("y") else { throw WebGizmo.Problem("pointer.move: x and y") }
             guard call.acts("move the pointer") else { return true }
@@ -99,6 +106,17 @@ enum KeysComponent: WebGizmoComponent {
           block: (seconds) => post('keys.block', { seconds }),
           unblock: () => post('keys.unblock'),
           modifiers: () => post('keys.modifiers'),
+          hold: (combo, options, fn) => {
+            if (typeof options === 'function') { fn = options; options = {} }
+            const rule = 'h' + Math.random().toString(36).slice(2);
+            listeners['hold:' + rule] = [async (e) => {
+              let allow = true;
+              try { allow = (await fn(e)) !== false } catch (err) { console.error('keys.hold: ' + (err.message || err)) }
+              post('keys.release', { id: e.id, allow });
+            }];
+            return post('keys.hold', { rule, combo: String(combo), apps: options.apps || [], timeout: options.timeout || 3 })
+              .then(() => () => post('keys.unhold', { rule }));
+          },
         },
     """
 
@@ -108,6 +126,9 @@ enum KeysComponent: WebGizmoComponent {
         // layout in use, code the physical key's keyCode number, the same in every layout (9 is V: ⌘V is code 9
         // with 'cmd'); match shortcuts by code. Password fields are never heard.
         // Keystrokes stay in the page: never store or send them anywhere
+    keys.hold(combo, {apps?: [bundleID], timeout?: 3}?, (event) => boolean | Promise<boolean>): Promise<stop()>   // holds that key back
+        // in those apps until fn answers: true (or nothing) lets it through, false drops it. A message checked before Return sends it.
+        // With no answer in timeout seconds the key goes anyway. event: {app, code}. Lives as long as the page
     keys.press(combo, {times?}?): Promise<true>   // a shortcut or special key in the app they were in: 'cmd+shift+t', 'esc', 'tab',
         // 'up', 'pagedown', 'f5', 'cmd+a'. Letters name the key's place on a US keyboard, so it works in any layout.
         // For text use type; never to click
@@ -135,6 +156,25 @@ enum KeysComponent: WebGizmoComponent {
             return true
         case "modifiers":
             return names(NSEvent.modifierFlags)
+        case "hold":
+            let combo = call.string("combo")
+            let parts = combo.lowercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }
+            guard let name = parts.last, let code = Keyboard.codes[name] else { throw WebGizmo.Problem("keys.hold: no key \(combo)") }
+            var flags = CGEventFlags()
+            for modifier in parts.dropLast() {
+                guard let flag = Keyboard.modifiers[modifier] else { throw WebGizmo.Problem("keys.hold: \(modifier) is not cmd, shift, alt or ctrl") }
+                flags.insert(flag)
+            }
+            guard call.acts("hold \(combo) back") else { return true }
+            try KeyHold.add(KeyHold.Rule(id: call.string("rule"), code: code, flags: flags, apps: call.args["apps"] as? [String] ?? [],
+                                         timeout: min(max(call.number("timeout") ?? 3, 0.5), 10), instance: call.instance))
+            return true
+        case "unhold":
+            KeyHold.remove(call.string("rule"))
+            return true
+        case "release":
+            KeyHold.release(call.string("id"), allow: call.bool("allow") != false)
+            return true
         case "press":
             let combo = call.string("combo")
             let parts = combo.lowercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }

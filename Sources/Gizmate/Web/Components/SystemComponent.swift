@@ -11,6 +11,7 @@ enum SystemComponent: WebGizmoComponent {
           info: () => post('system.info'),
           usage: () => post('system.usage'),
           processes: (options = {}) => post('system.processes', options),
+          admin: (command) => post('system.admin', { command: String(command) }),
           lock: () => post('system.lock'),
           idle: () => post('system.idle'),
           on: (type, fn) => {
@@ -28,6 +29,8 @@ enum SystemComponent: WebGizmoComponent {
         // busiest first: cpu in % of one core, memory in bytes, tty like 'ttys003' for one running in a terminal, else ''
     system.usage(): Promise<{cpu, cores, memory: {total, used, app, wired, compressed, cached, swap, pressure: 'normal'|'warning'|'critical'}}>
         // cpu 0–1 over all cores since the last call (the last ¼ s on the first); memory in bytes, counted as Activity Monitor does
+    system.admin(command): Promise<string>        // a shell command that needs an administrator (DNS servers, pmset, a system
+        // folder): macOS's own password window asks, every time; resolves with its output, rejects if they cancel. Not in a preview
     system.lock()                                 // locks the screen now
     system.idle(): Promise<number>                // seconds since the last key, click or pointer move
     system.on(type?, (event) => void)             // type, or a list of types; leave it out to hear everything:
@@ -51,6 +54,16 @@ enum SystemComponent: WebGizmoComponent {
             guard let symbol = dlsym(login, "SACLockScreenImmediate") else { throw WebGizmo.Problem("system.lock: this macOS has no way to lock from an app") }
             unsafeBitCast(symbol, to: Lock.self)()
             return true
+        case "admin":
+            let command = call.string("command")
+            guard call.acts("run as administrator: \(command)") else { return "" }
+            let result = await WebGizmoBridge.exec("osascript -e 'on run argv' -e 'do shell script (item 1 of argv) with administrator privileges' -e 'end run' \"$1\"",
+                                                   args: [command], cwd: FileManager.default.temporaryDirectory, stdin: nil, timeout: 300)
+            guard result["code"] as? Int == 0 else {
+                let error = (result["stderr"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                throw WebGizmo.Problem(error.contains("-128") ? "system.admin: the person cancelled" : "system.admin: \(error)")
+            }
+            return (result["stdout"] as? String ?? "").trimmingCharacters(in: .newlines)
         case "processes":
             return await processes(all: call.bool("all") == true)
         case "info":
