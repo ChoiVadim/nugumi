@@ -5,9 +5,9 @@
   .bar .segmented { flex: none; }
   .bar > [data-symbol] { font-size: 11px; color: var(--label-3); }
   .grid { flex: 1; overflow: auto; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; align-content: start;
-          border-radius: 18px; outline: 1.5px dashed transparent; outline-offset: -1.5px; }
+          border-radius: var(--concentric); outline: 1.5px dashed transparent; outline-offset: -1.5px; }
   .grid.drop { outline-color: var(--accent); }
-  .cell { padding: 8px 6px 6px; text-align: center; }
+  .cell { padding: 8px 6px 6px; border-radius: var(--concentric); text-align: center; }
   .cell.sel { box-shadow: inset 0 0 0 2px var(--accent); }
   .thumb { height: 72px; display: grid; place-items: center; overflow: hidden; border-radius: 6px; }
   .thumb img, .thumb video { max-width: 100%; max-height: 72px; object-fit: contain; }

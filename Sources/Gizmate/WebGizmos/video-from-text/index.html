@@ -5,10 +5,10 @@
   .controls { gap: 8px; }
   #status { display: flex; flex-direction: column; gap: 6px; }
   #status progress { width: 100%; }
-  video { width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; background: var(--fill-3); display: block; }
+  video { width: 100%; aspect-ratio: 16 / 9; border-radius: var(--concentric); background: var(--fill-3); display: block; }
   .list { flex: 1; min-height: 0; overflow: auto; }
   .list .row { cursor: default; }
-  .list .row.selected { background: var(--fill-3); border-radius: 6px; }
+  .list .row.selected { background: var(--fill-3); border-radius: var(--concentric); }
   .list img { object-fit: cover; border-radius: 4px; }
   .list .grow { min-width: 0; }
   [hidden] { display: none !important; }

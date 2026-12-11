@@ -422,7 +422,8 @@ enum DockGeometry {
     static let orbSpacing: CGFloat = 10
     /// The round buttons to the panel they open.
     static let floatGap: CGFloat = 10
-    static let floatCornerRadius: CGFloat = 16
+    /// The ring window's radius: a page's edge shapes are drawn concentric with it (`--window-radius`).
+    static let floatCornerRadius: CGFloat = WebGizmoPanel.cornerRadius
     /// Drawing room around a floating window for the glass's own shadow.
     static let floatShadowMargin: CGFloat = 30
     /// The menu bar to the top panel.

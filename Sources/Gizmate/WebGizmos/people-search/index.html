@@ -2,7 +2,7 @@
   body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
   #q { width: 100%; }
   #list { flex: 1; overflow-y: auto; margin-top: 8px; }
-  #list .row { cursor: default; border-radius: 6px; padding-left: 4px; padding-right: 4px; }
+  #list .row { cursor: default; border-radius: var(--concentric); padding-left: 4px; padding-right: 4px; }
   #list .row.selected { background: var(--fill); }
   #list .row img { border-radius: 50%; object-fit: cover; }
   #list .row .who { min-width: 0; }

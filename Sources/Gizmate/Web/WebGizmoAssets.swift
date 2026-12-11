@@ -146,12 +146,16 @@ enum WebGizmoAssets {
        between related controls. Everything starts at the same leading edge; a
        note under a control is not indented. The panel or window already names
        the gizmo: no title heading.
-    8b. Corners are concentric with the window, as in macOS 26: a shape at the
-       page's edge shares its corner's centre, so its radius is the window's less
-       the gap between them. The kit does it from `--window-radius`, which
-       Gizmate sets to the real corner of the ring window or edge panel: a module
-       or card takes `var(--concentric)` (the radius less the 12px gutter), a menu
-       highlight the radius less 4px. Never hard-code a surface's radius.
+    8b. Corners are concentric, as in macOS 26: a shape that lies along its
+       container's edge shares the container corner's centre, so its radius is
+       the container's less the gap between them. Gizmate sets
+       `--window-radius` to the real corner of the window or panel the page is
+       in, and `--concentric` is the right radius wherever you are: the window's
+       less 12px at the page's edge, less 24px inside a module or card. Every
+       surface you draw along an edge (a card, a preview, a well, a tile) takes
+       `border-radius: var(--concentric)`, never a number. What does not lie
+       along an edge keeps its own shape: an avatar is round, a thumbnail or
+       chip inside a row has a small fixed radius.
     9. A ring tool's window already has Gizmate's bar (✕, name, pin): no close
        button, title or drag handle of your own.
     10. Every control shows pressed, disabled and focus, and hover where macOS
@@ -184,6 +188,7 @@ enum WebGizmoAssets {
 
     ## Variables
 
+    `--concentric` the radius of a surface along an edge (8b), `--window-radius` the window's.
     `--label --label-2 --label-3 --label-4` text, `--separator`, `--fill --fill-2
     --fill-3` backgrounds, `--control` a button's face, `--accent`, `--on` and
     `--on-label` (a module that is on), and the system colours `--red --orange
@@ -762,7 +767,7 @@ enum WebGizmoAssets {
     :where(a) { color: var(--accent); text-decoration: none; }
     :where(a:hover) { text-decoration: underline; }
     :where(code, pre, kbd) { font: 12px/15px ui-monospace, SFMono-Regular, Menlo, monospace; }
-    :where(pre) { white-space: pre-wrap; background: var(--fill-3); padding: 8px 10px; border-radius: 8px; margin: 0 0 8px; }
+    :where(pre) { white-space: pre-wrap; background: var(--fill-3); padding: 8px 10px; border-radius: var(--concentric); margin: 0 0 8px; }
     :where(kbd) { padding: 1px 5px; border-radius: 4px; background: var(--fill); }
     :where(blockquote) { margin: 0 0 8px; padding-left: 10px; border-left: 2px solid var(--separator); color: var(--label-2); }
     :where(ul, ol) { margin: 0 0 8px; padding-left: 20px; }
@@ -842,6 +847,10 @@ enum WebGizmoAssets {
       background: linear-gradient(rgba(255,255,255,.2), rgba(255,255,255,.2)) left center / 1px 14px no-repeat; }
     :where(.segmented > .selected, .segmented > [aria-selected="true"]) { background: var(--accent-on); color: #fff; }
 
+    /* Concentric corners: a shape along its container's edge takes var(--concentric), the container's
+       radius less the gap between them. The page's gutter is 12px and so is a module's, so inside a
+       module (or a card) it is the window's radius less 24px. */
+    :where(.module *, .card *) { --concentric: max(4px, calc(var(--window-radius) - 24px)); }
     :where(.module, .card) { background: var(--fill-2); border-radius: var(--concentric); padding: 12px; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.16); }
     :where(.tile) { display: flex; align-items: center; gap: 10px; }
     :where(.module.tile) { border-radius: 999px; padding: 8px 14px 8px 8px; align-self: start; }

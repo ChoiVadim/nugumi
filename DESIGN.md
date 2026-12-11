@@ -334,6 +334,22 @@ Mixed, but constrained: real `NSVisualEffectView` glass at the window layer, tra
 - Do not introduce generic drop shadows.
 - Use tonal fills and hairlines for hierarchy.
 - Keep card radius aligned with existing component radius unless changing a whole component family.
+- **Corners are concentric** (Vadim, 2026-12-11: "the radius depends on where the centre is").
+  A shape that lies along its container's edge shares the container corner's centre, so its
+  radius is the container's radius less the gap between them, as in macOS 26. One fixed radius
+  for every card is the first thing that gives a panel away: an 18pt module in a 14pt window is
+  rounder than the window it sits in.
+  - Native: the content pane's 16pt is a 26pt toolbar window less its 10pt inset. A group inside
+    a pane takes the pane's radius less the pane's padding.
+  - Gizmos: Gizmate sets `--window-radius` to the real corner of the ring window (24pt,
+    `WebGizmoPanel.cornerRadius`) or edge panel (`WebGizmoView.windowRadius`, set by the dock).
+    The kit's `--concentric` is the window's radius less 12pt at the page's edge, less 24pt
+    inside a module or card; modules, cards, code blocks and any surface a gizmo draws along an
+    edge use it, never a number. A menu highlight, 4pt from the edge, is the radius less 4pt.
+  - What does not lie along an edge keeps its own shape: an avatar is round, a thumbnail or
+    chip inside a row has a small fixed radius.
+  - When a host's corner changes, change it in one place and pass it on; do not retune the
+    shapes inside.
 
 ## 8. Scrollers
 
@@ -696,7 +712,7 @@ thing side by side read as two apps.
   side edge has no strip: at the bezel its tools fly out as 40pt round glass
   buttons (`DockOrbs`), top first, 45 ms apart, each on a spring, held 10pt off
   the edge and centred on the screen. A button opens its tool in a rounded
-  panel (16pt corners) 10pt beside the buttons and centred on them; the buttons
+  panel (24pt corners, the ring window's, so a page's shapes are concentric with it) 10pt beside the buttons and centred on them; the buttons
   stay exactly where they flew to, the open one on the light plate. The top
   opens a rounded rectangle 8pt under the menu bar, centred on the notch, with
   its switcher column inside. A floating panel arrives by fading in while it
