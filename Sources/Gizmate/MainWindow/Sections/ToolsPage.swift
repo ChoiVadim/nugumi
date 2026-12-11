@@ -117,6 +117,20 @@ extension WebGizmos {
         // Edges written out first, as Ring does: a default placement becomes a named one.
         for edge in DockEdge.allCases { layout.setIDs(edgeIDs(edge), on: edge) }
         layout.setOn(gizmo.id, value, slotCount: RingLayout.slotCount)
+        // A tool just switched on is the one wanted on the ring. When the folder holding "*" is full it would
+        // wait off the ring with nothing said, so it is named in that folder, before "*": named ones take room first.
+        if value, gizmo.onRing, !layout.ringIDs.contains(gizmo.id),
+           let slot = layout.ring.firstIndex(where: { if case .folder(_, _, let items) = $0 { return items.contains("*") }; return false }),
+           case .folder(let name, let icon, let items) = layout.ring[slot] {
+            let ring = gizmos.values.filter(\.onRing).sorted { $0.name < $1.name }
+            let unnamed = ring.filter { !layout.ringIDs.contains($0.id) && !layout.off.contains($0.id) }.map(\.id)
+            let shown = WebGizmos.fan(items, unnamed: unnamed, known: Set(ring.map(\.id)), capacity: RadialMenuLayoutPolicy.fanCapacity)
+            if !shown.contains(gizmo.id), let star = items.firstIndex(of: "*") {
+                var named = items
+                named.insert(gizmo.id, at: star)
+                layout.ring[slot] = .folder(name: name, icon: icon, items: named)
+            }
+        }
         updateLayout(layout)
     }
 }
