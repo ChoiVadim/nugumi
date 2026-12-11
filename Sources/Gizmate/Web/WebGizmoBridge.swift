@@ -566,6 +566,31 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             _ = try await NSWorkspace.shared.recycle(urls)
             return true
 
+        case "menu":
+            // A menu of the page's own, drawn by macOS at the pointer: a right-click menu that looks like one.
+            guard !preview else { return NSNull() }
+            var chosen: String?
+            func build(_ items: [[String: Any]]) -> NSMenu {
+                let menu = NSMenu()
+                menu.autoenablesItems = false
+                for item in items {
+                    if item["separator"] as? Bool == true { menu.addItem(.separator()); continue }
+                    let title = item["title"] as? String ?? ""
+                    if let section = item["section"] as? String {
+                        menu.addItem(NSMenuItem.sectionHeader(title: section)); continue
+                    }
+                    let id = item["id"] as? String ?? title
+                    let entry = ActionMenuItem(title, checked: item["checked"] as? Bool == true) { chosen = id }
+                    entry.isEnabled = item["enabled"] as? Bool != false
+                    if let symbol = item["symbol"] as? String { entry.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
+                    if let sub = item["items"] as? [[String: Any]] { entry.submenu = build(sub) }
+                    menu.addItem(entry)
+                }
+                return menu
+            }
+            build(a["items"] as? [[String: Any]] ?? []).popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+            return chosen ?? NSNull()
+
         case "fileMenu":
             let urls = (a["paths"] as? [String] ?? []).map { Self.url($0, in: instance.gizmo) }
             guard !preview, !urls.isEmpty else { return false }

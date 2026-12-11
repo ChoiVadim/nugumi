@@ -527,6 +527,7 @@ enum WebGizmoAssets {
         },
         quickLook: (paths, index = 0) => post('quickLook', { paths: [].concat(paths), index }),
         fileMenu: (paths) => post('fileMenu', { paths: [].concat(paths) }),
+        menu: (items) => post('menu', { items: items || [] }),
         watch: (path, fn) => {
           const id = Math.random().toString(36).slice(2);
           listeners['watch:' + id] = [fn];
@@ -1099,6 +1100,9 @@ enum WebGizmoAssets {
     dictate({into: 'app'}): Promise<true>         // types what is said into the app with the caret; again to stop
     notes.add({text, title?, tag?}): Promise<id>; notes.update(id, {title?, text?, tag?}); notes.delete(id)
     notes.move(id, beforeId); notes.attach(id, paths); notes.removeImage(id, imageId)
+    menu(items): Promise<id | null>              // a right-click menu drawn by macOS at the pointer: items are {title, id?, symbol?,
+        // enabled?, checked?, items?: [...] (a submenu)}, {separator: true} or {section: 'Title'}; resolves with the chosen id
+        // (its title when it has none), null when dismissed. Use it, never a menu drawn in HTML
     notes.addTag(name, symbol?); notes.updateTag(id, {name?, symbol?}); notes.deleteTag(id)
 
     // Thinking
