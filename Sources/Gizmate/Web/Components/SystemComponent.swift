@@ -12,6 +12,7 @@ enum SystemComponent: WebGizmoComponent {
           usage: () => post('system.usage'),
           processes: (options = {}) => post('system.processes', options),
           admin: (command) => post('system.admin', { command: String(command) }),
+          screenCapture: () => post('system.screenCapture'),
           lock: () => post('system.lock'),
           idle: () => post('system.idle'),
           on: (type, fn) => {
@@ -31,13 +32,15 @@ enum SystemComponent: WebGizmoComponent {
         // cpu 0–1 over all cores since the last call (the last ¼ s on the first); memory in bytes, counted as Activity Monitor does
     system.admin(command): Promise<string>        // a shell command that needs an administrator (DNS servers, pmset, a system
         // folder): macOS's own password window asks, every time; resolves with its output, rejects if they cancel. Not in a preview
+    system.screenCapture(): Promise<{active}>    // whether some app is recording or sharing the screen right now (a Zoom or Meet
+        // share, a recorder): macOS's own privacy indicator, read from the menu bar. Also the 'screenCapture' event below
     system.lock()                                 // locks the screen now
     system.idle(): Promise<number>                // seconds since the last key, click or pointer move
     system.on(type?, (event) => void)             // type, or a list of types; leave it out to hear everything:
         // 'sleep' 'wake' 'lock' 'unlock' 'screensaverStart' 'screensaverStop' 'displaySleep' 'displayWake'
         // 'appLaunched' 'appQuit' 'appActivated' {app: {name, bundleID, pid}}
         // 'volumeMounted' 'volumeUnmounted' {path, name}, 'screensChanged', 'spaceChanged' (another desktop), 'powerSource' {source: 'AC'|'Battery', percent},
-        // 'appearance' {dark}
+        // 'appearance' {dark}, 'screenCapture' {active} when a screen share or recording starts or stops (checked every 2 s)
     """
 
     static func call(_ call: WebGizmoCall) async throws -> Any? {
@@ -64,6 +67,8 @@ enum SystemComponent: WebGizmoComponent {
                 throw WebGizmo.Problem(error.contains("-128") ? "system.admin: the person cancelled" : "system.admin: \(error)")
             }
             return (result["stdout"] as? String ?? "").trimmingCharacters(in: .newlines)
+        case "screenCapture":
+            return ["active": ScreenCaptureIndicator.isOn()]
         case "processes":
             return await processes(all: call.bool("all") == true)
         case "info":
@@ -191,6 +196,16 @@ final class SystemEventsHub {
         }, nil).takeRetainedValue()
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .defaultMode)
         powerSource = source
+        // No notification says a screen share started; the menu bar's privacy indicator does, so it is read every 2 s.
+        var capturing = ScreenCaptureIndicator.isOn()
+        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                let now = ScreenCaptureIndicator.isOn()
+                guard now != capturing else { return }
+                capturing = now
+                Self.send("screenCapture", ["active": now])
+            }
+        }
     }
 
     static func send(_ type: String, _ detail: [String: Any] = [:]) {
@@ -237,5 +252,37 @@ enum Usage {
         return ["total": ProcessInfo.processInfo.physicalMemory, "used": app + wired + compressed, "app": app, "wired": wired,
                 "compressed": compressed, "cached": (UInt64(stats.external_page_count) + UInt64(stats.purgeable_count)) * page,
                 "swap": swap.xsu_used, "pressure": level >= 4 ? "critical" : level >= 2 ? "warning" : "normal"]
+    }
+}
+
+/// macOS's screen recording indicator: Control Center's menu bar item reads
+/// "Control Center, Screen Recording is in use" while any app captures the
+/// screen. Matched against Control Center's own words for it in every
+/// language, so a Russian or Korean menu bar is read too.
+@MainActor
+enum ScreenCaptureIndicator {
+    private static let words: [String] = {
+        let table = "/System/Library/CoreServices/ControlCenter.app/Contents/Resources/SensorIndicators.loctable"
+        guard let all = NSDictionary(contentsOfFile: table) as? [String: [String: Any]] else { return ["Screen Recording"] }
+        let keys = ["Screen Recording", "Screen & System Audio Recording"]
+        return Array(Set(all.values.flatMap { language in keys.compactMap { language[$0] as? String } })).filter { !$0.isEmpty }
+    }()
+
+    static func isOn() -> Bool {
+        guard let center = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.controlcenter").first else { return false }
+        let app = AXUIElementCreateApplication(center.processIdentifier)
+        var bar: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, "AXExtrasMenuBar" as CFString, &bar) == .success, let bar else { return false }
+        var children: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(bar as! AXUIElement, kAXChildrenAttribute as CFString, &children) == .success,
+              let items = children as? [AXUIElement] else { return false }
+        return items.contains { item in
+            var identifier: CFTypeRef?, description: CFTypeRef?
+            AXUIElementCopyAttributeValue(item, kAXIdentifierAttribute as CFString, &identifier)
+            guard identifier as? String == "com.apple.menuextra.controlcenter" else { return false }
+            AXUIElementCopyAttributeValue(item, kAXDescriptionAttribute as CFString, &description)
+            let text = description as? String ?? ""
+            return words.contains { text.contains($0) }
+        }
     }
 }
