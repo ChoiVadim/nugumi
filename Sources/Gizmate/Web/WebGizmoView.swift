@@ -16,6 +16,14 @@ final class WebGizmoView: WKWebView {
     private(set) var lastMouseDown: NSEvent?
     /// Gizmate's own items at the top of the page's right-click menu (a desktop window's Keep on Top).
     var menuItems: (() -> [NSMenuItem])?
+    /// The radius of the window corner the page sits in. The kit draws the shapes at the
+    /// page's edge from it (`--window-radius`), so their corners are concentric with the window's.
+    var windowRadius = WebGizmoPanel.cornerRadius {
+        didSet {
+            guard windowRadius != oldValue else { return }
+            evaluateJavaScript("document.documentElement.style.setProperty('--window-radius', '\(windowRadius)px')")
+        }
+    }
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)

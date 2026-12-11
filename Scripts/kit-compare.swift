@@ -154,21 +154,31 @@ try! specs.map { kind, x, row, width in "\(kind) \(Int(x) - 4) \(Int(top + CGFlo
 // Key and active, as a ring window is while it is used: inactive AppKit controls go grey.
 app.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil); window.makeFirstResponder(nil)
 
-DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-    // An inactive window draws AppKit's controls grey: that capture would compare the wrong thing.
-    guard app.isActive, window.isKeyWindow else { print("not key; retry while input is idle"); exit(2) }
+/// The window's left half as a PNG. The glass's faint dither depends on where in the window it
+/// is, so both sides are pictured in the same half: comparing two halves leaks which is which.
+func captureLeftHalf(_ name: String) {
     let shot = out.appending(path: "both.png")
     let task = Process()
     task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
     task.arguments = ["-x", "-o", "-l\(window.windowNumber)", shot.path]
     try! task.run(); task.waitUntilExit()
-    // Split the capture into its two halves.
     let image = NSBitmapImageRep(data: try! Data(contentsOf: shot))!.cgImage!
-    for (i, name) in ["native", "web"].enumerated() {
-        let w = image.width / 2
-        let rep = NSBitmapImageRep(cgImage: image.cropping(to: CGRect(x: i * w, y: 0, width: w, height: image.height))!)
-        try! rep.representation(using: .png, properties: [:])!.write(to: out.appending(path: "\(name).png"))
+    let rep = NSBitmapImageRep(cgImage: image.cropping(to: CGRect(x: 0, y: 0, width: image.width / 2, height: image.height))!)
+    try! rep.representation(using: .png, properties: [:])!.write(to: out.appending(path: "\(name).png"))
+}
+
+DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+    // An inactive window draws AppKit's controls grey: that capture would compare the wrong thing.
+    guard app.isActive, window.isKeyWindow else { print("not key; retry while input is idle"); exit(2) }
+    captureLeftHalf("native")
+    // Swap the halves: the page goes left, AppKit's controls right.
+    let controls = leftGlass.subviews.filter { $0 !== blank }
+    controls.forEach { rightGlass.addSubview($0) }
+    web.removeFromSuperview(); leftGlass.addSubview(web)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+        guard app.isActive, window.isKeyWindow else { print("not key; retry while input is idle"); exit(2) }
+        captureLeftHalf("web")
+        exit(0)
     }
-    exit(0)
 }
 app.run()

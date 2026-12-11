@@ -821,10 +821,14 @@ final class EdgeDockController {
         // Black: the top panel touches its bezel, flush corners flaring in there,
         // rounded below. Glass: every panel is a plain rounded rectangle.
         let flared = !floating && (toolbar || edge == .top)
+        let radius = floating ? DockGeometry.floatCornerRadius
+            : toolbar ? DockGeometry.toolbarCornerRadius : edge == .top ? DockGeometry.panelCornerRadius : 12
+        // The page draws its edge shapes from this radius, concentric with the panel's corners.
+        func page(in view: NSView) -> WebGizmoView? { view as? WebGizmoView ?? view.subviews.lazy.compactMap(page).first }
+        page(in: view)?.windowRadius = radius
         let surface = GlassHostView(
             frame: panel.contentView?.bounds ?? .zero,
-            cornerRadius: floating ? DockGeometry.floatCornerRadius
-                : toolbar ? DockGeometry.toolbarCornerRadius : edge == .top ? DockGeometry.panelCornerRadius : 12,
+            cornerRadius: radius,
             tintColor: nil,
             style: .regular,
             cornerPath: flared ? { toolbar ? DockGeometry.toolbarPath(for: dockEdge, in: $0) : DockGeometry.panelPath(for: dockEdge, in: $0) } : nil,

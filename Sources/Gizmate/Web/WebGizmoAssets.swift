@@ -146,6 +146,12 @@ enum WebGizmoAssets {
        between related controls. Everything starts at the same leading edge; a
        note under a control is not indented. The panel or window already names
        the gizmo: no title heading.
+    8b. Corners are concentric with the window, as in macOS 26: a shape at the
+       page's edge shares its corner's centre, so its radius is the window's less
+       the gap between them. The kit does it from `--window-radius`, which
+       Gizmate sets to the real corner of the ring window or edge panel: a module
+       or card takes `var(--concentric)` (the radius less the 12px gutter), a menu
+       highlight the radius less 4px. Never hard-code a surface's radius.
     9. A ring tool's window already has Gizmate's bar (✕, name, pin): no close
        button, title or drag handle of your own.
     10. Every control shows pressed, disabled and focus, and hover where macOS
@@ -293,7 +299,8 @@ enum WebGizmoAssets {
     static let sampleSelection = "Gizmate preview: this is sample selected text. Lunch with Sam on Friday at 12:30 costs $42."
 
     @MainActor
-    static func bridgeScript(gizmo: WebGizmo, mode: WebGizmoInstance.Mode, storage: [String: String], option: String?, window: String? = nil) -> String {
+    static func bridgeScript(gizmo: WebGizmo, mode: WebGizmoInstance.Mode, storage: [String: String], option: String?, window: String? = nil,
+                             windowRadius: CGFloat = WebGizmoPanel.cornerRadius) -> String {
         let places = WebGizmo.Place.allCases.filter(gizmo.places.contains).map(\.rawValue)
         let info: [String: Any] = ["id": gizmo.id, "name": gizmo.name, "places": places, "folder": gizmo.folder.path,
                                    "home": FileManager.default.homeDirectoryForCurrentUser.path, "edge": gizmo.edge?.rawValue ?? NSNull(),
@@ -301,7 +308,8 @@ enum WebGizmoAssets {
         return script
             .replacingOccurrences(of: "__GIZMO__", with: json(info))
             .replacingOccurrences(of: "__STORAGE__", with: json(storage))
-            .replacingOccurrences(of: "__CSS__", with: json(css.replacingOccurrences(of: "__ACCENT__", with: accentHex)))
+            .replacingOccurrences(of: "__CSS__", with: json(css.replacingOccurrences(of: "__ACCENT__", with: accentHex)
+                .replacingOccurrences(of: "__RADIUS__", with: "\(windowRadius)")))
             .replacingOccurrences(of: "__COMPONENTS__", with: WebComponentRegistry.js)
     }
 
@@ -726,8 +734,9 @@ enum WebGizmoAssets {
     /// which WebKit does not know.
     private static let css = """
     [hidden] { display: none !important; }
-    :root { color-scheme: dark; --accent: __ACCENT__;
-      --label: rgba(255,255,255,.9); --label-2: rgba(255,255,255,.55); --label-3: rgba(255,255,255,.25);
+    :root { color-scheme: dark; --accent: __ACCENT__; --window-radius: __RADIUS__px;
+      --concentric: max(8px, calc(var(--window-radius) - 12px));
+      --label: rgba(255,255,255,.897); --label-2: rgba(255,255,255,.55); --label-3: rgba(255,255,255,.25);
       --label-4: rgba(255,255,255,.10); --separator: rgba(255,255,255,.10);
       --fill: rgba(255,255,255,.10); --fill-2: rgba(255,255,255,.08); --fill-3: rgba(255,255,255,.05);
       --control: rgba(255,255,255,.102); --lift: brightness(1.114);
@@ -765,17 +774,20 @@ enum WebGizmoAssets {
     :where(button, .button) { font: 13px/16px system-ui, -apple-system, sans-serif; color: var(--label); min-height: 24px;
       padding: 0 12.25px; border: 0; border-radius: 6px; background: var(--control); -webkit-backdrop-filter: var(--lift); backdrop-filter: var(--lift);
       display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
-    :where(button:not(.circle, .large), .button, select) { -webkit-mask-box-image: var(--corner-6); }
+    :where(button:not(.circle), .button, select) { -webkit-mask-box-image: var(--corner-6); }
     :where(button:active, .button:active) { background: rgba(255,255,255,.18); }
-    :where(button:disabled) { color: rgba(255,255,255,.33); background: rgba(255,255,255,.051); -webkit-backdrop-filter: brightness(1.054); backdrop-filter: brightness(1.054); }
+    :where(button:disabled) { color: rgba(255,255,255,.345); background: rgba(255,255,255,.051); -webkit-backdrop-filter: brightness(1.054); backdrop-filter: brightness(1.054); }
     :where(button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible) {
       outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 1px; }
-    :where(button.primary) { background: var(--accent); color: #fff; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+    :where(button.primary) { background: var(--accent); color: #fff; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+      -webkit-mask-box-image: none; border-radius: 5.75px; }
     :where(button.primary:hover) { background: color-mix(in srgb, var(--accent) 85%, #fff); }
     :where(button.primary:disabled, button.circle:disabled) { background: var(--fill-3); color: var(--label-3); }
     :where(button.plain) { background: transparent; box-shadow: none; padding: 0 6px; -webkit-backdrop-filter: none; backdrop-filter: none; }
     :where(button.plain:hover) { background: var(--fill); }
-    :where(button.large) { min-height: 28px; padding: 0 14px; border-radius: 14px; }
+    :where(button.large) { min-height: 28px; padding: 0 14px; border-radius: 14px; -webkit-mask-box-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='28'><path d='M21.4 0L26.6 0C33.6 0 38.3.15 41.5 2.18A14 14 0 0 1 41.5 25.82C38.3 27.85 33.6 28 26.6 28L21.4 28C14.4 28 9.7 27.85 6.5 25.82A14 14 0 0 1 6.5 2.18C9.7.15 14.4 0 21.4 0Z'/></svg>") 14 22 / 14px 22px; }
+    /* The corner masks draw the corners; a border-radius under them would cut the first pixels twice. */
+    :where(button:not(.circle, .primary, .segmented > *, :focus-visible), .button:not(:focus-visible), select:not(:focus-visible)) { border-radius: 0; }
     :where(button.circle) { width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 50%; font-size: 13px;
       background: var(--fill); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
     :where(button.circle.large) { width: 38px; height: 38px; font-size: 17px; }
@@ -785,8 +797,8 @@ enum WebGizmoAssets {
 
     :where(input:not([type]), input[type=text], input[type=search], input[type=email], input[type=url],
       input[type=number], input[type=password], textarea) { font: 13px/16px system-ui, -apple-system, sans-serif;
-      color: var(--label); background: #202021; border: 0; box-shadow: 0 0 0 1px rgba(255,255,255,.047);
-      border-radius: 5.5px; padding: 4px 6px; min-height: 24px; }
+      color: var(--label); background: #202021; border: 0; box-shadow: 0 0 0 1px rgba(255,255,255,.043);
+      border-radius: 6px; padding: 4px 6px; min-height: 24px; }
     :where(input[type=search]) { border-radius: 12px; padding: 4px 10px 4px 24px;
       background: #202021 url("sf://magnifyingglass?size=13&weight=regular&color=%239b9b9b") 6px center no-repeat; }
     :where(input, textarea)::placeholder { color: rgba(255,255,255,.5); }
@@ -796,7 +808,8 @@ enum WebGizmoAssets {
       -webkit-backdrop-filter: var(--lift); backdrop-filter: var(--lift); }
     :where(input[type=checkbox]:not([switch]):not(.switch), input[type=radio]) { -webkit-appearance: none; appearance: none;
       width: 16px; height: 16px; margin: 0; flex: none; background: rgba(255,255,255,.137); -webkit-backdrop-filter: brightness(1.159); backdrop-filter: brightness(1.159);
-      border-radius: 5.5px; vertical-align: -3px; }
+      border-radius: 5.25px; vertical-align: -3px; }
+    :where(input[type=checkbox]:not([switch]):not(.switch):not(:focus-visible)) { border-radius: 0; -webkit-mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'><path d='M7.873 0L8.127 0C10.394 0 11.528 0 12.748 0.386C14.08 0.871 15.129 1.92 15.614 3.252C16 4.472 16 5.606 16 7.873L16 8.127C16 10.394 16 11.528 15.614 12.748C15.129 14.08 14.08 15.129 12.748 15.614C11.528 16 10.394 16 8.127 16L7.873 16C5.606 16 4.472 16 3.252 15.614C1.92 15.129 0.871 14.08 0.386 12.748C0 11.528 0 10.394 0 8.127L0 7.873C0 5.606 0 4.472 0.386 3.252C0.871 1.92 1.92 0.871 3.252 0.386C4.472 0 5.606 0 7.873 0Z'/></svg>") center / 100% 100%; }
     :where(input[type=radio]) { border-radius: 50%; }
     :where(input[type=checkbox]:not([switch]):not(.switch):checked) { background: var(--accent-on)
       url("sf://checkmark?size=10.5&weight=heavy&color=%23ffffff") center no-repeat; }
@@ -805,8 +818,7 @@ enum WebGizmoAssets {
       margin: 0; flex: none; border-radius: 12px; vertical-align: middle; --x: 2px; --k: #e5e6e9;
       background: rgba(255,255,255,.137); -webkit-backdrop-filter: brightness(1.159); backdrop-filter: brightness(1.159); }
     :where(input[type=checkbox][switch], input.switch)::before { content: ""; display: block; width: 32px; height: 20px;
-      margin: 2px 0 0 var(--x); border-radius: 10px; background: var(--k); filter: drop-shadow(0 1px 3.5px rgba(0,0,0,.13));
-      clip-path: inset(-2px calc(var(--x) - 22px) -3.5px calc(-1 * var(--x)) round 12px); }
+      margin: 2px 0 0 var(--x); border-radius: 10px; background: var(--k); filter: drop-shadow(0 1px 3.5px rgba(0,0,0,.13)) drop-shadow(0 0 18px rgba(0,0,0,.08)); }
     :where(input[type=checkbox][switch]:checked, input.switch:checked) { --x: 20px; --k: #efefef; background: var(--accent-on); }
     :where(input[type=range]) { -webkit-appearance: none; appearance: none; width: 100%; height: 18px; margin: 0;
       background: transparent; --value: 50%; }
@@ -814,19 +826,23 @@ enum WebGizmoAssets {
       background: linear-gradient(to right, var(--accent-on) var(--value), rgba(255,255,255,.137) var(--value));
       -webkit-backdrop-filter: brightness(1.159); backdrop-filter: brightness(1.159); }
     :where(input[type=range])::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 16px; margin-top: -5px;
-      border-radius: 8px; background: #e0e1e3; box-shadow: 0 0 1.5px rgba(0,0,0,.1), 0 3px 12px rgba(0,0,0,.11); }
+      border-radius: 8px; background: #e0e1e3; box-shadow: 0 0 1.5px rgba(0,0,0,.1), 0 3px 12px rgba(0,0,0,.11), 0 2px 24px rgba(0,0,0,.04); }
     :where(progress) { -webkit-appearance: none; appearance: none; width: 100%; height: 8px; border: 0; }
-    :where(progress)::-webkit-progress-bar { background: rgba(255,255,255,.082); border-radius: 4px; padding-right: 1.5px; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.04); }
+    :where(progress)::-webkit-progress-bar { background: rgba(255,255,255,.079); border-radius: 4px; padding-right: 1.9px; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.04); }
     :where(progress)::-webkit-progress-value { background: var(--accent); border-radius: 4px; }
 
-    :where(.segmented) { display: inline-flex; border-radius: 6px; background: var(--control); -webkit-backdrop-filter: var(--lift); backdrop-filter: var(--lift); }
-    :where(.segmented > button) { flex: 1; padding: 0 10px 0 11.5px; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+    /* A corner mask would hide the focus ring, which is drawn outside the box. */
+    :where(button:focus-visible, select:focus-visible) { -webkit-mask-box-image: none; }
+
+    :where(.segmented) { display: inline-flex; border-radius: 5.75px; background: var(--control); -webkit-backdrop-filter: var(--lift); backdrop-filter: var(--lift); }
+    :where(.segmented > button) { flex: 1; padding: 0 10.25px 0 11.25px; border-radius: 5.75px; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none;
+      -webkit-mask-box-image: none; }
     :where(.segmented > button:first-child) { padding: 0 10.5px 0 10px; }
     :where(.segmented > :not(.selected, [aria-selected="true"]) + button:not(.selected, [aria-selected="true"])) {
-      background: linear-gradient(rgba(255,255,255,.19), rgba(255,255,255,.19)) left center / 1px 14px no-repeat; }
+      background: linear-gradient(rgba(255,255,255,.2), rgba(255,255,255,.2)) left center / 1px 14px no-repeat; }
     :where(.segmented > .selected, .segmented > [aria-selected="true"]) { background: var(--accent-on); color: #fff; }
 
-    :where(.module, .card) { background: var(--fill-2); border-radius: 18px; padding: 12px; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.16); }
+    :where(.module, .card) { background: var(--fill-2); border-radius: var(--concentric); padding: 12px; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.16); }
     :where(.tile) { display: flex; align-items: center; gap: 10px; }
     :where(.module.tile) { border-radius: 999px; padding: 8px 14px 8px 8px; align-self: start; }
     :where(.tile .name) { font-weight: 600; }
@@ -874,7 +890,7 @@ enum WebGizmoAssets {
     :where(.menu-title .value, .menu-item .value) { font-weight: 400; color: var(--label-2); margin-left: auto; }
     :where(.menu-section) { font-weight: 700; color: var(--label-2); padding: 6px 8px 2px; }
     :where(.menu-item) { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 2px 8px;
-      border-radius: 6px; color: var(--label); }
+      border-radius: max(6px, calc(var(--window-radius) - 4px)); color: var(--label); }
     :where(.menu-item:hover) { background: var(--fill); }
     :where(.menu-item.selected, .menu-item[aria-selected="true"]) { background: var(--accent); color: #fff; }
     :where(.menu-item.selected .value, .menu-item[aria-selected="true"] .value) { color: inherit; opacity: .75; }

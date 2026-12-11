@@ -108,7 +108,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         let controller = webView.configuration.userContentController
         controller.removeAllUserScripts()
         controller.addUserScript(WKUserScript(source: WebGizmoAssets.bridgeScript(gizmo: gizmo, mode: mode, storage: storage, option: option,
-                                                                                  window: windowName),
+                                                                                  window: windowName, windowRadius: webView.windowRadius),
                                               injectionTime: .atDocumentStart, forMainFrameOnly: true))
         if mode != .live { log("[\(mode.rawValue)] loading index.html") }
         let parts = page.split(separator: "?", maxSplits: 1).map(String.init)
@@ -525,6 +525,9 @@ final class WebGizmoPanel: NSPanel {
     let glass: Bool
     /// A ring tool's window carries Gizmate's bar above the page: ✕, its name, a pin.
     static let barHeight: CGFloat = 28
+    /// macOS 26's radius for a window with a toolbar, less its 2pt bezel. The page's 12pt gutter
+    /// leaves 12pt, so a 24pt capsule (a search field) at the page's edge is concentric with it.
+    static let cornerRadius: CGFloat = 24
     private(set) var barHeight: CGFloat = 0
     var hasBar: Bool { barHeight > 0 }
     private weak var bar: WebGizmoWindowBar?
@@ -558,7 +561,7 @@ final class WebGizmoPanel: NSPanel {
         glass.material = .hudWindow
         glass.blendingMode = .behindWindow
         glass.state = .active
-        glass.roundCorners(14, continuous: true)
+        glass.roundCorners(Self.cornerRadius, continuous: true)
         glass.autoresizingMask = [.width, .height]
         content.frame = NSRect(x: 0, y: 0, width: size.width, height: size.height - barHeight)
         content.autoresizingMask = [.width, .height]
