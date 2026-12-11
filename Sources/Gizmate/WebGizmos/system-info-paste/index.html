@@ -1,0 +1,24 @@
+<script>
+// Pastes this Mac's model, chip, macOS version, memory and serial number as plain text, for a support email.
+(async () => {
+  try {
+    const i = await gizmate.system.info();
+    const gb = Math.round(i.memory / 1024 ** 3);
+    const model = [i.modelName, i.model && i.model !== i.modelName ? `(${i.model})` : ''].filter(Boolean).join(' ');
+    const lines = [
+      `Model: ${model}`,
+      i.chip ? `Chip: ${i.chip}` : null,
+      `macOS: ${i.version}${i.build ? ` (${i.build})` : ''}`,
+      `Memory: ${gb} GB`,
+      `Serial number: ${i.serial}`,
+    ].filter(Boolean);
+    const text = lines.join('\n');
+    console.log(gizmate.preview ? text.replace(/Serial number: .*/, 'Serial number: [' + (i.serial || '').length + ' chars]') : 'pasting');
+    await gizmate.paste(text);
+  } catch (e) {
+    await gizmate.toast(e.message || String(e));
+  } finally {
+    gizmate.close();
+  }
+})();
+</script>

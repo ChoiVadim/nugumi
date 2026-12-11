@@ -1,0 +1,86 @@
+<script>
+// A menu bar item that switches the DNS servers of the network service in use (Wi-Fi, Ethernet...)
+// between Cloudflare, Google and Automatic (whatever the network hands out).
+// Load only reads; a change happens only when the person picks it, and macOS asks for the password.
+const PROVIDERS = [
+  { id: 'cloudflare', label: 'Cloudflare', short: 'CF',
+    servers: ['1.1.1.1', '1.0.0.1', '2606:4700:4700::1111', '2606:4700:4700::1001'] },
+  { id: 'google', label: 'Google', short: 'G',
+    servers: ['8.8.8.8', '8.8.4.4', '2001:4860:4860::8888', '2001:4860:4860::8844'] },
+  { id: 'automatic', label: 'Automatic', short: '', servers: null },
+];
+
+let service = null;   // {name, dns}
+let busy = false;
+
+// The service that carries the primary interface (en0 → "Wi-Fi"), from networksetup's order list.
+async function activeService() {
+  const [info, services] = await Promise.all([
+    gizmate.network.info().catch(() => null),
+    gizmate.network.services(),
+  ]);
+  const enabled = services.filter((s) => s.enabled);
+  let name = null;
+  if (info?.interface) {
+    const r = await gizmate.exec('networksetup -listnetworkserviceorder', { readOnly: true, timeout: 10 }).catch(() => null);
+    const m = r?.stdout?.match(new RegExp(`^\\(\\d+\\)\\s*(.+)\\n\\(Hardware Port: [^\\n]*Device: ${info.interface}\\)`, 'm'));
+    if (m) name = m[1].replace(/^\*/, '').trim();
+  }
+  return enabled.find((s) => s.name === name) || enabled.find((s) => /wi-?fi/i.test(s.name)) || enabled[0] || null;
+}
+
+function currentProvider(dns) {
+  if (!dns || dns.length === 0) return PROVIDERS[2];
+  return PROVIDERS.find((p) => p.servers && dns.every((d) => p.servers.includes(d))) || null;
+}
+
+async function draw() {
+  const cur = service ? currentProvider(service.dns) : null;
+  const status = !service ? 'No network service'
+    : `${service.name}: ${cur ? cur.label : 'Custom'}${busy ? ' (changing…)' : ''}`;
+  const menu = [
+    { label: status, enabled: false },
+  ];
+  if (service && service.dns.length && !cur) menu.push({ label: service.dns.join(', '), enabled: false });
+  menu.push('-');
+  for (const p of PROVIDERS) {
+    menu.push({ label: p.label, id: p.id, checked: cur?.id === p.id, enabled: !!service && !busy });
+  }
+  await gizmate.menubar.set({
+    symbol: 'network',
+    title: cur ? cur.short : (service ? 'Custom' : ''),
+    tooltip: `DNS: ${status}${service?.dns.length ? '\n' + service.dns.join(', ') : ''}`,
+    menu,
+  });
+}
+
+async function refresh() {
+  try { service = await activeService(); }
+  catch (e) { console.error('DNS Switch: reading services failed:', e.message || e); service = null; }
+  await draw();
+}
+
+async function choose(id) {
+  const p = PROVIDERS.find((x) => x.id === id);
+  if (!p || busy) return;
+  await refresh();
+  if (!service) return;
+  busy = true; await draw();
+  try {
+    await gizmate.network.setDNS(service.name, p.servers);
+    gizmate.notify('DNS Switch', `${service.name} now uses ${p.label === 'Automatic' ? 'the network’s own DNS' : p.label + ' DNS'}.`);
+  } catch (e) {
+    // Cancelling the password window lands here too: nothing changed.
+    console.log('DNS Switch: not changed:', e.message || e);
+  } finally {
+    busy = false;
+    await refresh();
+  }
+}
+
+gizmate.menubar.on(({ id }) => id && choose(id));
+gizmate.network.on(() => refresh());
+gizmate.system.on('wake', () => refresh());
+setInterval(() => { if (!busy) refresh(); }, 60000);   // catches a change made in System Settings
+refresh();
+</script>

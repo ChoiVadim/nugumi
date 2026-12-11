@@ -1,0 +1,98 @@
+<script>
+// Keeps the Mac awake (the screen may still turn off) only while Claude Code or Codex runs in a terminal,
+// and lets it sleep again once the last one stops. Resident in the background: it looks at the person's
+// processes every few seconds and holds a power.keepAwake while it finds one with a terminal (a tty).
+// The ring button pauses or resumes the watching; the choice is kept in localStorage.
+const POLL_MS = 10000;
+const AGENTS = { claude: 'Claude Code', codex: 'Codex' };
+const RUNTIMES = new Set(['node', 'bun', 'deno']);
+
+let watching = localStorage.getItem('watching') !== 'false';
+let awake = null;     // the power.keepAwake id while held
+let busy = false;
+
+const base = (p) => (p || '').split('/').pop().toLowerCase();
+
+// Which agent a process is, or null. claude and codex run as their own binary, or as a script under
+// node (npm installs: .../@anthropic-ai/claude-code/cli.js, .../@openai/codex/bin/codex.js).
+function agentOf(p) {
+  if (!p.tty) return null;                       // only ones running in a terminal
+  const words = (p.command || '').trim().split(/\s+/);
+  let exe = base(words[0]) || base(p.name);
+  if (RUNTIMES.has(exe) && words[1]) {
+    const script = words[1];
+    if (/@anthropic-ai\/claude-code\//.test(script)) return 'claude';
+    if (/@openai\/codex\//.test(script)) return 'codex';
+    exe = base(script).replace(/\.(c|m)?js$/, '');
+  }
+  if (exe === 'claude') return 'claude';
+  if (exe === 'codex' && words[1] !== 'app-server') return 'codex';
+  return null;
+}
+
+// One session per terminal: a tty with several matching processes (a wrapper and its binary) counts once.
+async function sessions() {
+  const list = await gizmate.system.processes();
+  const ttys = { claude: new Set(), codex: new Set() };
+  for (const p of list) {
+    const a = agentOf(p);
+    if (a) ttys[a].add(p.tty);
+  }
+  return { claude: ttys.claude.size, codex: ttys.codex.size };
+}
+
+function describe(found) {
+  return Object.keys(AGENTS).filter((k) => found[k])
+    .map((k) => `${AGENTS[k]}${found[k] > 1 ? ` ×${found[k]}` : ''}`).join(', ');
+}
+
+async function hold(found) {
+  if (awake == null) awake = await gizmate.power.keepAwake({ display: false, reason: 'Claude Code or Codex is running in a terminal' });
+  const who = describe(found);
+  await gizmate.menubar.set({
+    symbol: 'cup.and.saucer.fill',
+    tooltip: `Keeping the Mac awake: ${who}`,
+    menu: [
+      { label: `Awake While ${who} Runs`, enabled: false },
+      '-',
+      { label: 'Pause Watching', id: 'pause' },
+    ],
+  });
+}
+
+async function release() {
+  if (awake == null) return;
+  const id = awake;
+  awake = null;
+  await gizmate.power.allowSleep(id);
+  await gizmate.menubar.remove();
+}
+
+async function check() {
+  if (busy) return;
+  busy = true;
+  try {
+    const found = watching ? await sessions() : { claude: 0, codex: 0 };
+    if (found.claude + found.codex > 0) await hold(found);
+    else await release();
+  } catch (e) {
+    console.error('Awake While Agent:', e.message || e);
+  } finally {
+    busy = false;
+  }
+}
+
+async function toggle() {
+  watching = !watching;
+  localStorage.setItem('watching', String(watching));
+  await check();
+  if (!watching) gizmate.toast('Paused: the Mac sleeps as usual');
+  else gizmate.toast(awake != null ? 'Watching: agent running, staying awake' : 'Watching for Claude Code and Codex');
+}
+
+gizmate.on('press', () => toggle());
+gizmate.menubar.on(({ id }) => id === 'pause' && toggle());
+gizmate.system.on('wake', check);
+setInterval(check, POLL_MS);
+check();
+</script>

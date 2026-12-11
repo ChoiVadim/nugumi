@@ -1,0 +1,1 @@
+{ "name": "Drive Drop", "icon": "icloud.and.arrow.up", "place": "left", "finder": true, "needs": ["composio"] }

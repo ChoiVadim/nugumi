@@ -1,0 +1,10 @@
+{
+  "name": "Focus Session",
+  "icon": "moon.circle",
+  "place": ["ring", "background"],
+  "options": [
+    { "label": "25 Minutes", "icon": "timer" },
+    { "label": "50 Minutes", "icon": "clock" },
+    { "label": "Until Off", "icon": "infinity" }
+  ]
+}

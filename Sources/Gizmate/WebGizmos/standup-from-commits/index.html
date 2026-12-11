@@ -1,0 +1,152 @@
+<style>
+  #view { display: flex; flex-direction: column; gap: 10px; }
+  .standup { overflow-wrap: anywhere; }
+  .standup h1, .standup h2, .standup h3 { font-size: 13px; font-weight: 700; margin: 8px 0 2px; }
+  .standup p, .standup ul { margin: 0 0 6px; }
+  .standup ul { padding-left: 18px; }
+  .standup > :first-child { margin-top: 0; }
+  .foot { gap: 8px; }
+</style>
+
+<div id="view"><div class="empty">Reading your commits and calendar…</div></div>
+
+<script>
+// Standup: every weekday at 09:00 it writes your standup from the previous workday's git commits
+// (yours, in every repo under your home folder, through commits.sh) and calendar, and copies it.
+// A banner says it is on the clipboard. Pressing it on the ring shows today's standup and copies it again;
+// "Write Again" makes a new one. On Monday "yesterday" is everything since Friday morning.
+const AT = '09:00';
+const DAYS = [1, 2, 3, 4, 5];
+
+const PROMPT = `You write a developer's daily standup from their git commits and calendar.
+
+Write exactly these three sections, as Markdown, each a bold heading on its own line followed by "- " bullets:
+**Yesterday**
+**Today**
+**Blockers**
+
+Yesterday: what they got done, grouped by project and outcome, not one bullet per commit. Merge commits that are the same change on several branches, and fold asset or screenshot commits into the work they belong to. Mention meetings they attended only when they matter to the team (skip lunch, focus blocks, personal events). Use the commit subjects' own names for features; never invent work that is not in the data.
+Today: a likely continuation of yesterday's unfinished threads (an open PR, a branch still in progress) plus today's meetings that matter, said as plans. Keep it short and modest; if nothing points to a plan, one bullet saying to continue the main thread.
+Blockers: "None" unless the data shows one.
+
+At most 4 bullets per section, each one short line, first person without "I" ("Finished...", "Reviewed..."). No preamble, no closing line, no times, no commit hashes, no em dashes.`;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const dayKey = (d = new Date()) => d.toLocaleDateString('en-CA');            // 2026-12-11
+const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x };
+const fmtTime = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+
+// The previous workday: Friday on a Monday (weekend work included), else the day before.
+function window_(now = new Date()) {
+  const today = startOfDay(now);
+  const from = new Date(today);
+  do from.setDate(from.getDate() - 1); while (from.getDay() === 0 || from.getDay() === 6);
+  const label = (today - from) / 864e5 > 1 ? `since ${from.toLocaleDateString('en-US', { weekday: 'long' })}` : 'yesterday';
+  return { from, to: today, today, label };
+}
+
+const load = () => JSON.parse(localStorage.getItem('standup') || 'null');
+const store = (s) => localStorage.setItem('standup', JSON.stringify(s));
+
+async function readCalendar(from, to) {
+  try {
+    const events = await gizmate.calendar.events({ from: +from, to: +to });
+    return events
+      .filter((e) => e.status !== 'declined')
+      .sort((a, b) => a.start - b.start)
+      .map((e) => `${e.allDay ? 'all day' : `${fmtTime(e.start)}-${fmtTime(e.end)}`}  ${e.title}`
+        + (e.attendees?.length ? ` (${e.attendees.length} people)` : '') + (e.status === 'tentative' ? ' [tentative]' : ''))
+      .join('\n');
+  } catch (e) {
+    console.log(`calendar unavailable: ${e.message || e}`);
+    return null;
+  }
+}
+
+async function write() {
+  const w = window_();
+  const tomorrow = new Date(w.today); tomorrow.setDate(tomorrow.getDate() + 1);
+  const iso = (d) => d.toISOString();
+  const [git, past, ahead, ctx] = await Promise.all([
+    gizmate.exec('./commits.sh "$1" "$2"', { args: [iso(w.from), iso(w.to)], readOnly: true, timeout: 60 }),
+    readCalendar(w.from, w.to),
+    readCalendar(w.today, tomorrow),
+    gizmate.context(),
+  ]);
+  if (git.code !== 0) throw new Error(git.stderr.trim() || 'git could not be read');
+  const commits = git.stdout.trim();
+  const input = `Period: ${w.label} (${w.from.toDateString()} to ${w.to.toDateString()})\n\n`
+    + `# My commits ${w.label} (time, subject, refs, then files changed)\n${commits || '(no commits)'}\n\n`
+    + `# My calendar ${w.label}\n${past ?? '(calendar not available)'}\n\n`
+    + `# My calendar today\n${ahead ?? '(calendar not available)'}`;
+  const text = await gizmate.llm(input, { system: PROMPT + ctx.glossary + ctx.aboutYou, model: 'standard' });
+  const clean = (await gizmate.text.clean(text).catch(() => text)).trim();
+  const s = { day: dayKey(), at: Date.now(), text: clean, label: w.label,
+    commits: commits ? commits.split('\n').filter((l) => /^\d\d:\d\d\t/.test(l)).length : 0, calendar: past != null };
+  store(s);
+  return s;
+}
+
+function say(text, cls = '') { $('view').innerHTML = `<div class="empty ${cls}">${esc(text)}</div>` }
+
+function render(s) {
+  const when = new Date(s.at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  const from = `${s.commits} commit${s.commits === 1 ? '' : 's'}${s.calendar ? ' and calendar' : ', no calendar access'} ${s.label}`;
+  $('view').innerHTML = `
+    <div class="standup">${gizmate.markdown(s.text)}</div>
+    <div class="row foot"><span class="caption tertiary grow truncate" title="${esc(from)}">${esc(when)} · ${esc(from)}</span>
+      <button id="again">Write Again</button><button id="copy" class="primary">Copy</button></div>`;
+  $('copy').onclick = async () => { await gizmate.clipboard.write(s.text); gizmate.toast('Copied') };
+  $('again').onclick = () => fresh(true);
+}
+
+let busy = null;
+async function fresh(copy) {
+  if (busy) return busy;
+  say('Reading your commits and calendar…');
+  busy = write().then(async (s) => {
+    render(s);
+    if (copy) { await gizmate.clipboard.write(s.text); gizmate.toast('Standup copied') }
+    return s;
+  }).catch((e) => { say(`Could not write the standup: ${e.message || e}`, 'error'); throw e })
+    .finally(() => { busy = null });
+  return busy;
+}
+
+// The morning run: write it, copy it, say so. Once a day, whatever wakes or reloads happen.
+async function morning() {
+  if (localStorage.getItem('lastMorning') === dayKey()) return;
+  localStorage.setItem('lastMorning', dayKey());
+  try {
+    const s = await fresh(false);
+    await gizmate.clipboard.write(s.text);
+    gizmate.notify('Standup copied', s.text.replace(/\*\*/g, '').split('\n').filter((l) => l.startsWith('- '))[0]?.slice(2) || 'Paste it in your standup channel.',
+      { onClick: () => gizmate.show({ at: 'center' }) });
+  } catch (e) {
+    gizmate.notify('Standup', `Could not write it: ${e.message || e}`);
+  }
+}
+
+// Installed after this morning's time: start tomorrow rather than replace the clipboard now.
+if (!localStorage.getItem('installed')) {
+  localStorage.setItem('installed', dayKey());
+  const [h, m] = AT.split(':').map(Number);
+  const due = new Date(); due.setHours(h, m, 0, 0);
+  if (Date.now() > +due) localStorage.setItem('lastMorning', dayKey());
+}
+
+gizmate.daily(AT, morning, { days: DAYS, catchUp: true });
+
+gizmate.on('press', async () => {
+  await gizmate.show();
+  const s = load();
+  if (s && s.day === dayKey()) { render(s); await gizmate.clipboard.write(s.text); gizmate.toast('Standup copied') }
+  else fresh(true).catch(() => {});
+});
+
+gizmate.ui.fit({ max: 540 });
+const last = load();
+if (last && last.day === dayKey()) render(last);
+else fresh(false).catch(() => {});   // reads only: the panel is ready when pressed, nothing copied
+</script>

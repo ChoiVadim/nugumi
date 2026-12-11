@@ -1,0 +1,94 @@
+<script>
+// When a screen share (or a screen recording) starts, hides the desktop widgets and turns on Do Not Disturb;
+// when it stops, puts back only what this gizmo changed. The ring button arms and disarms it (armed by default).
+// Resident so it hears the share start; loading only reads: nothing is toggled until a share starts or stops.
+const KEY = 'screenshare-hide';
+const state = {
+  armed: true,
+  applied: false,         // our changes are in effect
+  hidWidgets: false,      // we hid the widgets (they were showing)
+  setFocus: false,        // we turned Do Not Disturb on (no Focus was on)
+  ...JSON.parse(localStorage.getItem(KEY) || '{}'),
+};
+const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+let busy = Promise.resolve();
+const serial = (fn) => (busy = busy.then(fn, fn));
+
+function drawMenubar() {
+  if (!state.applied) return gizmate.menubar.remove();
+  const done = [state.hidWidgets && 'widgets hidden', state.setFocus && 'Do Not Disturb on'].filter(Boolean).join(', ');
+  return gizmate.menubar.set({
+    symbol: 'rectangle.on.rectangle.slash',
+    tooltip: `Screen Share Mode: ${done || 'nothing changed'}`,
+    menu: [
+      { label: `Sharing: ${done || 'nothing changed'}`, enabled: false },
+      '-',
+      { label: 'Restore Now', id: 'restore' },
+      { label: 'Turn Off Screen Share Mode', id: 'disarm' },
+    ],
+  });
+}
+
+async function apply() {
+  if (state.applied || !state.armed) return;
+  state.applied = true; state.hidWidgets = false; state.setFocus = false;
+  save();
+  try {
+    const w = await gizmate.system.desktopWidgets();
+    if (!w.hidden) { await gizmate.system.desktopWidgets(true); state.hidWidgets = true; save() }
+  } catch (e) { console.error(`Hiding widgets: ${e.message || e}`) }
+  try {
+    const f = await gizmate.focus.status();
+    if (!f.on) { await gizmate.focus.set(true); state.setFocus = true; save() }
+  } catch (e) { console.error(`Do Not Disturb on: ${e.message || e}`) }
+  await drawMenubar();
+}
+
+async function restore() {
+  if (!state.applied) return;
+  if (state.hidWidgets) {
+    try {
+      const w = await gizmate.system.desktopWidgets();
+      if (w.hidden) await gizmate.system.desktopWidgets(false); // still hidden: show them again
+    } catch (e) { console.error(`Showing widgets: ${e.message || e}`) }
+  }
+  if (state.setFocus) {
+    try {
+      const f = await gizmate.focus.status();
+      // Only the Do Not Disturb we turned on; a Focus the person chose since stays.
+      if (f.on && /disturb/i.test(`${f.name || ''} ${f.id || ''}`)) await gizmate.focus.set(false);
+    } catch (e) { console.error(`Do Not Disturb off: ${e.message || e}`) }
+  }
+  state.applied = state.hidWidgets = state.setFocus = false;
+  save();
+  await drawMenubar();
+}
+
+function onCapture(active) {
+  return serial(() => (active ? apply() : restore()));
+}
+
+function setArmed(armed) {
+  return serial(async () => {
+    state.armed = armed;
+    save();
+    if (!armed) await restore();
+    else if ((await gizmate.system.screenCapture()).active) await apply();
+    gizmate.toast(armed ? 'Screen Share Mode on' : 'Screen Share Mode off');
+  });
+}
+
+gizmate.on('press', () => setArmed(!state.armed));
+gizmate.menubar.on(({ id }) => {
+  if (id === 'restore') serial(restore);
+  if (id === 'disarm') setArmed(false);
+});
+gizmate.system.on('screenCapture', ({ active }) => onCapture(active));
+
+// Load: read only. Show the menu bar item if our changes are still in effect from before a reload,
+// so the person can restore them; the next stop of the share restores them too.
+gizmate.system.screenCapture().then(({ active }) => {
+  console.log(`armed ${state.armed}, sharing ${active}, applied ${state.applied}`);
+  return drawMenubar();
+}).catch((e) => console.error(e.message || e));
+</script>

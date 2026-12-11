@@ -1,0 +1,165 @@
+<style>
+  #warn { gap: 10px; }
+  #softer { white-space: pre-wrap; user-select: text; }
+  .warn-icon { color: var(--orange); }
+</style>
+
+<div id="idle" class="empty">Watching Slack and Messages. A message that sounds angry or rude is held back with a warning before it goes out.</div>
+
+<div id="warn" class="column" hidden>
+  <div class="row">
+    <span class="warn-icon" data-symbol="exclamationmark.triangle.fill"></span>
+    <div class="headline grow">This may come across as angry or rude</div>
+  </div>
+  <div id="why" class="secondary"></div>
+  <div class="module" id="softer-box">
+    <div class="caption secondary">A calmer way to say it</div>
+    <div id="softer"></div>
+  </div>
+  <div class="row">
+    <button id="anyway">Send Anyway</button>
+    <span class="grow"></span>
+    <button id="edit">Keep Editing</button>
+    <button id="use" class="primary">Use This</button>
+  </div>
+  <div class="caption tertiary" id="hint"></div>
+</div>
+
+<script>
+// Holds Return in Slack and Messages, reads the message being sent, and asks the person's fast model
+// whether it sounds angry or rude. A calm message goes at once; a rude one stays unsent and a warning
+// opens with a calmer version. Pressing Return again on the same text sends it as written.
+// The ring button turns the check on and off.
+const APPS = { 'com.tinyspeck.slackmacgap': 'Slack', 'com.apple.MobileSMS': 'Messages' };
+const HOLD_SECONDS = 6;     // Return goes anyway if nothing answers by then
+const MODEL_BUDGET = 5000;  // ms the model gets; slower than that and the message is let through
+
+const SYSTEM = `You check a chat message a person is about to send in Slack or Messages.
+Decide whether a reasonable recipient would read it as angry, hostile, insulting, contemptuous, demeaning, threatening, sarcastic in a cutting way, or passive-aggressive.
+These are NOT rude: blunt or short messages, casual tone, jokes between friends, swearing not aimed at the reader, firm but polite disagreement, urgency, complaints stated calmly.
+Answer with JSON only, no other text:
+{"rude": true or false, "why": "one short sentence naming what sounds harsh", "softer": "the same message rewritten to say the same thing calmly and respectfully"}
+"softer" keeps the message's language, meaning, names and facts, and stays about as long. When rude is false, "why" and "softer" are "".`;
+
+let enabled = localStorage.getItem('enabled') !== 'false';
+let stopHold = null;
+let pending = null;          // {text, ref, app, verdict} of the message held back
+const allowed = new Set();   // texts the person chose to send as they are
+const verdicts = new Map();  // text -> verdict, so the same text is judged once
+let language = null;
+
+const $ = (id) => document.getElementById(id);
+const appName = (app) => APPS[app] || (app && app.name) || 'the app';
+const bundleOf = (app) => (typeof app === 'string' ? app : app && app.bundleID) || null;
+
+async function explainLanguage() {
+  if (language == null) language = await gizmate.context().then((c) => c.language?.name || 'English', () => 'English');
+  return language;
+}
+
+async function judge(text) {
+  if (verdicts.has(text)) return verdicts.get(text);
+  const lang = await explainLanguage();
+  const ask = gizmate.llm(`Message:\n"""\n${text}\n"""\n\nWrite "why" in ${lang}.`, { system: SYSTEM, model: 'fast' });
+  const late = new Promise((resolve) => setTimeout(() => resolve(null), MODEL_BUDGET));
+  const answer = await Promise.race([ask, late]);
+  if (answer == null) { console.log('tone check took too long; let through'); return null }
+  const json = answer.match(/\{[\s\S]*\}/);
+  let verdict = null;
+  try { verdict = json && JSON.parse(json[0]) } catch { verdict = null }
+  if (!verdict || typeof verdict.rude !== 'boolean') { console.log('tone check gave no verdict; let through'); return null }
+  verdicts.set(text, verdict);
+  if (verdicts.size > 200) verdicts.delete(verdicts.keys().next().value);
+  return verdict;
+}
+
+async function onReturn({ app }) {
+  if (!enabled) return true;
+  let field = null;
+  try { field = await gizmate.ax.focused() } catch { return true }
+  const text = (field?.value || '').trim();
+  if (!text || !/\p{L}/u.test(text)) return true;               // nothing to judge
+  if (allowed.has(text)) { allowed.delete(text); return true }  // Send Anyway, or the calmer version
+  if (pending && pending.text === text) {                       // Return again after a warning: as written
+    pending = null;
+    gizmate.hide();
+    return true;
+  }
+  let verdict = null;
+  try { verdict = await judge(text) } catch (e) { console.log(`tone check failed: ${e.message || e}`); return true }
+  if (!verdict?.rude) return true;
+  pending = { text, ref: field.ref, app: bundleOf(app) || bundleOf(field.app), verdict };
+  drawWarning();
+  gizmate.show({ at: 'center' });
+  return false;
+}
+
+function drawWarning() {
+  const { verdict, app } = pending;
+  $('idle').hidden = true;
+  $('warn').hidden = false;
+  $('why').textContent = verdict.why || '';
+  $('softer').textContent = verdict.softer || '';
+  $('softer-box').hidden = !verdict.softer;
+  $('use').hidden = !verdict.softer;
+  $('hint').textContent = `Not sent yet. Return in ${appName(app)} again sends it as written.`;
+}
+
+async function backToApp() {
+  gizmate.hide();
+  if (pending?.app) await gizmate.apps.activate(pending.app).catch(() => {});
+}
+
+$('edit').onclick = () => backToApp();
+
+$('anyway').onclick = async () => {
+  if (!pending) return gizmate.hide();
+  allowed.add(pending.text);
+  await backToApp();
+  pending = null;
+  setTimeout(() => gizmate.keys.press('return').catch((e) => gizmate.toast(`Could not send: ${e.message || e}`)), 250);
+};
+
+$('use').onclick = async () => {
+  if (!pending?.verdict.softer) return;
+  const softer = pending.verdict.softer.trim();
+  try {
+    await gizmate.ax.setValue(pending.ref, softer);
+    allowed.add(softer);
+    await backToApp();
+    pending = null;
+    gizmate.toast('Calmer version in place');
+  } catch {
+    await gizmate.clipboard.write(softer);
+    await backToApp();
+    pending = null;
+    gizmate.toast('Calmer version copied: paste it over the message');
+  }
+};
+
+async function setEnabled(on) {
+  enabled = on;
+  localStorage.setItem('enabled', String(on));
+  if (on && !stopHold) {
+    stopHold = await gizmate.keys.hold('return', { apps: Object.keys(APPS), timeout: HOLD_SECONDS }, onReturn);
+  } else if (!on && stopHold) {
+    const stop = stopHold;
+    stopHold = null;
+    await stop();
+  }
+}
+
+gizmate.on('press', async () => {
+  try {
+    await setEnabled(!enabled);
+    gizmate.toast(enabled ? 'Tone check on for Slack and Messages' : 'Tone check off');
+  } catch (e) {
+    gizmate.toast(`Tone Check: ${e.message || e}`);
+  }
+});
+
+gizmate.on('show', () => { if (!pending) { $('warn').hidden = true; $('idle').hidden = false } });
+
+gizmate.ui.fit();
+if (enabled) setEnabled(true).catch((e) => console.error(`Could not watch Return: ${e.message || e}`));
+</script>

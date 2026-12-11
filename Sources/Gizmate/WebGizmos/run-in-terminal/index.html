@@ -1,0 +1,28 @@
+<script>
+// Runs the selected text as a command in the person's own terminal app (Ghostty, iTerm or Terminal),
+// in a new tab in the home folder that stays open so they can watch it and answer it.
+
+// A command copied from docs often carries a shell prompt ("$ ", "% ", "> "): drop it from each line.
+const stripPrompt = (text) => text
+  .replace(/\r\n?/g, '\n')
+  .split('\n')
+  .map((line) => line.replace(/^\s*[$%>]\s+/, ''))
+  .join('\n')
+  .trim();
+
+async function run() {
+  try {
+    const command = stripPrompt(await gizmate.selection());
+    if (!command) { await gizmate.toast('Select a command first'); return }
+    if (gizmate.preview) { console.log(`would run in the terminal: ${command}`); return }
+    const app = await gizmate.terminal(command);
+    await gizmate.toast(`Running in ${app || 'Terminal'}`);
+  } catch (e) {
+    await gizmate.toast(e.message || String(e));
+  } finally {
+    gizmate.close();
+  }
+}
+
+run();
+</script>

@@ -1,0 +1,93 @@
+<style>
+  body { min-height: 100vh; }
+  .head { margin-bottom: 8px; }
+  .zone { border: 1.5px dashed var(--separator); border-radius: 12px; padding: 18px 12px; text-align: center; margin-bottom: 8px; }
+  body.drop .zone { border-color: var(--accent); color: var(--label); }
+  #box { padding: 2px 12px; }
+  .thumb { width: 32px; height: 32px; flex: none; display: grid; place-items: center; font-size: 18px; color: var(--label-2); }
+  .thumb img { max-width: 32px; max-height: 32px; object-fit: contain; }
+  .one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .failed .subheadline { color: var(--red); white-space: normal; }
+  .actions { display: flex; gap: 4px; flex: none; }
+</style>
+<div class="row head"><span id="count" class="subheadline secondary grow"></span><button id="clear">Clear</button></div>
+<div class="zone secondary">Drop files or folders to put them in Google Drive</div>
+<div class="module"><div class="list">
+  <label class="row"><span class="grow">Anyone with the link can open</span><input type="checkbox" class="switch" id="anyone"></label>
+</div></div>
+<div class="module" id="box" hidden><div class="list" id="list"></div></div>
+<script>
+// Files dropped here (or sent from Finder's Quick Actions) go to the person's own Google Drive through their
+// Composio connection, one at a time, straight from disk; a folder goes as a .zip. gizmate.share.link does the work.
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const size = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(1)} GB`;
+
+let uploads = JSON.parse(localStorage.getItem('uploads') || '[]');
+const save = () => localStorage.setItem('uploads', JSON.stringify(uploads.filter((u) => u.state !== 'uploading').slice(0, 100)));
+$('anyone').checked = localStorage.getItem('anyone') !== 'no';
+$('anyone').onchange = () => localStorage.setItem('anyone', $('anyone').checked ? 'yes' : 'no');
+
+let queue = Promise.resolve();
+function add(paths) {
+  for (const path of [].concat(paths || [])) {
+    const item = { id: crypto.randomUUID(), path, name: path.split('/').pop(), state: 'waiting', anyone: $('anyone').checked, at: Date.now() };
+    uploads.unshift(item);
+    queue = queue.then(() => upload(item));
+  }
+  draw();
+}
+
+async function upload(item) {
+  item.state = 'uploading'; draw();
+  try {
+    const st = await gizmate.fs.stat(item.path).catch(() => null);
+    if (st && !st.isDirectory) item.size = st.size;
+    const r = await gizmate.share.link(item.path, { anyone: item.anyone });
+    if (!r.url) { item.state = 'failed'; item.error = 'Not uploaded in a preview'; }
+    else {
+      Object.assign(item, { state: 'done', url: r.url, uploaded: r.name });
+      // One file: its link is what they came for, so it is on the clipboard already.
+      if (uploads.filter((u) => u.state === 'waiting' || u.state === 'uploading').length === 0) {
+        await gizmate.clipboard.write(r.url);
+        gizmate.toast(item.anyone ? 'Link copied' : 'In Drive, link copied');
+      }
+    }
+  } catch (e) {
+    item.state = 'failed'; item.error = String(e.message || e).replace(/^share\.link: /, '');
+  }
+  save(); draw();
+}
+
+function status(u) {
+  if (u.state === 'waiting') return 'Waiting';
+  if (u.state === 'uploading') return 'Uploading' + (u.size ? ` ${size(u.size)}` : '') + '…';
+  if (u.state === 'failed') return u.error;
+  return (u.anyone ? 'Anyone with the link' : 'Only you') + (u.size ? ` · ${size(u.size)}` : '') + (u.uploaded && u.uploaded !== u.name ? ` · ${u.uploaded}` : '');
+}
+
+function draw() {
+  $('count').textContent = uploads.length ? `${uploads.length} upload${uploads.length === 1 ? '' : 's'}` : '';
+  $('clear').hidden = $('box').hidden = !uploads.length;
+  $('list').innerHTML = uploads.map((u) => `<div class="row item ${u.state === 'failed' ? 'failed' : ''}" data-id="${u.id}">
+      <div class="thumb">${u.state === 'uploading' ? '<span class="g-shimmer" data-symbol="arrow.up.circle"></span>' : `<img src="${gizmate.thumbnail(u.path, 32)}" alt="">`}</div>
+      <div class="grow"><div class="one" title="${esc(u.path)}">${esc(u.name)}</div><div class="subheadline secondary one">${esc(status(u))}</div></div>
+      <div class="actions">${u.state === 'done' ? `<button class="copy" title="Copy the link">Copy Link</button><button class="open" title="Open it in Google Drive">Open</button>`
+        : u.state === 'failed' ? '<button class="retry">Try Again</button>' : ''}</div></div>`).join('');
+  for (const row of $('list').querySelectorAll('.item')) {
+    const u = uploads.find((x) => x.id === row.dataset.id);
+    row.querySelector('.copy')?.addEventListener('click', async () => { await gizmate.clipboard.write(u.url); gizmate.toast('Link copied') });
+    row.querySelector('.open')?.addEventListener('click', () => gizmate.open(u.url));
+    row.querySelector('.retry')?.addEventListener('click', () => { u.state = 'waiting'; delete u.error; queue = queue.then(() => upload(u)); draw() });
+  }
+}
+
+gizmate.on('dragover', ({ x }) => document.body.classList.toggle('drop', x !== null));
+gizmate.on('drop', ({ paths }) => { document.body.classList.remove('drop'); add(paths) });
+// Finder's right-click Quick Action, or a ring press with files selected in Finder.
+gizmate.on('press', ({ files }) => { if (files?.length) { add(files); gizmate.show() } });
+// Other gizmos send files here too: gizmate.send('drive-drop', { add: paths }).
+gizmate.on('message', ({ data }) => { if (data?.add) add(data.add) });
+$('clear').onclick = () => { uploads = uploads.filter((u) => u.state === 'waiting' || u.state === 'uploading'); save(); draw() };
+draw();
+</script>

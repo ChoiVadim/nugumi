@@ -1,0 +1,5 @@
+{
+  "name": "Reverse Mouse Scroll",
+  "icon": "computermouse",
+  "place": ["ring", "background"]
+}

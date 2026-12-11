@@ -729,7 +729,8 @@ enum WebGizmoAssets {
       --label: rgba(255,255,255,.9); --label-2: rgba(255,255,255,.55); --label-3: rgba(255,255,255,.25);
       --label-4: rgba(255,255,255,.10); --separator: rgba(255,255,255,.10);
       --fill: rgba(255,255,255,.10); --fill-2: rgba(255,255,255,.08); --fill-3: rgba(255,255,255,.05);
-      --control: rgba(255,255,255,.125); --accent-on: color-mix(in srgb, var(--accent) 93%, #fff); --rim: rgba(255,255,255,.12); --on: #fff; --on-label: rgba(0,0,0,.85);
+      --control: rgba(255,255,255,.102); --lift: brightness(1.114);
+      --corner-6: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='22' height='22'><path d='M9.172 0L12.828 0C15.469 0 16.79 0 18.211 0.449C19.763 1.014 20.986 2.237 21.551 3.789C22 5.21 22 6.531 22 9.172L22 12.828C22 15.469 22 16.79 21.551 18.211C20.986 19.763 19.763 20.986 18.211 21.551C16.79 22 15.469 22 12.828 22L9.172 22C6.531 22 5.21 22 3.789 21.551C2.237 20.986 1.014 19.763 0.449 18.211C0 16.79 0 15.469 0 12.828L0 9.172C0 6.531 0 5.21 0.449 3.789C1.014 2.237 2.237 1.014 3.789 0.449C5.21 0 6.531 0 9.172 0Z'/></svg>") 10 / 10px; --accent-on: color-mix(in srgb, var(--accent) 93%, #fff); --rim: rgba(255,255,255,.12); --on: #fff; --on-label: rgba(0,0,0,.85);
       --red: rgb(255,66,69); --orange: rgb(255,146,48); --yellow: rgb(255,214,0); --green: rgb(48,209,88);
       --blue: rgb(0,145,255); --purple: rgb(219,52,242); --pink: rgb(255,55,95); --teal: rgb(0,210,224);
       --ink: var(--label); --ink-2: var(--label-2); --ink-3: var(--label-3); --card: var(--fill-2);
@@ -761,20 +762,21 @@ enum WebGizmoAssets {
       background: currentColor; -webkit-mask: var(--sf) center / contain no-repeat; }
 
     :where(button, .button) { font: 13px/16px system-ui, -apple-system, sans-serif; color: var(--label); min-height: 24px;
-      padding: 0 12px; border: 0; border-radius: 6px; background: var(--control);
+      padding: 0 12.25px; border: 0; border-radius: 6px; background: var(--control); -webkit-backdrop-filter: var(--lift); backdrop-filter: var(--lift);
       display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
-    :where(button:active, .button:active) { background: rgba(255,255,255,.2); }
-    :where(button:disabled) { color: rgba(255,255,255,.33); background: rgba(255,255,255,.065); }
+    :where(button:not(.circle, .large), .button, select) { -webkit-mask-box-image: var(--corner-6); }
+    :where(button:active, .button:active) { background: rgba(255,255,255,.18); }
+    :where(button:disabled) { color: rgba(255,255,255,.33); background: rgba(255,255,255,.051); -webkit-backdrop-filter: brightness(1.054); backdrop-filter: brightness(1.054); }
     :where(button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible) {
       outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 1px; }
-    :where(button.primary) { background: var(--accent); color: #fff; box-shadow: none; }
+    :where(button.primary) { background: var(--accent); color: #fff; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
     :where(button.primary:hover) { background: color-mix(in srgb, var(--accent) 85%, #fff); }
     :where(button.primary:disabled, button.circle:disabled) { background: var(--fill-3); color: var(--label-3); }
-    :where(button.plain) { background: transparent; box-shadow: none; padding: 0 6px; }
+    :where(button.plain) { background: transparent; box-shadow: none; padding: 0 6px; -webkit-backdrop-filter: none; backdrop-filter: none; }
     :where(button.plain:hover) { background: var(--fill); }
     :where(button.large) { min-height: 28px; padding: 0 14px; border-radius: 14px; }
     :where(button.circle) { width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 50%; font-size: 13px;
-      background: var(--fill); box-shadow: none; }
+      background: var(--fill); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
     :where(button.circle.large) { width: 38px; height: 38px; font-size: 17px; }
     :where(button.circle:hover) { background: rgba(255,255,255,.18); }
     :where(.on, [aria-pressed="true"]) { background: var(--on); color: var(--on-label); }
@@ -785,34 +787,39 @@ enum WebGizmoAssets {
       color: var(--label); background: #202021; border: 0; box-shadow: 0 0 0 1px rgba(255,255,255,.047);
       border-radius: 5.5px; padding: 4px 6px; min-height: 24px; }
     :where(input[type=search]) { border-radius: 12px; padding: 4px 10px 4px 24px;
-      background: #202021 url("sf://magnifyingglass?size=14&weight=regular&color=%23999999") 6px center / 15.5px no-repeat; }
+      background: #202021 url("sf://magnifyingglass?size=13&weight=regular&color=%239b9b9b") 6px center no-repeat; }
     :where(input, textarea)::placeholder { color: rgba(255,255,255,.5); }
     :where(select) { -webkit-appearance: none; appearance: none; font: 13px/16px system-ui, -apple-system, sans-serif;
       color: var(--label); min-height: 24px; padding: 0 36px 0 12px; border: 0; border-radius: 6px;
-      background: var(--control) url("sf://chevron.up.chevron.down?size=10&weight=bold&color=%23ebebeb") right 8px center / 10.5px no-repeat; }
+      background: var(--control) url("sf://chevron.up.chevron.down?size=10.5&weight=semibold&color=%23ecedef") right 8px center no-repeat;
+      -webkit-backdrop-filter: var(--lift); backdrop-filter: var(--lift); }
     :where(input[type=checkbox]:not([switch]):not(.switch), input[type=radio]) { -webkit-appearance: none; appearance: none;
-      width: 16px; height: 16px; margin: 0; flex: none; background: rgba(255,255,255,.17); border-radius: 5.5px; vertical-align: -3px; }
+      width: 16px; height: 16px; margin: 0; flex: none; background: rgba(255,255,255,.137); -webkit-backdrop-filter: brightness(1.159); backdrop-filter: brightness(1.159);
+      border-radius: 5.5px; vertical-align: -3px; }
     :where(input[type=radio]) { border-radius: 50%; }
     :where(input[type=checkbox]:not([switch]):not(.switch):checked) { background: var(--accent-on)
-      url("sf://checkmark?size=13&weight=heavy&color=%23ffffff") center / 13.5px no-repeat; }
-    :where(input[type=radio]:checked) { background: radial-gradient(circle, #fff 2.25px, transparent 2.75px) center / 6px 6px no-repeat, var(--accent-on); }
+      url("sf://checkmark?size=10.5&weight=heavy&color=%23ffffff") center no-repeat; }
+    :where(input[type=radio]:checked) { background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='6' height='6'><circle cx='3' cy='3' r='2.5' fill='white'/></svg>") center no-repeat, var(--accent-on); }
     :where(input[type=checkbox][switch], input.switch) { -webkit-appearance: none; appearance: none; width: 54px; height: 24px;
-      margin: 0; flex: none; border-radius: 12px; vertical-align: middle; --x: 2px; --k: #e5e6e8; background: rgba(255,255,255,.16); }
+      margin: 0; flex: none; border-radius: 12px; vertical-align: middle; --x: 2px; --k: #e5e6e9;
+      background: rgba(255,255,255,.137); -webkit-backdrop-filter: brightness(1.159); backdrop-filter: brightness(1.159); }
     :where(input[type=checkbox][switch], input.switch)::before { content: ""; display: block; width: 32px; height: 20px;
-      margin: 2px 0 0 var(--x); border-radius: 10px; background: var(--k); box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 2px 10px rgba(0,0,0,.06); }
+      margin: 2px 0 0 var(--x); border-radius: 10px; background: var(--k); filter: drop-shadow(0 1px 3.5px rgba(0,0,0,.13));
+      clip-path: inset(-2px calc(var(--x) - 22px) -3.5px calc(-1 * var(--x)) round 12px); }
     :where(input[type=checkbox][switch]:checked, input.switch:checked) { --x: 20px; --k: #efefef; background: var(--accent-on); }
     :where(input[type=range]) { -webkit-appearance: none; appearance: none; width: 100%; height: 18px; margin: 0;
       background: transparent; --value: 50%; }
     :where(input[type=range])::-webkit-slider-runnable-track { height: 6px; border-radius: 3px;
-      background: linear-gradient(to right, var(--accent-on) var(--value), rgba(255,255,255,.17) var(--value)); }
+      background: linear-gradient(to right, var(--accent-on) var(--value), rgba(255,255,255,.137) var(--value));
+      -webkit-backdrop-filter: brightness(1.159); backdrop-filter: brightness(1.159); }
     :where(input[type=range])::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 16px; margin-top: -5px;
-      border-radius: 8px; background: #e0e1e3; box-shadow: 0 1px 5px rgba(0,0,0,.09), 0 2px 12px rgba(0,0,0,.05); }
+      border-radius: 8px; background: #e0e1e3; box-shadow: 0 0 1.5px rgba(0,0,0,.1), 0 3px 12px rgba(0,0,0,.11); }
     :where(progress) { -webkit-appearance: none; appearance: none; width: 100%; height: 8px; border: 0; }
-    :where(progress)::-webkit-progress-bar { background: rgba(255,255,255,.082); border-radius: 4px; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.04); }
+    :where(progress)::-webkit-progress-bar { background: rgba(255,255,255,.082); border-radius: 4px; padding-right: 1.5px; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.04); }
     :where(progress)::-webkit-progress-value { background: var(--accent); border-radius: 4px; }
 
-    :where(.segmented) { display: inline-flex; border-radius: 6px; background: var(--control); }
-    :where(.segmented > button) { flex: 1; padding: 0 10px 0 11.5px; background: transparent; }
+    :where(.segmented) { display: inline-flex; border-radius: 6px; background: var(--control); -webkit-backdrop-filter: var(--lift); backdrop-filter: var(--lift); }
+    :where(.segmented > button) { flex: 1; padding: 0 10px 0 11.5px; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
     :where(.segmented > button:first-child) { padding: 0 10.5px 0 10px; }
     :where(.segmented > :not(.selected, [aria-selected="true"]) + button:not(.selected, [aria-selected="true"])) {
       background: linear-gradient(rgba(255,255,255,.19), rgba(255,255,255,.19)) left center / 1px 14px no-repeat; }
@@ -928,6 +935,9 @@ enum WebGizmoAssets {
     - `place-lookup`, `person-lookup`, `company-card`, `keyword-volume`, `five-images`, `video-from-text`: treg through `mcp.call`: a catalog id with a price cap, a long render polled to the end and saved with `fs.download`, a cache so a second look costs nothing.
     - `unread-mail`, `add-to-calendar`, `save-to-notion`, `composio-apps`: Composio through `mcp.call`, and the app's own sign-in when Gmail or Notion is not connected yet. Each says `"needs"` in gizmo.json.
     - `company-research`, `lead-list`: `gizmate.agent` for open work: readOnly, steps shown as they come, Stop, a window pinned while it runs.
+    - `drive-drop`: an edge and a Finder Quick Action that put dropped files and folders in Google Drive with `share.link`, one at a time.
+    - `link-routing`, `scroll-external-only`, `send-tone-warning`, `fan-curve`: the Mac's own plumbing: `links.route`, `pointer.scrollDirection`, `keys.hold`, `sensors.setFan`.
+    - `screenshare-hide`, `focus-session-apps`, `meeting-detect-prompt`: reacting to the Mac's state: `system.on('screenCapture')`, `focus.set`, `audio.inUse`.
     - `image-batch`, `dictate`: files picked in a panel and processed with `exec`; dictation typed into the app.
     - `window-layout`, `paste-plain`: a ring button with no window that acts on the app in front, its fan picking how (`windows.snap`, `paste`).
     - `keep-awake`, `mic-mute`, `screen-recorder`: a ring button whose effect outlives the press (ring and background, the `press` event), with a menu bar item while it is on.

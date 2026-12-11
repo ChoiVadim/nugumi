@@ -1,0 +1,6 @@
+{
+  "name": "Standup",
+  "icon": "person.wave.2",
+  "place": ["ring", "background"],
+  "size": [440, 360]
+}

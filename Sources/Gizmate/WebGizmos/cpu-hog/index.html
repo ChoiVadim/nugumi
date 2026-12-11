@@ -1,0 +1,168 @@
+<style>
+  body { overflow: hidden; }
+  .head { cursor: grab; }
+  .list > .row { align-items: flex-start; padding: 8px 0; }
+  .row > img { width: 40px; height: 40px; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .actions:empty { display: none; }
+</style>
+<div class="row head" id="head"><span class="grow secondary">Working hard for over a minute</span>
+  <button class="plain" id="close" title="Not now"><span data-symbol="xmark"></span></button></div>
+<div class="list" id="list"></div>
+<script>
+// Watches every app's CPU use (its helper processes counted with it, as Activity Monitor's figure: 100% is one core).
+// When one app stays above LIMIT for SUSTAIN_S, a window says so and offers to quit it; nothing is quit without a press.
+// Not Now stays quiet about that app until it calms down. Readings are a read-only `ps` every SAMPLE_S seconds.
+const LIMIT = 80;          // percent of one core
+const SUSTAIN_S = 60;
+const SAMPLE_S = 10;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let last = null;            // { at, times: Map(pid -> cpu seconds) }
+const hot = new Map();      // app path -> { since, told }
+let entries = [];           // what the window shows: { app, cpu, state, message }
+
+// ps prints cumulative CPU time as [[dd-]hh:]mm:ss.ss
+function seconds(t) {
+  const [d, rest] = t.includes('-') ? t.split('-') : ['0', t];
+  return rest.split(':').reduce((s, p) => s * 60 + parseFloat(p), 0) + Number(d) * 86400;
+}
+
+async function sample() {
+  const run = await gizmate.exec('/bin/ps -A -o pid=,time=,comm=', { readOnly: true, timeout: 20 });
+  if (run.code !== 0) throw new Error(run.stderr.trim() || `ps exited ${run.code}`);
+  const times = new Map(), paths = new Map();
+  for (const line of run.stdout.split('\n')) {
+    const m = line.match(/^\s*(\d+)\s+(\S+)\s+(.+)$/);
+    if (!m) continue;
+    times.set(+m[1], seconds(m[2]));
+    paths.set(+m[1], m[3].trim());
+  }
+  return { at: Date.now(), times, paths };
+}
+
+async function check() {
+  const now = await sample();
+  const prev = last;
+  last = now;
+  if (!prev) return;
+  const wall = (now.at - prev.at) / 1000;
+  if (wall <= 0 || wall > SAMPLE_S * 3) return;   // a gap (sleep, a stall) is not a reading
+
+  // Longest bundle path first, so an app inside another app's bundle claims its own processes.
+  const apps = (await gizmate.apps.running()).filter((a) => a.path).sort((a, b) => b.path.length - a.path.length);
+  const use = new Map();    // app path -> cpu seconds this interval
+  for (const [pid, t] of now.times) {
+    const before = prev.times.get(pid) ?? 0;      // a process born in the interval: all its time is new
+    const d = t - before;
+    if (d <= 0) continue;
+    const path = now.paths.get(pid) || '';
+    const app = apps.find((a) => a.pid === pid) || apps.find((a) => path.startsWith(a.path + '/'));
+    if (app) use.set(app.path, (use.get(app.path) || 0) + d);
+  }
+
+  for (const app of apps) {
+    const cpu = (use.get(app.path) || 0) / wall * 100;
+    const h = hot.get(app.path);
+    if (cpu <= LIMIT) {
+      if (h) hot.delete(app.path);
+      const e = entries.find((x) => x.app.path === app.path && x.state === 'ready');
+      if (e) remove(e);                            // it calmed down on its own
+      continue;
+    }
+    if (!h) { hot.set(app.path, { since: prev.at, told: false }); continue }
+    const e = entries.find((x) => x.app.path === app.path);
+    if (e) { e.cpu = cpu; e.app = app; draw(); continue }
+    if (!h.told && now.at - h.since >= SUSTAIN_S * 1000) {
+      h.told = true;
+      entries.push({ app, cpu, since: h.since, state: 'ready' });
+      draw();
+      await gizmate.show({ at: 'bottomRight' });
+    }
+  }
+  // An app that quit takes its row and its timer with it.
+  const alive = new Set(apps.map((a) => a.path));
+  for (const p of hot.keys()) if (!alive.has(p)) hot.delete(p);
+  for (const e of [...entries]) if (!alive.has(e.app.path) && e.state !== 'working') remove(e);
+}
+
+function describe(e) {
+  if (e.state === 'working') return `<span class="g-shimmer">${esc(e.message)}</span>`;
+  if (e.state === 'failed') return esc(e.message);
+  const min = Math.max(1, Math.round((Date.now() - e.since) / 60000));
+  return esc(`Using ${Math.round(e.cpu)}% CPU for ${min} min`);
+}
+
+function buttons(e, i) {
+  if (e.state === 'working') return '';
+  if (e.state === 'stuck') return `<button class="destructive" data-act="force" data-i="${i}">Force Quit</button>
+    <button data-act="skip" data-i="${i}">Not Now</button>`;
+  return `<button class="primary" data-act="quit" data-i="${i}">Quit ${esc(e.app.name)}</button>
+    <button data-act="skip" data-i="${i}">Not Now</button>`;
+}
+
+function draw() {
+  $('list').innerHTML = entries.map((e, i) => `
+    <div class="row">
+      <img src="${gizmate.thumbnail(e.app.path, 80)}" alt="">
+      <div class="grow">
+        <div class="name"><b>${esc(e.app.name)}</b></div>
+        <div class="subheadline numeric ${e.state === 'failed' || e.state === 'stuck' ? 'error' : 'secondary'}">${describe(e)}</div>
+        <div class="actions">${buttons(e, i)}</div>
+      </div>
+    </div>`).join('');
+  if (entries.length) gizmate.resize(340, Math.min(560, 44 + entries.length * 106));
+}
+
+function remove(entry) {
+  entries = entries.filter((e) => e !== entry);
+  draw();
+  if (!entries.length) gizmate.hide();
+}
+
+const running = (e) => gizmate.apps.running().then((list) => list.some((a) => a.pid === e.app.pid));
+
+async function quit(e, force) {
+  e.state = 'working';
+  e.message = force ? `Force quitting ${e.app.name}…` : `Quitting ${e.app.name}…`;
+  draw();
+  try {
+    await gizmate.apps.quit(e.app.pid, { force });
+    for (let i = 0; i < 24; i++) {
+      await sleep(250);
+      if (!(await running(e))) { gizmate.toast(`${e.app.name} quit`); hot.delete(e.app.path); return remove(e) }
+    }
+    e.state = 'stuck';
+    e.message = `${e.app.name} did not quit. It may be asking to save something.`;
+  } catch (err) {
+    e.state = 'failed';
+    e.message = err.message || String(err);
+  }
+  draw();
+}
+
+$('list').addEventListener('click', (ev) => {
+  const b = ev.target.closest('button[data-act]');
+  const e = b && entries[Number(b.dataset.i)];
+  if (!e) return;
+  if (b.dataset.act === 'quit') quit(e, false);
+  else if (b.dataset.act === 'force') quit(e, true);
+  else remove(e);                                  // Not Now: hot.told stays set until the app calms down
+});
+$('head').addEventListener('mousedown', (ev) => { if (!ev.target.closest('button')) gizmate.dragWindow() });
+$('close').onclick = () => { entries = entries.filter((e) => e.state === 'working'); draw(); if (!entries.length) gizmate.hide() };
+
+let busy = false;
+async function tick() {
+  if (busy) return;
+  busy = true;
+  try { await check() } catch (err) { console.error(`check: ${err.message || err}`) } finally { busy = false }
+}
+tick();
+setInterval(tick, SAMPLE_S * 1000);
+gizmate.system.on('wake', () => { last = null; hot.clear() });   // time asleep is not time busy
+</script>

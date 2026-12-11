@@ -1,0 +1,107 @@
+<style>
+  html, body { padding: 0; margin: 0; overflow: hidden; }
+  #hints { position: fixed; inset: 0; }
+  .hint { position: absolute; transform: translate(-2px, -2px); padding: 1px 4px; border-radius: 4px;
+    font: 600 11px/14px ui-monospace, SFMono-Regular, monospace; text-transform: uppercase;
+    background: var(--yellow); color: black; box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); white-space: nowrap; }
+  .hint .typed { opacity: .4; }
+  .hint.gone { display: none; }
+</style>
+<div id="hints"></div>
+<script>
+// Puts a letter label on every button and link in the front app's front window, over the window itself.
+// Type a label's letters and that control is pressed (Accessibility AXPress, never a click at a point).
+// Keys are read by their place on the keyboard, so it works in any layout. Backspace takes a letter back;
+// Esc or a click elsewhere cancels.
+const ROLES = ['AXButton', 'AXLink', 'AXMenuButton', 'AXPopUpButton'];
+const ALPHABET = 'asdfghjklqwertyuiopzxcvbnm'; // home row first: the shortest reach gets the most labels
+let targets = [], typed = '';
+
+// Labels of one length, so none is the start of another.
+function labels(n) {
+  let len = 1;
+  while (ALPHABET.length ** len < n) len++;
+  return Array.from({ length: n }, (_, i) => {
+    let s = '';
+    for (let k = 0, v = i; k < len; k++, v = Math.floor(v / ALPHABET.length)) s = ALPHABET[v % ALPHABET.length] + s;
+    return s;
+  });
+}
+
+async function controls(win) {
+  // One role at a time: Accessibility answers one question at a time reliably.
+  const found = [];
+  for (const role of ROLES) {
+    try { found.push(...await gizmate.ax.find({ app: win.pid, window: win.id, role, limit: 400 })) }
+    catch (e) { console.log(`${role}: ${e.message || e}`) }
+  }
+  const seen = new Set();
+  return found.filter((el) => {
+    if (el.enabled === false || !(el.width > 1 && el.height > 1)) return false;
+    // Only what lies on the window (scrolled-away rows report places outside it).
+    const cx = el.x + el.width / 2, cy = el.y + el.height / 2;
+    if (cx < win.x || cy < win.y || cx > win.x + win.width || cy > win.y + win.height) return false;
+    const key = `${Math.round(el.x)},${Math.round(el.y)},${Math.round(el.width)},${Math.round(el.height)}`;
+    if (seen.has(key)) return false; // a link wrapping a button: one label
+    seen.add(key);
+    return true;
+  }).sort((a, b) => (a.y - b.y) || (a.x - b.x));
+}
+
+function draw() {
+  for (const t of targets) {
+    const hit = t.label.startsWith(typed);
+    t.node.classList.toggle('gone', !hit);
+    if (hit) t.node.innerHTML = `<span class="typed">${typed}</span>${t.label.slice(typed.length)}`;
+  }
+}
+
+async function choose(t) {
+  document.removeEventListener('keydown', onKey);
+  try { await gizmate.ax.press(t.el) } catch (e) { await gizmate.toast(e.message || String(e)) }
+  gizmate.close();
+}
+
+function onKey(e) {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'Backspace') { e.preventDefault(); typed = typed.slice(0, -1); return draw() }
+  const m = /^Key([A-Z])$/.exec(e.code);
+  if (!m) return;
+  e.preventDefault();
+  const next = typed + m[1].toLowerCase();
+  const left = targets.filter((t) => t.label.startsWith(next));
+  if (!left.length) return; // a letter no label has: ignored
+  typed = next;
+  if (left.length === 1 && left[0].label === typed) return choose(left[0]);
+  draw();
+}
+
+(async () => {
+  try {
+    const win = await gizmate.windows.front();
+    if (!win) { await gizmate.toast('No window in front'); return gizmate.close() }
+    const els = await controls(win);
+    if (!els.length) { await gizmate.toast('No buttons or links here'); return gizmate.close() }
+    await gizmate.show({ frame: { x: win.x, y: win.y, width: win.width, height: win.height }, level: 'overlay', glass: false });
+    // Place labels by where the page really is on screen (Gizmate's bar may sit above it).
+    const f = (await gizmate.frame()) || win;
+    const top = f.y + Math.max(0, f.height - window.innerHeight), left = f.x + Math.max(0, f.width - window.innerWidth);
+    const box = document.getElementById('hints');
+    targets = labels(els.length).map((label, i) => {
+      const el = els[i], node = document.createElement('div');
+      node.className = 'hint';
+      node.style.left = Math.max(0, el.x - left) + 'px';
+      node.style.top = Math.max(0, el.y - top) + 'px';
+      node.title = el.title || el.description || '';
+      box.append(node);
+      return { label, el, node };
+    });
+    draw();
+    document.addEventListener('keydown', onKey);
+    window.focus();
+  } catch (e) {
+    await gizmate.toast(e.message || String(e));
+    gizmate.close();
+  }
+})();
+</script>

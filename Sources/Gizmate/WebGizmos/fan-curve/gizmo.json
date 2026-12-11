@@ -1,0 +1,11 @@
+{
+  "name": "Fan Curve",
+  "icon": "fan",
+  "place": ["ring", "background"],
+  "size": [360, 380],
+  "options": [
+    { "label": "Edit Curve", "icon": "chart.xyaxis.line" },
+    { "label": "Follow Curve", "icon": "fan" },
+    { "label": "Back to Auto", "icon": "arrow.uturn.backward" }
+  ]
+}

@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  /* No glass: only the round camera is seen, and it is recorded with the screen. */
+  html, body { margin: 0; padding: 0; background: transparent; width: 100%; height: 100%; overflow: hidden; }
+  #bubble { position: absolute; inset: 6px; border-radius: 50%; overflow: hidden; cursor: grab;
+            background: var(--fill); box-shadow: 0 0 0 2px var(--separator); }
+  video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+  #stop { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+          opacity: 0; transition: opacity .15s; }
+  #bubble:hover #stop { opacity: 1; }
+  #msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+         text-align: center; padding: 24px; }
+</style>
+<div id="bubble">
+  <video id="cam" autoplay muted playsinline></video>
+  <div id="msg" class="caption secondary">Starting camera…</div>
+  <button id="stop" class="circle large" title="Stop Recording"><span data-symbol="stop.fill"></span></button>
+</div>
+<script>
+// The camera in a round bubble. Opened by the main page when a recording starts,
+// so the camera is on only while the person records; it closes with the recording.
+const $ = (id) => document.getElementById(id);
+
+$('bubble').addEventListener('mousedown', (e) => { if (!e.target.closest('button')) gizmate.dragWindow() });
+$('stop').addEventListener('click', () => gizmate.send('main', { stop: true }));
+
+navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 720 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false })
+  .then((stream) => {
+    $('cam').srcObject = stream;
+    $('msg').remove();
+    gizmate.send('main', { camera: 'ready' });
+  })
+  .catch((e) => {
+    $('msg').textContent = 'No camera';
+    gizmate.send('main', { camera: 'failed', message: e.message || String(e) });
+  });
+</script>

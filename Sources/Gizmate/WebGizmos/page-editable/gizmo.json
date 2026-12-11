@@ -1,0 +1,12 @@
+{
+  "name": "Edit Page",
+  "icon": "pencil.and.scribble",
+  "place": "ring",
+  "window": false,
+  "apps": ["com.apple.Safari", "com.apple.SafariTechnologyPreview", "com.google.Chrome", "com.google.Chrome.canary", "company.thebrowser.Browser", "at.studio.AsideBrowser", "com.brave.Browser", "com.microsoft.edgemac", "com.vivaldi.Vivaldi", "com.operasoftware.Opera", "org.chromium.Chromium"],
+  "options": [
+    { "label": "Edit Text", "icon": "character.cursor.ibeam" },
+    { "label": "Click to Remove", "icon": "cursorarrow.click" },
+    { "label": "Done", "icon": "checkmark.circle" }
+  ]
+}

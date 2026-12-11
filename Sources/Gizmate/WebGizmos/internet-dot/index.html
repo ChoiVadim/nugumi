@@ -1,0 +1,135 @@
+<script>
+// A dot in the menu bar: green while the internet answers, red once it has stopped answering
+// (two missed checks in a row), grey before the first answer. Clicking it shows the latency.
+// When the internet comes back after being red, a notification says so and for how long it was out.
+// A check pings 1.1.1.1 and 8.8.8.8 at once; if neither answers (some networks drop ping) it asks
+// captive.apple.com over HTTP, as macOS itself does. Only reads: nothing on the Mac is changed.
+const HOSTS = ['1.1.1.1', '8.8.8.8'];
+const HTTP_PROBE = 'http://captive.apple.com/hotspot-detect.html';
+const EVERY_UP_MS = 5000, EVERY_DOWN_MS = 3000;   // while down, look more often to catch the return
+const MISSES_FOR_RED = 2;                          // one lost packet is not an outage
+const WAKE_GRACE_MS = 20000;                       // Wi-Fi rejoining after sleep is not an outage
+
+const DOT = { up: 'dot-green.png', down: 'dot-red.png', unknown: 'dot-gray.png' };
+let state = 'unknown';      // 'unknown' | 'up' | 'down'
+let misses = 0;
+let latency = null;         // { ms, via } from the last answer
+let lastAnswer = null;      // ms timestamp of the last answer
+let downSince = null;       // ms timestamp of the first miss of the current outage
+let firstMiss = null;
+let asleep = false, graceUntil = 0, checking = false, timer = null;
+
+const clock = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+function span(ms) {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min${s % 60 ? ` ${s % 60} s` : ''}`;
+  return `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+const ms = (v) => `${v < 10 ? v.toFixed(1) : Math.round(v)} ms`;
+
+async function ping(host) {
+  const r = await gizmate.exec('ping -n -q -c 1 -t 2 "$1"', { args: [host], timeout: 5, readOnly: true });
+  const m = r.code === 0 && r.stdout.match(/= [\d.]+\/([\d.]+)\//);   // round-trip min/avg/max
+  if (!m) throw new Error(`${host} did not answer`);
+  return { ms: parseFloat(m[1]), via: host };
+}
+
+async function http() {
+  const abort = new AbortController();
+  const stop = setTimeout(() => abort.abort(), 4000);
+  try {
+    const t = performance.now();
+    const res = await fetch(`${HTTP_PROBE}?t=${Date.now()}`, { cache: 'no-store', signal: abort.signal });
+    const body = await res.text();
+    if (!res.ok || !body.includes('Success')) throw new Error('captive.apple.com answered wrongly (a sign-in page?)');
+    return { ms: performance.now() - t, via: 'captive.apple.com (HTTP)' };
+  } finally { clearTimeout(stop) }
+}
+
+// The fastest host that answers, or null when none does.
+async function probe() {
+  try { return await Promise.any(HOSTS.map(ping)) } catch {}
+  try { return await http() } catch { return null }
+}
+
+function draw() {
+  const now = Date.now();
+  let head, detail, tooltip;
+  if (state === 'down') {
+    head = 'Internet not answering';
+    detail = `Since ${clock(downSince)} (${span(now - downSince)})`;
+    tooltip = `${head} since ${clock(downSince)}`;
+  } else if (latency) {
+    head = `Latency ${ms(latency.ms)}`;
+    detail = `${latency.via} · ${clock(lastAnswer)}`;
+    tooltip = `Internet up, ${ms(latency.ms)}`;
+  } else {
+    head = 'Checking the internet…';
+    detail = null;
+    tooltip = head;
+  }
+  return gizmate.menubar.set({
+    image: `${gizmate.folder}/${DOT[state]}`,
+    tooltip,
+    menu: [
+      { label: head, enabled: false },
+      ...(detail ? [{ label: detail, enabled: false }] : []),
+      '-',
+      { label: 'Check Now', id: 'check' },
+    ],
+  });
+}
+
+async function check() {
+  if (checking || asleep) return;
+  checking = true;
+  try {
+    const answer = await probe();
+    const now = Date.now();
+    if (answer) {
+      const was = state, since = downSince;
+      latency = answer; lastAnswer = now; misses = 0; firstMiss = null;
+      state = 'up'; downSince = null;
+      if (was === 'down') {
+        console.log(`back after ${span(now - since)}`);
+        gizmate.notify('Internet is back', `It was out for ${span(now - since)}, since ${clock(since)}. Latency ${ms(answer.ms)}.`)
+          .catch((e) => console.error(`notify: ${e.message || e}`));
+      }
+    } else if (now >= graceUntil) {
+      misses++;
+      firstMiss ??= now;
+      if (misses >= MISSES_FOR_RED && state !== 'down') {
+        state = 'down'; downSince = firstMiss;
+        console.log(`not answering since ${clock(downSince)}`);
+      }
+    }
+    await draw();
+  } catch (e) {
+    console.error(`check: ${e.message || e}`);
+  } finally {
+    checking = false;
+  }
+}
+
+function schedule(delay) {
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    await check();
+    schedule(state === 'down' ? EVERY_DOWN_MS : EVERY_UP_MS);
+  }, delay);
+}
+
+gizmate.menubar.on(({ id }) => { if (id === 'check') schedule(0) });
+gizmate.system.on('sleep', () => { asleep = true; clearTimeout(timer) });
+gizmate.system.on('wake', () => {
+  asleep = false;
+  graceUntil = Date.now() + WAKE_GRACE_MS;
+  misses = 0; firstMiss = null;
+  schedule(1000);
+});
+
+draw().catch((e) => console.error(`menubar: ${e.message || e}`));
+schedule(0);
+</script>

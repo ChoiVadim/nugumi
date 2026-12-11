@@ -1,0 +1,135 @@
+<style>
+  .list { flex: 1; overflow: auto; }
+  .list .row img { width: 28px; height: 28px; object-fit: contain; }
+  .list .grow { min-width: 0; }
+  .list .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .soon { color: var(--orange); }
+  #note { margin-top: 8px; }
+</style>
+<div id="rows" class="list"></div>
+<div id="note" class="subheadline secondary"></div>
+<script>
+// Every new download (anything that lands at the top of ~/Downloads after this gizmo first ran) gets 30 days,
+// counted from Finder's Date Added. The day before, a notification says what goes; when its time is up, it is moved
+// to the Trash (never deleted for good). Files that were already there on the first run are never touched.
+// Keep exempts a file; the clock button gives it 30 more days. The ring button shows the list.
+// Nothing is moved at load: the first sweep runs a few minutes after Gizmate starts or this file is saved.
+const DAY = 86400000;
+const DAYS = 30;
+const DOWNLOADS = `${gizmate.home}/Downloads`;
+const PARTIAL = /\.(crdownload|download|part|partial|opdownload)$/i;   // still downloading
+const FIRST_SWEEP_MS = 5 * 60000, SWEEP_EVERY_MS = 30 * 60000;
+
+const state = { since: null, kept: {}, extra: {}, warned: {}, ...JSON.parse(localStorage.getItem('expiry') || '{}') };
+if (!state.since) state.since = Date.now();   // the first run: everything already there is left alone
+const save = () => localStorage.setItem('expiry', JSON.stringify(state));
+save();
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// One key per download: its path and when it arrived, so a new file with an old name starts fresh.
+const key = (f) => `${f.path}|${f.added}`;
+let items = [];
+
+async function scan() {
+  const list = await gizmate.fs.list(DOWNLOADS);
+  items = list
+    .map((f) => ({ ...f, added: f.added || f.created }))
+    .filter((f) => !f.name.startsWith('.') && !PARTIAL.test(f.name) && f.added >= state.since)
+    .map((f) => {
+      const k = key(f);
+      let due = f.added + (DAYS + (state.extra[k] || 0)) * DAY;
+      // Never trash without a day's warning, even after the Mac slept through the warning day.
+      if (state.warned[k]) due = Math.max(due, state.warned[k] + DAY);
+      return { ...f, k, due, kept: !!state.kept[k] };
+    })
+    .sort((a, b) => (a.kept - b.kept) || (a.due - b.due));
+  // Forget what is gone from Downloads.
+  const live = new Set(items.map((i) => i.k));
+  for (const map of [state.kept, state.extra, state.warned]) for (const k of Object.keys(map)) if (!live.has(k)) delete map[k];
+  save();
+  draw();
+}
+
+const listNames = (xs) => xs.length <= 3 ? xs.map((x) => x.name).join(', ') : `${xs.slice(0, 3).map((x) => x.name).join(', ')} and ${xs.length - 3} more`;
+
+async function sweep() {
+  await scan();
+  const now = Date.now();
+  const active = items.filter((i) => !i.kept);
+
+  // Expired: check each is still the same file in Downloads, then move it to the Trash.
+  const expired = [];
+  for (const i of active.filter((i) => i.due <= now && state.warned[i.k])) {
+    const s = await gizmate.fs.stat(i.path);
+    if (s && (s.added || s.created) === i.added) expired.push(i);
+  }
+  if (expired.length) {
+    await gizmate.fs.trash(expired.map((i) => i.path));
+    await gizmate.notify(expired.length === 1 ? 'Download moved to the Trash' : `${expired.length} downloads moved to the Trash`,
+      `${listNames(expired)}: ${DAYS} days are up.`);
+  }
+
+  // Due within a day and not warned yet: one notification for all of them.
+  const warn = active.filter((i) => !state.warned[i.k] && i.due - now <= DAY);
+  if (warn.length) {
+    for (const i of warn) state.warned[i.k] = now;
+    save();
+    await gizmate.notify(warn.length === 1 ? 'A download goes to the Trash tomorrow' : `${warn.length} downloads go to the Trash tomorrow`,
+      `${listNames(warn)}. Press Download Expiry on the ring to keep ${warn.length === 1 ? 'it' : 'them'}.`);
+  }
+  if (expired.length || warn.length) await scan();
+}
+
+function left(i) {
+  if (i.kept) return 'Kept';
+  const ms = i.due - Date.now();
+  if (ms <= 0) return 'Goes to the Trash soon';
+  if (ms <= DAY) return `Goes to the Trash in ${Math.max(1, Math.round(ms / 3600000))} h`;
+  const d = Math.ceil(ms / DAY);
+  return `Goes to the Trash in ${d} days`;
+}
+
+function draw() {
+  const since = new Date(state.since).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  $('note').textContent = `New downloads get ${DAYS} days, then go to the Trash. Files that were there before ${since} are left alone.`;
+  if (!items.length) {
+    $('rows').innerHTML = '<div class="empty">No new downloads yet.</div>';
+  } else {
+    $('rows').innerHTML = items.map((i, n) => `<div class="row" data-n="${n}" data-drag-files='${esc(JSON.stringify([i.path]))}'>
+      <img src="${gizmate.thumbnail(i.path, 56)}" alt="">
+      <div class="grow"><div class="name" title="${esc(i.name)}">${esc(i.name)}</div>
+        <div class="subheadline ${!i.kept && i.due - Date.now() <= DAY ? 'soon' : 'secondary'}">${left(i)}</div></div>
+      ${i.kept ? '' : `<button class="plain reveal" data-act="more" title="Give 30 More Days"><span data-symbol="clock.arrow.circlepath"></span></button>`}
+      <button data-act="keep">${i.kept ? 'Let Expire' : 'Keep'}</button></div>`).join('');
+    for (const row of $('rows').querySelectorAll('.row')) {
+      const i = items[Number(row.dataset.n)];
+      row.ondblclick = () => gizmate.open(i.path);
+      row.oncontextmenu = (e) => { e.preventDefault(); gizmate.fileMenu([i.path]) };
+      row.querySelectorAll('[data-act]').forEach((b) => b.onclick = (e) => {
+        e.stopPropagation();
+        if (b.dataset.act === 'keep') { if (i.kept) delete state.kept[i.k]; else state.kept[i.k] = Date.now() }
+        else {
+          // 30 more days from now, and a new warning before then.
+          state.extra[i.k] = Math.ceil((Date.now() - i.added) / DAY);   // due = added + 30 + extra days ≈ now + 30 days
+          delete state.warned[i.k];
+          gizmate.toast(`${DAYS} more days`);
+        }
+        save();
+        scan();
+      });
+    }
+  }
+  gizmate.ui.fit({ max: 420 });
+}
+
+const run = (f) => f().catch((e) => console.error(`${f.name}: ${e.message || e}`));
+let changed;
+// Load only reads; the first sweep (which may notify or move files) waits a few minutes.
+run(scan);
+setTimeout(() => { run(sweep); setInterval(() => run(sweep), SWEEP_EVERY_MS) }, FIRST_SWEEP_MS);
+gizmate.system.on('wake', () => setTimeout(() => run(sweep), 60000));
+gizmate.watch(DOWNLOADS, () => { clearTimeout(changed); changed = setTimeout(() => run(scan), 1500) });
+gizmate.on('press', async () => { await scan(); await gizmate.show(); gizmate.ui.fit({ max: 420 }) });
+gizmate.on('show', () => run(scan));
+</script>

@@ -1,0 +1,152 @@
+<script>
+// A focus session from the ring: starting one quits Slack and Messages and turns on Do Not Disturb;
+// ending it (the button again, the menu bar, or the timer) turns Do Not Disturb off and reopens the apps it quit.
+// Resident so the session outlives the press. Loading only reads: a session left over from before a reload is
+// picked up from localStorage and shown in the menu bar, and nothing is quit or toggled until the person presses.
+const APPS = [
+  { name: 'Slack', bundleID: 'com.tinyspeck.slackmacgap' },
+  { name: 'Messages', bundleID: 'com.apple.MobileSMS' },
+];
+const CHOICES = [
+  { label: '25 Minutes', icon: 'timer', minutes: 25 },
+  { label: '50 Minutes', icon: 'clock', minutes: 50 },
+  { label: 'Until Off', icon: 'infinity', minutes: null },
+];
+const FAN = CHOICES.map(({ label, icon }) => ({ label, icon }));
+const END = { label: 'End Session', icon: 'sun.max' };
+const KEY = 'session';
+
+// {endsAt: ms | null, quit: [bundleID], focusWasOn: bool} while a session runs
+let session = JSON.parse(localStorage.getItem(KEY) || 'null');
+let ticker = null;
+let busy = false;
+
+function save() {
+  if (session) localStorage.setItem(KEY, JSON.stringify(session));
+  else localStorage.removeItem(KEY);
+}
+
+function left() {
+  const min = Math.ceil(Math.max(0, session.endsAt - Date.now()) / 60000);
+  return min >= 60 ? `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}m` : `${min}m`;
+}
+
+function drawMenubar() {
+  if (!session) return gizmate.menubar.remove();
+  const timed = session.endsAt != null;
+  return gizmate.menubar.set({
+    symbol: 'moon.circle.fill',
+    title: timed ? left() : '',
+    tooltip: timed ? `Focus session, ${left()} left` : 'Focus session until ended',
+    menu: [
+      { label: timed ? `Focusing, ${left()} left` : 'Focusing until ended', enabled: false },
+      '-',
+      { label: END.label, id: END.label },
+    ],
+  });
+}
+
+function startTicker() {
+  clearInterval(ticker);
+  if (session && session.endsAt != null) ticker = setInterval(tick, 15000);
+}
+
+async function start(choice) {
+  const running = await gizmate.apps.running();
+  const quit = [];
+  for (const app of APPS) {
+    if (!running.some((r) => r.bundleID === app.bundleID)) continue;
+    try { await gizmate.apps.quit(app.bundleID); quit.push(app.bundleID) }
+    catch (e) { console.warn(`Couldn't quit ${app.name}: ${e.message || e}`) }
+  }
+  const before = await gizmate.focus.status().catch(() => ({ on: false }));
+  session = { endsAt: choice.minutes ? Date.now() + choice.minutes * 60000 : null, quit, focusWasOn: !!before.on };
+  save();
+  startTicker();
+  gizmate.setOptions([...FAN, END]);
+  await drawMenubar();
+  // Do Not Disturb, unless a Focus is already on (then it stays as the person set it).
+  if (!before.on) {
+    gizmate.toast('Muting notifications…', { held: true });
+    try { await gizmate.focus.set(true) }
+    finally { gizmate.toast(null) }
+  }
+}
+
+// Changes the session length while one runs (another fan choice), without quitting anything again.
+async function extend(choice) {
+  session.endsAt = choice.minutes ? Date.now() + choice.minutes * 60000 : null;
+  save();
+  startTicker();
+  await drawMenubar();
+}
+
+async function end() {
+  clearInterval(ticker);
+  const ended = session;
+  session = null;
+  save();
+  await gizmate.menubar.remove();
+  gizmate.setOptions(FAN);
+  if (!ended) return;
+  const problems = [];
+  if (!ended.focusWasOn) {
+    try { await gizmate.focus.set(false) } catch (e) { problems.push(`Do Not Disturb: ${e.message || e}`) }
+  }
+  for (const id of ended.quit) {
+    try { await gizmate.apps.launch(id) } catch (e) { problems.push(`${APPS.find((a) => a.bundleID === id)?.name || id}: ${e.message || e}`) }
+  }
+  if (problems.length) console.warn(problems.join('; '));
+  return problems;
+}
+
+async function tick() {
+  if (!session) return;
+  if (session.endsAt != null && Date.now() >= session.endsAt) {
+    const problems = await end();
+    gizmate.notify('Focus session over', problems?.length ? problems.join('; ') : 'Notifications are back on and your apps are reopened.');
+  } else drawMenubar();
+}
+
+function names(ids) {
+  return ids.map((id) => APPS.find((a) => a.bundleID === id)?.name || id).join(' and ');
+}
+
+async function choose(option) {
+  if (busy) return;
+  busy = true;
+  try {
+    // The button itself toggles: no session starts one until ended, a session ends.
+    if (option == null) option = session ? END.label : 'Until Off';
+    if (option === END.label) {
+      if (!session) return;
+      const quit = session.quit;
+      const problems = await end();
+      gizmate.toast(problems?.length ? `Ended, but: ${problems.join('; ')}` : quit.length ? `Focus over, ${names(quit)} back` : 'Focus over');
+      return;
+    }
+    const choice = CHOICES.find((c) => c.label === option);
+    if (!choice) return;
+    if (session) { await extend(choice); gizmate.toast(choice.minutes ? `Focusing for ${option.toLowerCase()}` : 'Focusing until ended'); return }
+    await start(choice);
+    const quitWord = session.quit.length ? `${names(session.quit)} quit` : 'Slack and Messages were not open';
+    gizmate.toast(`${choice.minutes ? `Focus for ${option.toLowerCase()}` : 'Focus until ended'}: ${quitWord}`);
+  } catch (e) {
+    gizmate.toast(`Focus Session: ${e.message || e}`);
+  } finally {
+    busy = false;
+  }
+}
+
+gizmate.on('press', ({ option }) => choose(option));
+gizmate.menubar.on(({ id }) => id && choose(id));
+// A wake from sleep may land past the end time: catch up at once.
+gizmate.system.on('wake', tick);
+
+// A session from before a reload: show it again; its timer ends it on the next tick (a press if it's past due).
+if (session) {
+  gizmate.setOptions([...FAN, END]);
+  drawMenubar();
+  startTicker();
+}
+</script>

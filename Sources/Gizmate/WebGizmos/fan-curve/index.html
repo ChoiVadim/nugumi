@@ -1,0 +1,242 @@
+<style>
+  .chart { position: relative; touch-action: none; user-select: none; -webkit-user-select: none; }
+  svg { display: block; width: 100%; overflow: visible; }
+  svg .grid line { stroke: var(--separator); stroke-width: 1; }
+  svg text { fill: var(--label-3); font-size: 10px; }
+  svg .curve { fill: none; stroke: var(--accent); stroke-width: 2; }
+  svg .area { fill: var(--fill-3); }
+  svg .pt { fill: var(--label); stroke: var(--accent); stroke-width: 2; cursor: grab; }
+  svg .pt:hover, svg .pt.drag { r: 7; }
+  svg .now { stroke: var(--label-2); stroke-width: 1; stroke-dasharray: 3 3; }
+  svg .nowdot { fill: var(--label-2); }
+  .column { display: flex; flex-direction: column; gap: 10px; }
+  .hint { margin-top: 6px; }
+  .fan { margin-top: 4px; }
+</style>
+<div class="column">
+  <div class="module">
+    <div class="spread"><span class="headline">Curve</span><span class="subheadline secondary numeric" id="at"></span></div>
+    <div class="chart" id="chart"><svg id="svg"></svg></div>
+    <div class="hint caption tertiary">Drag a point. Click the line's area to add one, double-click a point to remove it.</div>
+  </div>
+  <div class="module">
+    <div class="spread"><span class="headline">Follow Curve</span><input type="checkbox" switch id="on"></div>
+    <div class="subheadline secondary numeric" id="status">Reading sensors…</div>
+    <div id="fans"></div>
+    <div class="row" style="margin-top:8px"><span class="caption tertiary grow">At 100°C and over the fans always run at full speed.</span><button id="reset">Reset Curve</button></div>
+  </div>
+</div>
+<script>
+// Fans follow the CPU temperature along a curve the person draws: temperature (°C) across, fan speed down the side as a
+// share of each fan's own range (0% its minimum rpm, 100% its maximum). Resident so the curve keeps working after the
+// window closes. Nothing is set at load: the fans stay the Mac's until the person turns Follow Curve on, and they go
+// back to the Mac on Back to Auto, when Gizmate quits, or if the temperature cannot be read.
+const T_MIN = 30, T_MAX = 105, SAFE = 100;           // °C on the chart; at SAFE and over, full speed whatever the curve says
+const INTERVAL = 3000, STEP = 50;                    // read every 3 s; set a fan only when its target moves this many rpm
+const DEFAULT = [[40, 0], [60, 25], [75, 60], [90, 100]];
+const FAN_OPTS = { edit: { label: 'Edit Curve', icon: 'chart.xyaxis.line' }, on: { label: 'Follow Curve', icon: 'fan' }, off: { label: 'Back to Auto', icon: 'arrow.uturn.backward' } };
+const $ = (id) => document.getElementById(id);
+
+let points = load();
+let following = false, timer = null, smooth = null, lastTemp = null, lastFans = [], set = {}, failures = 0, busy = false;
+
+function load() {
+  try { const p = JSON.parse(localStorage.getItem('curve')); if (Array.isArray(p) && p.length >= 2) return p } catch {}
+  return DEFAULT.map((p) => [...p]);
+}
+const save = () => localStorage.setItem('curve', JSON.stringify(points));
+
+// The curve's fan share (0..1) at a temperature: straight lines between points, flat beyond the ends.
+function share(t) {
+  if (t >= SAFE) return 1;
+  const p = points;
+  if (t <= p[0][0]) return p[0][1] / 100;
+  for (let i = 1; i < p.length; i++) {
+    if (t <= p[i][0]) { const [x0, y0] = p[i - 1], [x1, y1] = p[i]; return (y0 + (y1 - y0) * (x1 === x0 ? 1 : (t - x0) / (x1 - x0))) / 100 }
+  }
+  return p[p.length - 1][1] / 100;
+}
+const rpmFor = (f, s) => Math.round(f.min + s * (f.max - f.min));
+
+// ---- Drawing the chart -------------------------------------------------------------------------------------------
+const W = () => $('chart').clientWidth || 312, H = 170, L = 30, B = 18, T = 6, R = 6;
+const sx = (t) => L + (t - T_MIN) / (T_MAX - T_MIN) * (W() - L - R);
+const sy = (v) => T + (1 - v / 100) * (H - T - B);
+const tx = (x) => T_MIN + (x - L) / (W() - L - R) * (T_MAX - T_MIN);
+const ty = (y) => (1 - (y - T) / (H - T - B)) * 100;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+function draw() {
+  const w = W(), svg = $('svg');
+  svg.setAttribute('viewBox', `0 0 ${w} ${H}`); svg.setAttribute('height', H);
+  let g = '<g class="grid">';
+  for (let v = 0; v <= 100; v += 25) g += `<line x1="${L}" x2="${w - R}" y1="${sy(v)}" y2="${sy(v)}"/><text x="${L - 4}" y="${sy(v) + 3}" text-anchor="end">${v}%</text>`;
+  for (let t = 40; t <= 100; t += 20) g += `<line x1="${sx(t)}" x2="${sx(t)}" y1="${T}" y2="${H - B}"/><text x="${sx(t)}" y="${H - 4}" text-anchor="middle">${t}°</text>`;
+  g += '</g>';
+  const ends = [[T_MIN, points[0][1]], ...points, [SAFE, points[points.length - 1][1]], [SAFE, 100], [T_MAX, 100]];
+  const path = ends.map(([t, v], i) => `${i ? 'L' : 'M'}${sx(t).toFixed(1)},${sy(v).toFixed(1)}`).join(' ');
+  const area = `${path} L${sx(T_MAX)},${sy(0)} L${sx(T_MIN)},${sy(0)} Z`;
+  let now = '';
+  if (lastTemp != null) {
+    const t = clamp(lastTemp, T_MIN, T_MAX);
+    now = `<line class="now" x1="${sx(t)}" x2="${sx(t)}" y1="${T}" y2="${H - B}"/><circle class="nowdot" cx="${sx(t)}" cy="${sy(share(lastTemp) * 100)}" r="3"/>`;
+  }
+  const dots = points.map(([t, v], i) => `<circle class="pt${i === drag ? ' drag' : ''}" data-i="${i}" cx="${sx(t)}" cy="${sy(v)}" r="5"><title>${Math.round(t)}°C → ${Math.round(v)}%</title></circle>`).join('');
+  svg.innerHTML = `${g}<path class="area" d="${area}"/><path class="curve" d="${path}"/>${now}${dots}`;
+  $('at').textContent = drag != null ? `${Math.round(points[drag][0])}°C → ${Math.round(points[drag][1])}%` : `${points.length} points`;
+}
+
+let drag = null;
+function local(e) { const r = $('svg').getBoundingClientRect(); return [(e.clientX - r.left) * (W() / r.width), (e.clientY - r.top) * (H / r.height)] }
+$('svg').addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  const [x, y] = local(e);
+  if (e.target.dataset.i != null) drag = +e.target.dataset.i;
+  else {
+    // A new point where the click was, between its neighbours by temperature.
+    const t = clamp(tx(x), T_MIN, SAFE - 1), v = clamp(ty(y), 0, 100);
+    if (points.some(([pt]) => Math.abs(pt - t) < 2)) return;
+    points.push([t, v]); points.sort((a, b) => a[0] - b[0]);
+    drag = points.findIndex((p) => p[0] === t);
+  }
+  $('svg').setPointerCapture(e.pointerId);
+  draw();
+});
+$('svg').addEventListener('pointermove', (e) => {
+  if (drag == null) return;
+  const [x, y] = local(e);
+  // A point stays between its neighbours (1° apart) so the curve never folds back.
+  const lo = drag > 0 ? points[drag - 1][0] + 1 : T_MIN, hi = drag < points.length - 1 ? points[drag + 1][0] - 1 : SAFE - 1;
+  points[drag] = [Math.round(clamp(tx(x), lo, hi)), Math.round(clamp(ty(y), 0, 100))];
+  draw();
+});
+const drop = () => { if (drag == null) return; drag = null; save(); draw(); if (following) tick() };
+$('svg').addEventListener('pointerup', drop);
+$('svg').addEventListener('pointercancel', drop);
+$('svg').addEventListener('dblclick', (e) => {
+  const i = e.target.dataset.i;
+  if (i == null || points.length <= 2) return;
+  points.splice(+i, 1); save(); draw(); if (following) tick();
+});
+$('reset').onclick = () => { points = DEFAULT.map((p) => [...p]); save(); draw(); if (following) tick() };
+let drawW = 0;
+new ResizeObserver(() => { const w = W(); if (w !== drawW) { drawW = w; requestAnimationFrame(draw) } }).observe($('chart'));
+
+// ---- Reading and following ---------------------------------------------------------------------------------------
+const cpuOf = (s) => s.cpu ?? null;
+
+function render(note) {
+  $('on').checked = following;
+  if (note) { $('status').textContent = note; }
+  else if (lastTemp == null) $('status').textContent = 'This Mac reports no CPU temperature.';
+  else {
+    const pct = Math.round(share(lastTemp) * 100);
+    $('status').textContent = following ? `CPU ${lastTemp.toFixed(0)}°C, curve says ${pct}%` : `CPU ${lastTemp.toFixed(0)}°C, fans on auto (curve: ${pct}%)`;
+  }
+  $('on').disabled = !lastFans.length;
+  if (!lastFans.length && lastTemp != null) $('status').textContent = 'This Mac has no fans to set.';
+  $('fans').innerHTML = lastFans.map((f) => `<div class="fan spread subheadline"><span class="secondary">Fan ${f.index + 1} · ${Math.round(f.min)}–${Math.round(f.max)} rpm</span><span class="numeric">${Math.round(f.rpm)} rpm${set[f.index] != null ? ` → ${set[f.index]}` : ''}</span></div>`).join('');
+  draw();
+}
+
+function menubar() {
+  if (!following) return gizmate.menubar.remove();
+  const t = lastTemp != null ? `${lastTemp.toFixed(0)}°` : '';
+  const rpm = lastFans.length ? Math.round(lastFans.reduce((a, f) => a + f.rpm, 0) / lastFans.length) : null;
+  return gizmate.menubar.set({
+    symbol: 'fan', title: t, tooltip: 'Fans follow your curve',
+    menu: [
+      { label: `CPU ${t}C${rpm != null ? ` · ${rpm.toLocaleString()} rpm` : ''}`, enabled: false }, '-',
+      { label: 'Edit Curve…', id: 'edit' }, { label: 'Back to Auto', id: 'off' },
+    ],
+  });
+}
+
+async function read() {
+  const s = await gizmate.sensors.read();
+  const t = cpuOf(s);
+  lastFans = s.fans || [];
+  if (t == null) { lastTemp = null; return null }
+  // Smoothed so a one-second spike does not rev the fans: up quickly, down slowly.
+  smooth = smooth == null ? t : smooth + (t - smooth) * (t > smooth ? 0.6 : 0.2);
+  lastTemp = smooth;
+  return smooth;
+}
+
+// Sets every fan to the curve's speed for temperature t; throws if a fan cannot be set.
+async function apply(t) {
+  if (t == null) throw new Error('no CPU temperature');
+  const s = share(t);
+  for (const f of lastFans) {
+    const want = rpmFor(f, s);
+    if (set[f.index] == null || Math.abs(set[f.index] - want) >= STEP || (s >= 1 && set[f.index] !== want)) set[f.index] = await gizmate.sensors.setFan(f.index, want);
+  }
+}
+
+async function tick() {
+  if (busy) return;
+  busy = true;
+  try {
+    const t = await read();
+    if (!following) return;
+    await apply(t);
+    failures = 0;
+  } catch (e) {
+    if (following && ++failures >= 3) {
+      await stop();
+      gizmate.notify('Fan Curve', `Fans given back to the Mac: ${e.message || e}`);
+    }
+  } finally {
+    busy = false;
+    render(); if (following) menubar();
+  }
+}
+
+async function start() {
+  if (following) return;
+  await read();
+  if (!lastFans.length) throw new Error('This Mac has no fans to set');
+  if (lastTemp == null) throw new Error('This Mac reports no CPU temperature');
+  following = true; set = {}; failures = 0; busy = true;
+  render('Setting the fans…');
+  try { await apply(lastTemp) }
+  catch (e) { following = false; set = {}; gizmate.sensors.resetFans().catch(() => {}); throw e }
+  finally { busy = false }
+  render(); menubar();
+  clearInterval(timer); timer = setInterval(tick, INTERVAL);
+  gizmate.setOptions([FAN_OPTS.edit, FAN_OPTS.off]);
+}
+
+async function stop() {
+  clearInterval(timer); timer = null;
+  const was = following;
+  following = false; set = {};
+  if (was) await gizmate.sensors.resetFans();
+  await gizmate.menubar.remove();
+  gizmate.setOptions([FAN_OPTS.edit, FAN_OPTS.on]);
+  render();
+}
+
+$('on').onchange = async () => {
+  try { $('on').checked ? await start() : await stop() }
+  catch (e) { following = false; render(`Could not follow the curve: ${e.message || e}`) }
+};
+
+async function choose(option) {
+  try {
+    if (option === FAN_OPTS.on.label) { await start(); gizmate.toast('Fans follow your curve') }
+    else if (option === FAN_OPTS.off.label) { await stop(); gizmate.toast('Fans back on auto') }
+    else { await gizmate.show({ at: 'pointer' }); tick() }
+  } catch (e) { render(`Could not follow the curve: ${e.message || e}`); gizmate.toast(`Fan Curve: ${e.message || e}`) }
+}
+
+gizmate.on('press', ({ option }) => choose(option));
+gizmate.menubar.on(({ id }) => id === 'edit' ? choose(null) : id === 'off' && choose(FAN_OPTS.off.label));
+gizmate.on('show', () => tick());
+// While off, the window shows live readings only while it is open; while on, the 3 s loop does it.
+setInterval(() => { if (!following && !document.hidden) tick() }, INTERVAL);
+gizmate.system.on('wake', () => { smooth = null; if (following) tick() });
+gizmate.setOptions([FAN_OPTS.edit, FAN_OPTS.on]);
+gizmate.ui.fit();
+tick();
+</script>

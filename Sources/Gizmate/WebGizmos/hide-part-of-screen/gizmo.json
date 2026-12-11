@@ -1,0 +1,9 @@
+{
+  "name": "Hide Area",
+  "icon": "eye.slash",
+  "place": ["ring", "background"],
+  "options": [
+    { "label": "Black Out", "icon": "rectangle.fill" },
+    { "label": "Blur", "icon": "drop.halffull" }
+  ]
+}

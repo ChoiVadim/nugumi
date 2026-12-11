@@ -1,0 +1,357 @@
+<style>
+  /* The island is the notch grown outward, so it is drawn black like the camera housing, on no glass. */
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; height: 100vh; }
+  #island {
+    position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+    background: #000; color: var(--label); overflow: hidden;
+    border-radius: 0 0 10px 10px;
+    transition: width .22s ease, height .22s ease, border-radius .22s ease, opacity .15s ease;
+  }
+  #island.idle { opacity: 0; }
+  #island.open { border-radius: 0 0 22px 22px; }
+  @media (prefers-reduced-motion: reduce) { #island { transition: none; } }
+
+  /* Collapsed: a wing each side of the notch */
+  #compact { display: flex; align-items: center; height: 100%; }
+  #island.open #compact { display: none; }
+  .wing { flex: none; display: flex; align-items: center; justify-content: center; gap: 4px; height: 100%; padding: 0 8px; box-sizing: border-box; }
+  .wing img { width: 20px; height: 20px; border-radius: 5px; object-fit: cover; }
+  .wing [data-symbol] { width: 15px; height: 15px; }
+  .wing .numeric { font-size: 12px; font-weight: 600; }
+  .gap { flex: none; }
+  .done-blink { animation: blink 1s steps(2, start) infinite; }
+  @keyframes blink { to { visibility: hidden; } }
+  @media (prefers-reduced-motion: reduce) { .done-blink { animation: none; } }
+
+  /* Open: the player and the timers under the notch */
+  #full { display: none; padding: 6px 14px 14px; }
+  #island.open #full { display: block; }
+  .player { display: flex; gap: 12px; align-items: center; }
+  .cover { width: 48px; height: 48px; flex: none; border-radius: 8px; overflow: hidden; display: grid; place-items: center; background: var(--fill); }
+  .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cover [data-symbol] { width: 22px; height: 22px; }
+  .info { flex: 1; min-width: 0; }
+  .info .truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .info progress { margin: 5px 0 0; width: 100%; }
+  .times { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+  .controls { display: flex; gap: 2px; flex: none; }
+  hr.sep { border: 0; border-top: 1px solid var(--separator); margin: 10px 0 6px; }
+  #timers .row { min-height: 28px; }
+  #timers .left { font-weight: 600; }
+  #timers .list { max-height: 116px; overflow: auto; }
+  .presets { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  .presets .grow { flex: 1; }
+</style>
+
+<div id="island" class="idle">
+  <div id="compact">
+    <div class="wing" id="wingL"></div>
+    <div class="gap" id="gap"></div>
+    <div class="wing" id="wingR"></div>
+  </div>
+  <div id="full">
+    <div class="player">
+      <div class="cover" id="cover"></div>
+      <div class="info">
+        <div class="headline truncate" id="title"></div>
+        <div class="subheadline secondary truncate" id="sub"></div>
+        <progress id="fill" value="0"></progress>
+        <div class="times caption secondary"><span id="pos"></span><span id="dur"></span></div>
+      </div>
+      <div class="controls">
+        <button class="plain" id="prev" title="Previous"><span data-symbol="backward.fill"></span></button>
+        <button class="plain" id="play" title="Play/Pause"><span data-symbol="play.fill"></span></button>
+        <button class="plain" id="next" title="Next"><span data-symbol="forward.fill"></span></button>
+      </div>
+    </div>
+    <hr class="sep">
+    <div id="timers"></div>
+    <div class="presets">
+      <button data-min="1">1 Min</button>
+      <button data-min="5">5 Min</button>
+      <button data-min="10">10 Min</button>
+      <button data-min="25">25 Min</button>
+      <span class="grow"></span>
+      <button id="custom" title="A timer of any length, with a name">Custom…</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// An island around the camera notch. Collapsed it hides inside the notch, or shows small wings beside it when a song
+// plays (its cover) or a timer runs (the time left). Pointing at the notch grows it into a player and the timers;
+// moving away shrinks it back. Collapsed it lets every click through to the menu bar.
+const $ = (id) => document.getElementById(id);
+const W = 440, H_EXTRA = 250;        // the window: wide enough for the open island, tall enough for its content
+const DWELL_MS = 140, LEAVE_MS = 260; // how long the pointer rests on the notch before it grows, and away before it shrinks
+const DONE_KEEP_MS = 2 * 60 * 1000;   // a finished timer stays shown this long unless dismissed
+
+let notch = null;   // {x, y, width, height}: the camera housing (or a stand-in on a screen without one)
+let frame = null;   // the window, in points from the top-left of the main display
+let open = false, opening = null, closing = null;
+let track = null, at = 0;
+let timers = JSON.parse(localStorage.getItem('timers') || '[]');   // {id, label, total, endsAt, left?, paused?, doneAt?}
+const save = () => localStorage.setItem('timers', JSON.stringify(timers));
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const clock = (s) => {
+  if (!isFinite(s) || s < 0) return '';
+  s = Math.ceil(s);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+};
+const artURL = (a) => !a ? null : /^(https?|data|file):/i.test(a) ? a : gizmate.fileURL(a);
+
+// ---------- Where the notch is ----------
+async function place() {
+  const screens = await gizmate.windows.screens();
+  const s = screens.find((x) => x.notch) || screens.find((x) => x.main) || screens[0];
+  if (s.notch) notch = s.notch;
+  else {
+    // No notch on this screen: a notch-sized island at the top middle, as tall as the menu bar.
+    const bar = Math.max(24, (s.visible?.y ?? s.y) - s.y) || 24;
+    notch = { x: s.x + s.width / 2 - 100, y: s.y, width: 200, height: bar };
+  }
+  frame = { x: Math.round(notch.x + notch.width / 2 - W / 2), y: s.y, width: W, height: Math.round(notch.height + H_EXTRA) };
+  console.log(`screen ${s.name}${s.notch ? '' : ' (no notch)'}: notch ${JSON.stringify(notch)}`);
+  await showWindow();
+  draw();
+}
+
+let shownAs = null;
+async function showWindow() {
+  const key = `${JSON.stringify(frame)}|${open}`;
+  if (key === shownAs) return;
+  shownAs = key;
+  await gizmate.show({ frame, level: 'overlay', glass: false, clickThrough: !open });
+}
+
+// ---------- What it shows ----------
+const running = () => timers.filter((t) => !t.doneAt);
+const leftOf = (t) => t.paused ? t.left : (t.endsAt - Date.now()) / 1000;
+function soonest() {
+  const r = running().filter((t) => !t.paused).sort((a, b) => a.endsAt - b.endsAt)[0];
+  return r || running()[0] || null;
+}
+
+function wings() {
+  const done = timers.find((t) => t.doneAt);
+  const t = soonest();
+  const playing = track?.playing;
+  const art = artURL(track?.artwork);
+  let L = '', R = '';
+  if (playing) L = art ? `<img src="${esc(art)}" onerror="this.outerHTML='<span data-symbol=&quot;music.note&quot;></span>'">` : '<span data-symbol="music.note"></span>';
+  if (done) R = '<span class="done-blink" data-symbol="bell.fill" style="color: var(--orange)"></span>';
+  else if (t) R = `<span class="numeric">${clock(leftOf(t))}</span>`;
+  else if (playing) R = '<span class="secondary" data-symbol="waveform"></span>';
+  if (!L && (t || done)) L = `<span data-symbol="${done ? 'timer' : t.paused ? 'pause.circle' : 'timer'}"></span>`;
+  return { L, R };
+}
+
+function compactWidth(w) {
+  if (!w.L && !w.R) return 0;
+  return w.R.includes('numeric') ? 72 : 40;
+}
+
+function sizeIsland() {
+  const isl = $('island');
+  const w = wings();
+  const wing = compactWidth(w);
+  const idle = !open && !wing;
+  isl.classList.toggle('idle', idle);
+  isl.classList.toggle('open', open);
+  if (open) {
+    isl.style.width = W + 'px';
+    const h = notch.height + $('full').scrollHeight;
+    isl.style.height = Math.min(h, frame.height) + 'px';
+  } else {
+    isl.style.width = notch.width + 2 * wing + 'px';
+    isl.style.height = notch.height + 'px';
+    $('gap').style.width = notch.width + 'px';
+    $('wingL').style.width = $('wingR').style.width = wing + 'px';
+    if ($('wingL').innerHTML !== w.L) $('wingL').innerHTML = w.L;
+    if ($('wingR').innerHTML !== w.R) $('wingR').innerHTML = w.R;
+  }
+  $('full').style.paddingTop = notch.height + 6 + 'px';
+}
+
+let artShown;
+function drawPlayer() {
+  $('play').firstElementChild.dataset.symbol = track?.playing ? 'pause.fill' : 'play.fill';
+  $('title').textContent = track ? track.title || 'Unknown title' : 'Nothing playing.';
+  $('sub').textContent = track ? [track.artist, track.app].filter(Boolean).join(' · ') : 'Play something in Music, Spotify or a browser.';
+  const art = artURL(track?.artwork);
+  if (art !== artShown || !$('cover').firstChild) {
+    artShown = art;
+    $('cover').innerHTML = art ? `<img src="${esc(art)}">` : '<span class="secondary" data-symbol="music.note"></span>';
+    if (art) $('cover').firstChild.onerror = () => { $('cover').innerHTML = '<span class="secondary" data-symbol="music.note"></span>' };
+  }
+  for (const b of ['prev', 'play', 'next']) $(b).disabled = !track;
+  drawProgress();
+}
+
+function position() {
+  if (typeof track?.position !== 'number') return null;
+  const p = track.position + (track.playing ? (Date.now() - at) / 1000 : 0);
+  return track.duration ? Math.min(p, track.duration) : p;
+}
+function drawProgress() {
+  const p = position(), d = track?.duration;
+  $('pos').textContent = p == null ? '' : clock(p);
+  $('dur').textContent = d ? clock(d) : '';
+  $('fill').value = p != null && d ? p / d : 0;
+  $('fill').style.visibility = d ? '' : 'hidden';
+}
+
+function drawTimers() {
+  if (!timers.length) { $('timers').innerHTML = '<div class="empty subheadline secondary">No timers. Start one below.</div>'; return }
+  $('timers').innerHTML = '<div class="list">' + timers.map((t) => {
+    const symbol = t.doneAt ? 'bell.fill' : t.paused ? 'pause.circle' : 'timer';
+    const time = t.doneAt ? 'Done' : clock(leftOf(t));
+    const toggle = t.doneAt ? '' : `<button class="plain" data-act="toggle" data-id="${t.id}" title="${t.paused ? 'Resume' : 'Pause'}"><span data-symbol="${t.paused ? 'play.fill' : 'pause.fill'}"></span></button>`;
+    return `<div class="row">
+      <span data-symbol="${symbol}"${t.doneAt ? ' style="color: var(--orange)"' : ''}></span>
+      <div class="grow truncate">${esc(t.label)}</div>
+      <span class="numeric value left">${time}</span>
+      ${toggle}
+      <button class="plain" data-act="remove" data-id="${t.id}" title="${t.doneAt ? 'Dismiss' : 'Cancel Timer'}"><span data-symbol="xmark"></span></button>
+    </div>`;
+  }).join('') + '</div>';
+}
+
+function draw() {
+  if (!notch) return;
+  if (open) { drawPlayer(); drawTimers(); }
+  sizeIsland();
+}
+
+// ---------- Growing and shrinking ----------
+function setOpen(v) {
+  clearTimeout(opening); clearTimeout(closing); opening = closing = null;
+  if (open === v) return;
+  open = v;
+  draw();
+  showWindow().catch((e) => console.error(`show: ${e.message || e}`));
+  if (open) refreshTrack();
+}
+
+function inCompact(x, y) {
+  const wing = compactWidth(wings());
+  const half = notch.width / 2 + wing + 4;
+  const cx = notch.x + notch.width / 2;
+  return x >= cx - half && x <= cx + half && y >= notch.y - 2 && y <= notch.y + notch.height + 2;
+}
+function inOpen(x, y) {
+  const isl = $('island').getBoundingClientRect();
+  const left = frame.x + (W - isl.width) / 2;
+  return x >= left - 12 && x <= left + isl.width + 12 && y >= frame.y - 2 && y <= frame.y + isl.height + 12;
+}
+
+gizmate.pointer.on((e) => {
+  if (!notch || e.type !== 'move') return;
+  if (!open) {
+    if (inCompact(e.x, e.y)) { if (!opening) opening = setTimeout(() => setOpen(true), DWELL_MS) }
+    else { clearTimeout(opening); opening = null }
+  } else {
+    if (inOpen(e.x, e.y)) { clearTimeout(closing); closing = null }
+    else if (!closing) closing = setTimeout(() => setOpen(false), LEAVE_MS);
+  }
+});
+// The page hears the pointer too while it is over the open island.
+document.addEventListener('mouseleave', () => { if (open && !closing) closing = setTimeout(() => setOpen(false), LEAVE_MS) });
+$('island').addEventListener('mouseenter', () => { clearTimeout(closing); closing = null });
+
+// ---------- Now playing ----------
+let reading = false;
+async function refreshTrack() {
+  if (reading) return;
+  reading = true;
+  try { track = await gizmate.media.nowPlaying(); at = Date.now() }
+  catch { /* the player did not answer: keep what is shown */ }
+  finally { reading = false; draw() }
+}
+gizmate.media.on((t) => {
+  const same = track && track.title === t.title && track.artist === t.artist;
+  track = same ? { ...track, ...t } : { ...t, position: 0, artwork: null };
+  at = Date.now();
+  draw();
+  refreshTrack();
+});
+async function media(command) {
+  await gizmate.media.command(command).catch((e) => gizmate.toast(e.message || String(e)));
+  setTimeout(refreshTrack, 400);
+}
+$('prev').onclick = () => media('previous');
+$('next').onclick = () => media('next');
+$('play').onclick = () => {
+  if (track) { track.position = position(); track.playing = !track.playing; at = Date.now(); draw() }
+  media('playpause');
+};
+
+// ---------- Timers ----------
+function addTimer(seconds, label) {
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  label ||= `${clock(seconds)} timer`;
+  timers.push({ id, label, total: seconds, endsAt: Date.now() + seconds * 1000 });
+  save(); draw();
+}
+
+// "8", "8 pasta", "tea 3m", "1:30", "90s", "1h 15m": minutes when no unit is given.
+function parseTimer(text) {
+  let s = String(text || '').trim(), seconds = 0;
+  const rest = [];
+  for (const word of s.split(/\s+/)) {
+    let m;
+    if ((m = word.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/))) seconds += m[3] != null ? +m[1] * 3600 + +m[2] * 60 + +m[3] : +m[1] * 60 + +m[2];
+    else if ((m = word.match(/^(\d+(?:[.,]\d+)?)(h|hr|hrs|hours?|m|min|mins|minutes?|s|sec|secs|seconds?)?$/i))) {
+      const n = parseFloat(m[1].replace(',', '.')), u = (m[2] || 'm').toLowerCase();
+      seconds += u.startsWith('h') ? n * 3600 : u.startsWith('s') ? n : n * 60;
+    } else rest.push(word);
+  }
+  seconds = Math.round(seconds);
+  return seconds > 0 ? { seconds, label: rest.join(' ') } : null;
+}
+
+document.querySelectorAll('[data-min]').forEach((b) => b.onclick = () => addTimer(+b.dataset.min * 60));
+$('custom').onclick = async () => {
+  const text = await gizmate.ask('Timer length and an optional name, e.g. "12 pasta" or "1:30"');
+  if (text == null) return;
+  const t = parseTimer(text);
+  if (t) addTimer(t.seconds, t.label);
+  else gizmate.toast('Say a length, like 12 or 1:30');
+};
+$('timers').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  const t = timers.find((x) => x.id === b.dataset.id);
+  if (!t) return;
+  if (b.dataset.act === 'remove') timers = timers.filter((x) => x !== t);
+  else if (t.paused) { t.endsAt = Date.now() + t.left * 1000; delete t.paused; delete t.left }
+  else { t.left = Math.max(0, (t.endsAt - Date.now()) / 1000); t.paused = true }
+  save(); draw();
+});
+
+function tick() {
+  let changed = false;
+  for (const t of timers) {
+    if (!t.doneAt && !t.paused && Date.now() >= t.endsAt) {
+      t.doneAt = Date.now(); changed = true;
+      gizmate.notify('Timer done', t.label).catch((e) => console.error(`notify: ${e.message || e}`));
+    }
+  }
+  const before = timers.length;
+  timers = timers.filter((t) => !t.doneAt || Date.now() - t.doneAt < DONE_KEEP_MS);
+  if (changed || timers.length !== before) save();
+  if (open) { drawProgress(); drawTimers(); sizeIsland() }
+  else if (timers.length || changed || timers.length !== before) sizeIsland();
+}
+setInterval(tick, 1000);
+gizmate.system.on('wake', tick);
+
+// Music and Spotify tell us when they change; a browser does not, so look every few seconds (more often while open).
+let polled = 0;
+setInterval(() => { if (open || Date.now() - polled > 5000) { polled = Date.now(); refreshTrack() } }, 2000);
+gizmate.system.on('screensChanged', () => place().catch((e) => console.error(`place: ${e.message || e}`)));
+
+place().then(refreshTrack).catch((e) => console.error(`place: ${e.message || e}`));
+tick();
+</script>

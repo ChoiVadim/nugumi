@@ -1,0 +1,110 @@
+<script>
+// Record with Bubble: the ring button starts a recording of the screen under the pointer, with the
+// camera in a round bubble in that screen's bottom-right corner (drag it anywhere; it is recorded too),
+// the Mac's sound and the microphone. Press again (or Stop in the menu bar, or the bubble's stop button)
+// to stop: the video is saved to ~/Movies as an .mp4, shared by link (iCloud Drive or the person's
+// own Google Drive, "anyone with the link") and the link is copied.
+// Resident (background too), so a recording outlives the press and the next press finds it.
+const BUBBLE = 200, MARGIN = 24;
+let busy = false, timer = null, cameraWait = null;
+
+const pad = (n) => String(n).padStart(2, '0');
+const clock = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}:` : '') + `${pad(Math.floor(s / 60) % 60)}:${pad(Math.floor(s) % 60)}`;
+const stamp = (d = new Date()) =>
+  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} at ${pad(d.getHours())}.${pad(d.getMinutes())}.${pad(d.getSeconds())}`;
+
+async function tick() {
+  const { recording, seconds } = await gizmate.recorder.status();
+  if (!recording) return idle();
+  await gizmate.menubar.set({ title: clock(seconds), symbol: 'record.circle.fill', tooltip: 'Record with Bubble',
+    menu: [{ label: 'Stop and Copy Link', id: 'stop' }] });
+}
+
+function showRecording() {
+  clearInterval(timer);
+  timer = setInterval(tick, 1000);
+  return tick();
+}
+
+function idle() {
+  clearInterval(timer);
+  return gizmate.menubar.remove();
+}
+
+// The screen under the pointer, where the recording and the bubble go.
+async function screenHere() {
+  const [pos, screens] = await Promise.all([gizmate.pointer.position(), gizmate.windows.screens()]);
+  return screens.find((s) => s.id === pos.screen)
+    || screens.find((s) => pos.x >= s.x && pos.x < s.x + s.width && pos.y >= s.y && pos.y < s.y + s.height)
+    || screens.find((s) => s.main) || screens[0];
+}
+
+async function openBubble() {
+  const scr = await screenHere();
+  const v = scr.visible || scr;
+  const frame = { x: v.x + v.width - BUBBLE - MARGIN, y: v.y + v.height - BUBBLE - MARGIN, width: BUBBLE, height: BUBBLE };
+  const ready = new Promise((resolve) => { cameraWait = resolve });
+  await gizmate.openWindow('bubble.html', { name: 'bubble', frame, glass: false, level: 'top', pinned: true });
+  // macOS may ask for the camera the first time: give the person time to answer.
+  const answer = await Promise.race([ready, new Promise((r) => setTimeout(() => r({ camera: 'failed', message: 'The camera did not start' }), 30000))]);
+  cameraWait = null;
+  if (answer.camera !== 'ready') {
+    await gizmate.closeWindow('bubble').catch(() => {});
+    throw new Error(`No camera: ${answer.message}`);
+  }
+}
+
+async function start() {
+  await openBubble();
+  try {
+    await gizmate.recorder.start({ display: 'pointer', systemAudio: true, microphone: true });
+  } catch (e) {
+    await gizmate.closeWindow('bubble').catch(() => {});
+    throw e;
+  }
+  gizmate.toast('Recording, press again to stop');
+  await showRecording();
+}
+
+async function stop() {
+  await idle();
+  const { path, seconds } = await gizmate.recorder.stop({ mp4: true });
+  await gizmate.closeWindow('bubble').catch(() => {});
+  const saved = await gizmate.fs.move(path, `${gizmate.home}/Movies/Bubble Recording ${stamp()}.mp4`);
+  await gizmate.toast('Uploading…', { held: true });
+  try {
+    const { url, via } = await gizmate.share.link(saved);
+    await gizmate.clipboard.write(url);
+    await gizmate.toast('Link copied');
+    gizmate.notify('Link to your recording copied',
+      `${clock(seconds)}, shared from ${via === 'icloud' ? 'iCloud Drive' : 'your Google Drive'} to anyone with the link`,
+      { onClick: () => gizmate.open(url) });
+  } catch (e) {
+    await gizmate.toast(null);
+    gizmate.notify('Recording saved, but no link', `${saved.split('/').pop()} is in Movies. ${e.message || e}`,
+      { onClick: () => gizmate.reveal(saved) });
+  }
+}
+
+async function toggle() {
+  if (busy) return;
+  busy = true;
+  try {
+    (await gizmate.recorder.status()).recording ? await stop() : await start();
+  } catch (e) {
+    gizmate.toast(null);
+    gizmate.toast(e.message || String(e));
+  } finally {
+    busy = false;
+  }
+}
+
+gizmate.on('press', toggle);
+gizmate.menubar.on(({ id }) => id === 'stop' && toggle());
+gizmate.on('message', ({ data }) => {
+  if (data?.camera && cameraWait) cameraWait(data);
+  if (data?.stop) toggle();
+});
+// A save reloads the page but not a running recording: bring its menu bar clock back.
+gizmate.recorder.status().then((s) => s.recording && showRecording());
+</script>
