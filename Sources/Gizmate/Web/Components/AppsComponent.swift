@@ -16,6 +16,7 @@ enum AppsComponent: WebGizmoComponent {
           hide: (app) => post('apps.hide', { app: String(app) }),
           unhide: (app) => post('apps.unhide', { app: String(app) }),
           quit: (app, options = {}) => post('apps.quit', { app: String(app), ...options }),
+          script: (source, options = {}) => post('apps.script', { source: String(source), ...options }),
         },
         menus: {
           list: (options = {}) => post('menus.list', options),
@@ -33,6 +34,11 @@ enum AppsComponent: WebGizmoComponent {
     apps.installed(): Promise<{name, bundleID, path, version}[]>   // /Applications, ~/Applications, /System/Applications
     apps.info(app): Promise<{name, bundleID, path, version, build} | null>   // any app, also one not installed (on a disk image)
     apps.launch(app); apps.activate(app); apps.hide(app); apps.unhide(app); apps.quit(app, {force?})
+    apps.script(source, {language?: 'javascript' | 'applescript', args?: string[], readOnly?, timeout?: 30}?): Promise<string>
+        // a script for apps with a scripting dictionary (Things, OmniFocus, Mail, Music, Keynote, Finder): JXA by default, its
+        // run(argv) gets args, and its result comes back as text (JSON.stringify an object). macOS asks the person once per app to
+        // let Gizmate control it; the error says when that question is waiting. readOnly: true promises it only reads, and then it
+        // runs in a ring preview too; anything else is not performed there
     // The menu bar of the app in front (Accessibility). List, then press a path the list returned:
     // titles are localised, so never write one into a gizmo
     menus.list({depth?}?): Promise<{path: [title], title, shortcut, enabled}[]>
@@ -46,6 +52,25 @@ enum AppsComponent: WebGizmoComponent {
 
     static func call(_ call: WebGizmoCall) async throws -> Any? {
         switch call.name {
+        case "script":
+            let source = call.string("source")
+            let javascript = call.string("language") != "applescript"
+            guard call.bool("readOnly") == true || call.acts("run a script in another app") else { return "" }
+            let arguments = (call.args["args"] as? [Any] ?? []).map { "\($0)" }
+            let timeout = min(max(call.number("timeout") ?? 30, 1), 300)
+            let result = await WebGizmoBridge.exec("osascript \(javascript ? "-l JavaScript " : "")-e \"$1\" \"${@:2}\"", args: [source] + arguments,
+                                                   cwd: FileManager.default.temporaryDirectory, stdin: nil, timeout: timeout)
+            let error = (result["stderr"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard result["code"] as? Int == 0 else {
+                if error.contains("-1743") || error.contains("Not authorized") {
+                    throw WebGizmo.Problem("apps.script: the person said no to Gizmate controlling that app; they can allow it in System Settings › Privacy & Security › Automation")
+                }
+                if error.contains("-1712") || error.isEmpty {
+                    throw WebGizmo.Problem("apps.script: the app did not answer in time. macOS may be asking the person to let Gizmate control it, or the app is busy with a window of its own")
+                }
+                throw WebGizmo.Problem("apps.script: \(error)")
+            }
+            return (result["stdout"] as? String ?? "").trimmingCharacters(in: .newlines)
         case "running":
             let me = ProcessInfo.processInfo.processIdentifier
             return NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.processIdentifier != me }.map {

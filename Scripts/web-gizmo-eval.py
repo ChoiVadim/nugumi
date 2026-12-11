@@ -54,7 +54,8 @@ running one lookup that costs under $0.05 once, to see its real answer.
 
 End your reply with exactly two lines. First:
 MISSING: <each gizmate call you lacked and what you did instead (exec, osascript, a fetch, \
-a part left out), separated by ";", or "none">
+a part left out), separated by ";", or "none". A device's or a service's own API reached through \
+gizmate.http, mcp or a connection, as the README says to, is not a lack: Gizmate has no call per vendor>
 then:
 BUILT {id} ON <ring|top|left|right|background|desktop>
 or:

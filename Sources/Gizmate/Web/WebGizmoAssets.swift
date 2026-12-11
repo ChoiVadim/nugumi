@@ -1186,7 +1186,7 @@ enum WebGizmoAssets {
     A command-line tool the person has (git, gh, op, ffmpeg, a vendor's CLI): `exec` it. That is the way,
     not a gap: Gizmate has no call of its own for each tool.
 
-    Another app: `exec('osascript -e ...')` for apps with a scripting dictionary
+    Another app: `apps.script(source)` for apps with a scripting dictionary
     (Music, Finder, Safari, Mail, Calendar, Reminders, System Events'
     appearance). macOS asks the person once per app. To act in an app with no
     dictionary, press its controls with `ax.find` and `ax.press`, type with
