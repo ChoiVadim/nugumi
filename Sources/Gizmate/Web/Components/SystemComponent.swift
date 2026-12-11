@@ -13,6 +13,7 @@ enum SystemComponent: WebGizmoComponent {
           processes: (options = {}) => post('system.processes', options),
           admin: (command) => post('system.admin', { command: String(command) }),
           screenCapture: () => post('system.screenCapture'),
+          desktopWidgets: (hidden) => post('system.desktopWidgets', hidden == null ? {} : { hidden: !!hidden }),
           lock: () => post('system.lock'),
           idle: () => post('system.idle'),
           on: (type, fn) => {
@@ -34,6 +35,8 @@ enum SystemComponent: WebGizmoComponent {
         // folder): macOS's own password window asks, every time; resolves with its output, rejects if they cancel. Not in a preview
     system.screenCapture(): Promise<{active}>    // whether some app is recording or sharing the screen right now (a Zoom or Meet
         // share, a recorder): macOS's own privacy indicator, read from the menu bar. Also the 'screenCapture' event below
+    system.desktopWidgets(hidden?): Promise<{hidden, stageManagerHidden}>   // the widgets on the desktop: hidden true or false sets it, as
+        // System Settings › Desktop & Dock › Show Widgets does (both the desktop and Stage Manager); leave it out to read it
     system.lock()                                 // locks the screen now
     system.idle(): Promise<number>                // seconds since the last key, click or pointer move
     system.on(type?, (event) => void)             // type, or a list of types; leave it out to hear everything:
@@ -67,6 +70,17 @@ enum SystemComponent: WebGizmoComponent {
                 throw WebGizmo.Problem(error.contains("-128") ? "system.admin: the person cancelled" : "system.admin: \(error)")
             }
             return (result["stdout"] as? String ?? "").trimmingCharacters(in: .newlines)
+        case "desktopWidgets":
+            let domain = "com.apple.WindowManager" as CFString
+            if let hidden = call.bool("hidden") {
+                guard call.acts("\(hidden ? "hide" : "show") the desktop widgets") else { return ["hidden": hidden] }
+                for key in ["StandardHideWidgets", "StageManagerHideWidgets"] {
+                    CFPreferencesSetAppValue(key as CFString, hidden as CFBoolean, domain)
+                }
+                CFPreferencesAppSynchronize(domain)
+            }
+            func read(_ key: String) -> Bool { CFPreferencesCopyAppValue(key as CFString, domain) as? Bool ?? false }
+            return ["hidden": read("StandardHideWidgets"), "stageManagerHidden": read("StageManagerHideWidgets")]
         case "screenCapture":
             return ["active": ScreenCaptureIndicator.isOn()]
         case "processes":

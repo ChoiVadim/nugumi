@@ -14,7 +14,7 @@ enum ShortcutsComponent: WebGizmoComponent {
         focus: {
           status: () => post('shortcuts.focus'),
           modes: () => post('shortcuts.focusModes'),
-          set: (on = true) => post('shortcuts.focusSet', { on: !!on }),
+          set: (on = true, options = {}) => post('shortcuts.focusSet', { on: !!on, ...options }),
         },
     """
 
@@ -24,10 +24,11 @@ enum ShortcutsComponent: WebGizmoComponent {
     shortcuts.run(name, input?): Promise<string>  // runs one with text input; resolves with its output as text. Not run in a preview
     focus.status(): Promise<{on, id?, name?}>     // the Focus on now (Do Not Disturb, Work...), read from macOS's own record
     focus.modes(): Promise<{id, name}[]>          // the Focuses they have
-    focus.set(on?): Promise<{on}>                // Do Not Disturb on (until turned off) or off. Apple lets no app do this itself, so the
-        // first time Gizmate hands Shortcuts two small shortcuts of its own (Gizmate Focus On and Off) and the person presses
-        // Add Shortcut on each; it waits for that (3 minutes), then runs them. Resolves with focus.status() after. Not in a preview.
-        // Another Focus (Work, Sleep): the person's own Shortcut with Set Focus, through shortcuts.run
+    focus.set(on?, {focus?: name | id}?): Promise<{on, id?, name?}>   // a Focus on (until turned off) or off: Do Not Disturb, or the one
+        // named ('Work', as focus.modes() lists them; a Focus the person has not made in System Settings cannot be turned on).
+        // Apple lets no app do this itself, so the first time for each Focus Gizmate hands Shortcuts two small shortcuts of its own
+        // (Gizmate Focus On / Off) and the person presses Add Shortcut on each; it waits for that (3 minutes), then runs them.
+        // Resolves with focus.status() after. Not in a preview
     """
 
     private static var focusFolder: URL { FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/DoNotDisturb/DB") }
@@ -67,8 +68,14 @@ enum ShortcutsComponent: WebGizmoComponent {
         case "focusSet":
             let on = call.bool("on") != false
             guard call.acts("turn Do Not Disturb \(on ? "on" : "off")") else { return ["on": on] }
-            let name = on ? "Gizmate Focus On" : "Gizmate Focus Off"
-            try await FocusShortcuts.ensure(name)
+            let wanted = call.args["focus"] as? String
+            let mode = wanted.flatMap { wanted in focusModes().first { $0["id"] == wanted || $0["name"]?.caseInsensitiveCompare(wanted) == .orderedSame } }
+            if let wanted, mode == nil {
+                throw WebGizmo.Problem("focus.set: there is no Focus \(wanted) on this Mac; the person makes it in System Settings › Focus (focus.modes() lists theirs)")
+            }
+            let suffix = mode.map { $0["id"] == "com.apple.donotdisturb.mode.default" ? "" : " (\($0["name"]!))" } ?? ""
+            let name = (on ? "Gizmate Focus On" : "Gizmate Focus Off") + suffix
+            try await FocusShortcuts.ensure(name, mode: suffix.isEmpty ? nil : mode)
             let result = await WebGizmoBridge.exec("/usr/bin/shortcuts run \"$1\"", args: [name], cwd: temp, stdin: nil, timeout: 60)
             guard result["code"] as? Int == 0 else {
                 throw WebGizmo.Problem("focus.set: \((result["stderr"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines))")
@@ -100,16 +107,17 @@ enum ShortcutsComponent: WebGizmoComponent {
 /// then handed to Shortcuts, which asks the person to add each (no app may
 /// add one silently). The action is Shortcuts' own Set Focus.
 enum FocusShortcuts {
-    static func ensure(_ name: String) async throws {
+    static func ensure(_ name: String, mode: [String: String]? = nil) async throws {
         let temp = FileManager.default.temporaryDirectory
         func installed() async -> Bool {
             let list = await WebGizmoBridge.exec("/usr/bin/shortcuts list", args: [], cwd: temp, stdin: nil, timeout: 20)
             return (list["stdout"] as? String ?? "").split(separator: "\n").contains { $0 == name }
         }
         if await installed() { return }
-        let on = name.hasSuffix("On")
+        let on = name.hasPrefix("Gizmate Focus On")
         var parameters: [String: Any] = ["Enabled": on]
         if on { parameters["AssertionType"] = "Turned Off" }
+        if let mode, let id = mode["id"], let display = mode["name"] { parameters["FocusModes"] = ["Identifier": id, "DisplayString": display] }
         let workflow: [String: Any] = [
             "WFWorkflowActions": [["WFWorkflowActionIdentifier": "is.workflow.actions.dnd.set", "WFWorkflowActionParameters": parameters]],
             "WFWorkflowClientVersion": "2607.0.2", "WFWorkflowMinimumClientVersion": 900, "WFWorkflowMinimumClientVersionString": "900",
