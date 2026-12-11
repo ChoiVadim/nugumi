@@ -113,6 +113,9 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         if mode != .live { log("[\(mode.rawValue)] loading index.html") }
         let parts = page.split(separator: "?", maxSplits: 1).map(String.init)
         var url = gizmo.folder.appending(path: parts[0])
+        // A folder moved or deleted while it reloaded: loading a page that is gone once took WebKit down with it
+        // (a web process that failed to launch, 2026-12-11, while evals moved their folders out).
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
         if parts.count > 1, let withQuery = URL(string: url.absoluteString + "?" + parts[1]) { url = withQuery }
         webView.loadFileURL(url, allowingReadAccessTo: URL(fileURLWithPath: "/"))
     }
