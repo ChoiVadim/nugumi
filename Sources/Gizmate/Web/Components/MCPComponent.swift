@@ -234,6 +234,19 @@ enum MCPComponent: WebGizmoComponent {
         }
     }
 
+    /// A tool on a connection, for Gizmate's own calls built on one (share.link through Composio's Drive).
+    static func callTool(_ server: String, _ tool: String, _ arguments: [String: Any], asker: String?) async throws -> [String: Any] {
+        if let preset = MCPPreset.named(server), MCPConnection.all()[server]?.auth == nil {
+            guard await preset.askForKey() else { throw WebGizmo.Problem("\(preset.title) is not connected") }
+        }
+        let result = try await request(server, "tools/call", ["name": tool, "arguments": arguments], asker: asker)
+        if (result["isError"] as? Bool) == true {
+            let text = (result["content"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined(separator: "\n") ?? ""
+            throw WebGizmo.Problem("\(server).\(tool): \(text.isEmpty ? "failed" : text)")
+        }
+        return result
+    }
+
     /// treg or Composio called with no key: outside a preview the person gets the key window
     /// (what it is, where to get one) and the call goes on once they save one.
     private static func ensureKey(_ server: String, _ call: WebGizmoCall) async throws {
