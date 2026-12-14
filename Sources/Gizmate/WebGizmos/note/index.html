@@ -7,16 +7,16 @@
   .editor .headline { margin: 0; }
   .icons { display: grid; grid-template-columns: repeat(auto-fill, 28px); gap: 4px; max-height: 108px; overflow: auto; }
   .icons button { width: 28px; height: 28px; padding: 0; }
-  .note { margin-bottom: 8px; }
+  .note { padding-block: 8px; margin-bottom: 8px; }
   .note.lifted { opacity: .25; }
-  .note .top { display: flex; gap: 6px; align-items: center; cursor: grab; }
+  .note .top { display: flex; align-items: center; cursor: grab; }
   .note .title, .note textarea { background: transparent; box-shadow: none; padding: 2px 0; outline: none; }
   .note .title { flex: 1; min-width: 0; margin: 0; font: 600 15px/20px system-ui; }
-  .note textarea { display: block; width: 100%; resize: none; min-height: 34px; max-height: 260px; overflow: auto; }
-  .note select { max-width: min(40%, 110px); padding: 0 24px 0 8px; font-size: 12px; text-align: right; }
-  .note select:not(:hover, :focus) {
-    background-color: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; opacity: .62;
-  }
+  .note textarea { display: block; width: 100%; resize: none; min-height: 20px; max-height: 260px; overflow: auto; }
+  .tag-picker { position: relative; display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--label-2); }
+  .tag-picker:is(:hover, :focus-within) { color: var(--label); background: var(--fill); border-radius: var(--control-radius); }
+  .tag-picker:has(:focus-visible) { outline: 2px solid var(--accent); }
+  .tag-picker select { position: absolute; inset: 0; width: 100%; padding: 0; opacity: 0; }
   .acts { display: flex; }
   .pics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
   .pic { position: relative; }
@@ -145,7 +145,10 @@ function drawList() {
           <button class="plain attach" title="Add a picture"><span data-symbol="paperclip"></span></button>
           <button class="plain trash" title="Delete note"><span data-symbol="trash"></span></button>
         </span>
-        <select aria-label="Note tag">${options(n.tag)}</select>
+        <span class="tag-picker">
+          <span aria-hidden="true"></span>
+          <select aria-label="Note tag">${options(n.tag)}</select>
+        </span>
       </div>
       <textarea placeholder="Write something…" rows="1">${esc(n.text)}</textarea>
       ${n.images.length ? `<div class="pics">${n.images.map((p, i) => `<div class="pic"><img src="${gizmate.fileURL(p.thumb)}" data-i="${i}">
@@ -154,11 +157,19 @@ function drawList() {
   for (const card of $('list').querySelectorAll('.note')) {
     const id = card.dataset.note, note = data.notes.find((n) => n.id === id);
     const body = card.querySelector('textarea');
-    const fitBody = () => { body.style.height = 'auto'; body.style.height = `${Math.min(260, Math.max(34, body.scrollHeight))}px` };
+    const fitBody = () => { body.style.height = 'auto'; body.style.height = `${body.scrollHeight}px` };
     fitBody();
     card.querySelector('.title').oninput = (e) => write(id, { title: e.target.value });
     body.oninput = () => { fitBody(); write(id, { text: body.value }) };
-    card.querySelector('select').onchange = (e) => gizmate.notes.update(id, { tag: e.target.value || null });
+    const picker = card.querySelector('select');
+    function showTag() {
+      const tag = data.tags.find((t) => t.id === picker.value);
+      picker.previousElementSibling.dataset.symbol = tag?.symbol || 'tag';
+      picker.title = tag?.name || 'Add tag';
+      picker.parentElement.classList.toggle('reveal', !tag);
+    }
+    showTag();
+    picker.onchange = () => { showTag(); gizmate.notes.update(id, { tag: picker.value || null }) };
     card.querySelector('.trash').onclick = () => gizmate.notes.delete(id);
     card.querySelector('.attach').onclick = async () => {
       const paths = await gizmate.pickFiles({ multiple: true, types: ['png', 'jpg', 'jpeg', 'heic', 'gif', 'tiff', 'webp'], message: 'Pictures for this note' });
