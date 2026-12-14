@@ -1,0 +1,377 @@
+<style>
+  body { height: 100vh; display: flex; flex-direction: column; gap: 8px; }
+  .bar { flex: none; display: flex; align-items: center; gap: 4px; }
+  .bar input[type=search], .bar select { flex: 1; min-width: 0; }
+  #view { flex: 1; overflow: auto; border-radius: var(--concentric); outline: 1.5px dashed transparent; outline-offset: -1.5px; transition: outline-color .12s ease-out; }
+  #view.drop { outline-color: var(--accent); }
+  .list .row { cursor: default; }
+  .list .row.sel { background: var(--fill); border-radius: 6px; }
+  .list .row img { object-fit: cover; border-radius: 4px; }
+  .list .row .grow { min-width: 0; }
+  .row.getting img, .row.getting [data-symbol] { animation: g-pulse 1.2s ease-in-out infinite; }
+  .form { margin-top: 4px; }
+</style>
+<div id="top" hidden>
+  <div class="bar">
+    <input type="search" id="search" placeholder="Search Saved Messages">
+    <button class="plain" id="more" title="More"><span data-symbol="ellipsis.circle"></span></button>
+  </div>
+  <div class="bar" style="margin-top: 8px"><select id="folder"><option value="all">All Saved Messages</option></select></div>
+  <div class="bar" style="margin-top: 8px"><div class="segmented" id="kinds">
+    <button data-k="" class="selected">All</button><button data-k="media">Media</button><button data-k="file">Files</button><button data-k="note">Notes</button>
+  </div></div>
+</div>
+<div id="view"><div class="empty">Starting Telegram…</div></div>
+<script>
+// Your Telegram Saved Messages on the edge, through your own account (gizmate.telegram, TDLib).
+// The folder pop-up is Telegram's own grouping of Saved Messages by the chat each one came from.
+// Drag a row out to Finder or any app (small files are fetched ahead); double-click or Space for Quick Look;
+// right-click for more. Drop files here, or on this tool's button, to put them in Saved Messages.
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const size = (n) => !n ? '' : n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(1)} GB`;
+const tg = (type, fields = {}) => gizmate.telegram.send({ '@type': type, ...fields });
+const AHEAD_MB = 25, AHEAD_COUNT = 12;
+
+let me = null, topics = new Map(), titles = {}, topic = 'all', kind = '', query = '';
+let messages = [], selected = new Set(), loadRun = 0, booted = false;
+const local = {};             // TDLib file id → path on disk
+const getting = new Map();    // file id → the download in flight
+
+// --- Signing in --------------------------------------------------------------------------------------------
+// A QR code first, as Telegram Desktop does; the phone number is the other way in.
+let way = 'qr', asking = false, switching = false;
+
+async function boot() {
+  try { onAuth(await gizmate.telegram.start()) } catch (e) { say(e.message, true) }
+}
+
+function gate(html) { $('top').hidden = true; $('view').innerHTML = `<div class="gate">${html}</div>` }
+
+// One field and one button per step, as Telegram's own sign-in asks them.
+function ask({ symbol, title, text, type, placeholder = '', button, send, other }) {
+  gate(`<span data-symbol="${symbol}"></span><div class="title">${title}</div>
+    <div class="subheadline secondary">${esc(text)}</div>
+    <input id="answer" type="${type}" placeholder="${esc(placeholder)}" autocomplete="off">
+    <div class="subheadline error" id="problem" hidden></div>
+    <button class="primary" id="go">${button}</button>
+    ${other ? `<button class="plain" id="other">${other.title}</button>` : ''}`);
+  const go = async () => {
+    const value = $('answer').value.trim();
+    if (!value) return $('answer').focus();
+    $('go').disabled = true;
+    try { await send(value) }
+    catch (e) { $('problem').textContent = e.message.replace(/^telegram: /, ''); $('problem').hidden = false; $('go').disabled = false }
+  };
+  $('go').onclick = go;
+  if (other) $('other').onclick = other.act;
+  $('answer').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) go() };
+  $('answer').focus();
+}
+
+// The code's link changes every half minute: only the picture is replaced.
+async function showQR(link) {
+  const src = await gizmate.image.qr(link);
+  if ($('qr')) { $('qr').src = src; return }
+  gate(`<img class="qr" id="qr" src="${src}" alt="">
+    <div class="title">Scan to Sign In</div>
+    <div class="subheadline secondary">On your phone, open Telegram › Settings › Devices › Link Desktop Device, and point it at this code.</div>
+    <button class="plain" id="other">Log In by Phone Number</button>`);
+  $('other').onclick = () => { way = 'phone'; switching = true; say('One moment…'); tg('close').catch(() => {}) };
+}
+
+function onAuth(state) {
+  const t = state['@type'];
+  if (t !== 'authorizationStateWaitPhoneNumber') asking = false;
+  switch (t) {
+    case 'authorizationStateWaitTdlibParameters': return say('Starting Telegram…');
+    case 'authorizationStateWaitPhoneNumber':
+      switching = false;
+      if (way === 'qr') {
+        if (asking) return;
+        asking = true; say('Getting a code…');
+        return tg('requestQrCodeAuthentication', { other_user_ids: [] }).catch(() => { asking = false; way = 'phone'; onAuth(state) });
+      }
+      return ask({ symbol: 'paperplane', title: 'Sign In to Telegram', text: 'Your Telegram number, with its country code.',
+        type: 'tel', placeholder: '+82 10 1234 5678', button: 'Send Code',
+        send: (phone_number) => tg('setAuthenticationPhoneNumber', { phone_number }),
+        other: { title: 'Log In with QR Code', act: () => { way = 'qr'; onAuth(state) } } });
+    case 'authorizationStateWaitOtherDeviceConfirmation': return showQR(state.link);
+    case 'authorizationStateWaitCode':
+      return ask({ symbol: 'ellipsis.message', title: 'Enter the Code', type: 'text', placeholder: '12345', button: 'Sign In',
+        text: state.code_info?.type?.['@type'] === 'authenticationCodeTypeTelegramMessage' ? 'Telegram sent it to your account, in its app.' : 'Telegram sent you a code.',
+        send: (code) => tg('checkAuthenticationCode', { code }) });
+    case 'authorizationStateWaitPassword':
+      return ask({ symbol: 'lock', title: 'Two-Step Password', type: 'password', button: 'Sign In',
+        text: state.password_hint ? `The password you set in Telegram. Hint: ${state.password_hint}` : 'The password you set in Telegram for two-step verification.',
+        send: (password) => tg('checkAuthenticationPassword', { password }) });
+    case 'authorizationStateReady': return ready();
+    case 'authorizationStateLoggingOut': case 'authorizationStateClosing': case 'authorizationStateClosed':
+      booted = false; return say(switching ? 'One moment…' : 'Signing out…');
+    default: return say('Finish signing in in the Telegram app first, then open this again.');
+  }
+}
+
+function say(text, error) { $('top').hidden = true; $('view').innerHTML = `<div class="empty${error ? ' error' : ''}">${esc(text)}</div>` }
+
+// --- Reading -----------------------------------------------------------------------------------------------
+async function ready() {
+  if (booted) return;
+  booted = true;
+  $('top').hidden = false;
+  $('view').innerHTML = '<div class="empty">Reading Saved Messages…</div>';
+  try {
+    me = await tg('getMe');
+    await tg('getChat', { chat_id: me.id }).catch(() => tg('createPrivateChat', { user_id: me.id, force: false }));
+    tg('loadSavedMessagesTopics', { limit: 100 }).catch(() => {});   // the folders arrive as updates
+    await load();
+  } catch (e) { booted = false; say(e.message, true) }
+}
+
+const inTopic = (m) => topic === 'all' || m.topic_id?.saved_messages_topic_id === topic;
+
+async function load() {
+  if (!me) return;
+  const run = ++loadRun, seen = new Set(), list = [];
+  try {
+    if (query) {
+      const r = await tg('searchChatMessages', { chat_id: me.id, query, from_message_id: 0, offset: 0, limit: 100,
+        topic_id: topic === 'all' ? null : { '@type': 'messageTopicSavedMessages', saved_messages_topic_id: topic } });
+      list.push(...(r.messages || []));
+    } else {
+      // TDLib answers a page in parts, from its own database first: ask again from the oldest until 100 or nothing new.
+      let from = 0;
+      for (let i = 0; i < 10 && list.length < 100; i++) {
+        const r = topic === 'all'
+          ? await tg('getChatHistory', { chat_id: me.id, from_message_id: from, offset: 0, limit: 100 - list.length, only_local: false })
+          : await tg('getSavedMessagesTopicHistory', { saved_messages_topic_id: topic, from_message_id: from, offset: 0, limit: 100 - list.length });
+        const fresh = (r.messages || []).filter((m) => m && !seen.has(m.id));
+        if (!fresh.length) break;
+        fresh.forEach((m) => seen.add(m.id));
+        list.push(...fresh);
+        from = list[list.length - 1].id;
+      }
+    }
+  } catch (e) {
+    if (run === loadRun) $('view').innerHTML = `<div class="empty error">${esc(e.message)}</div>`;
+    return;
+  }
+  if (run !== loadRun) return;
+  messages = list;
+  draw();
+  ahead();
+}
+
+// What a message is, for a row: its file (if any) and how to show it.
+function item(m) {
+  const c = m.content, t = c['@type'], cap = c.caption?.text || '';
+  const media = (file, mini, symbol, title) => ({ kind: 'media', file, mini, symbol, title: title || cap || 'Media' });
+  switch (t) {
+    case 'messageText': {
+      const url = c.link_preview?.url || (c.text.text.match(/https?:\/\/\S+/) || [])[0];
+      return { kind: 'note', symbol: url ? 'link' : 'text.alignleft', title: c.text.text, url };
+    }
+    case 'messageDocument': return { kind: 'file', file: c.document.document, mini: c.document.minithumbnail, symbol: 'doc', title: c.document.file_name || cap || 'File' };
+    case 'messageAudio': return { kind: 'file', file: c.audio.audio, mini: c.audio.album_cover_minithumbnail, symbol: 'music.note', title: c.audio.title || c.audio.file_name || 'Audio' };
+    case 'messageVoiceNote': return { kind: 'file', file: c.voice_note.voice, symbol: 'waveform', title: cap || 'Voice message' };
+    case 'messagePhoto': return media(c.photo.sizes[c.photo.sizes.length - 1]?.photo, c.photo.minithumbnail, 'photo', cap || 'Photo');
+    case 'messageVideo': return media(c.video.video, c.video.minithumbnail, 'film', cap || c.video.file_name || 'Video');
+    case 'messageAnimation': return media(c.animation.animation, c.animation.minithumbnail, 'play.rectangle', cap || 'GIF');
+    case 'messageVideoNote': return media(c.video_note.video, c.video_note.minithumbnail, 'video.circle', 'Video message');
+    default: return { kind: 'note', symbol: 'bubble.left', title: cap || t.replace(/^message/, '').replace(/([a-z])([A-Z])/g, '$1 $2') };
+  }
+}
+
+const folderName = (id) => {
+  const t = topics.get(id)?.type;
+  if (!t || t['@type'] === 'savedMessagesTopicTypeMyNotes') return 'My Notes';
+  if (t['@type'] === 'savedMessagesTopicTypeAuthorHidden') return 'Hidden Authors';
+  return titles[t.chat_id] || 'Chat';
+};
+function when(s) {
+  const d = new Date(s * 1000), now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' }) });
+}
+
+function draw() {
+  const shown = messages.map((m) => ({ m, it: item(m) })).filter(({ it }) => !kind || it.kind === kind);
+  if (!shown.length) {
+    $('view').innerHTML = `<div class="empty">${query || kind ? 'Nothing matches.' : 'Nothing saved here yet. Drop files to save them.'}</div>`;
+    return;
+  }
+  $('view').innerHTML = `<div class="list">${shown.map(({ m, it }) => {
+    const path = it.file && local[it.file.id];
+    const icon = it.mini ? `<img src="data:image/jpeg;base64,${it.mini.data}" alt="">`
+      : path && it.kind !== 'note' ? `<img src="${gizmate.thumbnail(path, 56)}" alt="">` : `<span data-symbol="${it.symbol}"></span>`;
+    const detail = [topic === 'all' && m.topic_id?.saved_messages_topic_id ? folderName(m.topic_id.saved_messages_topic_id) : '',
+      it.file ? size(it.file.size || it.file.expected_size) : '', m.sending_state ? (m.sending_state['@type'].endsWith('Failed') ? 'Not sent' : 'Sending…') : '']
+      .filter(Boolean).join(' · ');
+    return `<div class="row ${selected.has(m.id) ? 'sel' : ''}" data-id="${m.id}" data-drag-files='${path ? esc(JSON.stringify([path])) : '[]'}'
+        ${it.kind === 'note' ? `data-drag-text="${esc(it.url || it.title)}"` : ''}>${icon}
+      <div class="grow"><div class="truncate">${esc(it.title.split('\n')[0])}</div>
+      ${detail ? `<div class="subheadline secondary truncate">${esc(detail)}</div>` : ''}</div>
+      <span class="value subheadline secondary numeric">${esc(when(m.date))}</span></div>`;
+  }).join('')}</div>`;
+  for (const row of $('view').querySelectorAll('[data-id]')) wire(row, messages.find((m) => m.id === +row.dataset.id));
+}
+
+function drawFolders() {
+  const list = [...topics.values()].sort((a, b) => (BigInt(b.order) > BigInt(a.order) ? 1 : -1));
+  $('folder').innerHTML = `<option value="all">All Saved Messages</option>` +
+    list.map((t) => `<option value="${t.id}" ${t.id === topic ? 'selected' : ''}>${esc(folderName(t.id))}</option>`).join('');
+}
+
+// --- Files -------------------------------------------------------------------------------------------------
+function fetchLocal(file) {
+  if (local[file.id]) return Promise.resolve(local[file.id]);
+  if (file.local?.is_downloading_completed && file.local.path) return Promise.resolve(local[file.id] = file.local.path);
+  if (getting.has(file.id)) return getting.get(file.id);
+  const job = tg('downloadFile', { file_id: file.id, priority: 1, offset: 0, limit: 0, synchronous: true })
+    .then((f) => { if (!f?.local?.path) throw new Error('Not fetched in a preview'); return (local[file.id] = f.local.path) })
+    .finally(() => { getting.delete(file.id); rowsOf(file.id).forEach((r) => r.classList.remove('getting')); armDrag() });
+  rowsOf(file.id).forEach((r) => r.classList.add('getting'));
+  getting.set(file.id, job);
+  return job;
+}
+const rowsOf = (fileId) => [...$('view').querySelectorAll('[data-id]')].filter((r) => item(messages.find((m) => m.id === +r.dataset.id)).file?.id === fileId);
+
+let aheadRun = 0;
+async function ahead() {
+  const run = ++aheadRun;
+  const files = messages.map((m) => item(m).file).filter((f) => f && (f.size || f.expected_size) < AHEAD_MB * 1048576).slice(0, AHEAD_COUNT);
+  for (const f of files) { if (run !== aheadRun) return; await fetchLocal(f).catch(() => {}) }
+}
+
+// A drag carries every selected file that is on disk.
+function armDrag() {
+  const paths = messages.filter((m) => selected.has(m.id)).map((m) => item(m).file).filter(Boolean).map((f) => local[f.id]).filter(Boolean);
+  for (const row of $('view').querySelectorAll('[data-id]')) {
+    const f = item(messages.find((m) => m.id === +row.dataset.id)).file;
+    row.dataset.dragFiles = JSON.stringify(selected.has(+row.dataset.id) ? paths : f && local[f.id] ? [local[f.id]] : []);
+    if (f && local[f.id] && row.querySelector('[data-symbol]') && item(messages.find((m) => m.id === +row.dataset.id)).kind !== 'note') {
+      row.querySelector('[data-symbol]').outerHTML = `<img src="${gizmate.thumbnail(local[f.id], 56)}" alt="">`;
+    }
+  }
+}
+const paint = () => $('view').querySelectorAll('[data-id]').forEach((r) => r.classList.toggle('sel', selected.has(+r.dataset.id)));
+
+function wire(row, m) {
+  const it = item(m);
+  row.onmousedown = (e) => {
+    if (e.button !== 0) return;
+    if (!selected.has(m.id) && !e.metaKey) { selected = new Set([m.id]); paint() }
+    armDrag();
+    if (it.file && !local[it.file.id]) fetchLocal(it.file).catch((err) => gizmate.toast(err.message));
+  };
+  row.onclick = (e) => {
+    if (e.metaKey) selected.has(m.id) ? selected.delete(m.id) : selected.add(m.id); else selected = new Set([m.id]);
+    paint(); armDrag();
+  };
+  row.ondblclick = () => open(m);
+  row.oncontextmenu = (e) => { e.preventDefault(); if (!selected.has(m.id)) { selected = new Set([m.id]); paint() } menu(m) };
+}
+
+async function open(m) {
+  const it = item(m);
+  if (it.file) return look([m]);
+  if (it.url) return gizmate.open(it.url);
+  await gizmate.clipboard.write(it.title); gizmate.toast('Copied');
+}
+async function look(list) {
+  try {
+    const paths = await Promise.all(list.map((m) => item(m).file).filter(Boolean).map(fetchLocal));
+    if (paths.length) gizmate.quickLook(paths);
+  } catch (e) { gizmate.toast(e.message) }
+}
+
+async function menu(m) {
+  const chosen = messages.filter((x) => selected.has(x.id)), many = chosen.length > 1, it = item(m);
+  const withFiles = chosen.filter((x) => item(x).file);
+  const pick = await gizmate.menu([
+    { title: many ? `Quick Look ${withFiles.length} Files` : 'Quick Look', id: 'look', symbol: 'eye', enabled: withFiles.length > 0 },
+    { title: 'Open Link', id: 'link', symbol: 'safari', enabled: !many && !!it.url },
+    { title: 'Copy Text', id: 'copy', symbol: 'doc.on.doc', enabled: !many && !it.file },
+    { separator: true },
+    { title: many ? `Save ${withFiles.length} Files to Downloads` : 'Save to Downloads', id: 'save', symbol: 'arrow.down.circle', enabled: withFiles.length > 0 },
+  ]);
+  if (pick === 'look') look(withFiles);
+  if (pick === 'link') gizmate.open(it.url);
+  if (pick === 'copy') { await gizmate.clipboard.write(it.title); gizmate.toast('Copied') }
+  if (pick === 'save') {
+    try {
+      const paths = await Promise.all(withFiles.map((x) => fetchLocal(item(x).file)));
+      await gizmate.fs.put(paths, `${gizmate.home}/Downloads`, { copy: true });
+      gizmate.toast(paths.length > 1 ? `${paths.length} files in Downloads` : 'In Downloads');
+    } catch (e) { gizmate.toast(e.message) }
+  }
+}
+
+// --- Saving files ------------------------------------------------------------------------------------------
+let queue = Promise.resolve();
+function add(paths) {
+  if (!me) return gizmate.toast('Sign in to Telegram first');
+  for (const path of [].concat(paths || [])) {
+    if (Object.values(local).includes(path)) continue;   // our own rows dragged back in are already saved
+    queue = queue.then(() => tg('sendMessage', { chat_id: me.id, input_message_content: { '@type': 'inputMessageDocument',
+      document: { '@type': 'inputDocument', document: { '@type': 'inputFileLocal', path } } } })
+      .then((m) => { if (m && inTopic(m) && !query) { messages.unshift(m); draw() } })
+      .catch((e) => gizmate.toast(`${path.split('/').pop()}: ${e.message.replace(/^telegram: /, '')}`)));
+  }
+}
+
+// --- Telegram's updates ------------------------------------------------------------------------------------
+gizmate.telegram.on(async (u) => {
+  switch (u['@type']) {
+    case 'updateAuthorizationState': return onAuth(u.authorization_state);
+    case 'error': return say(u.message.replace(/^telegram: /, ''), true);
+    case 'updateSavedMessagesTopic': {
+      topics.set(u.topic.id, u.topic);
+      const chat = u.topic.type?.chat_id;
+      if (chat && !titles[chat]) titles[chat] = (await tg('getChat', { chat_id: chat }).catch(() => null))?.title || 'Chat';
+      return drawFolders();
+    }
+    case 'updateNewMessage':
+      if (me && u.message.chat_id === me.id && inTopic(u.message) && !query && !messages.some((m) => m.id === u.message.id)) { messages.unshift(u.message); draw() }
+      return;
+    case 'updateMessageSendSucceeded': case 'updateMessageSendFailed': {
+      const i = messages.findIndex((m) => m.id === u.old_message_id);
+      if (i >= 0) { messages[i] = u.message; draw() }
+      if (u['@type'] === 'updateMessageSendFailed') gizmate.toast(`Not saved: ${u.error?.message || 'Telegram refused it'}`);
+      return;
+    }
+    case 'updateDeleteMessages':
+      if (me && u.chat_id === me.id && u.is_permanent) { messages = messages.filter((m) => !u.message_ids.includes(m.id)); draw() }
+      return;
+  }
+});
+
+// --- Controls ----------------------------------------------------------------------------------------------
+$('folder').onchange = () => { topic = $('folder').value === 'all' ? 'all' : +$('folder').value; selected.clear(); load() };
+$('kinds').querySelectorAll('button').forEach((b) => b.onclick = () => {
+  $('kinds').querySelectorAll('button').forEach((x) => x.classList.toggle('selected', x === b));
+  kind = b.dataset.k; draw();
+});
+let typing;
+$('search').oninput = () => { clearTimeout(typing); typing = setTimeout(() => { query = $('search').value.trim(); load() }, 350) };
+$('more').onclick = async () => {
+  const pick = await gizmate.menu([
+    { title: 'Refresh', id: 'refresh', symbol: 'arrow.clockwise' },
+    { separator: true },
+    { title: 'Sign Out of Telegram', id: 'out', symbol: 'rectangle.portrait.and.arrow.right' },
+  ]);
+  if (pick === 'refresh') load();
+  if (pick === 'out') tg('logOut').catch((e) => gizmate.toast(e.message));
+};
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName) && selected.size) {
+    e.preventDefault(); look(messages.filter((m) => selected.has(m.id) && item(m).file));
+  }
+});
+gizmate.on('dragover', ({ x }) => $('view').classList.toggle('drop', x !== null));
+gizmate.on('drop', ({ paths }) => { $('view').classList.remove('drop'); add(paths) });
+gizmate.on('press', ({ files }) => { if (files?.length) { add(files); gizmate.show() } });
+gizmate.on('message', ({ data }) => { if (data?.add) add(data.add) });
+
+boot();
+</script>
