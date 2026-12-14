@@ -11,12 +11,15 @@ final class DockPageSlotTests: XCTestCase {
     func testBackToAPageStillFadingOutReusesItAndDropsTheOneNeverShown() {
         let a = NSView(), b = NSView()
         let slot = DockPageSlot(id: "a", page: a)
-        slot.show("b") { b }
+        slot.show("b", make: { b }, reused: { XCTFail("b is new") })
         XCTAssertEqual(slot.subviews, [a, b])
         XCTAssertEqual(b.alphaValue, 0, "b waits unseen until its page has drawn")
         XCTAssertEqual(a.alphaValue, 0, "a fades out from the click")
 
-        slot.show("a") { XCTFail("a is still here and must not be built again"); return NSView() }
+        var reshown = false
+        slot.show("a", make: { XCTFail("a is still here and must not be built again"); return NSView() },
+                  reused: { reshown = true })
+        XCTAssertTrue(reshown, "a hears it is shown again, as a built page does")
         XCTAssertNil(b.superview, "b was never shown, so it goes at once")
         XCTAssertEqual(slot.subviews, [a])
         XCTAssertEqual(a.alphaValue, 1)

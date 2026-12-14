@@ -70,7 +70,8 @@ final class WebGizmos: ObservableObject {
             let receive: (([String]) -> Void)? = instance.events.contains("drop")
                 ? { [weak instance] paths in instance?.emit("drop", ["paths": paths, "x": 0, "y": 0, "option": false, "tab": true]) } : nil
             return DockItem(id: Self.dockID(gizmo.id), title: gizmo.name, icon: gizmo.icon,
-                            preferredTopHeight: edge == .top ? { [weak instance] _ in instance?.fitHeight ?? height } : nil, receiveFiles: receive) { instance.viewForDock() }
+                            preferredTopHeight: edge == .top ? { [weak instance] _ in instance?.fitHeight ?? height } : nil, receiveFiles: receive,
+                            reshow: { [weak instance] in instance?.emit("show", [:]) }) { instance.viewForDock() }
         }
     }
 

@@ -25,7 +25,12 @@ struct DockRoundTabs: View {
             .frame(width: size, height: size)
             .offset(y: CGFloat(index) * (size + DockGeometry.topTabSpacing))
         ZStack(alignment: .top) {
+            // Cut out where the fill is, so the open tool's glyph is drawn once and a hover fill never
+            // stacks under it. A mask draws nothing and leaves every button clickable.
             column { item in RoundTab(item: item) { onPick(item.id) } }
+                .mask(alignment: .top) {
+                    ZStack(alignment: .top) { Rectangle(); plate.blendMode(.destinationOut) }.compositingGroup()
+                }
             plate.foregroundStyle(Color.white.opacity(0.16)).allowsHitTesting(false)
             column { item in icon(item).foregroundStyle(FlowTheme.ink) }
                 .mask(alignment: .top) { plate }

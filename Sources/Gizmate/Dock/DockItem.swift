@@ -26,6 +26,9 @@ struct DockItem {
     var preferredTopHeight: ((_ contentWidth: CGFloat) -> CGFloat)? = nil
     /// Files dropped on this tab, handed to the tool as if dropped on its page; nil when it takes none.
     var receiveFiles: (([String]) -> Void)? = nil
+    /// Told that the tool is shown again without `makeView`: a switch back to it while its page
+    /// was still fading out keeps that page. `makeView` tells it itself.
+    var reshow: (() -> Void)? = nil
     let makeView: () -> NSView
 
     /// Across the strip: every tab is the same size, its icon and nothing

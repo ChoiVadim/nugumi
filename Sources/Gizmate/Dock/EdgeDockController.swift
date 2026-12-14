@@ -473,11 +473,16 @@ final class EdgeDockController {
     private weak var expandedSurface: NSView?
     /// The Glass look's round buttons on screen now, to fly back on close.
     private weak var orbColumn: NSView?
-    /// The open dock's selection and page area, and the tools it was built with: a switch among
-    /// those same tools changes only these two (DESIGN.md §12).
+    /// The open dock's selection and page area, and the buttons it was built with: a switch among
+    /// those same buttons changes only these two (DESIGN.md §12).
     private var selection = DockPick(nil)
     private weak var pageSlot: DockPageSlot?
-    private var builtIDs: [String] = []
+    private var builtFaces: [Face] = []
+    /// What a tool's button shows. A renamed or re-iconed tool is a rebuild, not a reuse.
+    private struct Face: Equatable {
+        let id: String, title: String, icon: RingIconKind
+        static func of(_ items: [DockItem]) -> [Face] { items.map { Face(id: $0.id, title: $0.title, icon: $0.icon) } }
+    }
     private var surfaceCloseGeneration = 0
 
     /// Files dropped on a tab: that tool opens and gets them as a drop on its page.
@@ -586,12 +591,25 @@ final class EdgeDockController {
             var switching = false
             if case .expanded = state { switching = wasVisible }
             if edge == .top { lastTopItemID = item.id }
-            if switching, let slot = pageSlot, slot.window === panel, builtIDs == items.map(\.id) {
+            if switching, let slot = pageSlot, slot.window === panel, builtFaces == Face.of(items) {
                 // One open tool for another: the glass and its buttons stay, the selection moves
                 // on the click's frame, and only the page changes (DESIGN.md §12).
                 selection.id = item.id
+                // A collapse still fading the panel out (its button clicked again) is called back.
+                if let surface = expandedSurface, surface.alphaValue < 1, let layer = surface.layer {
+                    let from = layer.presentation()?.opacity ?? 0
+                    surface.alphaValue = 1
+                    let fade = CABasicAnimation(keyPath: "opacity")
+                    fade.fromValue = from
+                    fade.toValue = 1
+                    fade.duration = 0.16
+                    fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    layer.add(fade, forKey: "uncollapse")
+                }
+                // The page first: the leaving one keeps its height before the panel takes the new one's
+                // (under Reduce Motion `slideTop` sets the frame at once).
+                slot.show(item.id, make: { self.residentBox(item) }, reused: { item.reshow?() })
                 if edge == .top { slideTop(to: topFrame(for: item, items: items, on: screen)) }
-                slot.show(item.id) { self.residentBox(item) }
                 state = .expanded(itemID: item.id)
                 installDismissMonitors()
                 return
@@ -724,7 +742,7 @@ final class EdgeDockController {
     /// full length. Nothing here negotiates.
     private func expandedView(items: [DockItem], active: DockItem) -> NSView {
         selection = DockPick(active.id)
-        builtIDs = items.map(\.id)
+        builtFaces = Face.of(items)
         let resident = slot(for: active)
         let content = edgeSurface(edge == .top ? topBody(resident, items: items, active: active) : resident)
         expandedSurface = content
@@ -804,7 +822,7 @@ final class EdgeDockController {
     private func floatingSideView(items: [DockItem], active: DockItem, column: NSRect, panel rect: NSRect,
                                   flyOut: Bool) -> NSView {
         selection = DockPick(active.id)
-        builtIDs = items.map(\.id)
+        builtFaces = Face.of(items)
         let content = edgeSurface(slot(for: active))
         expandedSurface = content
         let orbs = DockOrbs.column(
@@ -1085,7 +1103,8 @@ final class EdgeDockController {
                          holdPrevious: Bool = false) {
         guard let root = panel.contentView else { return }
         let previous = glass
-        if !holdPrevious { previous?.removeFromSuperview() }
+        // Every earlier host, including one still held for a switch's page: the root holds nothing else.
+        if !holdPrevious { root.subviews.forEach { $0.removeFromSuperview() } }
         let contentRoot = root as? DockContentView
         contentRoot?.shadowMargin = !isTabStrip ? 64 : floating ? DockGeometry.floatShadowMargin : 0
         panel.ignoresMouseEvents = false
@@ -1227,16 +1246,24 @@ final class DockPageSlot: NSView {
         currentID = id
         super.init(frame: .zero)
         wantsLayer = true
-        // A page leaving a top panel that slides shorter keeps its height and is cut off here.
-        layer?.masksToBounds = true
+        // A page leaving a top panel that slides shorter keeps its height and is cut off here. Through
+        // `clipsToBounds`: from macOS 14 AppKit sets the layer's `masksToBounds` from it.
+        clipsToBounds = true
         add(page, id: id)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    /// Shows `id`'s page; `make` builds it unless it is still here, fading out.
-    func show(_ id: String, make: () -> NSView) {
+    /// Clicks and scrolls go to the page being shown, never to one fading out above it.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let page = pages.first(where: { $0.id == currentID })?.box else { return nil }
+        return page.hitTest(convert(point, from: superview))
+    }
+
+    /// Shows `id`'s page; `make` builds it unless it is still here, fading out, when `reused` runs
+    /// instead: the tool hears it was shown either way.
+    func show(_ id: String, make: () -> NSView, reused: () -> Void) {
         guard id != currentID else { return }
         let old = currentID
         currentID = id
@@ -1244,7 +1271,10 @@ final class DockPageSlot: NSView {
             // Still waiting to draw, so never seen: it goes at once.
             if page.box.alphaValue == 0 { remove(page.box) } else { fade(page, in: false) }
         }
-        if let back = pages.first(where: { $0.id == id }) { return fade(back, in: true) }
+        if let back = pages.first(where: { $0.id == id }) {
+            fade(back, in: true)
+            return reused()
+        }
         let box = make()
         box.alphaValue = 0
         add(box, id: id)
@@ -1294,7 +1324,9 @@ final class DockPageSlot: NSView {
         if !entering {
             CATransaction.setCompletionBlock { [weak self, weak box] in
                 MainActor.assumeIsolated {
-                    guard let self, let box, box.alphaValue == 0,
+                    // Not while another fade runs on it: this completion can come late, from a fade-out
+                    // cut short by a switch back, after a switch away has started a new one.
+                    guard let self, let box, box.alphaValue == 0, box.layer?.animation(forKey: "switch") == nil,
                           self.pages.first(where: { $0.box === box })?.id != self.currentID else { return }
                     self.remove(box)
                 }
