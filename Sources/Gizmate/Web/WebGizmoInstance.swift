@@ -105,6 +105,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     }
 
     func load() {
+        releasePageResources()
         let controller = webView.configuration.userContentController
         controller.removeAllUserScripts()
         controller.addUserScript(WKUserScript(source: WebGizmoAssets.bridgeScript(gizmo: gizmo, mode: mode, storage: storage, option: option,
@@ -351,6 +352,16 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         parking = nil
         webView.stopLoading()
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
+        releasePageResources()
+        WebGizmos.shared.windows(openedBy: self).forEach { $0.close() }
+        onClose?()
+    }
+
+    /// What a page started that outlives its document. A save reloads a resident into this same
+    /// instance, so the old page's watches, power assertions and programs went on with no page
+    /// left to end them: Keep Awake held the display awake past its time, and Folder Hub added a
+    /// watch (and a file descriptor) per save.
+    private func releasePageResources() {
         if !events.isEmpty { events = [] }
         live?.stop()
         live = nil
@@ -364,8 +375,6 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         recorder = nil
         folderWatches.values.forEach { $0.stop() }
         folderWatches = [:]
-        WebGizmos.shared.windows(openedBy: self).forEach { $0.close() }
-        onClose?()
     }
 
     /// Its own window's frame, in points from the top-left of the main display; nil while it has none.
