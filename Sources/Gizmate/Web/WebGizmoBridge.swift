@@ -649,7 +649,15 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             return instance.frameJSON ?? NSNull()
 
         case "hide":
-            if instance.mode == .run { instance.hidePanel() } else { instance.hideFloating() }
+            if instance.mode == .run {
+                instance.hidePanel()
+            } else if instance.windowName == nil, WebGizmos.shared.hide(instance.gizmo) {
+                // ponytail: a beat for the window server to take the panel off screen, so a screenshot
+                // taken next leaves it out; wait on the window's occlusion state if a beat proves short.
+                try? await Task.sleep(for: .milliseconds(120))
+            } else {
+                instance.hideFloating()
+            }
             return true
 
         case "dragWindow":

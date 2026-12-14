@@ -178,6 +178,11 @@ final class WebGizmos: ObservableObject {
         return dock.reveal(itemID: Self.dockID(gizmo.id))
     }
 
+    /// A resident's edge panel, put away at once if it is open.
+    func hide(_ gizmo: WebGizmo) -> Bool {
+        app?.dockControllers.map { $0.dismiss(itemID: Self.dockID(gizmo.id)) }.contains(true) ?? false
+    }
+
     func readSelectionNow() async -> String {
         guard let app, app.accessibilityIsTrusted() else { return "" }
         try? await Task.sleep(nanoseconds: 50_000_000)

@@ -1030,6 +1030,9 @@ enum WebGizmoAssets {
     - `rewrite`, `gen-z`: a ring button with no window that replaces the selection (`paste`, a held `toast`).
     - `summarize-page`: a ring button only in certain apps (`apps`), with a fan of choices (`options`), wearing the app's icon.
     - `screenshot`, `capture`, `capture-extract`: screen capture, its modes as a fan (`options`), a model looking at a picture, on-device OCR with boxes.
+    - `screenshots`: an edge of the Mac's screenshots that takes new ones (`hide` first), and a picture editor in a window of its
+      own (`openWindow`, a canvas: arrows, text, pixelate, crop) that saves into the file. Another gizmo opens one in it with
+      `send('screenshots', { edit: path })` while it is on an edge.
     - `note`: an edge list that is also a ring button (`place` with two places, the `press` event), tags as ring choices (`setOptions`), Gizmate's notes.
     - `clipboard`: an edge that hears every copy, keeps pictures in its data folder, drags cards out, pastes into the app in front.
     - `folder-hub`: a file grid with Quick Look thumbnails, drag out, drop in, Finder's context menu, a watched folder.
@@ -1280,7 +1283,8 @@ enum WebGizmoAssets {
     send(to, data): Promise<true>                 // to: 'main', a window's name, or another gizmo's id (an edge or background one,
         // which has a page running); it hears on('message', ({from: {gizmo, window}, data}) => ...)
     frame(): Promise<{x, y, width, height} | null>   // its own window, where it is now; on('frame', ...) hears it moved or resized
-    hide(); close(); resize(width, height); dragWindow()   // dragWindow on mousedown moves its window
+    hide(); close(); resize(width, height); dragWindow()   // dragWindow on mousedown moves its window;
+        // hide on an edge puts its panel away at once: await it before screenshot('screen') or the panel is in the picture
     setOptions(options); fileURL(path); thumbnail(path, size); symbol(name, opts)
     ```
 

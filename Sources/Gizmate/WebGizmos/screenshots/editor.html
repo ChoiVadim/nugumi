@@ -1,0 +1,554 @@
+<style>
+  body { height: 100vh; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+  .bar { flex: none; display: flex; align-items: center; gap: 4px; }
+  .bar .grow { flex: 1; align-self: stretch; }
+  .bar .segmented > button { padding: 0 8px; }
+  .sep { flex: none; width: 1px; height: 20px; background: var(--separator); margin: 0 4px; }
+  .dot { display: block; width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--fill-3); }
+  .w { display: inline-block; border-radius: 50%; background: currentColor; }
+  #stage { flex: 1; min-height: 0; position: relative; }
+  #cv { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #text { position: absolute; display: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+          outline: 1px dashed currentColor; resize: none; overflow: hidden; white-space: pre; line-height: 1.2;
+          font-family: -apple-system, system-ui, sans-serif; font-weight: 600; min-height: 0; }
+</style>
+<div class="bar" id="bar">
+  <div class="segmented" id="tools"></div>
+  <span class="sep"></span>
+  <span class="row" id="swatches" style="gap: 0"></span>
+  <span class="sep"></span>
+  <div class="segmented" id="widths"></div>
+  <span class="grow"></span>
+  <button class="plain" id="undo" title="Undo (⌘Z)"><span data-symbol="arrow.uturn.backward"></span></button>
+  <button class="plain" id="redo" title="Redo (⇧⌘Z)"><span data-symbol="arrow.uturn.forward"></span></button>
+  <button class="plain" id="more" title="More"><span data-symbol="ellipsis.circle"></span></button>
+  <button class="plain" id="drag" title="Drag to Any App"><span data-symbol="hand.point.up.left"></span></button>
+  <button id="copy" title="Copy the Picture (⌘C)">Copy</button>
+  <button class="plain" id="close" title="Close (Esc)"><span data-symbol="xmark"></span></button>
+</div>
+<div id="stage"><canvas id="cv"></canvas><textarea id="text" spellcheck="false" autocomplete="off"></textarea></div>
+<script>
+// The editor a screenshot opens in (index.html opens it with ?path=&k=&prefs=). Keys, by position on the keyboard:
+//   V select · A arrow · R rectangle · O ellipse · L line · P pen · H highlight · T text · N step number
+//   B pixelate · E erase (fills the area with the colour around it) · S spotlight · C crop (a click without a drag uncrops)
+//   1–8 colour and [ ] size, both also for what is selected · ⇧ straight lines and squares · arrows nudge · ⌫ deletes
+//   ⌘Z ⇧⌘Z undo and redo · ⌘C copies the picture · Esc or ⌘W closes.
+// Every change is written into the screenshot a moment later. Its original waits in .gizmate/data/edits beside the marks,
+// so a screenshot opened again is still editable, and More › Revert to Original puts it back.
+const $ = (id) => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+const PATH = q.get('path'), K = Number(q.get('k')) || 2; // K: pixels a point, 2 on a Retina screen
+const prefs = JSON.parse(q.get('prefs') || '{}');
+const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + s.length };
+const KEPT = `${gizmate.folder}/.gizmate/data/edits/${hash(PATH)}`, SIDE = `${KEPT}.json`, ORIG = `${KEPT}.png`;
+// Ink is what lands in the picture: the system colours, then white and black.
+const COLORS = ['#ff453a', '#ff9f0a', '#ffd60a', '#32d74b', '#0a84ff', '#bf5af2', '#ffffff', '#000000'];
+const NAMES = ['Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple', 'White', 'Black'];
+const SIZES = [2, 4, 8]; // points
+const TOOLS = [
+  ['select', 'cursorarrow', 'Select', 'KeyV'], ['arrow', 'arrow.up.right', 'Arrow', 'KeyA'],
+  ['rect', 'rectangle', 'Rectangle', 'KeyR'], ['ellipse', 'circle', 'Ellipse', 'KeyO'],
+  ['line', 'line.diagonal', 'Line', 'KeyL'], ['pen', 'scribble', 'Pen', 'KeyP'],
+  ['marker', 'highlighter', 'Highlight', 'KeyH'], ['text', 'textformat', 'Text', 'KeyT'],
+  ['counter', '1.circle', 'Step Number', 'KeyN'], ['pixelate', 'mosaic', 'Pixelate', 'KeyB'],
+  ['eraser', 'eraser', 'Erase', 'KeyE'], ['spotlight', 'flashlight.on.fill', 'Spotlight', 'KeyS'],
+  ['crop', 'crop', 'Crop', 'KeyC'],
+];
+const BOXES = new Set(['rect', 'ellipse', 'marker', 'pixelate', 'eraser', 'spotlight']);
+const UNDER = new Set(['pixelate', 'eraser']); // part of the picture: under the spotlight and the marks
+const SIZED = new Set(['arrow', 'line', 'rect', 'ellipse', 'pen', 'text', 'counter']);
+const INKED = new Set([...SIZED, 'marker']);
+
+let tool = TOOLS.some((t) => t[0] === prefs.tool) ? prefs.tool : 'arrow', lastTool = 'arrow';
+let color = COLORS.includes(prefs.color) ? prefs.color : COLORS[0], size = SIZES.includes(prefs.size) ? prefs.size : 4;
+let base = null, W = 0, H = 0, objs = [], crop = null, sel = null, draft = null, drag = null, editing = null, editBefore = '';
+let undos = [], redos = [], dirty = false, kept = false, timer = 0, saving = Promise.resolve();
+let view = { s: 1, ox: 0, oy: 0, dpr: 1 };
+const cv = $('cv'), ctx = cv.getContext('2d'), tmp = document.createElement('canvas'), probe = document.createElement('canvas');
+
+// Toolbar
+$('tools').innerHTML = TOOLS.map(([id, symbol, title, code]) => `<button data-tool="${id}" title="${title} (${code.slice(3)})"><span data-symbol="${symbol}"></span></button>`).join('');
+$('swatches').innerHTML = COLORS.map((c, i) => `<button class="circle" data-color="${c}" title="${NAMES[i]} (${i + 1})"><span class="dot" style="background:${c}"></span></button>`).join('');
+$('widths').innerHTML = SIZES.map((s, i) => `<button data-size="${s}" title="${['Thin', 'Medium', 'Thick'][i]} ([ ])"><span class="w" style="width:${3 + s}px;height:${3 + s}px"></span></button>`).join('');
+$('drag').dataset.dragImage = PATH;
+function paintBar() {
+  for (const b of $('tools').children) b.classList.toggle('selected', b.dataset.tool === tool);
+  for (const b of $('swatches').children) b.classList.toggle('on', b.dataset.color === color);
+  for (const b of $('widths').children) b.classList.toggle('selected', Number(b.dataset.size) === size);
+  $('undo').disabled = !undos.length; $('redo').disabled = !redos.length;
+  cv.style.cursor = tool === 'select' ? 'default' : tool === 'text' ? 'text' : 'crosshair';
+}
+const remember = () => gizmate.send('main', { prefs: { tool, color, size } }).catch(() => {});
+
+// Geometry, in the picture's own pixels
+const box = (o) => ({ x: Math.min(o.x, o.x + o.w), y: Math.min(o.y, o.y + o.h), w: Math.abs(o.w), h: Math.abs(o.h) });
+const fontPx = (o) => (10 + o.size * 3) * K;
+const font = (o) => `600 ${fontPx(o)}px -apple-system, system-ui, sans-serif`;
+const radius = (o) => (8 + o.size * 1.5) * K;
+const light = (hex) => { const n = parseInt(hex.slice(1), 16); return 0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255) > 160 };
+const area = () => tool === 'crop' || !crop ? { x: 0, y: 0, w: W, h: H } : crop;
+function clip(b) {
+  const x = Math.max(0, Math.floor(b.x)), y = Math.max(0, Math.floor(b.y));
+  const r = Math.min(W, Math.ceil(b.x + b.w)), t = Math.min(H, Math.ceil(b.y + b.h));
+  return r > x && t > y ? { x, y, w: r - x, h: t - y } : null;
+}
+function bounds(o) {
+  if (BOXES.has(o.type)) return box(o);
+  if ('x1' in o) return box({ x: o.x1, y: o.y1, w: o.x2 - o.x1, h: o.y2 - o.y1 });
+  if (o.type === 'counter') { const r = radius(o); return { x: o.x - r, y: o.y - r, w: 2 * r, h: 2 * r } }
+  if (o.type === 'text') {
+    ctx.save(); ctx.font = font(o);
+    const lines = o.text.split('\n'), w = Math.max(...lines.map((l) => ctx.measureText(l).width));
+    ctx.restore();
+    return { x: o.x, y: o.y, w, h: lines.length * fontPx(o) * 1.2 };
+  }
+  const xs = o.points.map((p) => p[0]), ys = o.points.map((p) => p[1]), x = Math.min(...xs), y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+const handles = (o) => BOXES.has(o.type) ? [[o.x, o.y], [o.x + o.w, o.y], [o.x, o.y + o.h], [o.x + o.w, o.y + o.h]]
+  : 'x1' in o ? [[o.x1, o.y1], [o.x2, o.y2]] : [];
+const seg = (p, x1, y1, x2, y2) => {
+  const dx = x2 - x1, dy = y2 - y1, t = Math.max(0, Math.min(1, ((p.x - x1) * dx + (p.y - y1) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p.x - x1 - t * dx, p.y - y1 - t * dy);
+};
+function hit(o, p) {
+  const tol = 6 / view.s, reach = tol + (o.size || 0) * K;
+  if ('x1' in o) return seg(p, o.x1, o.y1, o.x2, o.y2) < reach;
+  if (o.type === 'pen') return o.points.some((q, i) => i && seg(p, ...o.points[i - 1], ...q) < reach);
+  const b = bounds(o);
+  return p.x > b.x - tol && p.x < b.x + b.w + tol && p.y > b.y - tol && p.y < b.y + b.h + tol;
+}
+const topHit = (p) => [...objs].reverse().find((o) => hit(o, p)) || null;
+const handleAt = (o, p) => handles(o).findIndex(([x, y]) => Math.hypot(p.x - x, p.y - y) < 8 / view.s);
+function shift(o, dx, dy) {
+  if ('x1' in o) { o.x1 += dx; o.y1 += dy; o.x2 += dx; o.y2 += dy }
+  else if (o.points) o.points = o.points.map(([x, y]) => [x + dx, y + dy]);
+  else { o.x += dx; o.y += dy }
+}
+function straight(a, p) {
+  const angle = Math.round(Math.atan2(p.y - a.y, p.x - a.x) / (Math.PI / 4)) * (Math.PI / 4), len = Math.hypot(p.x - a.x, p.y - a.y);
+  return { x: a.x + Math.cos(angle) * len, y: a.y + Math.sin(angle) * len };
+}
+const next = () => Math.max(0, ...objs.filter((o) => o.type === 'counter').map((o) => o.n)) + 1;
+
+// The colour most of the area's edge has: what lies behind what is erased, on a page or in a window.
+function sample(b) {
+  const x = Math.max(0, Math.floor(b.x) - 1), y = Math.max(0, Math.floor(b.y) - 1);
+  const w = Math.min(W, Math.ceil(b.x + b.w) + 1) - x, h = Math.min(H, Math.ceil(b.y + b.h) + 1) - y;
+  if (w < 1 || h < 1) return '#ffffff';
+  probe.width = w; probe.height = h;
+  const p = probe.getContext('2d', { willReadFrequently: true });
+  p.drawImage(base, x, y, w, h, 0, 0, w, h);
+  const d = p.getImageData(0, 0, w, h).data, seen = new Map();
+  const add = (i, j) => {
+    const at = (j * w + i) * 4, key = (d[at] >> 4) << 8 | (d[at + 1] >> 4) << 4 | d[at + 2] >> 4, e = seen.get(key) || [0, 0, 0, 0];
+    e[0]++; e[1] += d[at]; e[2] += d[at + 1]; e[3] += d[at + 2]; seen.set(key, e);
+  };
+  for (let i = 0; i < w; i++) { add(i, 0); add(i, h - 1) }
+  for (let j = 1; j < h - 1; j++) { add(0, j); add(w - 1, j) }
+  const [n, r, g, bl] = [...seen.values()].reduce((a, e) => e[0] > a[0] ? e : a);
+  return `rgb(${Math.round(r / n)}, ${Math.round(g / n)}, ${Math.round(bl / n)})`;
+}
+
+// Big blocks, so text under them cannot be read back.
+function pixelate(c, b) {
+  if (!b) return;
+  const n = Math.max(8 * K, Math.min(b.w, b.h) / 6), tw = Math.max(1, Math.round(b.w / n)), th = Math.max(1, Math.round(b.h / n));
+  tmp.width = tw; tmp.height = th;
+  const t = tmp.getContext('2d');
+  t.imageSmoothingQuality = 'high';
+  t.drawImage(base, b.x, b.y, b.w, b.h, 0, 0, tw, th);
+  c.imageSmoothingEnabled = false;
+  c.drawImage(tmp, 0, 0, tw, th, b.x, b.y, b.w, b.h);
+  c.imageSmoothingEnabled = true;
+}
+
+// A tapered arrow, thin at the tail, with a swept head.
+function arrowPath(c, o) {
+  const w = (o.size + 2) * K, dx = o.x2 - o.x1, dy = o.y2 - o.y1, len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len, uy = dy / len, nx = -uy, ny = ux, head = Math.min(len * 0.5, w * 3.6), wing = w * 1.7;
+  const bx = o.x2 - ux * head, by = o.y2 - uy * head;
+  const at = (x, y, n, back = 0) => [x + nx * n - ux * back, y + ny * n - uy * back];
+  const pts = [at(o.x1, o.y1, w * 0.15), at(bx, by, w * 0.5), at(bx, by, wing, head * 0.15), [o.x2, o.y2],
+    at(bx, by, -wing, head * 0.15), at(bx, by, -w * 0.5), at(o.x1, o.y1, -w * 0.15)];
+  c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath();
+}
+
+// px: device pixels a picture pixel, for the shadow (a canvas shadow is measured on the device, not in the drawing).
+function shape(c, o, px) {
+  const lw = o.size * K, b = BOXES.has(o.type) && box(o);
+  c.save();
+  c.strokeStyle = c.fillStyle = o.color || '#000'; c.lineWidth = lw; c.lineCap = c.lineJoin = 'round';
+  if (SIZED.has(o.type)) { c.shadowColor = 'rgba(0,0,0,.35)'; c.shadowBlur = 3 * K * px; c.shadowOffsetY = K * px }
+  switch (o.type) {
+    case 'rect': c.beginPath(); c.roundRect(b.x, b.y, b.w, b.h, lw); c.stroke(); break;
+    case 'ellipse': c.beginPath(); c.ellipse(b.x + b.w / 2, b.y + b.h / 2, b.w / 2, b.h / 2, 0, 0, Math.PI * 2); c.stroke(); break;
+    case 'line': c.beginPath(); c.moveTo(o.x1, o.y1); c.lineTo(o.x2, o.y2); c.stroke(); break;
+    case 'arrow': arrowPath(c, o); c.fill(); break;
+    case 'pen': c.beginPath(); o.points.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.stroke(); break;
+    case 'marker': c.globalCompositeOperation = 'multiply'; c.globalAlpha = 0.5; c.fillRect(b.x, b.y, b.w, b.h); break;
+    case 'counter': {
+      const r = radius(o);
+      c.beginPath(); c.arc(o.x, o.y, r, 0, Math.PI * 2); c.fill();
+      c.shadowColor = 'transparent'; c.fillStyle = light(o.color) ? '#000' : '#fff';
+      c.font = `700 ${r * 1.15}px -apple-system, system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(String(o.n), o.x, o.y + r * 0.06);
+      break;
+    }
+    case 'text': {
+      const f = fontPx(o), lines = o.text.split('\n');
+      c.font = font(o); c.textBaseline = 'top'; c.lineWidth = f * 0.16; c.strokeStyle = light(o.color) ? 'rgba(0,0,0,.85)' : '#fff';
+      lines.forEach((l, i) => c.strokeText(l, o.x, o.y + i * f * 1.2));
+      c.shadowColor = 'transparent';
+      lines.forEach((l, i) => c.fillText(l, o.x, o.y + i * f * 1.2));
+      break;
+    }
+    case 'pixelate': pixelate(c, clip(b)); break;
+    case 'eraser': { const k = clip(b); if (k && o.fill) { c.fillStyle = o.fill; c.fillRect(k.x, k.y, k.w, k.h) } break }
+  }
+  c.restore();
+}
+
+function paint(c, list, px) {
+  c.drawImage(base, 0, 0);
+  for (const o of list) if (UNDER.has(o.type)) shape(c, o, px);
+  const spots = list.filter((o) => o.type === 'spotlight');
+  if (spots.length) {
+    // ponytail: even-odd holes, so two spotlights that overlap dim their overlap again; draw a mask canvas if that matters.
+    c.save(); c.fillStyle = 'rgba(0,0,0,.55)'; c.beginPath(); c.rect(0, 0, W, H);
+    for (const o of spots) { const b = box(o); c.roundRect(b.x, b.y, b.w, b.h, 6 * K) }
+    c.fill('evenodd'); c.restore();
+  }
+  for (const o of list) if (!UNDER.has(o.type) && o.type !== 'spotlight' && o !== editing) shape(c, o, px);
+}
+
+function layout() {
+  if (!base) return;
+  const r = $('stage').getBoundingClientRect(), dpr = devicePixelRatio || 1, a = area();
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  // Never bigger than the screenshot was on screen.
+  const s = Math.min(1 / K, r.width / a.w, r.height / a.h);
+  view = { s, dpr, ox: (r.width - a.w * s) / 2 - a.x * s, oy: (r.height - a.h * s) / 2 - a.y * s };
+  if (editing) fitText();
+  draw();
+}
+addEventListener('resize', layout);
+const at = (e) => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left - view.ox) / view.s, y: (e.clientY - r.top - view.oy) / view.s } };
+
+function draw() {
+  if (!base) return;
+  const { s, dpr, ox, oy } = view, a = area(), px = 1 / s;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.setTransform(s * dpr, 0, 0, s * dpr, ox * dpr, oy * dpr);
+  ctx.save(); ctx.beginPath(); ctx.rect(a.x, a.y, a.w, a.h); ctx.clip();
+  paint(ctx, draft ? [...objs, draft] : objs, s * dpr);
+  ctx.restore();
+  ctx.save(); ctx.lineWidth = px; ctx.strokeStyle = '#fff';
+  if (draft && draft.type === 'eraser') { ctx.setLineDash([4 * px, 3 * px]); const b = box(draft); ctx.strokeRect(b.x, b.y, b.w, b.h) }
+  if (tool === 'crop') {
+    const c = drag && drag.kind === 'crop' ? drag.rect : crop;
+    if (c) {
+      ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.rect(c.x, c.y, c.w, c.h); ctx.fill('evenodd');
+      ctx.strokeRect(c.x, c.y, c.w, c.h);
+    }
+  }
+  if (sel && objs.includes(sel)) {
+    const hs = handles(sel);
+    if (!hs.length || !('x1' in sel)) {
+      const b = bounds(sel), m = 4 * px;
+      ctx.setLineDash([4 * px, 3 * px]); ctx.strokeRect(b.x - m, b.y - m, b.w + 2 * m, b.h + 2 * m); ctx.setLineDash([]);
+    }
+    for (const [x, y] of hs) {
+      ctx.beginPath(); ctx.arc(x, y, 4.5 * px, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,.4)'; ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+// History and saving
+const state = () => JSON.stringify({ objs, crop });
+function snapshot() { undos.push(state()); redos = [] }
+function restore(s) { ({ objs, crop } = JSON.parse(s)); sel = null; layout(); changed() }
+function undo() { commitText(); if (undos.length) { redos.push(state()); restore(undos.pop()) } }
+function redo() { if (redos.length) { undos.push(state()); restore(redos.pop()) } }
+function changed() { dirty = true; paintBar(); clearTimeout(timer); timer = setTimeout(save, 700) }
+function save() { clearTimeout(timer); return saving = saving.then(write) } // one write at a time, in order
+
+function render() {
+  const a = crop || { x: 0, y: 0, w: W, h: H }, out = document.createElement('canvas');
+  out.width = Math.round(a.w); out.height = Math.round(a.h);
+  const c = out.getContext('2d');
+  c.translate(-a.x, -a.y); paint(c, objs, 1);
+  return out;
+}
+
+async function write() {
+  if (!dirty) return;
+  dirty = false;
+  try {
+    if (!objs.length && !crop) {
+      // Nothing left on it: the original goes back, and nothing more is kept.
+      if (kept) { await gizmate.exec('cat "$1" > "$2"', { args: [ORIG, PATH] }); await gizmate.fs.remove([SIDE, ORIG]); kept = false }
+    } else {
+      if (!kept) { await gizmate.exec('mkdir -p "$(dirname "$2")" && cp "$1" "$2"', { args: [PATH, ORIG] }); kept = true }
+      // Into the file itself rather than a new one in its place, so it stays the file macOS marked as a screenshot.
+      const run = await gizmate.exec('base64 -D > "$1"', { args: [PATH], stdin: render().toDataURL('image/png').split(',')[1] });
+      if (run.code !== 0) throw new Error(run.stderr || 'could not write the picture');
+      const now = await gizmate.fs.stat(PATH);
+      await gizmate.fs.write(SIDE, JSON.stringify({ objs, crop, modified: now.modified }));
+    }
+    gizmate.send('main', { saved: PATH }).catch(() => {});
+  } catch (e) {
+    dirty = true;
+    gizmate.toast(`Not saved: ${e.message || e}`);
+  }
+}
+
+// Text is typed into a field laid over the picture, and drawn into it once done.
+function editText(o, p) {
+  commitText();
+  editBefore = state();
+  editing = o || { type: 'text', x: p.x, y: p.y - fontPx({ size }) * 0.6, text: '', color, size };
+  sel = null;
+  const ta = $('text');
+  ta.value = editing.text; ta.style.display = 'block';
+  fitText(); draw();
+  ta.focus();
+}
+function fitText() {
+  const o = editing, ta = $('text'), f = fontPx(o) * view.s;
+  ctx.save(); ctx.font = font(o);
+  const lines = ta.value.split('\n'), w = Math.max(...lines.map((l) => ctx.measureText(l + 'M').width));
+  ctx.restore();
+  Object.assign(ta.style, { left: `${view.ox + o.x * view.s}px`, top: `${view.oy + o.y * view.s}px`, fontSize: `${f}px`,
+    color: o.color, width: `${w * view.s}px`, height: `${lines.length * f * 1.2}px` });
+}
+function commitText() {
+  const o = editing;
+  if (!o) return;
+  editing = null;
+  const ta = $('text'), text = ta.value.replace(/\s+$/, ''), i = objs.indexOf(o);
+  ta.style.display = 'none'; ta.blur();
+  if (!text) { if (i >= 0) objs.splice(i, 1) } else { o.text = text; if (i < 0) objs.push(o) }
+  if (state() !== editBefore) { undos.push(editBefore); redos = []; changed() }
+  sel = text ? o : null;
+  draw();
+}
+$('text').addEventListener('input', fitText);
+$('text').addEventListener('keydown', (e) => {
+  e.stopPropagation();
+  if (e.isComposing) return;
+  if (e.code === 'Escape' || (e.code === 'Enter' && !e.shiftKey)) { e.preventDefault(); commitText() }
+});
+
+// Choices
+function setTool(id) {
+  commitText();
+  if (id === tool) return;
+  const cropping = tool === 'crop' || id === 'crop';
+  if (id === 'crop') { lastTool = tool; sel = null }
+  tool = id;
+  paintBar();
+  cropping ? layout() : draw();
+  if (id !== 'crop') remember();
+}
+function setColor(c) {
+  color = c;
+  if (editing) { editing.color = c; fitText(); $('text').focus() }
+  else if (sel && INKED.has(sel.type) && sel.color !== c) { snapshot(); sel.color = c; changed() }
+  paintBar(); draw(); remember();
+}
+function setSize(s) {
+  size = s;
+  if (editing) { editing.size = s; fitText(); $('text').focus() }
+  else if (sel && SIZED.has(sel.type) && sel.size !== s) { snapshot(); sel.size = s; changed() }
+  paintBar(); draw(); remember();
+}
+
+// The pointer
+cv.addEventListener('mousedown', (e) => {
+  if (e.button !== 0 || !base) return;
+  e.preventDefault(); // keeps the text field focused when it is what was pressed for
+  const p = at(e);
+  if (editing) { const was = editing; commitText(); if (tool === 'text' && !hit(was, p)) return }
+  if (tool === 'crop') { drag = { kind: 'crop', from: p, rect: null }; return }
+  const h = sel ? handleAt(sel, p) : -1;
+  if (h >= 0) { drag = { kind: 'handle', o: sel, h, anchor: handles(sel)[3 - h], before: state() }; return }
+  if (tool === 'select' || (sel && hit(sel, p))) {
+    if (tool === 'select') sel = topHit(p);
+    if (sel && sel.type === 'text' && e.detail === 2) return editText(sel);
+    drag = sel && { kind: 'move', o: sel, last: p, before: state() };
+    return draw();
+  }
+  if (tool === 'text') { const t = topHit(p); return editText(t && t.type === 'text' ? t : null, p) }
+  if (tool === 'counter') { snapshot(); sel = { type: 'counter', x: p.x, y: p.y, n: next(), color, size }; objs.push(sel); changed(); return draw() }
+  sel = null;
+  draft = tool === 'pen' ? { type: 'pen', points: [[p.x, p.y]], color, size }
+    : tool === 'arrow' || tool === 'line' ? { type: tool, x1: p.x, y1: p.y, x2: p.x, y2: p.y, color, size }
+    : { type: tool, x: p.x, y: p.y, w: 0, h: 0, color, size };
+  drag = { kind: 'draw' };
+});
+
+addEventListener('mousemove', (e) => {
+  if (!drag) {
+    if (tool === 'select' && base) cv.style.cursor = topHit(at(e)) ? 'move' : 'default';
+    return;
+  }
+  const p = at(e), o = drag.o;
+  if (drag.kind === 'crop') {
+    const c = { x: Math.max(0, Math.min(W, p.x)), y: Math.max(0, Math.min(H, p.y)) };
+    drag.rect = { x: Math.round(Math.min(drag.from.x, c.x)), y: Math.round(Math.min(drag.from.y, c.y)), w: Math.round(Math.abs(c.x - drag.from.x)), h: Math.round(Math.abs(c.y - drag.from.y)) };
+  } else if (drag.kind === 'move') {
+    shift(o, p.x - drag.last.x, p.y - drag.last.y); drag.last = p;
+  } else if (drag.kind === 'handle') {
+    if ('x1' in o) {
+      const q = e.shiftKey ? straight(drag.h ? { x: o.x1, y: o.y1 } : { x: o.x2, y: o.y2 }, p) : p;
+      if (drag.h) { o.x2 = q.x; o.y2 = q.y } else { o.x1 = q.x; o.y1 = q.y }
+    } else {
+      const [fx, fy] = drag.anchor;
+      Object.assign(o, { x: fx, y: fy, w: p.x - fx, h: p.y - fy });
+    }
+  } else {
+    const d = draft;
+    if (d.type === 'pen') {
+      const [lx, ly] = d.points[d.points.length - 1];
+      if (Math.hypot(p.x - lx, p.y - ly) > 1 / view.s) d.points.push([p.x, p.y]);
+    } else if ('x1' in d) {
+      const q = e.shiftKey ? straight({ x: d.x1, y: d.y1 }, p) : p; d.x2 = q.x; d.y2 = q.y;
+    } else {
+      let w = p.x - d.x, h = p.y - d.y;
+      if (e.shiftKey) { const m = Math.max(Math.abs(w), Math.abs(h)); w = Math.sign(w || 1) * m; h = Math.sign(h || 1) * m }
+      d.w = w; d.h = h;
+    }
+  }
+  draw();
+});
+
+addEventListener('mouseup', () => {
+  const d = drag;
+  drag = null;
+  if (!d) return;
+  if (d.kind === 'crop') {
+    const next = d.rect && d.rect.w > 8 && d.rect.h > 8 ? d.rect : null; // a click without a drag uncrops
+    if (JSON.stringify(next) !== JSON.stringify(crop)) { snapshot(); crop = next; changed() }
+    return setTool(lastTool);
+  }
+  if (d.kind === 'draw') {
+    const o = draft, min = 3 / view.s;
+    draft = null;
+    const big = o.type === 'pen' ? o.points.length > 1 : 'x1' in o ? Math.hypot(o.x2 - o.x1, o.y2 - o.y1) > min : Math.abs(o.w) > min && Math.abs(o.h) > min;
+    if (big) {
+      snapshot();
+      if (BOXES.has(o.type)) Object.assign(o, box(o));
+      if (o.type === 'eraser') o.fill = sample(o);
+      objs.push(o); sel = o; changed();
+    }
+    return draw();
+  }
+  if (BOXES.has(d.o.type)) Object.assign(d.o, box(d.o));
+  if (d.o.type === 'eraser') d.o.fill = sample(d.o);
+  if (state() !== d.before) { undos.push(d.before); redos = []; changed() }
+  draw();
+});
+
+// Keys by position (e.code), so they work in any keyboard layout.
+const NUDGE = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+document.addEventListener('keydown', (e) => {
+  if (editing || !base) return;
+  const c = e.code;
+  if (e.metaKey) {
+    if (c === 'KeyZ') { e.preventDefault(); e.shiftKey ? redo() : undo() }
+    else if (c === 'KeyC') { e.preventDefault(); copy() }
+    else if (c === 'KeyW') { e.preventDefault(); close() }
+    return;
+  }
+  if (e.ctrlKey || e.altKey) return;
+  if (c === 'Escape') { e.preventDefault(); if (sel) { sel = null; draw() } else close(); return }
+  if ((c === 'Backspace' || c === 'Delete') && sel) { e.preventDefault(); snapshot(); objs.splice(objs.indexOf(sel), 1); sel = null; changed(); return draw() }
+  if (c === 'Enter' && sel && sel.type === 'text') { e.preventDefault(); return editText(sel) }
+  if (sel && NUDGE[c]) { e.preventDefault(); snapshot(); shift(sel, ...NUDGE[c].map((v) => v * K * (e.shiftKey ? 10 : 1))); changed(); return draw() }
+  const t = TOOLS.find((t) => t[3] === c);
+  if (t) return setTool(t[0]);
+  const digit = /^Digit([1-8])$/.exec(c);
+  if (digit) return setColor(COLORS[digit[1] - 1]);
+  if (c === 'BracketLeft' || c === 'BracketRight') setSize(SIZES[Math.max(0, Math.min(2, SIZES.indexOf(size) + (c === 'BracketRight' ? 1 : -1)))]);
+});
+
+// Actions
+async function copy() {
+  commitText();
+  await gizmate.clipboard.write({ image: render().toDataURL('image/png') });
+  gizmate.toast('Copied');
+}
+async function copyText() {
+  await save();
+  const r = await gizmate.ocr(kept ? ORIG : PATH);
+  // Only the lines inside the crop, when there is one.
+  const a = crop || { x: 0, y: 0, w: W, h: H };
+  const inside = (l) => { const x = (l.x + l.width / 2) * W, y = (l.y + l.height / 2) * H; return x > a.x && x < a.x + a.w && y > a.y && y < a.y + a.h };
+  const text = r.lines.filter(inside).map((l) => l.text).join('\n');
+  if (!text) return gizmate.toast('No text here');
+  await gizmate.clipboard.write(text);
+  gizmate.toast('Copied Text');
+}
+async function close() {
+  commitText();
+  await save();
+  gizmate.close();
+}
+$('more').onclick = async () => {
+  commitText();
+  const pick = await gizmate.menu([
+    { title: 'Copy Text', id: 'text', symbol: 'text.viewfinder' },
+    { title: 'Show in Finder', id: 'reveal', symbol: 'folder' },
+    { title: 'Revert to Original', id: 'revert', symbol: 'arrow.counterclockwise', enabled: !!(objs.length || crop) },
+    { separator: true },
+    { title: 'Move to Trash', id: 'trash', symbol: 'trash' },
+  ]);
+  if (pick === 'text') copyText();
+  if (pick === 'reveal') { await save(); gizmate.reveal(PATH) }
+  if (pick === 'revert') { snapshot(); objs = []; crop = null; sel = null; layout(); changed() }
+  if (pick === 'trash') {
+    clearTimeout(timer); dirty = false; await saving;
+    await gizmate.fs.trash([PATH]);
+    await gizmate.fs.remove([SIDE, ORIG]).catch(() => {});
+    gizmate.close();
+  }
+};
+$('undo').onclick = undo;
+$('redo').onclick = redo;
+$('copy').onclick = copy;
+$('close').onclick = close;
+$('drag').addEventListener('mousedown', () => save()); // what is dragged out is the file: bring it up to date
+$('tools').onclick = (e) => { const b = e.target.closest('[data-tool]'); if (b) setTool(b.dataset.tool) };
+$('swatches').onclick = (e) => { const b = e.target.closest('[data-color]'); if (b) setColor(b.dataset.color) };
+$('widths').onclick = (e) => { const b = e.target.closest('[data-size]'); if (b) setSize(Number(b.dataset.size)) };
+// The bar moves the window by its empty space; its buttons never take the keyboard from the picture.
+$('bar').addEventListener('mousedown', (e) => {
+  const button = e.target.closest('button');
+  if (!button) return gizmate.dragWindow();
+  if (button.id !== 'drag') e.preventDefault();
+});
+
+(async () => {
+  try {
+    const [now, doc, orig] = await Promise.all([gizmate.fs.stat(PATH),
+      gizmate.fs.stat(SIDE).then((s) => s && gizmate.fs.read(SIDE)).then((t) => t && JSON.parse(t)).catch(() => null), gizmate.fs.stat(ORIG)]);
+    if (!now) throw new Error('This screenshot is gone.');
+    // Marks are kept for the picture they were saved into: a file changed elsewhere since starts over from itself.
+    const fresh = doc && orig && Math.abs(now.modified - doc.modified) < 2000;
+    if (fresh) { objs = doc.objs; crop = doc.crop; kept = true }
+    base = await new Promise((ok, fail) => {
+      const img = new Image();
+      img.onload = () => ok(img);
+      img.onerror = () => fail(new Error('This file is not a picture.'));
+      img.src = `${gizmate.fileURL(fresh ? ORIG : PATH)}?v=${Date.now()}`;
+    });
+    W = base.naturalWidth; H = base.naturalHeight;
+    paintBar(); layout();
+  } catch (e) {
+    $('stage').innerHTML = `<div class="empty">${e.message || e}</div>`;
+  }
+})();
+</script>

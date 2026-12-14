@@ -369,6 +369,16 @@ final class EdgeDockController {
         WebGizmos.shared.dockItems(on: edge)
     }
 
+    /// Puts the panel away now, with no fade, when it shows `itemID`: the tool
+    /// on it is about to take a picture of the screen, or to open a window of
+    /// its own, and a panel fading out would be in the picture.
+    func dismiss(itemID: String) -> Bool {
+        guard state == .expanded(itemID: itemID) else { return false }
+        transition(to: .hidden)
+        finishHiding()
+        return true
+    }
+
     /// Opens this dock straight onto one of its residents and hands it the
     /// keyboard, for a shortcut rather than for the pointer arriving.
     ///

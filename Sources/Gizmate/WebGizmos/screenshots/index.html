@@ -1,0 +1,148 @@
+<style>
+  body { height: 100vh; display: flex; flex-direction: column; gap: 8px; }
+  .head { flex: none; gap: 8px; }
+  .head button { flex: 1; }
+  .shots { flex: 1; overflow: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 8px; align-content: start; }
+  .shots .empty { grid-column: 1 / -1; }
+  .shot { position: relative; }
+  .shot img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-radius: var(--concentric); background: var(--fill); }
+  .shot .when { margin-top: 4px; }
+  .shot .copy { position: absolute; top: 6px; right: 6px; opacity: 0; transition: opacity .12s; }
+  .shot:hover .copy { opacity: 1; }
+</style>
+<div class="row head">
+  <button class="large" id="area" title="Drag Over an Area"><span data-symbol="rectangle.dashed"></span>Area</button>
+  <button class="large" id="screen" title="The Whole Screen"><span data-symbol="rectangle.inset.filled"></span>Full Screen</button>
+</div>
+<div class="shots" id="grid"><div class="empty">Reading your screenshots…</div></div>
+<script>
+// Your screenshots on the right edge, newest first: the ones macOS takes (⇧⌘3, ⇧⌘4, ⇧⌘5, saved where its
+// Screenshot app says) and the ones taken here or with the Screenshot tool, kept in ~/Desktop/Screenshots.
+// Area and Full Screen take one, keep it and copy it. Press a screenshot to edit it in editor.html (arrows,
+// boxes, text, step numbers, pixelate, erase, spotlight, crop); drag one out to any app; right-click for more.
+const OWN = `${gizmate.home}/Desktop/Screenshots`;
+const IMAGE = /\.(png|jpe?g|heic|tiff?)$/i;
+const MIN_W = 940;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + s.length };
+let shots = [], watching = new Map(), timer = 0;
+let prefs = JSON.parse(localStorage.getItem('prefs') || '{}');
+
+function stamp(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} at ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}`;
+}
+function when(ms) {
+  const d = new Date(ms), today = new Date().toDateString() === d.toDateString();
+  return d.toLocaleString([], today ? { hour: '2-digit', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+async function folders() {
+  const run = await gizmate.exec('defaults read com.apple.screencapture location 2>/dev/null', { readOnly: true });
+  const mac = (run.stdout.trim() || '~/Desktop').replace(/^~/, gizmate.home).replace(/\/+$/, '');
+  return mac === OWN ? [OWN] : [OWN, mac];
+}
+const reload = () => { clearTimeout(timer); timer = setTimeout(load, 300) };
+
+async function load() {
+  const dirs = await folders();
+  const lists = await Promise.all(dirs.map(async (d) => (await gizmate.fs.stat(d)) ? gizmate.fs.list(d) : null));
+  // ~/Desktop/Screenshots appears with the first screenshot taken here: watched from then on.
+  dirs.forEach((d, i) => { if (lists[i] && !watching.has(d)) watching.set(d, gizmate.watch(d, reload)) });
+  const images = (list) => (list || []).filter((f) => !f.isDirectory && IMAGE.test(f.name)).sort((a, b) => b.created - a.created).slice(0, 150);
+  const own = images(lists[0]), theirs = images(lists[1]);
+  // macOS's folder is often the Desktop or Documents: only files screencapture marked as a screen capture count.
+  let marked = [];
+  if (theirs.length) {
+    const run = await gizmate.exec(`for f; do xattr -p com.apple.metadata:kMDItemIsScreenCapture "$f" >/dev/null 2>&1 && printf '%s\\n' "$f"; done`,
+      { args: theirs.map((f) => f.path), readOnly: true });
+    marked = run.stdout.split('\n');
+  }
+  shots = [...own, ...theirs.filter((f) => marked.includes(f.path))].sort((a, b) => b.created - a.created).slice(0, 150);
+  draw();
+}
+
+function draw() {
+  if (!shots.length) { $('grid').innerHTML = '<div class="empty">No screenshots yet.</div>'; return }
+  $('grid').innerHTML = shots.map((f, i) => `<div class="shot" data-i="${i}" data-drag-files='${esc(JSON.stringify([f.path]))}' title="${esc(f.name)}">
+      <img src="${gizmate.thumbnail(f.path, 320)}&v=${f.modified}" alt="" loading="lazy">
+      <div class="subheadline secondary when">${esc(when(f.created))}</div>
+      <button class="circle copy" title="Copy"><span data-symbol="doc.on.doc"></span></button></div>`).join('');
+  for (const cell of $('grid').querySelectorAll('.shot')) {
+    const shot = shots[Number(cell.dataset.i)];
+    cell.onclick = (e) => e.target.closest('.copy') ? copy(shot.path) : edit(shot.path);
+    cell.oncontextmenu = async (e) => {
+      e.preventDefault();
+      const pick = await gizmate.menu([
+        { title: 'Edit', id: 'edit', symbol: 'pencil.tip.crop.circle' },
+        { title: 'Copy', id: 'copy', symbol: 'doc.on.doc' },
+        { title: 'Quick Look', id: 'look', symbol: 'eye' },
+        { title: 'Show in Finder', id: 'reveal', symbol: 'folder' },
+        { separator: true },
+        { title: 'Move to Trash', id: 'trash', symbol: 'trash' },
+      ]);
+      if (pick === 'edit') edit(shot.path);
+      if (pick === 'copy') copy(shot.path);
+      if (pick === 'look') gizmate.quickLook(shots.map((s) => s.path), shots.indexOf(shot));
+      if (pick === 'reveal') gizmate.reveal(shot.path);
+      if (pick === 'trash') {
+        await gizmate.fs.trash([shot.path]);
+        // What the editor kept for it goes too.
+        const kept = `${gizmate.folder}/.gizmate/data/edits/${hash(shot.path)}`;
+        gizmate.fs.remove([`${kept}.json`, `${kept}.png`]).catch(() => {});
+      }
+    };
+  }
+}
+
+async function copy(path) {
+  await gizmate.clipboard.write({ image: path });
+  gizmate.toast('Copied');
+}
+
+// The editor opens over the screen the pointer is on, as big as the screenshot was on screen, up to 90% of it.
+async function edit(path) {
+  const [info, dpi, pointer, screens] = await Promise.all([
+    gizmate.image.info(path),
+    gizmate.exec(`sips -g dpiWidth "$1" | awk '/dpiWidth/ {print $2}'`, { args: [path], readOnly: true }),
+    gizmate.pointer.position(),
+    gizmate.windows.screens(),
+  ]);
+  const k = Math.max(1, Math.round(parseFloat(dpi.stdout) / 72) || 1);
+  const v = (screens.find((s) => s.id === pointer.screen) || screens.find((s) => s.main) || screens[0]).visible;
+  const fit = Math.min(1, (v.width * 0.9 - 24) / (info.width / k), (v.height * 0.9 - 60) / (info.height / k));
+  const width = Math.round(Math.min(v.width, Math.max(MIN_W, info.width / k * fit + 24)));
+  const height = Math.round(Math.min(v.height, Math.max(320, info.height / k * fit + 60)));
+  await gizmate.hide();
+  await gizmate.openWindow(`editor.html?${new URLSearchParams({ path, k, prefs: JSON.stringify(prefs) })}`, {
+    name: `edit-${hash(path)}`, level: 'normal',
+    frame: { x: v.x + (v.width - width) / 2, y: v.y + (v.height - height) / 2, width, height },
+  });
+}
+
+async function capture(mode) {
+  // The panel steps out of the picture first.
+  await gizmate.hide();
+  try {
+    const shot = await gizmate.screenshot(mode);
+    if (!shot || !shot.path) return; // Esc
+    const kept = await gizmate.fs.move(shot.path, `${OWN}/Screenshot ${stamp()}.png`);
+    await gizmate.clipboard.write({ image: kept });
+    gizmate.toast('Copied');
+    load();
+  } catch (e) {
+    gizmate.toast(e.message || String(e));
+  }
+}
+$('area').onclick = () => capture('area');
+$('screen').onclick = () => capture('screen');
+
+gizmate.on('message', ({ data }) => {
+  if (data.prefs) { prefs = data.prefs; localStorage.setItem('prefs', JSON.stringify(prefs)) }
+  if (data.saved) reload();
+  if (data.edit) edit(data.edit); // another gizmo's screenshot, opened here: send('screenshots', { edit: path })
+});
+gizmate.on('show', reload);
+load();
+</script>
