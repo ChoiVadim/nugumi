@@ -714,7 +714,7 @@ thing side by side read as two apps.
   buttons (`DockOrbs`), top first, 45 ms apart, each on a spring, held 10pt off
   the edge and centred on the screen. A button opens its tool in a rounded
   panel (24pt corners, the ring window's, so a page's shapes are concentric with it) 10pt beside the buttons and centred on them; the buttons
-  stay exactly where they flew to, the open one on a quiet fill (white 16%, its icon at full ink). The top
+  stay exactly where they flew to, the open one on a quiet fill (the ink at 18%, its icon at full ink). The top
   opens a rounded rectangle 8pt under the menu bar, centred on the notch, with
   its switcher column inside. A floating panel arrives by fading in while it
   drifts 14pt off its edge into place (0.36 s), and leaves by drifting back as
@@ -728,8 +728,9 @@ thing side by side read as two apps.
   else** (council, 2026-12-14). The glass, its buttons and the panel stay; a
   rebuild of all of it per switch was a hard cut. On the click's frame the
   selection moves (`DockPick`, observed by every button). The top's buttons
-  share one glass, so one quiet fill (white 16%, the picked icon at full ink,
-  a Tahoe sidebar's selection) slides there, with the bright icons drawn
+  share one glass, so one quiet fill (the ink at 18%, so light on dark glass
+  and grey on glass gone light over a bright desktop, where white vanished;
+  the picked icon at full ink, a Tahoe sidebar's selection) slides there, with the bright icons drawn
   through a mask that moves with it. A white plate there was the loudest thing
   in the panel and made its 6pt sides read narrower than the 12pt above it
   (Vadim, 2026-12-14). The buttons sit 12pt off the glass on every side, the

@@ -165,7 +165,7 @@ private struct DockTab: View {
     private var plate: some View {
         if showsPlate {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.white.opacity(0.16))
+                .fill(DockPick.fill)
                 .padding(.vertical, edge == .top ? 2 : 3)
                 .padding(.horizontal, edge == .top ? 4 : 3)
                 .opacity(isActive ? 1 : 0)

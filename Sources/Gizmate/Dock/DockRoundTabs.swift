@@ -31,7 +31,7 @@ struct DockRoundTabs: View {
                 .mask(alignment: .top) {
                     ZStack(alignment: .top) { Rectangle(); plate.blendMode(.destinationOut) }.compositingGroup()
                 }
-            plate.foregroundStyle(Color.white.opacity(0.16)).allowsHitTesting(false)
+            plate.foregroundStyle(DockPick.fill).allowsHitTesting(false)
             column { item in icon(item).foregroundStyle(FlowTheme.ink) }
                 .mask(alignment: .top) { plate }
                 .allowsHitTesting(false)
@@ -68,7 +68,7 @@ private struct RoundTab: View {
             icon(item)
                 .foregroundStyle(hovering ? FlowTheme.ink : FlowTheme.inkSecondary)
                 .frame(width: DockGeometry.topTabSize, height: DockGeometry.topTabSize)
-                .background(shape.fill(hovering ? Color.white.opacity(0.07) : .clear))
+                .background(shape.fill(hovering ? DockPick.hover : .clear))
                 .contentShape(shape)
         }
         .plainButton()

@@ -42,4 +42,9 @@ struct DockItem {
 final class DockPick: ObservableObject {
     @Published var id: String?
     init(_ id: String?) { self.id = id }
+
+    /// The open tool's fill and a hovered one's, in the ink of the glass under them: light on glass
+    /// over a dark desktop, grey on glass gone light over a bright one, where white vanished.
+    static let fill = FlowTheme.ink.opacity(0.18)
+    static let hover = FlowTheme.ink.opacity(0.08)
 }
