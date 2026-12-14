@@ -254,7 +254,7 @@ enum WebGizmoAssets {
     <input type="range" min="0" max="100" value="40">  <!-- the fill follows the value, also when code sets it -->
     <select><option>Built-in Display</option></select> <!-- a pop-up button -->
     <input placeholder="Search"> <input type="search"> <textarea></textarea>
-    <div class="segmented"><button class="selected">Day</button><button>Week</button></div>
+    <div class="segmented"><button class="selected">Day</button><button>Week</button></div>  <!-- the selection slides to whichever segment you mark .selected -->
     <progress value="0.6"></progress>
 
     <!-- A form: a label and its field a line; .wide takes the whole line (the buttons) -->
@@ -942,6 +942,37 @@ enum WebGizmoAssets {
         new MutationObserver(kit).observe(document.documentElement,
           { childList: true, subtree: true, attributes: true, attributeFilter: ['data-symbol', 'data-weight', 'value', 'min', 'max'] });
       });
+      // After the kit's CSS is in. A segmented control's selection slides to the segment the page marks .selected (or aria-selected),
+      // however it marks it: a class flip, a re-render of the segments, a new control.
+      (() => {
+        const seen = new WeakSet();
+        const sizes = new ResizeObserver((es) => es.forEach((e) => place(e.target)));
+        const place = (seg) => {
+          if (!seen.has(seg)) { seen.add(seg); sizes.observe(seg) }   // a control shown later, a window resized
+          const on = seg.querySelector(':scope > .selected, :scope > [aria-selected="true"]');
+          seg.classList.toggle('g-slide', !!on?.offsetWidth);
+          if (!on?.offsetWidth) return;
+          // A closed panel's page stands still: a slide started there would play out when it opens.
+          seg.classList.toggle('g-still', document.visibilityState !== 'visible');
+          seg.style.setProperty('--seg-x', on.offsetLeft + 'px');
+          seg.style.setProperty('--seg-w', on.offsetWidth + 'px');
+        };
+        document.addEventListener('DOMContentLoaded', () => {
+          document.querySelectorAll('.segmented').forEach(place);
+          new MutationObserver((ms) => {
+            const segs = new Set();
+            for (const m of ms) {
+              const seg = m.target.closest?.('.segmented');
+              if (seg) segs.add(seg);
+              for (const n of m.addedNodes) if (n.nodeType === 1) {
+                if (n.matches('.segmented')) segs.add(n);
+                n.querySelectorAll('.segmented').forEach((x) => segs.add(x));
+              }
+            }
+            segs.forEach(place);
+          }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'aria-selected'] });
+        });
+      })();
     })();
     """#
 
@@ -1069,6 +1100,13 @@ enum WebGizmoAssets {
     :where(.segmented > :not(.selected, [aria-selected="true"]) + button:not(.selected, [aria-selected="true"]))::before {
       content: ""; position: absolute; left: 0; top: calc(50% - 7px); width: 1px; height: 14px; background: rgba(255,255,255,.2); }
     :where(.segmented > .selected, .segmented > [aria-selected="true"]) { background: var(--accent-on); color: #fff; }
+    /* The selection slides, as AppKit's does: the bridge sets --seg-x/--seg-w from .selected, and one pill under
+       the segments moves there. Isolated so the pill stays above the control's own background. */
+    :where(.segmented) { position: relative; isolation: isolate; }
+    :where(.segmented.g-slide)::before { content: ""; position: absolute; z-index: -1; top: 0; bottom: 0; left: var(--seg-x); width: var(--seg-w);
+      border-radius: calc(var(--control-radius) - .25px); background: var(--accent-on); transition: left .22s cubic-bezier(.3,0,0,1), width .22s cubic-bezier(.3,0,0,1); }
+    :where(.segmented.g-still)::before { transition: none; }
+    :where(.segmented.g-slide > .selected, .segmented.g-slide > [aria-selected="true"]) { background: transparent; }
 
     /* Concentric corners: a shape along its container's edge takes var(--concentric), the container's
        radius less the gap between them. The page's gutter is 12px and so is a module's, so inside a
@@ -1195,7 +1233,7 @@ enum WebGizmoAssets {
     .g-scroller.on { opacity: 1; pointer-events: auto; transition: opacity .1s, width .12s, margin .12s; }
     .g-scroller:hover, .g-scroller.drag { width: 11px; margin-left: -4px; background: rgba(255,255,255,.6); }
     @keyframes g-pulse { 50% { opacity: .45; } }
-    @media (prefers-reduced-motion: reduce) { :where(*) { transition: none !important; } }
+    @media (prefers-reduced-motion: reduce) { :where(*), :where(.segmented)::before { transition: none !important; } }
     """
 
     static let readme = #"""
