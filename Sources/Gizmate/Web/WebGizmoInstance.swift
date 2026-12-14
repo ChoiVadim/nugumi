@@ -105,7 +105,6 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     }
 
     func load() {
-        releasePageResources()
         let controller = webView.configuration.userContentController
         controller.removeAllUserScripts()
         controller.addUserScript(WKUserScript(source: WebGizmoAssets.bridgeScript(gizmo: gizmo, mode: mode, storage: storage, option: option,
@@ -117,6 +116,9 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         // A folder moved or deleted while it reloaded: loading a page that is gone once took WebKit down with it
         // (a web process that failed to launch, 2026-12-11, while evals moved their folders out).
         guard FileManager.default.fileExists(atPath: url.path) else { return }
+        releasePageResources()
+        // A preview whose page never finishes loading still ends (its minute is counted from didFinish).
+        if mode == .preview { DispatchQueue.main.asyncAfter(deadline: .now() + 120) { [weak self] in self?.dispose() } }
         if parts.count > 1, let withQuery = URL(string: url.absoluteString + "?" + parts[1]) { url = withQuery }
         webView.loadFileURL(url, allowingReadAccessTo: URL(fileURLWithPath: "/"))
     }
@@ -343,36 +345,43 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     /// Lets go of everything the page holds. A preview ends here too, after its minute: its page's
     /// `close()` is only pretend, and skipping this left the web view (and its WebContent process)
     /// held for good by the message handlers below, one per ring gizmo per launch.
-    private func dispose() {
+    func dispose() {
+        guard !closed else { return }
         closed = true
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         clickMonitor = nil
+        // Out of its window first: a closed window AppKit still holds kept the web view (and its
+        // WebContent process) alive after this instance had gone.
+        webView.removeFromSuperview()
         panel?.close()
         parking?.close()
         parking = nil
         webView.stopLoading()
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
         releasePageResources()
+        // A recording and the programs it started outlive a reload on purpose (Screen Recorder
+        // picks its recording up again; a save must not kill a brew upgrade), but not the gizmo.
+        processes.values.forEach { $0.process.terminate() }
+        processes = [:]
+        if #available(macOS 15.0, *), let recording = recorder as? ScreenRecorder { Task { _ = try? await recording.stop() } }
+        recorder = nil
         WebGizmos.shared.windows(openedBy: self).forEach { $0.close() }
         onClose?()
     }
 
-    /// What a page started that outlives its document. A save reloads a resident into this same
-    /// instance, so the old page's watches, power assertions and programs went on with no page
-    /// left to end them: Keep Awake held the display awake past its time, and Folder Hub added a
-    /// watch (and a file descriptor) per save.
+    /// What a page holds that only that page can end. A save reloads a resident into this same
+    /// instance, so the old page's watches, power assertions and key rules went on with no page
+    /// left to end them: Keep Awake held the display awake past its time, Folder Hub added a
+    /// watch (and a file descriptor) per save, and Tone Check held Return for a page that was gone.
     private func releasePageResources() {
         if !events.isEmpty { events = [] }
         live?.stop()
         live = nil
-        processes.values.forEach { $0.process.terminate() }
-        processes = [:]
         assertions.forEach { IOPMAssertionRelease($0) }
         assertions = []
+        KeyHold.remove(for: self)
         statusItem?.remove()
         statusItem = nil
-        if #available(macOS 15.0, *), let recording = recorder as? ScreenRecorder { Task { _ = try? await recording.stop() } }
-        recorder = nil
         folderWatches.values.forEach { $0.stop() }
         folderWatches = [:]
     }
@@ -419,12 +428,10 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
             lastActivity = Date()
             // A press's own run is not pictured: preview.png is the preview's or the resident's,
             // and encoding one on main was a hitch just as the person starts to read the answer.
-            if mode != .run { snapshotWhenSettled(since: Date()) }
+            // A second window (`openWindow`) shows real content too, and is not the gizmo's picture.
+            if mode != .run, windowName == nil { snapshotWhenSettled(since: Date()) }
             if mode == .preview {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
-                    guard let self, !self.closed else { return }
-                    self.dispose()
-                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.dispose() }
             } else if mode == .run, !gizmo.window {
                 // A hidden press that never calls close() must not live forever.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 600) { [weak self] in self?.close() }
@@ -519,7 +526,8 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         let url = gizmo.folder.appending(path: ".gizmate/preview.png")
         webView.takeSnapshot(with: nil) { [weak self] image, error in
             MainActor.assumeIsolated {
-                guard let self else { return }
+                // A newer save's preview replaced this one while it was being pictured: its older picture must not win.
+                guard let self, !self.closed else { return }
                 guard let image else { return self.log("snapshot failed: \(error?.localizedDescription ?? "no image")") }
                 let size = image.size
                 let composed = NSImage(size: size, flipped: false) { rect in
@@ -529,7 +537,11 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
                     return true
                 }
                 guard let tiff = composed.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
+                try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: false)
                 try? png.write(to: url)
+                // Only a preview's picture may stand in for a preview at launch: before 2026-12-14 a ring
+                // press's real run wrote preview.png too, with whatever the person had selected.
+                if self.mode == .preview { try? Data().write(to: url.deletingLastPathComponent().appending(path: "preview-rendered")) }
                 self.log("wrote .gizmate/preview.png (\(Int(size.width))×\(Int(size.height)))")
                 // A resident's page leaves the parking window once it is pictured: a page
                 // nobody can see reports itself hidden, so it can stop work only a viewer needs.

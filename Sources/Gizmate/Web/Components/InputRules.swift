@@ -91,6 +91,8 @@ enum KeyHold {
     }
 
     static func remove(_ id: String) { rules.removeAll { $0.id == id || $0.instance == nil } }
+    /// A reload keeps its instance, so the old page's rules would stay live for a page that is gone.
+    static func remove(for instance: WebGizmoInstance) { rules.removeAll { $0.instance === instance || $0.instance == nil } }
 
     private static func hold(_ event: CGEvent) -> Bool {
         let code = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))

@@ -31,14 +31,14 @@ final class DockHoverMonitor {
         guard monitors.isEmpty else { return }
         // Global sees other apps; local sees our own windows. Global monitors
         // do not fire while Gizmate is frontmost, so both are needed.
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved], handler: {
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .leftMouseDragged], handler: {
             [weak self] _ in
             self?.heardPointer()
             self?.fire()
         }) {
             monitors.append(global)
         }
-        if let local = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved], handler: {
+        if let local = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .leftMouseDragged], handler: {
             [weak self] event in
             self?.heardPointer()
             self?.fire()
@@ -49,29 +49,41 @@ final class DockHoverMonitor {
         heardPointer()
     }
 
-    /// System-owned menu-bar/notch regions do not reliably deliver mouse events
-    /// to either monitor, so the position is sampled too, without a catcher
-    /// window. Only while it can matter: for two seconds after the monitors
-    /// last heard the pointer (a flick to the top is heard on its way), and
-    /// for as long as it rests in the top band. At rest anywhere else it used
-    /// to wake the app 60 times a second for nothing.
+    /// The monitors miss moves over the menu bar and notch, during a system
+    /// drag, and anywhere outside our windows while Gizmate is frontmost, so
+    /// the position is sampled too, without a catcher window. At 60 Hz only
+    /// while the pointer is moving (or a button is held, or it is in the menu
+    /// bar); at rest it drops to 5 Hz, which still hears the first move. At
+    /// rest it used to wake the app 60 times a second for nothing.
     private func heardPointer() {
         heard = ProcessInfo.processInfo.systemUptime
-        guard positionPoll == nil, !monitors.isEmpty else { return }
-        let poll = Timer(timeInterval: minimumInterval, repeats: true) { [weak self] _ in
+        if pollingFast != true { poll(fast: true) }
+    }
+
+    private var pollingFast: Bool?
+
+    private func poll(fast: Bool) {
+        positionPoll?.invalidate()
+        pollingFast = fast
+        let timer = Timer(timeInterval: fast ? minimumInterval : 0.2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.sample() }
         }
-        positionPoll = poll
-        RunLoop.main.add(poll, forMode: .common)
+        if !fast { timer.tolerance = 0.05 }
+        positionPoll = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     private func sample() {
         let point = NSEvent.mouseLocation
-        if point != lastPosition { fire() }
-        let nearTop = NSScreen.screens.contains { point.y >= $0.frame.maxY - 60 && point.x >= $0.frame.minX && point.x <= $0.frame.maxX }
-        if !nearTop, ProcessInfo.processInfo.systemUptime - heard > 2 {
-            positionPoll?.invalidate()
-            positionPoll = nil
+        if point != lastPosition {
+            fire()
+            return heardPointer()
+        }
+        let inMenuBar = NSScreen.screens.contains {
+            point.y >= min($0.visibleFrame.maxY, $0.frame.maxY - 8) && point.y <= $0.frame.maxY && point.x >= $0.frame.minX && point.x <= $0.frame.maxX
+        }
+        if pollingFast == true, !inMenuBar, NSEvent.pressedMouseButtons == 0, ProcessInfo.processInfo.systemUptime - heard > 2 {
+            poll(fast: false)
         }
     }
 
@@ -80,6 +92,7 @@ final class DockHoverMonitor {
         pendingMove = nil
         positionPoll?.invalidate()
         positionPoll = nil
+        pollingFast = nil
         lastPosition = nil
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []

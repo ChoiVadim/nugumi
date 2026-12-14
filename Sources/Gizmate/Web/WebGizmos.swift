@@ -298,7 +298,9 @@ final class WebGizmos: ObservableObject {
         if !runs(gizmo) { live.removeValue(forKey: id)?.close() }
         options[id] = (try? Data(contentsOf: gizmo.optionsFile)).flatMap { try? JSONDecoder().decode([WebGizmo.Option].self, from: $0) }
         let places = WebGizmo.Place.allCases.filter(gizmo.places.contains).map(\.rawValue).joined(separator: ", ")
-        WebGizmoInstance.writeLog(gizmo.log, fresh: true, "Loaded \(gizmo.name) (place: \(places))")
+        // A launch that keeps the last preview keeps its log too: its errors are still the gizmo's.
+        let keepsPreview = launching && !gizmo.resident && Self.previewIsCurrent(gizmo)
+        WebGizmoInstance.writeLog(gizmo.log, fresh: !keepsPreview, "Loaded \(gizmo.name) (place: \(places))")
         if ringFanIsFull(for: gizmo) {
             WebGizmoInstance.writeLog(gizmo.log, fresh: false, "Not on the ring: the folder holding \"*\" is full (\(RadialMenuLayoutPolicy.fanCapacity) buttons). Name it in a ring slot or folder in layout.json, or take another off")
         }
@@ -306,10 +308,12 @@ final class WebGizmos: ObservableObject {
             // A launch finds every gizmo at once. Previewing them all started ~50 web pages
             // (each with its own WebContent process, and real model calls on sample text) to
             // redraw pictures that had not changed. A save still previews.
-            if launching, Self.previewIsCurrent(gizmo) {
-                WebGizmoInstance.writeLog(gizmo.log, fresh: false, "Preview not rerun at launch: .gizmate/preview.png is newer than every file")
+            if keepsPreview {
+                WebGizmoInstance.writeLog(gizmo.log, fresh: false, "Preview not rerun at launch: the last preview is newer than every file")
                 return rebuildDocks()
             }
+            // Saved again before the last preview settled: that one ends, or its older picture could land last.
+            transient.values.filter { $0.gizmo.id == id && $0.mode == .preview }.forEach { $0.dispose() }
             let preview = WebGizmoInstance(gizmo: gizmo, mode: .preview, storage: storage(gizmo))
             preview.selection = Self.testInputs(gizmo)["selection"] as? String ?? WebGizmoAssets.sampleSelection
             keep(preview)
@@ -404,12 +408,15 @@ final class WebGizmos: ObservableObject {
     }
     private var batching = false
 
-    private static func previewIsCurrent(_ gizmo: WebGizmo) -> Bool {
+    static func previewIsCurrent(_ gizmo: WebGizmo) -> Bool {
         let manager = FileManager.default
-        guard let shot = (try? manager.attributesOfItem(atPath: gizmo.folder.appending(path: ".gizmate/preview.png").path))?[.modificationDate] as? Date
+        let state = gizmo.folder.appending(path: ".gizmate")
+        guard manager.fileExists(atPath: state.appending(path: "preview.png").path),
+              let shot = (try? manager.attributesOfItem(atPath: state.appending(path: "preview-rendered").path))?[.modificationDate] as? Date
         else { return false }
         let files = manager.enumerator(at: gizmo.folder, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles])
         while let url = files?.nextObject() as? URL {
+            if url.lastPathComponent == "node_modules" { files?.skipDescendants(); continue }
             if let date = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, date > shot { return false }
         }
         return true

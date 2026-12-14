@@ -159,7 +159,8 @@ struct WebGizmo: Equatable {
         while let url = files?.nextObject() as? URL {
             if url.lastPathComponent == "node_modules" { files?.skipDescendants(); continue }
             guard ["html", "js", "mjs"].contains(url.pathExtension.lowercased()) else { continue }
-            if let text = try? String(contentsOf: url, encoding: .utf8), text.contains("selection") { return true }
+            // Bytes, not text: a file that is not UTF-8 must still count.
+            if let data = try? Data(contentsOf: url), data.range(of: Data("selection".utf8)) != nil { return true }
         }
         return false
     }
