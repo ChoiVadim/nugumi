@@ -1,20 +1,33 @@
 <style>
-  .head { margin-bottom: 8px; }
-  .item { margin: 0 -12px; padding: 6px 12px 8px; }
-  .item:hover { background: var(--fill-3); }
-  .meta { display: flex; align-items: center; gap: 6px; min-height: 24px; margin-bottom: 2px; }
-  .meta .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .acts { display: flex; margin-right: -6px; }
-  .pinned .acts { opacity: 1; }
-  .text { white-space: pre-wrap; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
-  .picture { max-width: 100%; max-height: 180px; border-radius: var(--concentric); display: block; }
-  .file { display: flex; align-items: center; gap: 8px; }
-  .file img { width: 32px; height: 32px; object-fit: contain; flex: none; }
-  .file span { min-width: 0; word-break: break-all; }
-  #more { width: 100%; margin-top: 8px; border: 0; }
+  body { height: 100vh; display: flex; flex-direction: column; gap: 8px; }
+  .head { flex: none; min-height: 28px; }
+  /* Tiles two across, one shape for every kind, as Screenshots lays out its pictures. */
+  .clips { flex: 1; overflow: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 8px; align-content: start; }
+  .clips > .empty, #more { grid-column: 1 / -1; }
+  .item { position: relative; min-width: 0; }
+  .thumb { aspect-ratio: 16 / 10; border-radius: var(--concentric); background: var(--fill-2); overflow: hidden;
+    box-shadow: inset 0 0 0 .5px rgba(255,255,255,.12); transition: filter .12s; }
+  .item:hover .thumb { filter: brightness(1.18); }
+  .thumb.picture { background: var(--fill); }
+  .thumb.picture img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+  .thumb.text { padding: 7px 9px; }
+  .thumb.text div { font-size: 12px; line-height: 15px; white-space: pre-wrap; word-break: break-word;
+    display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+  .thumb.link, .thumb.file { padding: 9px; display: flex; flex-direction: column; justify-content: space-between; }
+  .thumb.link [data-symbol] { align-self: flex-start; font-size: 18px; color: var(--label-2); }
+  .thumb.link .host { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .thumb.link .path { word-break: break-all; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .thumb.file { align-items: center; justify-content: center; gap: 6px; }
+  .thumb.file img { width: 40px; height: 40px; object-fit: contain; }
+  .thumb.file span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .when { margin-top: 4px; display: flex; gap: 4px; align-items: center; white-space: nowrap; overflow: hidden; }
+  .when .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .when .pinmark { font-size: 10px; }
+  .acts { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
+  .acts button { min-width: 24px; padding: 0 6px; }
 </style>
 <div class="row head"><span id="count" class="subheadline secondary grow"></span><button id="clear">Clear</button></div>
-<div id="list" class="list"></div>
+<div id="list" class="clips"></div>
 <script>
 // Everything you copy, text, pictures and files, newest first; a copy a password manager marks concealed never lands here.
 // Press a row to paste it where you are typing, drag it out, pin it to the top, or copy it again.
@@ -68,13 +81,19 @@ async function record(copy) {
 }
 gizmate.on('clipboard', record);
 
-const label = (i) => i.kind === 'image' ? 'Picture' : i.kind === 'file' ? i.path.split('/').pop()
+const label = (i) => i.kind === 'image' ? 'Picture' : i.kind === 'file' ? 'File' : link(i.text) ? 'Link'
   : `${i.text.length.toLocaleString()} character${i.text.length === 1 ? '' : 's'}`;
 
+// A copied link reads as where it goes: its site, then its path.
+const link = (t) => { if (!/^https?:\/\/\S+$/.test(t.trim())) return null; try { return new URL(t.trim()) } catch { return null } };
+
 function body(i) {
-  if (i.kind === 'image') return `<img class="picture" src="${gizmate.fileURL(i.path)}" alt="">`;
-  if (i.kind === 'file') return `<div class="file"><img src="${gizmate.thumbnail(i.path, 32)}" alt=""><span class="secondary">${esc(i.path)}</span></div>`;
-  return `<div class="text">${esc(i.text.length > 400 ? i.text.slice(0, 400) + '…' : i.text)}</div>`;
+  if (i.kind === 'image') return `<div class="thumb picture"><img src="${gizmate.fileURL(i.path)}" alt=""></div>`;
+  if (i.kind === 'file') return `<div class="thumb file"><img src="${gizmate.thumbnail(i.path, 80)}" alt=""><span class="subheadline">${esc(i.path.split('/').pop())}</span></div>`;
+  const url = link(i.text);
+  if (url) return `<div class="thumb link"><span data-symbol="link"></span><div><div class="host">${esc(url.host.replace(/^www\./, ''))}</div>
+      <div class="path subheadline secondary">${esc((url.pathname + url.search).replace(/^\/$/, '') || url.href)}</div></div></div>`;
+  return `<div class="thumb text"><div>${esc(i.text.length > 300 ? i.text.slice(0, 300) + '…' : i.text)}</div></div>`;
 }
 const drag = (i) => i.kind === 'image' ? `data-drag-image="${esc(i.path)}"` : i.kind === 'file'
   ? `data-drag-files='${esc(JSON.stringify([i.path]))}'` : `data-drag-text="${esc(i.text)}"`;
@@ -84,10 +103,11 @@ function draw() {
   $('clear').hidden = !items.length;
   if (!items.length) { $('list').innerHTML = '<div class="empty">Nothing copied yet.</div>'; return }
   $('list').innerHTML = items.slice(0, shown).map((i) => `<div class="item ${i.pinned ? 'pinned' : ''}" data-id="${i.id}" ${drag(i)}>
-      <div class="meta subheadline secondary"><span>${i.time}</span><span>·</span><span class="grow">${esc(label(i))}</span>
-        <span class="acts reveal"><button class="plain pin" title="${i.pinned ? 'Unpin' : 'Pin to the top'}"><span data-symbol="${i.pinned ? 'pin.fill' : 'pin'}"></span></button>
-        <button class="plain copy" title="Copy"><span data-symbol="doc.on.doc"></span></button></span></div>
-      ${body(i)}</div>`).join('')
+      ${body(i)}
+      <span class="acts reveal"><button class="pin" title="${i.pinned ? 'Unpin' : 'Pin to the Top'}"><span data-symbol="${i.pinned ? 'pin.fill' : 'pin'}"></span></button>
+        <button class="copy" title="Copy"><span data-symbol="doc.on.doc"></span></button></span>
+      <div class="when subheadline secondary">${i.pinned ? '<span class="pinmark" data-symbol="pin.fill" title="Pinned"></span>' : ''}<span>${i.time}</span><span>·</span><span class="grow">${esc(label(i))}</span></div>
+    </div>`).join('')
     + (items.length > shown ? `<button id="more">Show ${Math.min(PAGE, items.length - shown)} More</button>` : '');
   for (const card of $('list').querySelectorAll('.item')) {
     const item = items.find((i) => i.id === card.dataset.id);
