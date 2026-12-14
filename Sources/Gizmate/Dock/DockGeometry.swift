@@ -45,7 +45,11 @@ enum DockGeometry {
     /// leading side, and the square button each tool gets in it.
     static let topTabSize: CGFloat = 32
     static let topTabSpacing: CGFloat = 4
-    static let topRailWidth: CGFloat = topTabSize + 12
+    /// The top's switcher buttons sit as far off the glass as the page's cards do, on every side,
+    /// so their corners are concentric with the panel's (radius less the gap) and match the cards'.
+    static let topTabInset: CGFloat = 12
+    static let topTabRadius: CGFloat = floatCornerRadius - topTabInset
+    static let topRailWidth: CGFloat = topTabSize + 2 * topTabInset
     /// How tall a top panel is for a gizmo that names no height for the top:
     /// one whose own `place` is a side, put on the top by `layout.json`.
     static let topDefaultHeight: CGFloat = 320

@@ -586,7 +586,7 @@ the page. Content wider than its panel is a layout bug, never a scroll.
   strip, so its tools sit as 32pt square buttons in a column on the leading
   side of the open panel's own glass (`DockRoundTabs`), in the order of the
   Edges figure's top rail, and the panel is wider by that column. The open one
-  carries the light plate a side rail's active tab does; the rest rest bare.
+  carries the quiet fill a side rail's active tab does; the rest rest bare.
   Hovering the top opens the tool used last; one tool alone wears no column.
   Until 2026-12-09 they were 44pt round buttons floating in a column on each
   side of the panel; Vadim asked for them inside it. The top held exactly one
@@ -714,7 +714,7 @@ thing side by side read as two apps.
   buttons (`DockOrbs`), top first, 45 ms apart, each on a spring, held 10pt off
   the edge and centred on the screen. A button opens its tool in a rounded
   panel (24pt corners, the ring window's, so a page's shapes are concentric with it) 10pt beside the buttons and centred on them; the buttons
-  stay exactly where they flew to, the open one on the light plate. The top
+  stay exactly where they flew to, the open one on a quiet fill (white 16%, its icon at full ink). The top
   opens a rounded rectangle 8pt under the menu bar, centred on the notch, with
   its switcher column inside. A floating panel arrives by fading in while it
   drifts 14pt off its edge into place (0.36 s), and leaves by drifting back as
@@ -732,7 +732,10 @@ thing side by side read as two apps.
   a Tahoe sidebar's selection) slides there, with the bright icons drawn
   through a mask that moves with it. A white plate there was the loudest thing
   in the panel and made its 6pt sides read narrower than the 12pt above it
-  (Vadim, 2026-12-14). It takes the panel height's own curve and
+  (Vadim, 2026-12-14). The buttons sit 12pt off the glass on every side, the
+  page's own gutter, with a 12pt radius (24 less 12): concentric with the
+  panel's corner and the same shape as the cards beside them. An 8pt radius at
+  6pt and 12pt off the corner did not follow it. It takes the panel height's own curve and
   0.22 s, from the click, so the two settle together; a plate on a
   slower-starting curve (the kit segmented control's) stood still for two
   frames while the panel moved. The column sits at the top of the page, level

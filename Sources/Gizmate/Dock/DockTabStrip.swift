@@ -159,12 +159,13 @@ private struct DockTab: View {
     /// inside the tab so it reads as a mark on the icon rather than as the tab
     /// growing a background when it opens.
     ///
-    /// It fills the picked tab and empties the old one in place, on the click's frame (DESIGN.md §12).
+    /// It fills the picked tab and empties the old one in place, on the click's frame: a quiet fill with
+    /// the icon at full ink, the same mark every edge's buttons carry (DESIGN.md §12).
     @ViewBuilder
     private var plate: some View {
         if showsPlate {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.white.opacity(0.95))
+                .fill(Color.white.opacity(0.16))
                 .padding(.vertical, edge == .top ? 2 : 3)
                 .padding(.horizontal, edge == .top ? 4 : 3)
                 .opacity(isActive ? 1 : 0)
@@ -172,7 +173,6 @@ private struct DockTab: View {
     }
 
     private var tint: Color {
-        if isActive { return Color(white: 0.10) }
-        return hovering ? FlowTheme.ink : FlowTheme.inkSecondary
+        isActive || hovering ? FlowTheme.ink : FlowTheme.inkSecondary
     }
 }

@@ -21,7 +21,7 @@ struct DockRoundTabs: View {
     var body: some View {
         let index = items.firstIndex { $0.id == selection.id } ?? 0
         let size = DockGeometry.topTabSize
-        let plate = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let plate = RoundedRectangle(cornerRadius: DockGeometry.topTabRadius, style: .continuous)
             .frame(width: size, height: size)
             .offset(y: CGFloat(index) * (size + DockGeometry.topTabSpacing))
         ZStack(alignment: .top) {
@@ -58,7 +58,7 @@ private struct RoundTab: View {
     @State private var hovering = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: DockGeometry.topTabRadius, style: .continuous)
         Button(action: onPick) {
             icon(item)
                 .foregroundStyle(hovering ? FlowTheme.ink : FlowTheme.inkSecondary)

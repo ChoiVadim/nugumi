@@ -665,7 +665,7 @@ final class EdgeDockController {
             if topRail > 0 {
                 // Never shorter than its own switcher.
                 let tabs = CGFloat(items.count)
-                height = max(height, 24 + tabs * DockGeometry.topTabSize + (tabs - 1) * DockGeometry.topTabSpacing)
+                height = max(height, 2 * DockGeometry.topTabInset + tabs * DockGeometry.topTabSize + (tabs - 1) * DockGeometry.topTabSpacing)
             }
         }
         // The housing's height is added rather than taken out of the content.
@@ -848,13 +848,13 @@ final class EdgeDockController {
         NSLayoutConstraint.activate([
             divider.leadingAnchor.constraint(equalTo: rail.trailingAnchor),
             divider.widthAnchor.constraint(equalToConstant: 1),
-            divider.topAnchor.constraint(equalTo: container.topAnchor, constant: topContentInset + 12),
-            divider.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -12),
+            divider.topAnchor.constraint(equalTo: container.topAnchor, constant: topContentInset + DockGeometry.topTabInset),
+            divider.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -DockGeometry.topTabInset),
             rail.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: flare),
             rail.widthAnchor.constraint(equalToConstant: DockGeometry.topRailWidth),
             // At the top, level with the page's 12pt gutter and the hairline (Vadim, 2026-12-14). Centred
             // on the page, the buttons moved out from under the pointer whenever a switch changed its height.
-            rail.topAnchor.constraint(equalTo: container.topAnchor, constant: topContentInset + 12),
+            rail.topAnchor.constraint(equalTo: container.topAnchor, constant: topContentInset + DockGeometry.topTabInset),
             rail.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor),
             resident.leadingAnchor.constraint(equalTo: rail.trailingAnchor, constant: -flare),
             resident.trailingAnchor.constraint(equalTo: container.trailingAnchor),

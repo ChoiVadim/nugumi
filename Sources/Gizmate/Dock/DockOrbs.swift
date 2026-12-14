@@ -258,16 +258,16 @@ private struct OrbButton: View {
                 .renderingMode(item.icon.isTemplate ? .template : .original)
                 .scaledToFit()
                 .frame(width: 17, height: 17)
-                .foregroundStyle(isActive ? Color(white: 0.10) : hovering ? FlowTheme.ink : FlowTheme.inkSecondary)
+                .foregroundStyle(isActive || hovering ? FlowTheme.ink : FlowTheme.inkSecondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // The plate fills the picked disc in place and empties the old one: each disc is its
-                // own glass with desktop between them, so nothing travels across (DESIGN.md §12).
+                // A quiet fill, as the top's switcher has (DESIGN.md §12), fills the picked disc in place and
+                // empties the old one: each disc is its own glass with desktop between, so nothing travels.
                 .background {
-                    Circle().fill(Color.white.opacity(0.95))
+                    Circle().fill(Color.white.opacity(0.16))
                         .scaleEffect(isActive || reduceMotion ? 1 : 0.86)
                         .opacity(isActive ? 1 : 0)
                 }
-                .background(Circle().fill(hovering && !isActive ? Color.white.opacity(0.12) : .clear))
+                .background(Circle().fill(hovering && !isActive ? Color.white.opacity(0.07) : .clear))
                 .contentShape(Circle())
                 .animation(.timingCurve(0.22, 0.9, 0.3, 1, duration: 0.18), value: isActive)
         }
