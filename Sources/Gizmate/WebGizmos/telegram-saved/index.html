@@ -477,11 +477,13 @@ async function menu(s) {
   if (!many && it.url) items.push({ title: 'Copy Link', id: 'copyLink', symbol: 'link' });
   if (!many && !it.file && !it.url) items.push({ title: 'Copy Text', id: 'copy', symbol: 'doc.on.doc' });
   if (files.length) items.push({ separator: true }, { title: many ? `Save ${files.length} Files to Downloads` : 'Save to Downloads', id: 'save', symbol: 'arrow.down.circle' });
+  items.push({ separator: true }, { title: many ? `Delete ${list.length} Messages…` : 'Delete…', id: 'delete', symbol: 'trash' });
   const pick = await gizmate.menu(items);
   if (pick === 'look') look(files);
   if (pick === 'link') gizmate.open(it.url);
   if (pick === 'copy') copy();
   if (pick === 'copyLink') { await gizmate.clipboard.write(it.url); gizmate.toast('Link copied') }
+  if (pick === 'delete') remove();
   if (pick === 'save') {
     try {
       const paths = await Promise.all(files.map((x) => fetchLocal(x.it.file, x.it.title)));
@@ -489,6 +491,21 @@ async function menu(s) {
       gizmate.toast(paths.length > 1 ? `${paths.length} files in Downloads` : 'In Downloads');
     } catch (e) { gizmate.toast(e.message) }
   }
+}
+
+// Deleting from Saved Messages is for good and on every device: it asks first (gizmate.confirm), then the rows go at
+// once, and come back if Telegram refuses.
+async function remove() {
+  const list = chosen();
+  if (!list.length) return;
+  const n = list.length;
+  const ok = await gizmate.confirm({ title: n > 1 ? `Delete ${n} Messages?` : 'Delete This Message?', button: 'Delete', destructive: true,
+    text: `${n > 1 ? 'They are' : 'It is'} deleted from Saved Messages on all your devices. You can't undo this.` });
+  if (!ok) return;
+  const ids = list.map(({ m }) => m.id), before = messages;
+  messages = messages.filter((m) => !ids.includes(m.id)); selected.clear(); draw();
+  try { await tg('deleteMessages', { chat_id: me.id, message_ids: ids, revoke: true }); gizmate.toast(n > 1 ? `${n} deleted` : 'Deleted') }
+  catch (e) { messages = before; draw(); gizmate.toast(`Not deleted: ${e.message.replace(/^telegram: /, '')}`) }
 }
 
 // Arrow keys move through the list (a grid row at a time in Media); ⇧ extends from where it started.
@@ -613,6 +630,7 @@ document.addEventListener('keydown', (e) => {
   if (typingIn) { if (e.code === 'ArrowDown' && document.activeElement === $('search') && shown.length) { $('search').blur(); choose(shown[0].m.id) } return }
   if (e.metaKey && e.code === 'KeyC') { e.preventDefault(); return copy() }
   if (e.metaKey && e.code === 'KeyA') { e.preventDefault(); selected = new Set(shown.map((s) => s.m.id)); return paint() }
+  if (e.metaKey && e.code === 'Backspace' && selected.size) { e.preventDefault(); return remove() }
   if (e.code === 'Space' && selected.size) { e.preventDefault(); return look(chosen()) }
   if ((e.code === 'Enter' || e.code === 'NumpadEnter') && selected.size === 1) { e.preventDefault(); return open(chosen()[0]) }
   step(e);

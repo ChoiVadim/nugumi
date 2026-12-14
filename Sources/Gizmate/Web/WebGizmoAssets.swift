@@ -485,6 +485,7 @@ enum WebGizmoAssets {
         transcribe: (path, options = {}) => post('transcribe', { path: String(path), ...options }),
         screenshot: (mode = 'area', options = {}) => post('screenshot', { mode, ...options }),
         ask: (prompt = '') => post('ask', { prompt: String(prompt) }),
+        confirm: (options = {}) => post('confirm', options),
         dictate: (options = {}) => post('dictate', options),
         pickFiles: (options = {}) => post('pickFiles', options),
         llm: (prompt, options = {}) => {
@@ -1360,6 +1361,9 @@ enum WebGizmoAssets {
         // window: one window (id from windows.list, default the front one), whole even if covered, no shadow, with its rect;
         // draw: the person draws on the whole screen; drawArea: drags an area, then draws. null if cancelled
     ask(prompt?): Promise<string | null>          // a one-line text box at the pointer
+    confirm({title, text?, button, destructive?}): Promise<boolean>   // macOS's alert before what cannot be undone ("Delete 3
+        // Messages?", "You can't undo this.", button 'Delete', destructive: true makes it red); false on Cancel and in a preview.
+        // Only for the irreversible: what goes to a trash just goes, and says so
     dictate(): Promise<string | null>             // speech to text, returned
     pickFiles({multiple?, folders?, files?, types?: ['png'], message?, prompt?}?): Promise<string[]>
     readPage(): Promise<{app, title, url, text}>  // the page open in the browser in front

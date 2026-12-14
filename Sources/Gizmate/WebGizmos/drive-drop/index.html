@@ -284,7 +284,8 @@ function wireFolder(cell, f) {
   cell.oncontextmenu = async (e) => {
     e.preventDefault(); selected = new Set([f.id]); paint();
     const pick = await gizmate.menu([{ title: 'Open', id: 'open', symbol: 'folder' }, { title: 'Open in Drive', id: 'web', symbol: 'safari' },
-      { separator: true }, { title: 'Copy Link', id: 'copy', symbol: 'link' }]);
+      { separator: true }, { title: 'Copy Link', id: 'copy', symbol: 'link' }, { separator: true }, { title: 'Move to Trash', id: 'trash', symbol: 'trash' }]);
+    if (pick === 'trash') trash();
     if (pick === 'open') go(f);
     if (pick === 'web') gizmate.open(f.webViewLink);
     if (pick === 'copy') { await gizmate.clipboard.write(f.webViewLink); gizmate.toast('Link copied') }
@@ -365,6 +366,33 @@ async function moveTo(target, list) {
   } catch (e) { gizmate.toast(`Not moved: ${e.message}`) }
 }
 
+// Move to Trash goes to Drive's own Trash, as Finder's does: at once, no question, the cards gone on the press and
+// back if Drive refuses. ⌘Z puts the last ones back.
+let trashed = null;
+async function trash() {
+  const gone = [...files, ...folders].filter((x) => selected.has(x.id));
+  if (!gone.length) return;
+  const keep = { files, folders };
+  files = files.filter((x) => !selected.has(x.id)); folders = folders.filter((x) => !selected.has(x.id)); selected.clear(); draw();
+  try {
+    await Promise.all(gone.map((x) => drive('PATCH', `https://www.googleapis.com/drive/v3/files/${x.id}`, { fields: 'id' }, { trashed: true })));
+    trashed = { items: gone, where: where.id };
+    forget(where.id, 'recent');
+    gizmate.toast(`${gone.length > 1 ? `${gone.length} items` : `“${gone[0].name}”`} moved to the Trash. ⌘Z puts ${gone.length > 1 ? 'them' : 'it'} back.`);
+  } catch (e) { files = keep.files; folders = keep.folders; draw(); gizmate.toast(`Not moved to the Trash: ${e.message}`) }
+}
+async function untrash() {
+  if (!trashed) return;
+  const { items } = trashed;
+  trashed = null;
+  try {
+    await Promise.all(items.map((x) => drive('PATCH', `https://www.googleapis.com/drive/v3/files/${x.id}`, { fields: 'id' }, { trashed: false })));
+    forget(where.id, 'recent');
+    gizmate.toast(items.length > 1 ? `${items.length} items put back` : 'Put back');
+    load('quiet');
+  } catch (e) { gizmate.toast(`Not put back: ${e.message}`) }
+}
+
 // macOS's own menu at the pointer (gizmate.menu).
 async function menu(f) {
   const many = selected.size > 1, chosen = files.filter((g) => selected.has(g.id));
@@ -379,12 +407,15 @@ async function menu(f) {
     { title: 'Move to', symbol: 'folder', enabled: targets.length > 0, items: targets.map((t) => ({ title: t.name, id: `move:${t.id}`, symbol: t.id === 'root' ? 'externaldrive' : 'folder' })) },
     { separator: true },
     { title: many ? `Save ${selected.size} Files to Downloads` : 'Save to Downloads', id: 'save', symbol: 'arrow.down.circle' },
+    { separator: true },
+    { title: 'Move to Trash', id: 'trash', symbol: 'trash' },
   ]);
   if (pick === 'look') look(chosen);
   if (pick === 'open') gizmate.open(f.webViewLink);
   if (pick === 'copy') { await gizmate.clipboard.write(f.webViewLink); gizmate.toast('Link copied') }
   if (pick === 'share') shareLink(f);
   if (pick?.startsWith?.('move:')) moveTo(targets.find((t) => `move:${t.id}` === pick), chosen);
+  if (pick === 'trash') trash();
   if (pick === 'save') {
     try {
       const paths = await Promise.all(chosen.filter(fetchable).map(fetchLocal));
@@ -440,6 +471,8 @@ document.addEventListener('keydown', (e) => {
     folder ? go(folder) : look(files.filter((f) => f.id === id));
   }
   if (e.metaKey && e.shiftKey && e.code === 'KeyN') { e.preventDefault(); newFolder() }
+  if (e.metaKey && e.code === 'Backspace' && selected.size && document.activeElement !== $('search')) { e.preventDefault(); trash() }
+  if (e.metaKey && !e.shiftKey && e.code === 'KeyZ' && trashed && document.activeElement !== $('search')) { e.preventDefault(); untrash() }
   if (e.metaKey && e.code === 'BracketLeft') { e.preventDefault(); $('back').click() }
 });
 // A card dragged into Files is moved there, out of the cache: it is fetched again the next time.

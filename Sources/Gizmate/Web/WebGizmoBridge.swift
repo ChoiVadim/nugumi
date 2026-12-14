@@ -241,6 +241,20 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
             if let typed = await interactive({ await app.askAtPointer(string("prompt")) }) { return typed }
             return NSNull()
 
+        case "confirm":
+            // Before what cannot be undone: macOS's own alert, its button red when the action destroys something.
+            // A test render never confirms, so nothing is deleted there.
+            if preview { return test["confirm"] as? Bool ?? false }
+            let alert = NSAlert()
+            alert.messageText = string("title").isEmpty ? "Are you sure?" : string("title")
+            alert.informativeText = string("text")
+            alert.alertStyle = .warning
+            let go = alert.addButton(withTitle: string("button").isEmpty ? "OK" : string("button"))
+            go.hasDestructiveAction = a["destructive"] as? Bool == true
+            alert.addButton(withTitle: "Cancel")
+            NSApp.activate(ignoringOtherApps: true)
+            return await interactive({ await alert.run() == .alertFirstButtonReturn })
+
         case "dictate":
             if string("into") == "app" {
                 // Typing mode: phrases go into the app with the caret as they are heard; a second call stops.
