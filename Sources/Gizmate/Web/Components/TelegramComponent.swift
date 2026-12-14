@@ -35,7 +35,9 @@ enum TelegramComponent: WebGizmoComponent {
     static func call(_ call: WebGizmoCall) async throws -> Any? {
         switch call.name {
         case "start":
-            guard let app = TDClient.builtInApp else {
+            // Off the main thread: under `swift run` this reads the Keychain, and each new build's signature
+            // makes macOS ask the person first. Read on the main thread, all of Gizmate stood still until they answered.
+            guard let app = await Task.detached(operation: { TDClient.builtInApp }).value else {
                 throw WebGizmo.Problem("telegram.start: this build has no Telegram app (gizmate-telegram-app in the Keychain at build time)")
             }
             TDClient.shared.start(apiId: app.id, apiHash: app.hash)
