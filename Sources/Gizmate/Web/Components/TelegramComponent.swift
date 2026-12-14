@@ -69,11 +69,17 @@ final class TDClient: @unchecked Sendable {
     /// from the Keychain item it comes from under `swift run`. Every person signs in through this one app.
     static let builtInApp: (id: Int, hash: String)? = {
         var value = Bundle.main.infoDictionary?["GizmateTelegramApp"] as? String
+        // A `swift run` build reads it from the Keychain once and keeps it in a file (TelegramKeychain).
+        let kept = GizmatePaths.root.appending(path: "telegram-app")
+        if value == nil, TelegramKeychain.inFile, let data = try? Data(contentsOf: kept) { value = String(decoding: data, as: UTF8.self) }
         if value == nil {
             let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "gizmate-telegram-app",
                                         kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
             var out: CFTypeRef?
-            if SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess, let data = out as? Data { value = String(decoding: data, as: UTF8.self) }
+            if SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess, let data = out as? Data {
+                value = String(decoding: data, as: UTF8.self)
+                if TelegramKeychain.inFile { TelegramKeychain.keep(data, at: kept) }
+            }
         }
         guard let parts = value?.split(separator: ":"), parts.count == 2, let id = Int(parts[0]), parts[1].count == 32 else { return nil }
         return (id, String(parts[1]))
@@ -168,19 +174,34 @@ final class TDClient: @unchecked Sendable {
     }
 }
 
-/// The key of Telegram's database, one per data folder, in the login Keychain.
+/// The key of Telegram's database, one per data folder, in the login Keychain. A `swift run` build keeps
+/// it in a file instead, beside the folder, read from the Keychain once: every build is signed anew, the
+/// Keychain knows it as a new app, and asked for the login password on every launch (2026-12-14). In a
+/// development build a copy of the data folder therefore opens; the app the person installs keeps the Keychain.
 enum TelegramKeychain {
+    /// Not an app bundle: a `swift run` build.
+    static var inFile: Bool { Bundle.main.bundleURL.pathExtension != "app" }
+    static var file: URL { GizmatePaths.root.appending(path: "telegram-key") }
+
+    static func keep(_ data: Data, at url: URL) {
+        try? data.write(to: url, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
     static var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.gizmate.app.telegram",
          kSecAttrAccount as String: GizmatePaths.root.path]
     }
 
     static func read() -> Data? {
+        if inFile, let key = try? Data(contentsOf: file), key.count == 32 { return key }
         var q = query
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
-        return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
+        let key = SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
+        if inFile, let key { keep(key, at: file) }
+        return key
     }
 
     static func create() throws -> Data {
@@ -188,6 +209,7 @@ enum TelegramKeychain {
         guard key.withUnsafeMutableBytes({ SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) }) == errSecSuccess else {
             throw WebGizmo.Problem("telegram: no random bytes for the database key")
         }
+        if inFile { keep(key, at: file); return key }
         SecItemDelete(query as CFDictionary)
         var add = query
         add[kSecValueData as String] = key
