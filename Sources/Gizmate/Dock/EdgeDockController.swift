@@ -473,6 +473,11 @@ final class EdgeDockController {
     private weak var expandedSurface: NSView?
     /// The Glass look's round buttons on screen now, to fly back on close.
     private weak var orbColumn: NSView?
+    /// The open dock's selection and page area, and the tools it was built with: a switch among
+    /// those same tools changes only these two (DESIGN.md §12).
+    private var selection = DockPick(nil)
+    private weak var pageSlot: DockPageSlot?
+    private var builtIDs: [String] = []
     private var surfaceCloseGeneration = 0
 
     /// Files dropped on a tab: that tool opens and gets them as a drop on its page.
@@ -482,20 +487,8 @@ final class EdgeDockController {
         item.receiveFiles?(urls.map(\.path))
     }
 
-    /// A tool opened by a file held over its button: the panel's content cross-fades to it, Standard
-    /// timing (DESIGN.md §6), instead of the one tool cutting to the other under the pointer. A fade,
-    /// so the glass is never moved by its frame (§9).
+    /// A tool opened by a file held over its button: the same switch a click makes.
     private func springOpen(_ id: String) {
-        if let content = panel.contentView, panel.isVisible {
-            content.wantsLayer = true
-        }
-        if let layer = panel.contentView?.layer, panel.isVisible {
-            let fade = CATransition()
-            fade.type = .fade
-            fade.duration = 0.22
-            fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            layer.add(fade, forKey: "springOpen")
-        }
         transition(to: .expanded(itemID: id))
     }
 
@@ -548,7 +541,7 @@ final class EdgeDockController {
         case .strip where floating:
             let column = DockGeometry.orbColumnFrame(edge: edge, count: items.count,
                                                      screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
-            let orbs = DockOrbs.column(items: items, activeID: nil,
+            let orbs = DockOrbs.column(items: items, selection: DockPick(nil),
                                        onSpring: { [weak self] id in self?.springOpen(id) },
                                        onFiles: { [weak self] id, urls in self?.deliver(urls, to: id) }) { [weak self] id in
                 self?.transition(to: .expanded(itemID: id))
@@ -567,7 +560,7 @@ final class EdgeDockController {
             install(view: hostingView(
                 DockTabStrip(
                     items: items,
-                    activeID: nil,
+                    selection: DockPick(nil),
                     edge: edge
                 ) { [weak self] id in
                     self?.transition(to: .expanded(itemID: id))
@@ -593,6 +586,16 @@ final class EdgeDockController {
             var switching = false
             if case .expanded = state { switching = wasVisible }
             if edge == .top { lastTopItemID = item.id }
+            if switching, let slot = pageSlot, slot.window === panel, builtIDs == items.map(\.id) {
+                // One open tool for another: the glass and its buttons stay, the selection moves
+                // on the click's frame, and only the page changes (DESIGN.md §12).
+                selection.id = item.id
+                if edge == .top { slideTop(to: topFrame(for: item, items: items, on: screen)) }
+                slot.show(item.id) { self.residentBox(item) }
+                state = .expanded(itemID: item.id)
+                installDismissMonitors()
+                return
+            }
             let frame: NSRect
             let view: NSView
             if edge == .top {
@@ -685,6 +688,7 @@ final class EdgeDockController {
 
     /// The window's frame animates, not a view's: each step lays the glass out
     /// at its real size, so its shape never runs ahead of the panel.
+    /// The top's switcher plate moves on the same curve (`DockRoundTabs`), so the two read as one motion.
     private func slideTop(to frame: NSRect) {
         let margin = (panel.contentView as? DockContentView)?.shadowMargin ?? 0
         let target = frame.insetBy(dx: -margin, dy: -margin)
@@ -719,7 +723,9 @@ final class EdgeDockController {
     /// the bezel side, the content takes the rest, and both run the panel's
     /// full length. Nothing here negotiates.
     private func expandedView(items: [DockItem], active: DockItem) -> NSView {
-        let resident = margined(active.makeView(), top: topContentInset)
+        selection = DockPick(active.id)
+        builtIDs = items.map(\.id)
+        let resident = slot(for: active)
         let content = edgeSurface(edge == .top ? topBody(resident, items: items, active: active) : resident)
         expandedSurface = content
         if edge == .top { return content }
@@ -727,7 +733,7 @@ final class EdgeDockController {
         let tabs = hostingView(
             DockTabStrip(
                 items: items,
-                activeID: active.id,
+                selection: selection,
                 edge: edge,
                 inPanel: true,
                 onPull: { [weak self] id in
@@ -797,10 +803,12 @@ final class EdgeDockController {
     /// window's own coordinates.
     private func floatingSideView(items: [DockItem], active: DockItem, column: NSRect, panel rect: NSRect,
                                   flyOut: Bool) -> NSView {
-        let content = edgeSurface(margined(active.makeView()))
+        selection = DockPick(active.id)
+        builtIDs = items.map(\.id)
+        let content = edgeSurface(slot(for: active))
         expandedSurface = content
         let orbs = DockOrbs.column(
-            items: items, activeID: active.id,
+            items: items, selection: selection,
             // A file from the open tool, held over another's button, opens that one to drop it in.
             onSpring: { [weak self] id in
                 guard let self, case .expanded(let open) = self.state, open != id else { return }
@@ -823,7 +831,7 @@ final class EdgeDockController {
     /// the same glass. One tool alone needs no button for itself.
     private func topBody(_ resident: NSView, items: [DockItem], active: DockItem) -> NSView {
         guard items.count > 1 else { return resident }
-        let rail = hostingView(DockRoundTabs(items: items, activeID: active.id) { [weak self] id in
+        let rail = hostingView(DockRoundTabs(items: items, selection: selection) { [weak self] id in
             guard let self else { return }
             self.transition(to: Self.stateAfterTabClick(id, in: self.state))
         })
@@ -861,11 +869,7 @@ final class EdgeDockController {
         // Black: the top panel touches its bezel, flush corners flaring in there,
         // rounded below. Glass: every panel is a plain rounded rectangle.
         let flared = !floating && (toolbar || edge == .top)
-        let radius = floating ? DockGeometry.floatCornerRadius
-            : toolbar ? DockGeometry.toolbarCornerRadius : edge == .top ? DockGeometry.panelCornerRadius : 12
-        // The page draws its edge shapes from this radius, concentric with the panel's corners.
-        func page(in view: NSView) -> WebGizmoView? { view as? WebGizmoView ?? view.subviews.lazy.compactMap(page).first }
-        page(in: view)?.windowRadius = radius
+        let radius = toolbar && !floating ? DockGeometry.toolbarCornerRadius : pageRadius
         let surface = GlassHostView(
             frame: panel.contentView?.bounds ?? .zero,
             cornerRadius: radius,
@@ -887,6 +891,26 @@ final class EdgeDockController {
             view.bottomAnchor.constraint(equalTo: surface.contentView.bottomAnchor),
         ])
         return surface
+    }
+
+    /// The corner radius of the surface a tool's page sits on.
+    private var pageRadius: CGFloat {
+        floating ? DockGeometry.floatCornerRadius : edge == .top ? DockGeometry.panelCornerRadius : 12
+    }
+
+    /// The open dock's page area, showing `item`.
+    private func slot(for item: DockItem) -> NSView {
+        let slot = DockPageSlot(id: item.id, page: residentBox(item))
+        pageSlot = slot
+        return slot
+    }
+
+    /// A tool's page, held off the glass, drawing its edge shapes concentric with the panel's corners.
+    private func residentBox(_ item: DockItem) -> NSView {
+        let view = item.makeView()
+        func page(in view: NSView) -> WebGizmoView? { view as? WebGizmoView ?? view.subviews.lazy.compactMap(page).first }
+        page(in: view)?.windowRadius = pageRadius
+        return margined(view, top: topContentInset)
     }
 
     /// The resident's view, held off the glass on every side.
@@ -1115,35 +1139,30 @@ final class EdgeDockController {
                 constant: -insets.bottom
             ),
         ])
-        if holdPrevious, let previous { reveal(host, replacing: previous, onceDrawn: view) }
+        if holdPrevious, let previous {
+            Self.whenDrawn(view) { [weak host, weak previous] in
+                previous?.removeFromSuperview()
+                host?.alphaValue = 1
+            }
+        }
     }
 
-    /// Shows a tab switch's new surface as soon as its page has drawn in its new
-    /// window, instead of after a fixed 50 ms: on screen WebKit presents within
-    /// a frame or two (1 to 16 ms measured). Never before one frame, never after
-    /// the old 50 ms, and at 50 ms when there is no web page or no hook.
-    private func reveal(_ host: NSView, replacing previous: NSView, onceDrawn view: NSView) {
-        let key = ObjectIdentifier(host)
-        reveals[key] = (host, previous)
+    /// Runs `done` once `view`'s web page has drawn in its new window, which a moved page does not
+    /// on its first frame: on screen WebKit presents within a frame or two (1 to 16 ms measured).
+    /// Never before one frame, never after 50 ms, and at 50 ms when there is no page or no hook.
+    static func whenDrawn(_ view: NSView, _ done: @escaping @MainActor () -> Void) {
+        final class Once { var done: (@MainActor () -> Void)? }
+        let once = Once()
+        once.done = done
+        let fire = { MainActor.assumeIsolated { let run = once.done; once.done = nil; run?() } }
         let start = CACurrentMediaTime()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in MainActor.assumeIsolated { self?.finishReveal(key) } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: fire)
         let hook = NSSelectorFromString("_doAfterNextPresentationUpdate:") // WebKit SPI; absent means the 50 ms above
-        guard let page = Self.webView(in: view), page.responds(to: hook) else { return }
-        let drawn: @convention(block) () -> Void = { [weak self] in
-            let wait = max(0, 1.0 / 60 - (CACurrentMediaTime() - start))
-            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in MainActor.assumeIsolated { self?.finishReveal(key) } }
+        guard let page = webView(in: view), page.responds(to: hook) else { return }
+        let drawn: @convention(block) () -> Void = {
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, 1.0 / 60 - (CACurrentMediaTime() - start)), execute: fire)
         }
         page.perform(hook, with: drawn)
-    }
-
-    /// Switches still waiting for their page, each with the surface it replaces. Kept per switch:
-    /// two quick switches each take their own previous surface away.
-    private var reveals: [ObjectIdentifier: (host: NSView, previous: NSView)] = [:]
-
-    private func finishReveal(_ key: ObjectIdentifier) {
-        guard let (host, previous) = reveals.removeValue(forKey: key) else { return }
-        previous.removeFromSuperview()
-        host.alphaValue = 1
     }
 
     private static func webView(in view: NSView) -> WKWebView? {
@@ -1187,5 +1206,106 @@ final class EdgeDockController {
     private func removeDismissMonitors() {
         dismissMonitors.forEach(NSEvent.removeMonitor)
         dismissMonitors = []
+    }
+}
+
+/// The page area of an open dock, where a tab switch happens. The glass and its buttons stay;
+/// the old page fades out from the click's frame, quickly, and the new one fades in once it has
+/// drawn, a little slower, so two pages never sit half on half (DESIGN.md §12). Each tool has one
+/// live page, so a page still fading out is faded back where it is: moving it would blank it.
+final class DockPageSlot: NSView {
+    private struct Page {
+        let id: String
+        let box: NSView
+        let bottom: NSLayoutConstraint
+        let height: NSLayoutConstraint
+    }
+    private var pages: [Page] = []
+    private var currentID: String
+
+    init(id: String, page: NSView) {
+        currentID = id
+        super.init(frame: .zero)
+        wantsLayer = true
+        // A page leaving a top panel that slides shorter keeps its height and is cut off here.
+        layer?.masksToBounds = true
+        add(page, id: id)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// Shows `id`'s page; `make` builds it unless it is still here, fading out.
+    func show(_ id: String, make: () -> NSView) {
+        guard id != currentID else { return }
+        let old = currentID
+        currentID = id
+        for page in pages where page.id == old {
+            // Still waiting to draw, so never seen: it goes at once.
+            if page.box.alphaValue == 0 { remove(page.box) } else { fade(page, in: false) }
+        }
+        if let back = pages.first(where: { $0.id == id }) { return fade(back, in: true) }
+        let box = make()
+        box.alphaValue = 0
+        add(box, id: id)
+        EdgeDockController.whenDrawn(box) { [weak self, weak box] in
+            guard let self, let box, self.currentID == id, let page = self.pages.first(where: { $0.box === box }) else { return }
+            self.fade(page, in: true)
+        }
+    }
+
+    private func add(_ box: NSView, id: String) {
+        box.translatesAutoresizingMaskIntoConstraints = false
+        box.wantsLayer = true
+        addSubview(box)
+        let page = Page(id: id, box: box, bottom: box.bottomAnchor.constraint(equalTo: bottomAnchor),
+                        height: box.heightAnchor.constraint(equalToConstant: 0))
+        NSLayoutConstraint.activate([
+            box.leadingAnchor.constraint(equalTo: leadingAnchor),
+            box.trailingAnchor.constraint(equalTo: trailingAnchor),
+            box.topAnchor.constraint(equalTo: topAnchor),
+            page.bottom,
+        ])
+        pages.append(page)
+    }
+
+    private func remove(_ box: NSView) {
+        box.removeFromSuperview()
+        pages.removeAll { $0.box === box }
+    }
+
+    /// From wherever the page is on screen now, so a switch made mid-fade carries on from there.
+    private func fade(_ page: Page, in entering: Bool) {
+        let box = page.box
+        // A leaving page keeps its height while the top panel slides to the next tool's.
+        if entering {
+            page.height.isActive = false
+            page.bottom.isActive = true
+        } else {
+            page.height.constant = box.frame.height
+            page.bottom.isActive = false
+            page.height.isActive = true
+        }
+        let from = box.layer?.presentation()?.opacity ?? Float(box.alphaValue)
+        let target: CGFloat = entering ? 1 : 0
+        box.alphaValue = target
+        guard let layer = box.layer else { return }
+        CATransaction.begin()
+        if !entering {
+            CATransaction.setCompletionBlock { [weak self, weak box] in
+                MainActor.assumeIsolated {
+                    guard let self, let box, box.alphaValue == 0,
+                          self.pages.first(where: { $0.box === box })?.id != self.currentID else { return }
+                    self.remove(box)
+                }
+            }
+        }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = from
+        fade.toValue = Float(target)
+        fade.duration = entering ? 0.2 : 0.12
+        fade.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 0.9, 0.3, 1)
+        layer.add(fade, forKey: "switch")
+        CATransaction.commit()
     }
 }

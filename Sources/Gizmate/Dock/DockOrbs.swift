@@ -9,7 +9,7 @@ import SwiftUI
 /// layer transform, and the fly-out is a transform (DESIGN.md §9).
 @MainActor
 enum DockOrbs {
-    static func column(items: [DockItem], activeID: String?, onSpring: ((String) -> Void)? = nil,
+    static func column(items: [DockItem], selection: DockPick, onSpring: ((String) -> Void)? = nil,
                        onFiles: ((String, [URL]) -> Void)? = nil, onPick: @escaping (String) -> Void) -> FramedLayoutView {
         let column = FramedLayoutView()
         let size = DockGeometry.orbSize
@@ -18,7 +18,7 @@ enum DockOrbs {
             let disc = GlassHostView(frame: NSRect(x: 0, y: 0, width: size, height: size),
                                      cornerRadius: size / 2, tintColor: nil, style: .regular,
                                      liquidGlass: true, materialAppearance: NSAppearance(named: .darkAqua))
-            let button = DropHostingView(rootView: OrbButton(item: item, isActive: item.id == activeID) { onPick(item.id) })
+            let button = DropHostingView(rootView: OrbButton(item: item, selection: selection) { onPick(item.id) })
             button.target = { _ in item.id }
             button.glows = true
             button.grows = disc
@@ -245,11 +245,13 @@ final class FramedLayoutView: NSView {
 
 private struct OrbButton: View {
     let item: DockItem
-    let isActive: Bool
+    @ObservedObject var selection: DockPick
     let onPick: () -> Void
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let isActive = selection.id == item.id
         Button(action: onPick) {
             Image(nsImage: item.icon.image(pointSize: 15))
                 .resizable()
@@ -258,8 +260,16 @@ private struct OrbButton: View {
                 .frame(width: 17, height: 17)
                 .foregroundStyle(isActive ? Color(white: 0.10) : hovering ? FlowTheme.ink : FlowTheme.inkSecondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Circle().fill(isActive ? Color.white.opacity(0.95) : hovering ? Color.white.opacity(0.12) : .clear))
+                // The plate fills the picked disc in place and empties the old one: each disc is its
+                // own glass with desktop between them, so nothing travels across (DESIGN.md §12).
+                .background {
+                    Circle().fill(Color.white.opacity(0.95))
+                        .scaleEffect(isActive || reduceMotion ? 1 : 0.86)
+                        .opacity(isActive ? 1 : 0)
+                }
+                .background(Circle().fill(hovering && !isActive ? Color.white.opacity(0.12) : .clear))
                 .contentShape(Circle())
+                .animation(.timingCurve(0.22, 0.9, 0.3, 1, duration: 0.18), value: isActive)
         }
         .plainButton()
         .onHover { hovering = $0 }

@@ -272,7 +272,7 @@ the first one meant.
 | -------- | --------- | ----------- | ---------------------------------------------------- |
 | Platform | system    | system      | Native buttons, menus, focus                         |
 | Micro    | 100-150ms | ease-out    | Hover treatments already present in onboarding cards |
-| Standard | 200-300ms | ease-in-out | Tab and panel transitions if added later             |
+| Standard | 200-300ms | ease-in-out | Tab and panel transitions (dock switch: §12)         |
 
 ### Rules
 
@@ -724,6 +724,25 @@ thing side by side read as two apps.
   glass (§9), never the window's alpha or frame: animating a fresh window put
   the whole top panel on screen in one frame (recorded at 60 fps), which read
   as it snapping open. A disc's own frame never moves.
+- **Switching tools in an open dock changes the page and the selection, nothing
+  else** (council, 2026-12-14). The glass, its buttons and the panel stay; a
+  rebuild of all of it per switch was a hard cut. On the click's frame the
+  selection moves (`DockPick`, observed by every button). The top's buttons
+  share one glass, so one plate slides there, with the dark icons drawn
+  through a mask that moves with it. It takes the panel height's own curve and
+  0.22 s, from the click: the column is centred on the page and rides that
+  slide, and a plate on a slower-starting curve (the kit segmented control's)
+  stood still for two frames while the column jumped. The side discs are separate glass with desktop between them, so the
+  plate fills the new disc and empties the old one in place, 0.18 s, as
+  Control Center's circles do; a plate crossing bare desktop would be a white
+  disc floating loose. The page changes in `DockPageSlot`: the old one fades
+  out from the click in 0.12 s, the new one fades in over 0.2 s once it has
+  drawn, so two pages never sit half on half. No slide and no scale on a page:
+  tools are peers, not a stack, and a page's edge shapes are concentric with
+  the glass (`NSTabViewController`'s crossfade, System Settings). A page still
+  fading out is faded back where it is, never rebuilt: each tool has one live
+  `WKWebView`, and moving it blanks it for a frame. Under Reduce Motion the
+  plate jumps and the fades stay.
 - **Black.** Flat black, no material (`GlassHostView(solidColor:)`), in the
   bezel shapes below: the strip and toolbar flaring into the edge, the top
   flush with it. This is the look the rest of this section describes.

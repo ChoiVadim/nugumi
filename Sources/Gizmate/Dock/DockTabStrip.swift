@@ -10,7 +10,7 @@ import SwiftUI
 /// against the bezel reads as a gap, not a curve.
 struct DockTabStrip: View {
     let items: [DockItem]
-    let activeID: String?
+    @ObservedObject var selection: DockPick
     let edge: DockEdge
     /// Whether this is the rail inside an open dock or the strip peeking out of
     /// the bezel.
@@ -40,7 +40,7 @@ struct DockTabStrip: View {
             ForEach(items, id: \.id) { item in
                 DockTab(
                     item: item,
-                    isActive: item.id == activeID,
+                    isActive: item.id == selection.id,
                     edge: edge,
                     showsPlate: inPanel,
                     onPick: { onPick(item.id) },
@@ -105,6 +105,7 @@ private struct DockTab: View {
             )
             .background(plate)
             .contentShape(Rectangle())
+            .animation(.timingCurve(0.22, 0.9, 0.3, 1, duration: 0.18), value: isActive)
         }
         .plainButton()
         .onHover { hovering = $0 }
@@ -157,13 +158,16 @@ private struct DockTab: View {
     /// them is open yet, so there is nothing there for it to mark. Inset well
     /// inside the tab so it reads as a mark on the icon rather than as the tab
     /// growing a background when it opens.
+    ///
+    /// It fills the picked tab and empties the old one in place, on the click's frame (DESIGN.md §12).
     @ViewBuilder
     private var plate: some View {
-        if showsPlate, isActive {
+        if showsPlate {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.white.opacity(0.95))
                 .padding(.vertical, edge == .top ? 2 : 3)
                 .padding(.horizontal, edge == .top ? 4 : 3)
+                .opacity(isActive ? 1 : 0)
         }
     }
 

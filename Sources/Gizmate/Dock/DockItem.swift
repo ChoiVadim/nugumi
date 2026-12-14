@@ -32,3 +32,11 @@ struct DockItem {
     /// else (an edge tab showed a value under it until 2026-09-23).
     var tabBreadth: CGFloat { DockGeometry.tabSize }
 }
+
+/// Which tool an open dock shows. Its buttons observe it, so a tab press lights
+/// the new button on the click's frame while the glass around them stays put
+/// (DESIGN.md §6, §12). One per built dock; the controller sets it, nothing else.
+final class DockPick: ObservableObject {
+    @Published var id: String?
+    init(_ id: String?) { self.id = id }
+}
