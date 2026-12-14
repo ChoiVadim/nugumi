@@ -119,19 +119,64 @@ final class TDClient: @unchecked Sendable {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
         Task {
             do {
-                _ = try await send([
+                // The database is encrypted with a key kept in the login Keychain, so a copy of the folder opens
+                // nothing. No key yet means a folder from before it (or none): it starts over, and the person
+                // signs in once more; Telegram keeps everything else on its side.
+                var key = TelegramKeychain.read()
+                if key == nil {
+                    try? FileManager.default.removeItem(at: dir)
+                    key = try TelegramKeychain.create()
+                }
+                let parameters: [String: Any] = [
                     "@type": "setTdlibParameters", "use_test_dc": false,
                     "database_directory": dir.appending(path: "db").path, "files_directory": dir.appending(path: "files").path,
-                    "database_encryption_key": "", "use_file_database": true, "use_chat_info_database": true,
+                    "database_encryption_key": key!.base64EncodedString(), "use_file_database": true, "use_chat_info_database": true,
                     "use_message_database": true, "use_secret_chats": false, "api_id": app.id, "api_hash": app.hash,
                     "system_language_code": Locale.current.language.languageCode?.identifier ?? "en",
                     "device_model": "Mac", "system_version": ProcessInfo.processInfo.operatingSystemVersionString,
                     "application_version": "Gizmate \(version)",
-                ])
+                ]
+                do {
+                    _ = try await send(parameters)
+                } catch where error.localizedDescription.localizedCaseInsensitiveContains("encryption key") {
+                    // The Keychain's key does not open this folder: start over with it.
+                    try? FileManager.default.removeItem(at: dir)
+                    _ = try await send(parameters)
+                }
             } catch {
                 let message = error.localizedDescription
                 await MainActor.run { WebGizmos.shared.broadcast("telegram", ["@type": "error", "message": message]) }
             }
         }
+    }
+}
+
+/// The key of Telegram's database, one per data folder, in the login Keychain.
+enum TelegramKeychain {
+    static var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.gizmate.app.telegram",
+         kSecAttrAccount as String: GizmatePaths.root.path]
+    }
+
+    static func read() -> Data? {
+        var q = query
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
+    }
+
+    static func create() throws -> Data {
+        var key = Data(count: 32)
+        guard key.withUnsafeMutableBytes({ SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) }) == errSecSuccess else {
+            throw WebGizmo.Problem("telegram: no random bytes for the database key")
+        }
+        SecItemDelete(query as CFDictionary)
+        var add = query
+        add[kSecValueData as String] = key
+        add[kSecAttrLabel as String] = "Gizmate Telegram database"
+        let status = SecItemAdd(add as CFDictionary, nil)
+        guard status == errSecSuccess else { throw WebGizmo.Problem("telegram: the Keychain would not keep the database key (\(status))") }
+        return key
     }
 }

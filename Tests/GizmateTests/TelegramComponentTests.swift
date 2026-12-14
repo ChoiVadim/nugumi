@@ -18,9 +18,24 @@ final class TelegramComponentTests: XCTestCase {
         var state = ""
         for _ in 0..<50 {
             state = try await TDClient.shared.send(["@type": "getAuthorizationState"])["@type"] as? String ?? ""
-            if state == "authorizationStateWaitPhoneNumber" { return }
+            if state == "authorizationStateWaitPhoneNumber" { break }
             try await Task.sleep(for: .milliseconds(200))
         }
-        XCTFail("stuck at \(state)")
+        XCTAssertEqual(state, "authorizationStateWaitPhoneNumber")
+        let key = try XCTUnwrap(TelegramKeychain.read(), "the database key is in the Keychain")
+
+        // A new Keychain key for a folder that exists still reaches sign-in. (A signed-in folder answers a
+        // wrong key with TDLib's 401, which configure() meets by starting over; this one is not signed in.)
+        _ = try TelegramKeychain.create()
+        XCTAssertNotEqual(TelegramKeychain.read(), key)
+        _ = try await TDClient.shared.send(["@type": "close"])
+        state = ""
+        for _ in 0..<50 {
+            try await Task.sleep(for: .milliseconds(200))
+            state = (try? await TDClient.shared.send(["@type": "getAuthorizationState"]))?["@type"] as? String ?? ""
+            if state == "authorizationStateWaitPhoneNumber" { break }
+        }
+        XCTAssertEqual(state, "authorizationStateWaitPhoneNumber")
+        SecItemDelete(TelegramKeychain.query as CFDictionary)
     }
 }
