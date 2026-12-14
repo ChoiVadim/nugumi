@@ -728,8 +728,11 @@ thing side by side read as two apps.
   else** (council, 2026-12-14). The glass, its buttons and the panel stay; a
   rebuild of all of it per switch was a hard cut. On the click's frame the
   selection moves (`DockPick`, observed by every button). The top's buttons
-  share one glass, so one plate slides there, with the dark icons drawn
-  through a mask that moves with it. It takes the panel height's own curve and
+  share one glass, so one quiet fill (white 16%, the picked icon at full ink,
+  a Tahoe sidebar's selection) slides there, with the bright icons drawn
+  through a mask that moves with it. A white plate there was the loudest thing
+  in the panel and made its 6pt sides read narrower than the 12pt above it
+  (Vadim, 2026-12-14). It takes the panel height's own curve and
   0.22 s, from the click, so the two settle together; a plate on a
   slower-starting curve (the kit segmented control's) stood still for two
   frames while the panel moved. The column sits at the top of the page, level

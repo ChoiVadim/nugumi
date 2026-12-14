@@ -1,15 +1,17 @@
 import SwiftUI
 
 /// The top panel's tools, one square button each, in a column inside its glass
-/// on the leading side. The open one carries the light plate a side rail's
-/// active tab does; the rest rest bare and take a faint fill under the pointer.
+/// on the leading side. The open one sits on a quiet fill with its icon at full
+/// ink, as a Tahoe sidebar marks its selected row; the rest rest bare and take
+/// a fainter fill under the pointer. A white plate here was the loudest thing
+/// in the panel and made its 6pt sides read narrower than the 12pt above it
+/// (Vadim, 2026-12-14).
 ///
-/// One plate slides to the picked button, as a Tahoe segmented control's
-/// selection does: the buttons share one glass, so the plate has a track to
-/// travel. It moves on the curve the panel's height slides on, from the click's
-/// frame, so the panel and the plate settle together. Under it the icons are
-/// drawn dark through a mask that moves with it, so a glyph is never dark on
-/// glass while the plate is on its way.
+/// One fill slides to the picked button, as a Tahoe segmented control's
+/// selection does: the buttons share one glass, so it has a track to travel.
+/// It moves on the curve the panel's height slides on, from the click's frame,
+/// so the panel and the fill settle together. Under it the icons are drawn
+/// bright through a mask that moves with it, so the lit glyph travels with it.
 struct DockRoundTabs: View {
     let items: [DockItem]
     @ObservedObject var selection: DockPick
@@ -24,8 +26,8 @@ struct DockRoundTabs: View {
             .offset(y: CGFloat(index) * (size + DockGeometry.topTabSpacing))
         ZStack(alignment: .top) {
             column { item in RoundTab(item: item) { onPick(item.id) } }
-            plate.foregroundStyle(Color.white.opacity(0.95)).allowsHitTesting(false)
-            column { item in icon(item).foregroundStyle(Color(white: 0.10)) }
+            plate.foregroundStyle(Color.white.opacity(0.16)).allowsHitTesting(false)
+            column { item in icon(item).foregroundStyle(FlowTheme.ink) }
                 .mask(alignment: .top) { plate }
                 .allowsHitTesting(false)
         }
@@ -61,7 +63,7 @@ private struct RoundTab: View {
             icon(item)
                 .foregroundStyle(hovering ? FlowTheme.ink : FlowTheme.inkSecondary)
                 .frame(width: DockGeometry.topTabSize, height: DockGeometry.topTabSize)
-                .background(shape.fill(hovering ? Color.white.opacity(0.10) : .clear))
+                .background(shape.fill(hovering ? Color.white.opacity(0.07) : .clear))
                 .contentShape(shape)
         }
         .plainButton()
