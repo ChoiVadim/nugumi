@@ -730,9 +730,11 @@ thing side by side read as two apps.
   selection moves (`DockPick`, observed by every button). The top's buttons
   share one glass, so one plate slides there, with the dark icons drawn
   through a mask that moves with it. It takes the panel height's own curve and
-  0.22 s, from the click: the column is centred on the page and rides that
-  slide, and a plate on a slower-starting curve (the kit segmented control's)
-  stood still for two frames while the column jumped. The side discs are separate glass with desktop between them, so the
+  0.22 s, from the click, so the two settle together; a plate on a
+  slower-starting curve (the kit segmented control's) stood still for two
+  frames while the panel moved. The column sits at the top of the page, level
+  with its gutter (Vadim, 2026-12-14): centred on a page whose height changes
+  per tool, every switch moved the buttons out from under the pointer. The side discs are separate glass with desktop between them, so the
   plate fills the new disc and empties the old one in place, 0.18 s, as
   Control Center's circles do; a plate crossing bare desktop would be a white
   disc floating loose. The page changes in `DockPageSlot`: the old one fades

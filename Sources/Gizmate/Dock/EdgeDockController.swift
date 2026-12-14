@@ -852,9 +852,9 @@ final class EdgeDockController {
             divider.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -12),
             rail.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: flare),
             rail.widthAnchor.constraint(equalToConstant: DockGeometry.topRailWidth),
-            // Centred on the page below the housing, whatever its height (Vadim, 2026-12-09).
-            rail.centerYAnchor.constraint(equalTo: container.centerYAnchor, constant: topContentInset / 2),
-            rail.topAnchor.constraint(greaterThanOrEqualTo: container.topAnchor, constant: topContentInset),
+            // At the top, level with the page's 12pt gutter and the hairline (Vadim, 2026-12-14). Centred
+            // on the page, the buttons moved out from under the pointer whenever a switch changed its height.
+            rail.topAnchor.constraint(equalTo: container.topAnchor, constant: topContentInset + 12),
             rail.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor),
             resident.leadingAnchor.constraint(equalTo: rail.trailingAnchor, constant: -flare),
             resident.trailingAnchor.constraint(equalTo: container.trailingAnchor),

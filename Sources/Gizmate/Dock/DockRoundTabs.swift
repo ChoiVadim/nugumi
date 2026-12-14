@@ -7,10 +7,9 @@ import SwiftUI
 /// One plate slides to the picked button, as a Tahoe segmented control's
 /// selection does: the buttons share one glass, so the plate has a track to
 /// travel. It moves on the curve the panel's height slides on, from the click's
-/// frame, since the whole column rides that slide (it is centred on the page)
-/// and two tempos read as a jump. Under it the icons are drawn dark through a
-/// mask that moves with it, so a glyph is never dark on glass while the plate
-/// is on its way.
+/// frame, so the panel and the plate settle together. Under it the icons are
+/// drawn dark through a mask that moves with it, so a glyph is never dark on
+/// glass while the plate is on its way.
 struct DockRoundTabs: View {
     let items: [DockItem]
     @ObservedObject var selection: DockPick
