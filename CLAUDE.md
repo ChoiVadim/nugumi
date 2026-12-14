@@ -17,7 +17,11 @@ and nothing should be built that brings them back.
   (`Sources/Gizmate/Web/`). Every tool is one, the shipped ones included. A
   request never fails for a missing enum case, because the page composes what
   it needs.
-- **The app's strength is its components.** Each is a `gizmate.*` call:
+- **We build components, and agents reuse them.** The product is the
+  `gizmate.*` calls, and their user is the agent, which composes them into a
+  gizmo for a person. A call is done when a stranger's agent finds it in the
+  README and uses it right (the eval below), so its name, README entry and
+  errors are written for that agent. The calls:
   - selection and the clipboard; capture, drawing, annotate, markup and OCR;
   - the model slots (`llm`, streaming) and Settings as prompt pieces (`context`);
   - chat and page reading behind a one-time cloud consent;
