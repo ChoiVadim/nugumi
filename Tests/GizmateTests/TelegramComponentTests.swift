@@ -1,5 +1,6 @@
 import XCTest
 import TDLibFramework
+import CoreImage
 @testable import Gizmate
 
 final class TelegramComponentTests: XCTestCase {
@@ -37,5 +38,17 @@ final class TelegramComponentTests: XCTestCase {
         }
         XCTAssertEqual(state, "authorizationStateWaitPhoneNumber")
         SecItemDelete(TelegramKeychain.query as CFDictionary)
+    }
+}
+
+final class ImageQRTests: XCTestCase {
+    /// image.qr draws a code a camera reads back as the same link.
+    func testQRReadsBack() throws {
+        let link = "tg://login?token=AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA"
+        let url = try ImageComponent.qr(link)
+        let data = try XCTUnwrap(Data(base64Encoded: String(url.dropFirst("data:image/png;base64,".count))))
+        let image = try XCTUnwrap(CIImage(data: data)).transformed(by: CGAffineTransform(scaleX: 8, y: 8))
+        let found = CIDetector(ofType: CIDetectorTypeQRCode, context: nil)?.features(in: image).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
+        XCTAssertEqual(found, [link])
     }
 }

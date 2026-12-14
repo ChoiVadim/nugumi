@@ -846,7 +846,7 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     private static let `private`: Set<String> = ["ax.find", "ax.focused", "transcribe", "selection", "clipboard.read", "fs.read", "ask", "dictate", "notes.list",
-                                                  "context", "readPage", "ocr", "text.clean", "text.unwrap"]
+                                                  "context", "readPage", "ocr", "text.clean", "text.unwrap", "image.qr"]
 
     static func shape(_ value: Any?) -> String {
         if let s = value as? String { return "<\(s.count) characters>" }

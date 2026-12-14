@@ -86,6 +86,13 @@ rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp "$BINARY_PATH" "$MACOS_DIR/Gizmate"
 cp "$ROOT/Resources/Info.plist" "$CONTENTS_DIR/Info.plist"
+# Gizmate's own Telegram app from my.telegram.org ("id:hash"), kept out of git in the login Keychain:
+# gizmate.telegram signs every person in through it.
+if TELEGRAM_APP=$(security find-generic-password -s gizmate-telegram-app -w 2>/dev/null); then
+    /usr/libexec/PlistBuddy -c "Add :GizmateTelegramApp string $TELEGRAM_APP" "$CONTENTS_DIR/Info.plist"
+else
+    echo "warning: no gizmate-telegram-app in the Keychain; Telegram sign-in will not work in this build" >&2
+fi
 cp "$ICNS_PATH" "$RESOURCES_DIR/AppIcon.icns"
 
 # SwiftPM emits target resources (the PixelifySans font, etc.) into a generated

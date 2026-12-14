@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import AVFoundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -15,6 +16,7 @@ enum ImageComponent: WebGizmoComponent {
           convert: (path, options = {}) => post('image.convert', { path: String(path), ...options }),
           gif: (video, options = {}) => post('image.gif', { path: String(video), ...options }),
           join: (paths, options = {}) => post('image.join', { paths: [].concat(paths).map(String), ...options }),
+          qr: (text) => post('image.qr', { text: String(text) }),
         },
     """
 
@@ -31,12 +33,15 @@ enum ImageComponent: WebGizmoComponent {
     image.join(paths, {direction?: 'down' | 'right', overlap?: 'auto' | pixels, out?}?): Promise<path>   // one PNG of them in order;
         // down with overlap 'auto' (the default) finds where each picture repeats the one before and joins there, below any
         // header that stays put: screenshots of a page scrolled with pointer.scroll become the whole page
+    image.qr(text): Promise<dataURL>              // a QR code of text or a link, black on white with its quiet zone, to put in an
+        // <img> (give it a size and image-rendering: pixelated); scanning one is barcodes(path)
     """
 
     static func call(_ call: WebGizmoCall) async throws -> Any? {
         let url = WebGizmoBridge.url(call.string("path"), in: call.instance.gizmo)
         if call.name == "gif" { return try await gif(call, url) }
         if call.name == "join" { return try join(call) }
+        if call.name == "qr" { return try qr(call.string("text")) }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(source) > 0 else {
             throw WebGizmo.Problem("image.\(call.name): \(url.path) is not a picture")
         }
@@ -257,5 +262,21 @@ enum ImageComponent: WebGizmoComponent {
         guard call.acts("write \(file.path)") else { return nil }
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
         return FolderHubDrop.destination(for: file, in: folder) { manager.fileExists(atPath: $0.path) }
+    }
+
+    /// A QR code as a PNG data URL: one pixel a module, 4 modules of white around it (the quiet zone
+    /// a camera needs), for the page to scale up crisply.
+    nonisolated static func qr(_ text: String) throws -> String {
+        guard !text.isEmpty, let filter = CIFilter(name: "CIQRCodeGenerator") else { throw WebGizmo.Problem("image.qr: some text") }
+        filter.setValue(Data(text.utf8), forKey: "inputMessage")
+        filter.setValue("M", forKey: "inputCorrectionLevel")
+        guard let code = filter.outputImage else { throw WebGizmo.Problem("image.qr: too long for a QR code") }
+        let framed = code.transformed(by: CGAffineTransform(translationX: 4, y: 4))
+            .composited(over: CIImage(color: .white).cropped(to: code.extent.insetBy(dx: -4, dy: -4).offsetBy(dx: 4, dy: 4)))
+        guard let image = CIContext().createCGImage(framed, from: framed.extent),
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+            throw WebGizmo.Problem("image.qr: could not draw it")
+        }
+        return "data:image/png;base64," + png.base64EncodedString()
     }
 }

@@ -10,7 +10,7 @@ enum TelegramComponent: WebGizmoComponent {
 
     static let js = """
         telegram: {
-          start: (app = {}) => post('telegram.start', app),
+          start: () => post('telegram.start'),
           send: (request) => post('telegram.send', { request }),
           on: (fn) => sub('telegram', fn),
         },
@@ -18,9 +18,12 @@ enum TelegramComponent: WebGizmoComponent {
 
     static let docs = """
     // Telegram: the person's own account through TDLib (Telegram's client library), one session shared by every gizmo
-    telegram.start({apiId, apiHash}): Promise<authorizationState>   // once per load, with the person's app from my.telegram.org/apps
-        // (keep both in secrets). Resolves with TDLib's authorizationState: WaitPhoneNumber → setAuthenticationPhoneNumber
-        // {phone_number}, WaitCode → checkAuthenticationCode {code}, WaitPassword → checkAuthenticationPassword {password}, Ready
+    telegram.start(): Promise<authorizationState>   // once per load; Gizmate's own Telegram app is built in. Resolves with TDLib's
+        // authorizationState. Sign-in: WaitPhoneNumber → requestQrCodeAuthentication {other_user_ids: []} gives
+        // WaitOtherDeviceConfirmation {link}, a QR code (image.qr) to scan in Telegram › Settings › Devices; or
+        // setAuthenticationPhoneNumber {phone_number} → WaitCode → checkAuthenticationCode {code}. Either may end at
+        // WaitPassword → checkAuthenticationPassword {password}, then Ready. From a QR code back to the phone number:
+        // send({'@type': 'close'}), and a fresh session waits at WaitPhoneNumber
     telegram.send({'@type': 'getMe', ...}): Promise<object>   // any TDLib request, fields as in td_api.tl (snake_case); a TDLib
         // error rejects. int64 values come as strings. Saved Messages is the private chat with getMe().id. Files: downloadFile
         // {file_id, priority: 1, synchronous: true} gives file.local.path; send one with inputFileLocal {path}. In a preview only
@@ -32,12 +35,10 @@ enum TelegramComponent: WebGizmoComponent {
     static func call(_ call: WebGizmoCall) async throws -> Any? {
         switch call.name {
         case "start":
-            let hash = call.string("apiHash")
-            guard let id = call.number("apiId"), id > 0, !hash.isEmpty else {
-                throw WebGizmo.Problem("telegram.start: {apiId, apiHash} from my.telegram.org/apps")
+            guard let app = TDClient.builtInApp else {
+                throw WebGizmo.Problem("telegram.start: this build has no Telegram app (gizmate-telegram-app in the Keychain at build time)")
             }
-            call.instance.secrets.insert(hash)
-            TDClient.shared.start(apiId: Int(id), apiHash: hash)
+            TDClient.shared.start(apiId: app.id, apiHash: app.hash)
             return try await TDClient.shared.send(["@type": "getAuthorizationState"])
         case "send":
             guard let request = call.args["request"] as? [String: Any], let type = request["@type"] as? String else {
@@ -61,6 +62,20 @@ final class TDClient: @unchecked Sendable {
     private var client: Int32 = 0
     private var app: (id: Int, hash: String)?
     private var waiting: [String: CheckedContinuation<[String: Any], Error>] = [:]
+
+    /// Gizmate's own app at my.telegram.org, "id:hash": put in Info.plist by build-app-bundle.sh, or read
+    /// from the Keychain item it comes from under `swift run`. Every person signs in through this one app.
+    static let builtInApp: (id: Int, hash: String)? = {
+        var value = Bundle.main.infoDictionary?["GizmateTelegramApp"] as? String
+        if value == nil {
+            let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "gizmate-telegram-app",
+                                        kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
+            var out: CFTypeRef?
+            if SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess, let data = out as? Data { value = String(decoding: data, as: UTF8.self) }
+        }
+        guard let parts = value?.split(separator: ":"), parts.count == 2, let id = Int(parts[0]), parts[1].count == 32 else { return nil }
+        return (id, String(parts[1]))
+    }()
 
     func start(apiId: Int, apiHash: String) {
         lock.withLock {
