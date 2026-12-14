@@ -46,7 +46,7 @@ enum MacPermission: String, CaseIterable, Identifiable {
         case .screenRecording: return "For gizmos that take a screenshot or record system audio. Only what you capture."
         case .microphone: return "Dictation, Live and voice notes."
         case .camera: return "Gizmos that take a photo or show the camera."
-        case .fullDiskAccess: return "Chat summaries read the messages apps keep on this Mac."
+        case .fullDiskAccess: return "Gizmos that read files other apps keep private, like Mail or Safari history."
         case .automation: return "Gizmos that control other apps with AppleScript. macOS asks once per app."
         case .calendars: return "Gizmos that read or add events."
         case .reminders: return "Gizmos that read or add reminders."

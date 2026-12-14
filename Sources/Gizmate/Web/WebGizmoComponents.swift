@@ -23,41 +23,19 @@ extension GizmateApp {
         ]
     }
 
-    /// Chat contents leave the Mac only after the person said yes once,
+    /// A page leaves the Mac only after the person said yes once,
     /// unless the model runs on this Mac. Native, so no gizmo edit removes it.
-    func webSummaryConsent(page: Bool) async throws {
+    func webSummaryConsent() async throws {
         let local = (currentBackend is OllamaClient) && !LLMModel.option(id: textModelID).isCloud
         guard !local, !SummaryConsent.accepted else { return }
         let alert = NSAlert()
-        alert.messageText = page ? "Send this page to your AI provider?" : "Send this chat to your AI provider?"
-        alert.informativeText = page
-            ? "The page contents will be sent to your selected AI provider to generate this summary."
-            : "Chat contents — including messages from other people — will be sent to your selected AI provider to generate this summary."
+        alert.messageText = "Send this page to your AI provider?"
+        alert.informativeText = "The page contents will be sent to your selected AI provider to generate this summary."
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Continue")
         alert.addButton(withTitle: "Cancel")
         guard await alert.run() == .alertFirstButtonReturn else { throw CancellationError() }
         SummaryConsent.accepted = true
-    }
-
-    /// The open KakaoTalk or Telegram chat since `cutoff`, oldest first.
-    func webReadChat(_ app: NSRunningApplication, since cutoff: Date) async throws -> [String: Any] {
-        guard let open = ChatArchiveFactory.archive(forFrontmostBundleID: app.bundleIdentifier) else {
-            throw WebGizmo.Problem("readChat: \(app.localizedName ?? "this app") is not KakaoTalk or Telegram")
-        }
-        if app.bundleIdentifier == "com.kakao.KakaoTalkMac" { Task.detached(priority: .utility) { KakaoArchive.prewarmUserId() } }
-        let title = focusedWindowTitle(pid: app.processIdentifier)
-        // Telegram's window title is the account, so its open chat is read off the screen.
-        let ocr = app.bundleIdentifier == TelegramChatDetector.bundleID ? await TelegramChatDetector.openChatTitleCandidates() : []
-        let (chat, transcript) = try await Task.detached(priority: .userInitiated) { () throws -> (String, String) in
-            let archive = try open()
-            let (chat, _) = try archive.chat(forWindowTitle: title, ocrCandidates: ocr)
-            let lines = try archive.messages(chatID: chat.id, limit: 3000).filter { $0.date >= cutoff }
-            guard !lines.isEmpty else { throw ChatArchiveError.emptyChat }
-            return (chat.title, ChatTranscript.format(lines, maxMessages: lines.count, tokenBudget: 12_000))
-        }.value
-        try await webSummaryConsent(page: false)
-        return ["app": app.localizedName ?? "", "chat": chat, "transcript": transcript]
     }
 
     /// The text of the page open in the browser in front, title first.
@@ -68,7 +46,7 @@ extension GizmateApp {
         let pid = app.processIdentifier
         let title = focusedWindowTitle(pid: pid)
         let page = try await Task.detached(priority: .userInitiated) { try BrowserPageReader.pageTextAndURL(pid: pid) }.value
-        try await webSummaryConsent(page: true)
+        try await webSummaryConsent()
         return ["app": app.localizedName ?? "", "title": title ?? "", "url": page.url ?? "", "text": page.text]
     }
 

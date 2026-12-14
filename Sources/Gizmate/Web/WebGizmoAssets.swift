@@ -454,7 +454,6 @@ enum WebGizmoAssets {
         ocr: (path) => post('ocr', { path: String(path) }),
         symbols: (query = '', limit = 120) => post('symbols', { query: String(query), limit }),
         context: () => post('context'),
-        readChat: (options = {}) => post('readChat', options),
         readPage: () => post('readPage'),
         text: {
           clean: (text) => post('text.clean', { text: String(text) }),
@@ -1000,7 +999,7 @@ enum WebGizmoAssets {
 
     - `explain`, `reply`: a ring button that answers about the selection in a panel at the pointer (`gizmate.ui.answer`).
     - `rewrite`, `gen-z`: a ring button with no window that replaces the selection (`paste`, a held `toast`).
-    - `summarize-page`, `summarize-chat`: a ring button only in certain apps (`apps`), with a fan of choices (`options`), wearing the app's icon.
+    - `summarize-page`: a ring button only in certain apps (`apps`), with a fan of choices (`options`), wearing the app's icon.
     - `screenshot`, `capture`, `capture-extract`: screen capture, its modes as a fan (`options`), a model looking at a picture, on-device OCR with boxes.
     - `note`: an edge list that is also a ring button (`place` with two places, the `press` event), tags as ring choices (`setOptions`), Gizmate's notes.
     - `clipboard`: an edge that hears every copy, keeps pictures in its data folder, drags cards out, pastes into the app in front.
@@ -1145,8 +1144,7 @@ enum WebGizmoAssets {
     dictate(): Promise<string | null>             // speech to text, returned
     pickFiles({multiple?, folders?, files?, types?: ['png'], message?, prompt?}?): Promise<string[]>
     readPage(): Promise<{app, title, url, text}>  // the page open in the browser in front
-    readChat({range?: 'today' | 'week' | 'month'}?): Promise<{app, chat, transcript}>  // KakaoTalk or Telegram in front
-        // both ask the person once before chat or page contents go to a cloud model
+        // asks the person once before page contents go to a cloud model
     context(): Promise<{language: {id, name}, draftLanguage, app: {name, bundleID, category},
         style: {id, directive, resultsDirective}, glossary, aboutYou, notes}>
         // Settings as prompt-ready text: append glossary, notes and aboutYou ("" when empty) to a system prompt

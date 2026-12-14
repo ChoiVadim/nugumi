@@ -216,9 +216,9 @@ struct ImageInput {
     var openAIDataURI: String { "data:\(mediaType);base64,\(base64String)" }
 }
 
-/// One-time acknowledgement that a chat summary sent through a cloud backend
-/// leaves the device (and may include other people's messages). Local Ollama
-/// summaries never consult this — nothing leaves the machine. Persisted so
+/// One-time acknowledgement that a page summary sent through a cloud backend
+/// leaves the device. Local Ollama summaries never consult this: nothing
+/// leaves the machine. Persisted so
 /// the modal only shows once per install, not once per summary.
 enum SummaryConsent {
     private static let key = "summary.cloudConsentAccepted"

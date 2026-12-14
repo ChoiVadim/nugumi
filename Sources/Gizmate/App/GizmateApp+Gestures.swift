@@ -86,7 +86,7 @@ extension GizmateApp {
         }
     }
 
-    /// The title of `pid`'s focused window, which names the open chat in KakaoTalk.
+    /// The title of `pid`'s focused window.
     @MainActor
     func focusedWindowTitle(pid: pid_t) -> String? {
         let app = AXUIElementCreateApplication(pid)

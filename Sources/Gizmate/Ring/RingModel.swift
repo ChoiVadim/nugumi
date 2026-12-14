@@ -99,28 +99,6 @@ struct RingItem {
     }
 }
 
-/// A time window for a chat summary — the second-layer ring buttons.
-enum SummaryTimeRange: CaseIterable {
-    case today, week, month
-
-    var label: String {
-        switch self {
-        case .today: return "Today"
-        case .week:  return "Week"
-        case .month: return "Month"
-        }
-    }
-
-    /// Messages sent at or after this instant are included.
-    func cutoff(now: Date = Date()) -> Date {
-        switch self {
-        case .today: return Calendar.current.startOfDay(for: now)
-        case .week:  return now.addingTimeInterval(-7 * 24 * 3600)
-        case .month: return now.addingTimeInterval(-30 * 24 * 3600)
-        }
-    }
-}
-
 /// Renders a short word badge ("Today", "Week", "Month") as an `NSImage` for
 /// the time-range ring buttons, which otherwise expect an SF Symbol image.
 /// Auto-fits the font so the word fills the circle without clipping.

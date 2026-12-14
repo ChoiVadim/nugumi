@@ -429,12 +429,6 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
         case "context":
             return app.webGizmoContext(front: Self.frontApp(instance))
 
-        case "readChat":
-            guard let front = Self.frontApp(instance) else { throw WebGizmo.Problem("readChat: no app in front") }
-            if preview { return ["app": front.localizedName ?? "", "chat": "Preview", "transcript": test["chat"] as? String ?? "Sam: lunch at 12:30?\nYou: sure"] }
-            let range: SummaryTimeRange = ["week": .week, "month": .month][string("range")] ?? .today
-            return try await app.webReadChat(front, since: range.cutoff())
-
         case "readPage":
             guard let front = Self.frontApp(instance) else { throw WebGizmo.Problem("readPage: no app in front") }
             if preview { return ["app": front.localizedName ?? "", "title": "Preview", "url": "https://example.com/preview",
@@ -852,7 +846,7 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     private static let `private`: Set<String> = ["ax.find", "ax.focused", "transcribe", "selection", "clipboard.read", "fs.read", "ask", "dictate", "notes.list",
-                                                  "context", "readChat", "readPage", "ocr", "text.clean", "text.unwrap"]
+                                                  "context", "readPage", "ocr", "text.clean", "text.unwrap"]
 
     static func shape(_ value: Any?) -> String {
         if let s = value as? String { return "<\(s.count) characters>" }

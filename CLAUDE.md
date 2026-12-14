@@ -24,7 +24,7 @@ and nothing should be built that brings them back.
   errors are written for that agent. The calls:
   - selection and the clipboard; capture, drawing, annotate, markup and OCR;
   - the model slots (`llm`, streaming) and Settings as prompt pieces (`context`);
-  - chat and page reading behind a one-time cloud consent;
+  - page reading behind a one-time cloud consent;
   - notes, dictation, and Live's realtime session;
   - Quick Look, dragging in and out, and Finder's file rules and menu;
   - other services' MCP servers (treg, Composio...) through `mcp`, set up as
