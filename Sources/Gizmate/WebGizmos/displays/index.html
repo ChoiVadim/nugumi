@@ -4,9 +4,10 @@
   .note { margin: 2px 0; }
   .kind { white-space: nowrap; }
   /* Two screens across on the top's 596 pt, one under another on a side. */
-  #list { grid-template-columns: 1fr 1fr; align-items: start; }
-  #list > .empty { grid-column: 1 / -1; }
-  @media (max-width: 480px) { #list { grid-template-columns: 1fr; } }
+  /* Cards side by side are one height, and an odd last one takes the whole row: no ragged edge. */
+  #list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #list > .empty, #list > .screen:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  @media (max-width: 480px) { #list { grid-template-columns: minmax(0, 1fr); } }
   .error { margin-top: 6px; }
 </style>
 

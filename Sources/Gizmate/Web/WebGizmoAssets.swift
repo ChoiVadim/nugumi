@@ -302,7 +302,9 @@ enum WebGizmoAssets {
     - **A grid of modules** (several controls at once): `.grid` of `.module`s, as
       Control Center, or `.column` when each takes the whole width. A module is
       one thing: a toggle tile, a slider, a player. Its top line is a `.spread`
-      of a `.headline` and its value.
+      of a `.headline` and its value. Modules side by side are one height (the
+      grid stretches them; never `align-items: start`), and an odd last one
+      takes the whole row (`grid-column: 1 / -1`): a grid has no ragged edge.
     - **A list** (files, apps, results): `.list` of `.row`s, each with its icon
       (`gizmate.thumbnail(path)` for files and apps, `data-symbol` otherwise), a name
       and a secondary detail, and at most one or two buttons at the trailing end.
