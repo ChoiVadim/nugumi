@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import WebKit
 
 /// Panel that may hang off the screen edges and over the menu bar.
 ///
@@ -1084,14 +1085,8 @@ final class EdgeDockController {
         // three that survives an interrupted frame animation. See its doc.
         root.addSubview(host)
         host.frame = hostBounds
-        if holdPrevious, let previous {
-            // Hidden rather than under the old one: two glasses stacked read darker.
-            host.alphaValue = 0
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak host] in
-                previous.removeFromSuperview()
-                host?.alphaValue = 1
-            }
-        }
+        // Hidden rather than under the old one: two glasses stacked read darker.
+        if holdPrevious, previous != nil { host.alphaValue = 0 }
         glass = host
 
 
@@ -1120,6 +1115,41 @@ final class EdgeDockController {
                 constant: -insets.bottom
             ),
         ])
+        if holdPrevious, let previous { reveal(host, replacing: previous, onceDrawn: view) }
+    }
+
+    /// Shows a tab switch's new surface as soon as its page has drawn in its new
+    /// window, instead of after a fixed 50 ms: on screen WebKit presents within
+    /// a frame or two (1 to 16 ms measured). Never before one frame, never after
+    /// the old 50 ms, and at 50 ms when there is no web page or no hook.
+    private func reveal(_ host: NSView, replacing previous: NSView, onceDrawn view: NSView) {
+        let key = ObjectIdentifier(host)
+        reveals[key] = (host, previous)
+        let start = CACurrentMediaTime()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in MainActor.assumeIsolated { self?.finishReveal(key) } }
+        let hook = NSSelectorFromString("_doAfterNextPresentationUpdate:") // WebKit SPI; absent means the 50 ms above
+        guard let page = Self.webView(in: view), page.responds(to: hook) else { return }
+        let drawn: @convention(block) () -> Void = { [weak self] in
+            let wait = max(0, 1.0 / 60 - (CACurrentMediaTime() - start))
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in MainActor.assumeIsolated { self?.finishReveal(key) } }
+        }
+        page.perform(hook, with: drawn)
+    }
+
+    /// Switches still waiting for their page, each with the surface it replaces. Kept per switch:
+    /// two quick switches each take their own previous surface away.
+    private var reveals: [ObjectIdentifier: (host: NSView, previous: NSView)] = [:]
+
+    private func finishReveal(_ key: ObjectIdentifier) {
+        guard let (host, previous) = reveals.removeValue(forKey: key) else { return }
+        previous.removeFromSuperview()
+        host.alphaValue = 1
+    }
+
+    private static func webView(in view: NSView) -> WKWebView? {
+        if let page = view as? WKWebView { return page }
+        for child in view.subviews { if let page = webView(in: child) { return page } }
+        return nil
     }
 
     // MARK: - Dismiss
