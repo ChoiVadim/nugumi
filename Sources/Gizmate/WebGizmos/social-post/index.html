@@ -1,4 +1,5 @@
 <style>
+  #liConnect:empty, #xConnect:empty { display: none; }
   html, body { height: 100%; }
   body { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
   textarea { width: 100%; box-sizing: border-box; resize: none; }
@@ -25,6 +26,7 @@
     <span id="liCount" class="subheadline secondary numeric"></span>
   </div>
   <textarea id="li" placeholder="The LinkedIn version shows here."></textarea>
+  <div id="liConnect"></div>
 </div>
 
 <div class="module" id="xBox">
@@ -33,10 +35,7 @@
     <span id="xCount" class="subheadline secondary numeric"></span>
   </div>
   <textarea id="x" placeholder="The X version shows here."></textarea>
-  <div class="row" id="xConnect" hidden>
-    <span class="subheadline secondary grow">X is not connected in Composio.</span>
-    <button id="connectX">Connect X…</button>
-  </div>
+  <div id="xConnect"></div>
 </div>
 
 <div id="foot" class="column">
@@ -105,7 +104,6 @@ function draw() {
   $('useLi').disabled = conn.linkedin === false || !!busy;
   $('useX').checked = state.useX && conn.twitter !== false;
   $('useX').disabled = conn.twitter === false || !!busy;
-  $('xConnect').hidden = conn.twitter !== false;
   $('li').disabled = $('x').disabled = !!busy;
 
   const targets = chosen();
@@ -168,33 +166,27 @@ async function composio(tool, args) {
   return data.data;
 }
 
-// Which networks have an active account: COMPOSIO_SEARCH_TOOLS only reads.
+// Which networks have an account (composio.accounts only reads); one not connected gets
+// the connect screen inside its own box (ui.connect), and turns on once it is there.
+const connecting = new Set();
+function offerConnect(toolkit, name, box) {
+  if (connecting.has(toolkit)) return;
+  connecting.add(toolkit);
+  gizmate.ui.connect(toolkit, { name, symbol: 'link', into: $(box),
+    why: `Connect ${name} once to publish there. Nothing is posted until you press Publish twice.` })
+    .then(() => { connecting.delete(toolkit); $(box).innerHTML = ''; conn[toolkit] = true; draw() });
+}
 async function checkConnections() {
   lastCheck = Date.now();
   try {
-    const d = await composio('COMPOSIO_SEARCH_TOOLS', { session: { generate_id: true }, queries: [
-      { use_case: 'create a text post on linkedin' }, { use_case: 'create a text post on twitter x' }] });
-    for (const s of d?.toolkit_connection_statuses || []) {
-      if (s.toolkit === 'linkedin' || s.toolkit === 'twitter') conn[s.toolkit] = !!s.has_active_connection;
-    }
+    const a = await gizmate.composio.accounts(['linkedin', 'twitter']);
+    conn.linkedin = !!a.linkedin?.connected; conn.twitter = !!a.twitter?.connected;
   } catch (e) {
-    setStatus(`<span class="error">Composio: ${esc(e.message || e)}</span>`);
+    setStatus('<span class="error">Composio did not answer, so LinkedIn and X could not be checked.</span>');
   }
+  if (conn.linkedin === false) offerConnect('linkedin', 'LinkedIn', 'liConnect');
+  if (conn.twitter === false) offerConnect('twitter', 'X', 'xConnect');
   draw();
-}
-
-async function connectX() {
-  $('connectX').disabled = true;
-  try {
-    const d = await composio('COMPOSIO_MANAGE_CONNECTIONS', { toolkits: [{ name: 'twitter', action: 'add' }] });
-    const url = JSON.stringify(d || {}).match(/https:\/\/[^"\\]+/)?.[0];
-    if (!url) throw new Error('Composio gave no sign-in link.');
-    await gizmate.open(url);
-    setStatus('Finish signing in to X in the browser, then come back here.');
-  } catch (e) {
-    setStatus(`<span class="error">${esc(e.message || e)}</span>`);
-  }
-  $('connectX').disabled = false;
 }
 
 async function linkedinAuthor() {
@@ -270,7 +262,6 @@ $('useLi').onchange = () => { state.useLi = $('useLi').checked; armed = null; sa
 $('useX').onchange = () => { state.useX = $('useX').checked; armed = null; save(); draw(); };
 $('fit').onclick = fit;
 $('publish').onclick = publish;
-$('connectX').onclick = connectX;
 $('clear').onclick = clearAll;
 $('draft').onkeydown = (e) => { if (e.key === 'Enter' && e.metaKey) fit(); };
 gizmate.on('show', () => {

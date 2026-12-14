@@ -329,6 +329,8 @@ enum WebGizmoAssets {
     the page. While the browser is out, the gate says so ("Finish signing in
     in your browser") with a button to open the page again, and checks by
     itself until the account is there; the person never reloads anything.
+    For Composio that whole screen is `gizmate.ui.connect(toolkit, {name,
+    why, into})`: use it, never a connect screen of your own.
 
     A panel that cannot show what it is for (signed out, a service that did
     not answer, a permission missing) is a gate too, never a red line at the
@@ -338,8 +340,9 @@ enum WebGizmoAssets {
     the button that does it (Connect…, Try Again, Open Settings…). A
     service's raw message, JSON or code is never the message: say it in
     words, and keep the raw text, when it helps, as one `.caption .tertiary`
-    line under the button. A failure of one action (a send, a save) is a
-    `toast` or a line under that control, and the panel stays as it was.
+    line under the button. `gizmate.ui.trouble(into, {title, text, detail})`
+    draws it. A failure of one action (a send, a save) is a `toast` or a
+    line under that control, and the panel stays as it was.
 
     Look at `.gizmate/preview.png` after every save and compare it with Control
     Center: if it would look out of place there, it is not done.
@@ -679,6 +682,64 @@ enum WebGizmoAssets {
           return `<svg class="g-chart" viewBox="0 0 ${w} ${height}" preserveAspectRatio="none" style="height:${height}px">${all.map((s) =>
             `<polyline style="stroke:${esc(s.color)}" vector-effect="non-scaling-stroke" points="${s.values.map((v, i) =>
               `${((i + n - s.values.length) / (n - 1)) * w},${height - 2 - part(v) * (height - 4)}`).join(' ')}"/>`).join('')}</svg>`;
+        },
+        /** DESIGN.md's gate, drawn into `into` (the panel's main element): a symbol, a title, one
+            sentence, a primary and a plain button, the raw detail small. Returns the two buttons. */
+        gate(into, { symbol = 'exclamationmark.triangle', title = '', text = '', button, plain, detail } = {}) {
+          into.innerHTML = `<div class="gate"><span data-symbol="${esc(symbol)}"></span><div class="title">${esc(title)}</div>
+            ${text ? `<div class="subheadline secondary">${esc(text)}</div>` : ''}
+            ${button ? `<button class="primary" data-g="button">${esc(button)}</button>` : ''}
+            ${plain ? `<button class="plain" data-g="plain">${esc(plain)}</button>` : ''}
+            ${detail ? `<div class="caption tertiary">${esc(String(detail).replace(/^[\w.]+: /, '').slice(0, 240))}</div>` : ''}</div>`;
+          return { button: into.querySelector('[data-g="button"]'), plain: into.querySelector('[data-g="plain"]') };
+        },
+        /** Something stopped the panel: a gate in words with the button that tries again; resolves on its press. */
+        trouble(into, { title = 'Something Went Wrong', text = 'Try again in a moment.', detail, button = 'Try Again', symbol } = {}) {
+          return new Promise((resolve) => { window.gizmate.ui.gate(into, { symbol, title, text, detail, button }).button.onclick = () => resolve() });
+        },
+        /** Connects a Composio app the one way every gizmo does (DESIGN.md): a gate with Connect…, the
+            browser, then a gate that waits and checks by itself. Resolves with the account once it is
+            connected, at once when it already was. */
+        async connect(toolkit, { name = toolkit, why, symbol = 'link', into = document.body } = {}) {
+          const g = window.gizmate, ui = g.ui;
+          const now = async () => (await g.composio.accounts([toolkit]))[toolkit];
+          const first = await now().catch(() => null);
+          if (first?.connected) return first;
+          return new Promise((resolve) => {
+            let poll = null, link = null;
+            // No Composio key yet: Gizmate's key window, then the app's own sign-in.
+            const begin = async (state) => {
+              if (state?.connected) return resolve(state);
+              if (state?.status === 'nokey') {
+                return ui.gate(into, { symbol: 'key', title: 'Add Your Composio Key', button: 'Add Key…',
+                  text: `${name} connects through your Composio account. Add its key once, and Gizmate keeps it.` })
+                  .button.onclick = async () => { if (await g.mcp.connect('composio')) begin(await now().catch(() => null)) };
+              }
+              ask(state && state.status !== 'none' ? `Your ${name} account needs signing in again.` : '');
+            };
+            const ask = (text, detail) => {
+              ui.gate(into, { symbol, title: `Connect ${name}`, button: `Connect ${name}…`, detail,
+                text: text || why || `${name} is connected once, through your Composio account.` }).button.onclick = go;
+            };
+            async function go() {
+              clearInterval(poll);
+              try {
+                link = await g.composio.link(toolkit);
+                if (!link) return ask('A preview does not open the sign-in page.');
+                g.show({ pinned: true }).catch(() => {});   // a ring window stays while the browser has the focus
+                await g.open(link);
+                ui.gate(into, { symbol: 'safari', title: 'Finish in Your Browser', plain: 'Open the Page Again',
+                  text: `Sign in to ${name} on the page that opened. This updates by itself.` }).plain.onclick = () => g.open(link);
+                const until = Date.now() + 10 * 60 * 1000;
+                poll = setInterval(async () => {
+                  if (Date.now() > until) { clearInterval(poll); return ask(`The sign-in was not finished. Connect ${name} again when you are ready.`) }
+                  const now_ = await now().catch(() => null);
+                  if (now_?.connected) { clearInterval(poll); resolve(now_) }
+                }, 3000);
+              } catch (e) { ask(`Composio could not start the sign-in. Try again in a moment.`, e.message || String(e)) }
+            }
+            begin(first);
+          });
         },
         /** The result panel Explain, Reply and Summarize share: a header, the answer
             (streamed, then rendered as Markdown and cleaned), Copy, optional Replace,
@@ -1254,6 +1315,12 @@ enum WebGizmoAssets {
                replace?, empty?})                 // the result panel Explain uses: streams, Copy, ⌘C, Replace, follow-up field
     ui.chart({type?: 'line' | 'bars', series: [{values, color?}], height?, slots?, min?, max?, titles?}): string
                                                   // a small chart as markup: bars for counts, lines over time (DESIGN.md)
+    ui.connect(toolkit, {name, why?, symbol?, into}): Promise<{connected, account}>   // the connect screen for a Composio app
+        // ('gmail', 'instagram', 'twitter'...): resolves at once when it is connected, else draws DESIGN.md's gate in `into`
+        // (Connect Name…, then "Finish in Your Browser") and resolves once the account is there. Draw the panel again after it
+    ui.trouble(into, {title, text, detail?, button?, symbol?}): Promise   // a panel that cannot go on: the gate in words, the raw
+        // error as detail; resolves when its button (Try Again) is pressed
+    ui.gate(into, {symbol, title, text?, button?, plain?, detail?}): {button, plain}   // any other gate (sign-in steps)
     ui.fit({max?}?)                               // makes the window as tall as the page's content, up to max (540), and keeps
                                                   // it so as the page changes: call it once; past max a `flex: 1; overflow: auto` list scrolls
 

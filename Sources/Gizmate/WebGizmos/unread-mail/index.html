@@ -16,7 +16,7 @@
 </style>
 </head>
 <body>
-<div id="status" class="caption secondary"><span id="statusText">Reading Gmail…</span><span class="grow"></span><span id="connectSlot"></span></div>
+<div id="status" class="caption secondary"><span id="statusText">Reading Gmail…</span></div>
 <div id="list" class="list"></div>
 
 <script>
@@ -49,43 +49,10 @@ function dig(obj, test, seen = new Set()) {
   }
 }
 
-function setStatus(text, connect = false) {
-  $('statusText').textContent = text;
-  $('connectSlot').innerHTML = connect ? '<button id="connect">Connect Gmail…</button>' : '';
-  if (connect) $('connect').onclick = connectGmail;
-}
+function setStatus(text) { $('statusText').textContent = text }
 
 function showEmpty(text) {
   $('list').innerHTML = `<div class="empty">${esc(text)}</div>`;
-}
-
-async function gmailConnected() {
-  const r = parse(await gizmate.mcp.call(SERVER, 'COMPOSIO_SEARCH_TOOLS', {
-    session: { generate_id: true },
-    queries: [{ use_case: 'list unread emails in the gmail inbox' }]
-  }));
-  const statuses = dig(r, k => k === 'toolkit_connection_statuses') || [];
-  const g = statuses.find(s => s.toolkit === 'gmail');
-  return !!g?.has_active_connection;
-}
-
-async function connectGmail() {
-  // Only on the person's press: asks Composio for a Google sign-in link and opens it.
-  setStatus('Opening Google sign-in…');
-  try {
-    const r = parse(await gizmate.mcp.call(SERVER, 'COMPOSIO_MANAGE_CONNECTIONS', {
-      toolkits: [{ name: 'gmail', action: 'add' }]
-    }));
-    const url = dig(r, (k, v) => /redirect_?url/i.test(k) && typeof v === 'string')
-      || (JSON.stringify(r).match(/https:\/\/[^"\s)]+/) || [])[0];
-    if (!url) throw new Error('Composio sent no sign-in link.');
-    await gizmate.open(url);
-    setStatus('Finish signing in to Google in the browser…');
-    await gizmate.mcp.call(SERVER, 'COMPOSIO_WAIT_FOR_CONNECTIONS', { toolkits: ['gmail'], mode: 'any' });
-  } catch (e) {
-    console.error('connect: ' + (e.message || e));
-  }
-  refresh(true);
 }
 
 async function fetchUnread() {
@@ -175,19 +142,13 @@ async function refresh(force = false) {
   if (!force && Date.now() - lastRun < 60 * 1000) return;
   busy = true; lastRun = Date.now();
   try {
-    const servers = await gizmate.mcp.servers();
-    if (!servers.includes(SERVER)) {
-      setStatus('');
-      showEmpty('Add your Composio key on the Providers page of Gizmate Settings.');
-      return;
-    }
-    if (!(await gmailConnected())) {
-      setStatus('');
-      $('list').classList.remove('list');
-      $('list').innerHTML = '<div class="empty">Gmail is not connected to Composio yet.</div><div style="display:flex;justify-content:center;margin-top:8px"><button id="connect">Connect Gmail…</button></div>';
-      $('connect').onclick = connectGmail;
-      return;
-    }
+    // Not connected yet: ui.connect holds the panel (DESIGN.md's gate) until Gmail is there.
+    $('list').classList.remove('list');
+    setStatus('');
+    await gizmate.ui.connect('gmail', { name: 'Gmail', symbol: 'envelope.badge', into: $('list'),
+      why: 'Unread Mail reads your inbox through Composio. It never sends or changes anything.' });
+    $('list').classList.add('list');
+    setStatus('Reading Gmail…');
     const messages = await fetchUnread();
     messages.sort((a, b) => (+b.messageTimestamp || Date.parse(b.messageTimestamp)) - (+a.messageTimestamp || Date.parse(a.messageTimestamp)));
     render(messages);
@@ -196,7 +157,10 @@ async function refresh(force = false) {
     render(messages);
   } catch (e) {
     console.error('refresh: ' + (e.message || e));
-    setStatus('Could not read Gmail: ' + (e.message || e));
+    setStatus('');
+    $('list').classList.remove('list');
+    gizmate.ui.trouble($('list'), { title: 'Gmail Did Not Answer', text: 'Your unread mail could not be read. Try again in a moment.',
+      detail: e.message || String(e) }).then(() => refresh(true));
   } finally {
     busy = false;
   }

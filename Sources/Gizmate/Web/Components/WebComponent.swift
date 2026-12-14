@@ -46,7 +46,7 @@ enum WebComponentRegistry {
         WindowsComponent.self, SystemComponent.self, ProcessComponent.self, PowerComponent.self, SensorsComponent.self,
         AudioComponent.self, MenubarComponent.self, PickComponent.self, CalendarComponent.self, RemindersComponent.self,
         ContactsComponent.self, AppsComponent.self, MenusComponent.self, SpotlightComponent.self, DisplayComponent.self,
-        MediaComponent.self, RecorderComponent.self, VolumesComponent.self, SecretsComponent.self, MCPComponent.self, AgentComponent.self, ShortcutsComponent.self, NetworkComponent.self, LinksComponent.self, MailComponent.self, ShareComponent.self, BrowserComponent.self, InputComponent.self, AXComponent.self, ImageComponent.self, PDFComponent.self, PointerComponent.self, KeysComponent.self, TelegramComponent.self,
+        MediaComponent.self, RecorderComponent.self, VolumesComponent.self, SecretsComponent.self, MCPComponent.self, AgentComponent.self, ShortcutsComponent.self, NetworkComponent.self, LinksComponent.self, MailComponent.self, ShareComponent.self, BrowserComponent.self, InputComponent.self, AXComponent.self, ImageComponent.self, PDFComponent.self, PointerComponent.self, KeysComponent.self, TelegramComponent.self, ComposioComponent.self,
     ]
 
     private static let byNamespace = Dictionary(uniqueKeysWithValues: all.map { ($0.namespace, $0) })

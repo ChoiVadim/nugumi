@@ -8,9 +8,10 @@
 <div id="foot" class="row" hidden><span class="grow subheadline secondary" id="count"></span><button class="primary" id="all">Connect Missing</button></div>
 <div id="msg" class="subheadline secondary"></div>
 <script>
-// Which of the person's apps their tools can use through the Composio connection in settings.json,
-// and a Connect button for each one that is not: Composio makes a sign-in link, the browser opens it,
-// and the row turns Connected once the sign-in finishes (read again every few seconds while waiting).
+// Which of the person's apps their tools can use through the Composio connection in settings.json
+// (composio.accounts), and a Connect button for each one that is not: composio.link makes a sign-in link,
+// the browser opens it, and the row turns Connected once the sign-in finishes (read again every few seconds).
+// One app inside another gizmo connects with ui.connect instead; this panel is the list of all of them.
 const SERVER = 'composio';
 const APPS = [
   { slug: 'gmail', name: 'Gmail', sym: 'envelope' },
@@ -29,40 +30,17 @@ function say(text, error = false) {
   $('msg').textContent = text || '';
 }
 
-// Composio answers in content[0].text, JSON.
-function parse(r) {
-  if (!r) return null;
-  if (r.structuredContent) return r.structuredContent;
-  const text = r.content?.find((c) => c.type === 'text')?.text;
-  try { return JSON.parse(text) } catch { return null }
-}
-
-// One line that says which account it is: an email, a workspace, a team.
-function accountDetail(a) {
-  const u = a.user_info || {};
-  return u.emailAddress || u.email || u.owner_email && u.workspace_name || u.workspace_name || u.team
-    || (/@/.test(u.summary || '') ? u.summary : '') || u.username || u.name || a.alias || '';
-}
-
+// What composio.accounts says of each app; 'nokey' while the person has no Composio key yet.
 async function read() {
-  const r = await gizmate.mcp.call(SERVER, 'COMPOSIO_MANAGE_CONNECTIONS',
-    { toolkits: APPS.map((a) => ({ name: a.slug, action: 'list' })) });
-  const d = parse(r);
-  if (!d) return false; // a preview does not perform this call
-  if (d.successful === false) throw new Error(d.error || 'Composio did not answer');
-  const results = d.data?.results || {};
+  const all = await gizmate.composio.accounts(APPS.map((a) => a.slug));
+  if (Object.values(all).some((a) => a.status === 'nokey')) return 'nokey';
   for (const app of APPS) {
-    const t = results[app.slug] || {};
-    const active = (t.accounts || []).filter((a) => String(a.status).toLowerCase() === 'active');
-    const other = (t.accounts || [])[0];
-    state[app.slug] = {
-      connected: active.length > 0,
-      detail: active.length ? accountDetail(active.find((a) => a.is_default) || active[0]) + (active.length > 1 ? ` and ${active.length - 1} more` : '')
-        : other ? `Account ${String(other.status).toLowerCase()}` : 'Not connected',
-    };
-    if (active.length) waiting.delete(app.slug);
+    const a = all[app.slug] || {};
+    state[app.slug] = { connected: !!a.connected,
+      detail: a.connected ? a.account || 'Connected' : a.status && a.status !== 'none' ? `Account ${a.status}` : 'Not connected' };
+    if (a.connected) waiting.delete(app.slug);
   }
-  return true;
+  return 'read';
 }
 
 function draw() {
@@ -98,16 +76,6 @@ function draw() {
   gizmate.ui.fit();
 }
 
-// The sign-in link Composio made for a toolkit, wherever it put it.
-function findLink(obj) {
-  if (!obj || typeof obj !== 'object') return null;
-  for (const k of ['redirect_url', 'redirectUrl', 'connect_url', 'auth_url', 'url']) {
-    if (typeof obj[k] === 'string' && /^https?:\/\//.test(obj[k])) return obj[k];
-  }
-  for (const v of Object.values(obj)) { const found = findLink(v); if (found) return found }
-  return null;
-}
-
 async function connect(slugs) {
   if (busy) return;
   busy = true; draw();
@@ -115,19 +83,14 @@ async function connect(slugs) {
   try {
     // Stay open while the person signs in, so the row can turn Connected.
     gizmate.show({ pinned: true }).catch(() => {});
-    const r = await gizmate.mcp.call(SERVER, 'COMPOSIO_MANAGE_CONNECTIONS',
-      { toolkits: slugs.map((name) => ({ name, action: 'add' })) });
-    const d = parse(r);
-    if (!d) { say('Not performed in a preview.'); return; }
-    if (d.successful === false) throw new Error(d.error || 'Composio refused');
-    const results = d.data?.results || {};
     const opened = [], failed = [];
     for (const slug of slugs) {
-      const t = results[slug];
-      const link = findLink(t);
       const name = APPS.find((a) => a.slug === slug).name;
-      if (link) { await gizmate.open(link); waiting.add(slug); opened.push(name) }
-      else failed.push(`${name}: ${t?.error || t?.message || 'no sign-in link came back'}`);
+      try {
+        const link = await gizmate.composio.link(slug);
+        if (!link) { say('A preview does not open sign-in pages.'); return; }
+        await gizmate.open(link); waiting.add(slug); opened.push(name);
+      } catch (e) { failed.push(`${name} could not start its sign-in`) }
     }
     if (failed.length) say(failed.join('. '), true);
     else say(`Sign in to ${opened.join(', ')} in your browser. This list updates by itself.`);
@@ -158,23 +121,23 @@ function startPolling() {
 
 $('all').onclick = () => connect(APPS.filter((a) => state[a.slug] && !state[a.slug].connected).map((a) => a.slug));
 
-gizmate.ui.fit();
-(async () => {
+// No key yet and Composio not answering are gates (DESIGN.md), in words, with the button that goes on.
+async function start() {
+  $('list').classList.add('list');
   try {
-    const servers = await gizmate.mcp.servers();
-    if (!servers.includes(SERVER)) {
-      $('list').innerHTML = '<div class="empty">Composio is not set up. Add your key on Gizmate’s Providers page.</div>';
-      gizmate.ui.fit(); return;
-    }
-    if (!(await read())) {
-      $('list').innerHTML = '<div class="empty">Connections are read when you open it.</div>';
-      gizmate.ui.fit(); return;
-    }
-    draw();
+    if (await read() === 'nokey') {
+      $('list').classList.remove('list');
+      gizmate.ui.gate($('list'), { symbol: 'key', title: 'Add Your Composio Key', button: 'Add Key…',
+        text: 'Your apps connect through your Composio account. Add its key once, and Gizmate keeps it.' })
+        .button.onclick = async () => { if (await gizmate.mcp.connect(SERVER)) start() };
+    } else draw();
   } catch (e) {
-    $('list').innerHTML = '';
-    say(e.message || String(e), true);
-    gizmate.ui.fit();
+    $('list').classList.remove('list');
+    gizmate.ui.trouble($('list'), { title: 'Composio Did Not Answer', text: 'Your connections could not be read. Try again in a moment.',
+      detail: e.message || String(e) }).then(start);
   }
-})();
+  gizmate.ui.fit();
+}
+gizmate.ui.fit();
+start();
 </script>

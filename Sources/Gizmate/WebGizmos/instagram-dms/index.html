@@ -35,20 +35,19 @@
 </div>
 <script>
 // Instagram direct messages on the right edge, through the person's Composio connection to Instagram
-// (an Instagram Business or Creator account; Meta's API serves no personal accounts).
+// (an Instagram Business or Creator account; Meta's API serves no personal accounts), connected with ui.connect.
 // Conversations newest first; click one for its messages and a reply box. Replies go only on Send or Return.
 const SERVER = 'composio';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-let state = 'loading';          // loading | disconnected | connecting | ready | error
+let state = 'loading';          // loading | connecting | ready | error
 let failure = '';
 let me = JSON.parse(localStorage.getItem('me') || 'null');          // {id, user_id, username}
 let convos = JSON.parse(localStorage.getItem('convos') || '[]');    // [{id, updated, other: {id, username}, last, lastMine}]
 let open = null;                // the conversation shown, or null for the list
 let messages = [];              // oldest first
 let loadingThread = false, sending = false;
-let connectTimer = null;
 
 // --- Composio ---------------------------------------------------------------------------------------------
 function readable(e) {
@@ -118,8 +117,15 @@ async function loadConvos() {
     state = 'ready'; failure = '';
   } catch (e) {
     const msg = e.message || String(e);
-    if (disconnectedError(msg)) { state = state === 'connecting' ? 'connecting' : 'disconnected'; convos = []; localStorage.removeItem('convos'); localStorage.removeItem('me'); me = null }
-    else { state = convos.length ? 'ready' : 'error'; failure = friendly(msg) }
+    if (disconnectedError(msg)) {
+      convos = []; localStorage.removeItem('convos'); localStorage.removeItem('me'); me = null;
+      if (state === 'connecting') return;
+      state = 'connecting'; open = null; $('bar').hidden = true; $('composer').hidden = true;
+      await gizmate.ui.connect('instagram', { name: 'Instagram', symbol: 'bubble.left.and.bubble.right', into: $('main'),
+        why: 'Connect an Instagram Business or Creator account. Meta does not let apps read personal accounts.' });
+      state = 'loading'; draw(); return loadConvos();
+    }
+    state = convos.length ? 'ready' : 'error'; failure = friendly(msg);
   }
   draw();
 }
@@ -173,19 +179,19 @@ function draw() {
   $('composer').hidden = !open;
   if (open) return drawThread();
   const main = $('main');
+  if (state === 'connecting') return;   // ui.connect holds the panel until Instagram is there
   if (state === 'loading' && !convos.length) main.innerHTML = `<div class="empty">Reading your Instagram messages…</div>`;
-  else if (state === 'disconnected' || state === 'connecting') main.innerHTML = `<div class="empty">Instagram is not connected.
-      <div class="subheadline">Connect an Instagram Business or Creator account through Composio. Personal accounts cannot be read.</div>
-      ${state === 'connecting' ? `<div class="subheadline secondary">Finish signing in in your browser. This updates by itself.</div>` : ''}
-      <button class="primary" id="connect">${state === 'connecting' ? 'Open Sign-In Again…' : 'Connect Instagram…'}</button></div>`;
-  else if (state === 'error') main.innerHTML = `<div class="empty">Could not read your messages.<div class="subheadline error">${esc(failure)}</div></div>`;
+  else if (state === 'error') {
+    gizmate.ui.trouble(main, { title: 'Instagram Did Not Answer', text: 'Your messages could not be read. Try again in a moment.', detail: failure })
+      .then(() => { state = 'loading'; draw(); loadConvos() });
+    return;
+  }
   else if (!convos.length) main.innerHTML = `<div class="empty">No conversations yet.</div>`;
   else main.innerHTML = (failure ? `<div class="subheadline error">${esc(failure)}</div>` : '') + `<div class="list">${convos.map((c, i) => `
       <div class="row" data-i="${i}"><span data-symbol="person.crop.circle"></span>
         <div class="grow"><div class="truncate">${esc(c.other.username)}</div>
         <div class="subheadline secondary truncate">${c.last ? (c.lastMine ? 'You: ' : '') + esc(c.last) : ''}</div></div>
         <span class="value subheadline secondary numeric">${esc(when(c.updated))}</span></div>`).join('')}</div>`;
-  const b = $('connect'); if (b) b.onclick = connect;
   main.querySelectorAll('.row[data-i]').forEach((r) => r.onclick = () => openConvo(convos[+r.dataset.i]));
 }
 
@@ -237,24 +243,6 @@ async function send() {
   }
   sending = false; draw();
 }
-async function connect() {
-  try {
-    const r = await gizmate.mcp.call(SERVER, 'COMPOSIO_MANAGE_CONNECTIONS', { toolkits: [{ name: 'instagram', action: 'add' }] });
-    const text = JSON.stringify(r);
-    const url = (text.match(/https?:\/\/[^"\\\s]+/g) || []).find((u) => /connect|auth|oauth|composio|facebook|instagram/i.test(u));
-    if (!url) throw new Error('Composio gave no sign-in link.');
-    await gizmate.open(url);
-    state = 'connecting'; draw();
-    clearInterval(connectTimer);
-    const until = Date.now() + 10 * 60 * 1000;
-    connectTimer = setInterval(async () => {
-      if (Date.now() > until) { clearInterval(connectTimer); if (state === 'connecting') { state = 'disconnected'; draw() } return }
-      await loadConvos();
-      if (state === 'ready') clearInterval(connectTimer);
-    }, 6000);
-  } catch (e) { failure = readable(e); state = 'error'; draw() }
-}
-
 const fitField = () => { const f = $('field'); f.style.height = 'auto'; f.style.height = `${Math.min(120, f.scrollHeight)}px` };
 $('field').addEventListener('input', fitField);
 $('field').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send() } });

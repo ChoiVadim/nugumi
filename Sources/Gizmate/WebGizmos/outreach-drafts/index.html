@@ -251,6 +251,7 @@ function showResults(status = '') {
         </div></div>`;
     }).join('')}</div>
     <div id="status" class="caption secondary"></div>
+    <div id="connectArea"></div>
     <div class="foot"><span class="caption tertiary grow" id="note">${esc(status)}</span>
       <button id="save" class="primary" ${busy || !done ? 'disabled' : ''}>Save ${done || ''} to Gmail Drafts</button></div>`;
   document.getElementById('list').scrollTop = scroll;
@@ -284,28 +285,6 @@ function dig(obj, test, seen = new Set()) {
   for (const v of Object.values(obj)) { const r = dig(v, test, seen); if (r !== undefined) return r; }
 }
 
-async function gmailConnected() {
-  const r = parse(await gizmate.mcp.call('composio', 'COMPOSIO_SEARCH_TOOLS', {
-    session: { generate_id: true }, queries: [{ use_case: 'create an email draft in gmail' }],
-  }));
-  const statuses = dig(r, (k) => k === 'toolkit_connection_statuses') || [];
-  return !!statuses.find((s) => s.toolkit === 'gmail')?.has_active_connection;
-}
-
-async function connectGmail() {
-  // Only on the person's press: asks Composio for a Google sign-in link and opens it.
-  setStatus('Opening Google sign-in…');
-  try {
-    const r = parse(await gizmate.mcp.call('composio', 'COMPOSIO_MANAGE_CONNECTIONS', { toolkits: [{ name: 'gmail', action: 'add' }] }));
-    const url = dig(r, (k, v) => /redirect_?url/i.test(k) && typeof v === 'string') || (JSON.stringify(r).match(/https:\/\/[^"\s)\\]+/) || [])[0];
-    if (!url) throw new Error('Composio sent no sign-in link.');
-    await gizmate.open(url);
-    setStatus('Finish signing in to Google in the browser…');
-    await gizmate.mcp.call('composio', 'COMPOSIO_WAIT_FOR_CONNECTIONS', { toolkits: ['gmail'], mode: 'any' });
-    setStatus('Gmail is connected. Press Save again.');
-  } catch (e) { setStatus('Could not connect Gmail: ' + esc(e.message || e), true); }
-}
-
 function draftArgs(p) {
   const args = { subject: p.subject.trim(), body: p.body.trim(), is_html: false };
   const email = (p.email || '').trim();
@@ -320,14 +299,11 @@ async function save() {
   const btn = document.getElementById('save');
   btn.disabled = true;
   try {
-    setStatus('Checking Gmail…');
-    if (!(await gizmate.mcp.servers()).includes('composio')) { btn.disabled = false; return setStatus('Add your Composio key on the Providers page of Gizmate Settings.', true); }
-    if (!(await gmailConnected())) {
-      btn.disabled = false;
-      setStatus('Gmail is not connected to Composio yet. <button id="connect">Connect Gmail…</button>');
-      document.getElementById('connect').onclick = connectGmail;
-      return;
-    }
+    // Not connected yet: the connect screen under the list (ui.connect), and saving goes on once Gmail is there.
+    setStatus('');
+    await gizmate.ui.connect('gmail', { name: 'Gmail', symbol: 'envelope.badge', into: document.getElementById('connectArea'),
+      why: 'Connect Gmail once, and these notes are saved there as drafts. Nothing is sent.' });
+    document.getElementById('connectArea').innerHTML = '';
     setStatus(`Saving ${todo.length} ${todo.length === 1 ? 'draft' : 'drafts'}…`);
     const res = await gizmate.mcp.call('composio', 'COMPOSIO_MULTI_EXECUTE_TOOL', {
       tools: todo.map((p) => ({ tool_slug: 'GMAIL_CREATE_EMAIL_DRAFT', arguments: draftArgs(p) })),

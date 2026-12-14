@@ -2,14 +2,15 @@
   #reply { white-space: pre-wrap; user-select: text; max-height: 300px; overflow: auto; }
   #actions { margin-top: 10px; }
   #note { margin-top: 8px; }
+  #connectArea:empty { display: none; }
 </style>
 <div id="status" class="empty">Writing the reply…</div>
 <div id="draft" class="module" hidden><div id="reply"></div></div>
 <div id="note" class="subheadline secondary" hidden></div>
+<div id="connectArea"></div>
 <div id="actions" class="row" hidden>
   <span class="grow"></span>
   <button id="copy">Copy</button>
-  <button id="connect" class="primary" hidden>Connect Gmail…</button>
   <button id="open" class="primary" hidden>Open Drafts</button>
 </div>
 <script>
@@ -34,14 +35,13 @@ Email text:
 const fill = (template, values) => template.replace(/\{(\w+)\}/g, (all, key) => key in values ? values[key] : all);
 const $ = (id) => document.getElementById(id);
 const GMAIL_DRAFTS = 'https://mail.google.com/mail/u/0/#drafts';
-let session = null;
 
 const say = (text) => { $('status').hidden = !text; $('status').textContent = text || ''; };
 const note = (text, error) => { $('note').hidden = !text; $('note').textContent = text || ''; $('note').classList.toggle('error', !!error); };
 
 // Composio answers with JSON in content[0].text; a preview does not perform a tool that changes anything and gives null.
 const parse = (r) => { if (!r) return null; try { return JSON.parse(r.content[0].text); } catch { return null; } };
-const composio = (tool, args) => gizmate.mcp.call('composio', tool, session ? { session_id: session, ...args } : args);
+const composio = (tool, args) => gizmate.mcp.call('composio', tool, args);
 async function gmail(slug, args, thought) {
   const r = parse(await composio('COMPOSIO_MULTI_EXECUTE_TOOL', { tools: [{ tool_slug: slug, arguments: args }], sync_response_to_workbench: false, thought }));
   if (!r) return null;
@@ -49,7 +49,6 @@ async function gmail(slug, args, thought) {
   if (!r.successful || !result || result.error) throw new Error((result && result.error) || r.error || 'Gmail did not answer.');
   return result.response || result;
 }
-const notConnected = (e) => /no active connection|connect/i.test(String(e && e.message || e));
 
 // The first object anywhere in an answer that has one of the keys.
 function find(obj, keys) {
@@ -57,13 +56,6 @@ function find(obj, keys) {
   if (keys.some((k) => obj[k])) return obj;
   for (const v of Object.values(obj)) { const hit = find(v, keys); if (hit) return hit; }
   return null;
-}
-
-async function gmailConnected() {
-  const s = parse(await composio('COMPOSIO_SEARCH_TOOLS', { queries: [{ use_case: 'create a reply draft in a Gmail thread' }], session: { generate_id: true } }));
-  session = s && s.data && s.data.session && s.data.session.id || null;
-  const status = (s && s.data && s.data.toolkit_connection_statuses || []).find((t) => t.toolkit === 'gmail');
-  return !!(status && status.has_active_connection);
 }
 
 // The thread the selected email belongs to, so the draft lands in it as a reply.
@@ -96,34 +88,8 @@ async function saveDraft(body, info) {
   if (res === null) { note('Preview: the draft would be saved here.'); return; }
   const to = args.recipient_email ? ` to ${args.recipient_email}` : ' with no recipient yet';
   note(thread ? `Saved in Gmail drafts as a reply in the thread${to}. Not sent.` : `Saved in Gmail drafts${to}; the original email was not found, so it starts a new thread. Not sent.`);
-  $('connect').hidden = true;
   $('open').hidden = false;
   gizmate.toast('Draft saved');
-}
-
-async function connectGmail(body, info) {
-  $('connect').disabled = true;
-  await gizmate.show({ pinned: true });
-  note('');
-  say('Opening Google sign-in…');
-  try {
-    const r = parse(await composio('COMPOSIO_MANAGE_CONNECTIONS', { toolkits: [{ name: 'gmail', action: 'add' }] }));
-    const link = r && (JSON.stringify(r).match(/https:\/\/[^"\s\\]+/) || [])[0];
-    if (!link) throw new Error('Composio gave no sign-in link.');
-    await gizmate.open(link);
-    say('Finish signing in to Gmail in the browser…');
-    for (let i = 0; i < 10 && !(await gmailConnected()); i++) {
-      await composio('COMPOSIO_WAIT_FOR_CONNECTIONS', { toolkits: ['gmail'], mode: 'any' }).catch(() => {});
-    }
-    if (!(await gmailConnected())) throw new Error('Gmail is not connected yet. Press Connect Gmail… again when sign-in is done.');
-    $('connect').hidden = true;
-    await saveDraft(body, info);
-  } catch (e) {
-    say('');
-    note(String(e.message || e), true);
-  } finally {
-    $('connect').disabled = false;
-  }
 }
 
 (async () => {
@@ -133,7 +99,6 @@ async function connectGmail(body, info) {
   if (!source) { say('Select the text of an email, then press Reply to Gmail Drafts.'); return; }
 
   const system = fill(PROMPT, { language: ctx.draftLanguage.name, writingStyle: ctx.style.directive, glossary: ctx.glossary }) + ctx.notes + ctx.aboutYou;
-  const connected = gmailConnected().catch(() => false);
   const extracted = gizmate.llm(EXTRACT + source, { model: 'fast' })
     .then((t) => JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)))
     .catch(() => ({}));
@@ -150,19 +115,12 @@ async function connectGmail(body, info) {
   $('open').onclick = () => gizmate.open(GMAIL_DRAFTS);
 
   const info = await extracted;
-  say('Checking Gmail…');
-  if (!(await connected)) {
-    say('');
-    note('Gmail is not connected to Composio yet. Connect it once and this draft is saved.');
-    $('connect').hidden = false;
-    $('connect').onclick = () => connectGmail(body, info);
-    return;
-  }
-  try { await saveDraft(body, info); }
-  catch (e) {
-    say('');
-    if (notConnected(e)) { note('Gmail is not connected to Composio yet. Connect it once and this draft is saved.'); $('connect').hidden = false; $('connect').onclick = () => connectGmail(body, info); }
-    else note(`The draft was not saved: ${e.message || e}`, true);
-  }
+  try {
+    // Not connected yet: the connect screen sits under the reply (ui.connect), and the draft is saved once Gmail is there.
+    await gizmate.ui.connect('gmail', { name: 'Gmail', symbol: 'envelope.badge', into: $('connectArea'),
+      why: 'Connect Gmail once, and this reply is saved as a draft in its thread. Nothing is sent.' });
+    $('connectArea').innerHTML = '';
+    await saveDraft(body, info);
+  } catch (e) { say(''); note(`The draft was not saved: ${e.message || e}`, true) }
 })();
 </script>
