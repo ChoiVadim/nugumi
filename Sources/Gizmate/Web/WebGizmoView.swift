@@ -27,7 +27,19 @@ final class WebGizmoView: WKWebView {
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
+        // A gizmo is a tool, not a web page: Inspect Element is a developer's (Safari's Develop menu
+        // still reaches the page). Reload stays, with an icon like Gizmate's own items.
+        for item in menu.items {
+            switch item.identifier?.rawValue {
+            case "WKMenuItemIdentifierInspectElement": menu.removeItem(item)
+            case "WKMenuItemIdentifierReload": item.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
+            default: break
+            }
+        }
+        while menu.items.first?.isSeparatorItem == true { menu.removeItem(at: 0) }
+        while menu.items.last?.isSeparatorItem == true { menu.removeItem(at: menu.items.count - 1) }
         guard let items = menuItems?(), !items.isEmpty else { return }
+        if menu.items.isEmpty { return items.forEach(menu.addItem) }
         menu.insertItem(.separator(), at: 0)
         items.reversed().forEach { menu.insertItem($0, at: 0) }
     }
@@ -127,11 +139,12 @@ extension WebGizmoView: NSDraggingSource {
 final class ActionMenuItem: NSMenuItem {
     private let handler: () -> Void
 
-    init(_ title: String, checked: Bool = false, _ handler: @escaping () -> Void) {
+    init(_ title: String, checked: Bool = false, symbol: String? = nil, _ handler: @escaping () -> Void) {
         self.handler = handler
         super.init(title: title, action: #selector(run), keyEquivalent: "")
         target = self
         state = checked ? .on : .off
+        if let symbol { image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
     }
 
     required init(coder: NSCoder) { fatalError("not from a nib") }

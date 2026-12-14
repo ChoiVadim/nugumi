@@ -931,7 +931,25 @@ final class EdgeDockController {
         let view = item.makeView()
         func page(in view: NSView) -> WebGizmoView? { view as? WebGizmoView ?? view.subviews.lazy.compactMap(page).first }
         page(in: view)?.windowRadius = pageRadius
+        page(in: view)?.menuItems = { [weak self] in self?.pageMenu(item.id) ?? [] }
         return margined(view, top: topContentInset)
+    }
+
+    /// A tool's right-click menu on an edge, above the page's own items. Pin first, the one people
+    /// came for: checked and filled while the tool stays open, the same switch as its pin on the
+    /// Edges page. Then Close.
+    private func pageMenu(_ id: String) -> [NSMenuItem] {
+        let pinned = isPinned(id)
+        return [
+            ActionMenuItem("Pin", checked: pinned, symbol: pinned ? "pin.fill" : "pin") { [weak self] in
+                guard let self else { return }
+                self.store.setDismissal(pinned ? .autoHide : .pinned, of: id, on: self.edge)
+            },
+            // After the menu is gone: this closes the very page whose menu it is.
+            ActionMenuItem("Close", symbol: "xmark") { [weak self] in
+                DispatchQueue.main.async { self?.transition(to: .hidden) }
+            },
+        ]
     }
 
     /// The resident's view, held off the glass on every side.
@@ -1087,24 +1105,6 @@ final class EdgeDockController {
         }
     }
 
-    private func finishHiding() {
-        // Only if nothing re-presented in the meantime: a result opened
-        // during this fade would otherwise be ordered out by it.
-        guard state == .hidden else { return }
-        panel.orderOut(nil)
-        // Torn down, not just hidden: a hosted SwiftUI view keeps its
-        // lifecycle tasks while it is in a window, and a resident's
-        // onRefresh loop ran every ten seconds for seven minutes with
-        // nothing on screen (tester1 round 6, N3). Hidden means gone;
-        // the next reveal installs a fresh view, as it always did.
-        glass?.removeFromSuperview()
-        glass = nil
-    }
-
-    /// `holdPrevious` keeps the outgoing surface on top for a few frames: a
-    /// web page moved into a new hierarchy draws nothing on its first frame,
-    /// and one open tool swapped for another showed that blank frame as a blink.
-    private func install(view: NSView, isTabStrip: Bool = false, separateSurfaces: Bool = false,
     /// How long a floating panel takes to leave: shorter than its 0.36 s arrival, as exits are.
     private static let leaveDuration: TimeInterval = 0.2
 
@@ -1155,6 +1155,24 @@ final class EdgeDockController {
         layer.add(fade, forKey: "comeBackFade")
     }
 
+    private func finishHiding() {
+        // Only if nothing re-presented in the meantime: a result opened
+        // during this fade would otherwise be ordered out by it.
+        guard state == .hidden else { return }
+        panel.orderOut(nil)
+        // Torn down, not just hidden: a hosted SwiftUI view keeps its
+        // lifecycle tasks while it is in a window, and a resident's
+        // onRefresh loop ran every ten seconds for seven minutes with
+        // nothing on screen (tester1 round 6, N3). Hidden means gone;
+        // the next reveal installs a fresh view, as it always did.
+        glass?.removeFromSuperview()
+        glass = nil
+    }
+
+    /// `holdPrevious` keeps the outgoing surface on top for a few frames: a
+    /// web page moved into a new hierarchy draws nothing on its first frame,
+    /// and one open tool swapped for another showed that blank frame as a blink.
+    private func install(view: NSView, isTabStrip: Bool = false, separateSurfaces: Bool = false,
                          holdPrevious: Bool = false) {
         guard let root = panel.contentView else { return }
         let previous = glass
