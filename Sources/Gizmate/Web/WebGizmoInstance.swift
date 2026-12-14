@@ -336,11 +336,19 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     func close() {
         guard !closed else { return }
         if mode == .preview { log("[preview] close() called; a real run's window would close here"); return }
+        dispose()
+    }
+
+    /// Lets go of everything the page holds. A preview ends here too, after its minute: its page's
+    /// `close()` is only pretend, and skipping this left the web view (and its WebContent process)
+    /// held for good by the message handlers below, one per ring gizmo per launch.
+    private func dispose() {
         closed = true
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         clickMonitor = nil
         panel?.close()
         parking?.close()
+        parking = nil
         webView.stopLoading()
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
         if !events.isEmpty { events = [] }
@@ -400,13 +408,13 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         MainActor.assumeIsolated {
             log("page loaded")
             lastActivity = Date()
-            snapshotWhenSettled(since: Date())
+            // A press's own run is not pictured: preview.png is the preview's or the resident's,
+            // and encoding one on main was a hitch just as the person starts to read the answer.
+            if mode != .run { snapshotWhenSettled(since: Date()) }
             if mode == .preview {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
-                    guard let self else { return }
-                    self.closed = true
-                    self.parking?.close()
-                    self.onClose?()
+                    guard let self, !self.closed else { return }
+                    self.dispose()
                 }
             } else if mode == .run, !gizmo.window {
                 // A hidden press that never calls close() must not live forever.
@@ -465,6 +473,14 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     static func writeLog(_ url: URL, fresh: Bool, _ line: String) {
         let stamp = Date().formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
         let data = Data("[\(stamp)] \(line)\n".utf8)
+        // Off main, in order: every bridge call logs, and six file operations each on main
+        // were a steady drip of stalls under a busy page (a stream, a resize per token).
+        logQueue.async { append(data, to: url, fresh: fresh) }
+    }
+
+    private static let logQueue = DispatchQueue(label: "com.gizmate.app.gizmo-log", qos: .utility)
+
+    nonisolated private static func append(_ data: Data, to url: URL, fresh: Bool) {
         // Not intermediate: a gizmo still running while its folder is deleted must not bring the folder back.
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: false)
         // ponytail: capped by truncation at 1 MB; rotate if anyone reads old runs.
@@ -489,7 +505,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
 
     /// `.gizmate/preview.png`: what the page drew, on the dark surface it sits on.
     private func snapshot() {
-        guard !closed || mode == .preview else { return }
+        guard !closed else { return }
         if webView.window == nil { park() }
         let url = gizmo.folder.appending(path: ".gizmate/preview.png")
         webView.takeSnapshot(with: nil) { [weak self] image, error in

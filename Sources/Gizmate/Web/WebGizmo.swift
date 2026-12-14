@@ -49,6 +49,9 @@ struct WebGizmo: Equatable {
     var finder: [String] = []
     /// The connections it calls (`"needs": ["treg"]`): switching it on asks for a missing one's key.
     var needs: [String] = []
+    /// Whether its code mentions `selection` at all. A press waits for the selection read
+    /// (an AX read, then a ⌘C polled for up to half a second) only for a gizmo that can use it.
+    var readsSelection = true
 
     /// Whether `sites` lets the button show on a page at `url` (nil: not a browser, or its address unknown).
     func showsOn(_ url: URL?) -> Bool {
@@ -145,7 +148,20 @@ struct WebGizmo: Equatable {
         gizmo.finder = raw.finder?.types ?? []
         gizmo.glass = raw.glass ?? true
         gizmo.needs = raw.needs ?? []
+        gizmo.readsSelection = mentionsSelection(folder)
         return gizmo
+    }
+
+    /// `gizmate.selection()` and a `press` event's `selection` are the only ways a page gets it,
+    /// so a folder whose pages and scripts never say "selection" cannot be waiting for one.
+    private static func mentionsSelection(_ folder: URL) -> Bool {
+        let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+        while let url = files?.nextObject() as? URL {
+            if url.lastPathComponent == "node_modules" { files?.skipDescendants(); continue }
+            guard ["html", "js", "mjs"].contains(url.pathExtension.lowercased()) else { continue }
+            if let text = try? String(contentsOf: url, encoding: .utf8), text.contains("selection") { return true }
+        }
+        return false
     }
 
     struct Problem: LocalizedError { let errorDescription: String?; init(_ s: String) { errorDescription = s } }

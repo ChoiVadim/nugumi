@@ -22,7 +22,9 @@ final class WebGizmos: ObservableObject {
     private var spotWrite: DispatchWorkItem?
     private var storages: [String: [String: String]] = [:]
     private var options: [String: [WebGizmo.Option]] = [:]
-    private let clipboard = ClipboardWatcher()
+    /// The shared one: the selection reader's ⌘C and restore are muted on `.shared`, and a
+    /// second watcher here heard them as copies the person made.
+    private let clipboard = ClipboardWatcher.shared
     private(set) var layout = WebGizmoLayout()
     var notesWatch: AnyCancellable?
     var allInstances: [WebGizmoInstance] { Array(live.values) + Array(transient.values) }
@@ -45,7 +47,7 @@ final class WebGizmos: ObservableObject {
         watch()
         loadLayout()
         let ids = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
-        ids.filter { !$0.hasPrefix(".") && !$0.contains(".") }.forEach(reload)
+        batched { ids.filter { !$0.hasPrefix(".") && !$0.contains(".") }.forEach { reload($0, launching: true) } }
     }
 
     // MARK: - Where they live
@@ -126,7 +128,7 @@ final class WebGizmos: ObservableObject {
         let source = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
         let armed = armedText.isEmpty ? (app.translateButtonController?.selectedText ?? "") : armedText
         Task { @MainActor in
-            let selection = armed.isEmpty ? await self.readSelectionNow() : armed
+            let selection = armed.isEmpty && gizmo.readsSelection ? await self.readSelectionNow() : armed
             if gizmo.resident, let instance = self.live[gizmo.id] {
                 instance.source = source
                 instance.selection = selection
@@ -275,7 +277,7 @@ final class WebGizmos: ObservableObject {
 
     // MARK: - Files
 
-    private func reload(_ id: String) {
+    private func reload(_ id: String, launching: Bool = false) {
         // A save reloads the main page, and its second windows would keep the old code: they go, and it opens them again.
         transient.values.filter { $0.gizmo.id == id && $0.windowName != nil }.forEach { $0.close() }
         let folder = root.appending(path: id, directoryHint: .isDirectory)
@@ -301,6 +303,13 @@ final class WebGizmos: ObservableObject {
             WebGizmoInstance.writeLog(gizmo.log, fresh: false, "Not on the ring: the folder holding \"*\" is full (\(RadialMenuLayoutPolicy.fanCapacity) buttons). Name it in a ring slot or folder in layout.json, or take another off")
         }
         if !gizmo.resident {
+            // A launch finds every gizmo at once. Previewing them all started ~50 web pages
+            // (each with its own WebContent process, and real model calls on sample text) to
+            // redraw pictures that had not changed. A save still previews.
+            if launching, Self.previewIsCurrent(gizmo) {
+                WebGizmoInstance.writeLog(gizmo.log, fresh: false, "Preview not rerun at launch: .gizmate/preview.png is newer than every file")
+                return rebuildDocks()
+            }
             let preview = WebGizmoInstance(gizmo: gizmo, mode: .preview, storage: storage(gizmo))
             preview.selection = Self.testInputs(gizmo)["selection"] as? String ?? WebGizmoAssets.sampleSelection
             keep(preview)
@@ -354,7 +363,7 @@ final class WebGizmos: ObservableObject {
         try? encoder.encode(next).write(to: root.appending(path: "layout.json"), options: .atomic)
         rebuildDocks()
         // Not left to the folder watch: an atomic write can reach it under the temporary file's name.
-        residentsToggled().forEach(reload)
+        residentsToggled().forEach { reload($0) }
     }
 
     /// Residents the layout put in or took out of off since they last loaded: they start or stop.
@@ -385,7 +394,29 @@ final class WebGizmos: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + (onTop == nil ? 0.5 : 0), execute: write)
     }
 
+    /// Reloads inside `body` rebuild the docks once at the end, not once each: every rebuild
+    /// also syncs Finder's Quick Actions, and a launch reloads a hundred gizmos.
+    private func batched(_ body: () -> Void) {
+        batching = true
+        body()
+        batching = false
+        rebuildDocks()
+    }
+    private var batching = false
+
+    private static func previewIsCurrent(_ gizmo: WebGizmo) -> Bool {
+        let manager = FileManager.default
+        guard let shot = (try? manager.attributesOfItem(atPath: gizmo.folder.appending(path: ".gizmate/preview.png").path))?[.modificationDate] as? Date
+        else { return false }
+        let files = manager.enumerator(at: gizmo.folder, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles])
+        while let url = files?.nextObject() as? URL {
+            if let date = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, date > shot { return false }
+        }
+        return true
+    }
+
     private func rebuildDocks() {
+        guard !batching else { return }
         revision += 1
         FinderActions.sync(gizmos.values.filter { !layout.off.contains($0.id) })
         app?.dockControllers.forEach { $0.rebuild() }
@@ -435,7 +466,7 @@ final class WebGizmos: ObservableObject {
             guard let self else { return }
             let ids = self.pending
             self.pending = []
-            ids.forEach(self.reload)
+            self.batched { ids.forEach { self.reload($0) } }
         }
         settle = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)

@@ -14,8 +14,10 @@ import Vision
 
 extension GizmateApp {
     func startMouseMonitor() {
-        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .rightMouseUp]) { [weak self] event in
-            guard let self else { return }
+        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .rightMouseUp]) { [weak self] event in
+            // Off, the button never shows, so every click in every app was read over AX (and a
+            // drag got a synthetic ⌘C) for a result thrown away at `showTranslateButton`.
+            guard let self, self.selectionDisplayMode != .off else { return }
             let mouseLocation = NSEvent.mouseLocation
             if event.type == .leftMouseDown {
                 self.lastLeftMouseDownLocation = mouseLocation
@@ -32,9 +34,6 @@ extension GizmateApp {
                 self.translateButtonController = nil
                 return
             }
-
-            if event.type == .leftMouseDragged { return }
-
             self.handleMouseUp(event)
         }
     }

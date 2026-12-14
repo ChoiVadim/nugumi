@@ -20,6 +20,7 @@ final class DockHoverMonitor {
     private var pendingMove: Timer?
     private var positionPoll: Timer?
     private var lastPosition: NSPoint?
+    private var heard: TimeInterval = 0
     /// ~60Hz. Fine enough that a reveal feels immediate, coarse enough that a
     /// fast diagonal drag isn't hit-testing three rects a hundred times.
     private let minimumInterval: TimeInterval = 1.0 / 60.0
@@ -27,32 +28,51 @@ final class DockHoverMonitor {
     init() {}
 
     func start() {
-        guard monitors.isEmpty, positionPoll == nil else { return }
+        guard monitors.isEmpty else { return }
         // Global sees other apps; local sees our own windows. Global monitors
         // do not fire while Gizmate is frontmost, so both are needed.
         if let global = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved], handler: {
             [weak self] _ in
+            self?.heardPointer()
             self?.fire()
         }) {
             monitors.append(global)
         }
         if let local = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved], handler: {
             [weak self] event in
+            self?.heardPointer()
             self?.fire()
             return event
         }) {
             monitors.append(local)
         }
-        // System-owned menu-bar/notch regions do not reliably deliver mouse
-        // events to either monitor. Sample position too, without a catcher window.
+        heardPointer()
+    }
+
+    /// System-owned menu-bar/notch regions do not reliably deliver mouse events
+    /// to either monitor, so the position is sampled too, without a catcher
+    /// window. Only while it can matter: for two seconds after the monitors
+    /// last heard the pointer (a flick to the top is heard on its way), and
+    /// for as long as it rests in the top band. At rest anywhere else it used
+    /// to wake the app 60 times a second for nothing.
+    private func heardPointer() {
+        heard = ProcessInfo.processInfo.systemUptime
+        guard positionPoll == nil, !monitors.isEmpty else { return }
         let poll = Timer(timeInterval: minimumInterval, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, NSEvent.mouseLocation != self.lastPosition else { return }
-                self.fire()
-            }
+            MainActor.assumeIsolated { self?.sample() }
         }
         positionPoll = poll
         RunLoop.main.add(poll, forMode: .common)
+    }
+
+    private func sample() {
+        let point = NSEvent.mouseLocation
+        if point != lastPosition { fire() }
+        let nearTop = NSScreen.screens.contains { point.y >= $0.frame.maxY - 60 && point.x >= $0.frame.minX && point.x <= $0.frame.maxX }
+        if !nearTop, ProcessInfo.processInfo.systemUptime - heard > 2 {
+            positionPoll?.invalidate()
+            positionPoll = nil
+        }
     }
 
     func stop() {

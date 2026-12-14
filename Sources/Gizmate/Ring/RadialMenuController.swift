@@ -585,6 +585,16 @@ final class RadialActionMenuController {
         let expands = pick.layer == 0
             ? item.expandsOnHover
             : layer.children[pick.index] != nil
+        // A click on another folder opens it now: the dwell is for a pointer crossing the
+        // ring, and holding a click to it read as a missed click.
+        if expands, !item.firesOnClick, pick.layer == 0, let slot = ringButtons[safe: pick.index]?.slotIndex, slot != openOrbitSlot {
+            pendingOrbit?.cancel()
+            pendingOrbit = nil
+            showOrbit(slot)
+            refreshPick()
+            refreshHighlights()
+            return
+        }
         guard !expands || item.firesOnClick else { return }
         finish(with: item)
     }

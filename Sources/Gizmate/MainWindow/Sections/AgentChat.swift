@@ -217,7 +217,30 @@ final class AgentChat: ObservableObject {
     @Published private(set) var effort = ""
     @Published var attachments: [URL] = []
     @Published private(set) var setup = Setup.checking
-    @Published private(set) var items: [ChatItem] = []
+    /// Not @Published: a streamed reply changes it once per token, and each change re-rendered
+    /// the transcript (markdown parse, array compare, scroll). The view hears it at most every
+    /// 33 ms; the first change after a quiet spell (a message sent) is heard at once.
+    private(set) var items: [ChatItem] = [] { didSet { itemsChanged() } }
+    private var itemsHeard: TimeInterval = 0
+    private var itemsWaiting = false
+
+    private func itemsChanged() {
+        guard !itemsWaiting else { return }
+        let wait = itemsHeard + 1.0 / 30 - ProcessInfo.processInfo.systemUptime
+        guard wait > 0 else {
+            itemsHeard = ProcessInfo.processInfo.systemUptime
+            return objectWillChange.send()
+        }
+        itemsWaiting = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.itemsWaiting = false
+                self.itemsHeard = ProcessInfo.processInfo.systemUptime
+                self.objectWillChange.send()
+            }
+        }
+    }
     @Published private(set) var running = false
     @Published private(set) var turnStarted = Date()
     @Published var prompt: ChatPrompt?
