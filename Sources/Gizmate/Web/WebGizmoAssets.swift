@@ -957,19 +957,38 @@ enum WebGizmoAssets {
           seg.style.setProperty('--seg-x', on.offsetLeft + 'px');
           seg.style.setProperty('--seg-w', on.offsetWidth + 'px');
         };
+        // A control re-rendered whole (`box.innerHTML = '<div class="segmented">...'`) is a new element with no
+        // pill yet: it starts where the one it replaced had its pill, so the slide still plays.
+        const from = (seg, gone) => {
+          const box = [...gone.keys()].find((b) => b.contains(seg));
+          const was = box && gone.get(box).shift();
+          if (!was) return;
+          seg.style.setProperty('--seg-x', was[0]);
+          seg.style.setProperty('--seg-w', was[1]);
+          seg.classList.add('g-slide', 'g-still');
+          void seg.offsetWidth;   // the pill is laid out there before it moves (a hidden page has no frames to wait for)
+          seg.classList.remove('g-still');
+        };
         document.addEventListener('DOMContentLoaded', () => {
           document.querySelectorAll('.segmented').forEach(place);
           new MutationObserver((ms) => {
-            const segs = new Set();
+            const segs = new Set(), gone = new Map();
             for (const m of ms) {
               const seg = m.target.closest?.('.segmented');
               if (seg) segs.add(seg);
+              for (const n of m.removedNodes) if (n.nodeType === 1) {
+                const old = n.matches('.segmented.g-slide') ? [n] : [...n.querySelectorAll('.segmented.g-slide')];
+                for (const o of old) {
+                  if (!gone.has(m.target)) gone.set(m.target, []);
+                  gone.get(m.target).push([o.style.getPropertyValue('--seg-x'), o.style.getPropertyValue('--seg-w')]);
+                }
+              }
               for (const n of m.addedNodes) if (n.nodeType === 1) {
                 if (n.matches('.segmented')) segs.add(n);
                 n.querySelectorAll('.segmented').forEach((x) => segs.add(x));
               }
             }
-            segs.forEach(place);
+            segs.forEach((seg) => { if (!seen.has(seg) && seg.isConnected) from(seg, gone); place(seg); });
           }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'aria-selected'] });
         });
       })();
