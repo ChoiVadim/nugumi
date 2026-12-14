@@ -43,7 +43,7 @@ const getting = new Map();    // file id → the download in flight
 let way = 'qr', asking = false, switching = false;
 
 async function boot() {
-  try { onAuth(await gizmate.telegram.start()) } catch (e) { say(e.message, true) }
+  try { onAuth(await gizmate.telegram.start()) } catch (e) { trouble(e.message, boot) }
 }
 
 function gate(html) { $('top').hidden = true; $('view').innerHTML = `<div class="gate">${html}</div>` }
@@ -108,11 +108,22 @@ function onAuth(state) {
     case 'authorizationStateReady': return ready();
     case 'authorizationStateLoggingOut': case 'authorizationStateClosing': case 'authorizationStateClosed':
       booted = false; return say(switching ? 'One moment…' : 'Signing out…');
-    default: return say('Finish signing in in the Telegram app first, then open this again.');
+    default:
+      return gate(`<span data-symbol="iphone"></span><div class="title">Finish in Telegram</div>
+        <div class="subheadline secondary">Telegram wants one more step on your phone. Finish it there, and this opens by itself.</div>`);
   }
 }
 
-function say(text, error) { $('top').hidden = true; $('view').innerHTML = `<div class="empty${error ? ' error' : ''}">${esc(text)}</div>` }
+function say(text) { $('top').hidden = true; $('view').innerHTML = `<div class="empty">${esc(text)}</div>` }
+
+// Something stopped the panel: said in words, with the button that tries again; TDLib's own words stay small under it.
+function trouble(detail, retry) {
+  gate(`<span data-symbol="exclamationmark.triangle"></span><div class="title">Telegram Did Not Answer</div>
+    <div class="subheadline secondary">Check that this Mac is online, then try again.</div>
+    <button class="primary" id="retry">Try Again</button>
+    <div class="caption tertiary">${esc(String(detail).replace(/^telegram: /, ''))}</div>`);
+  $('retry').onclick = retry;
+}
 
 // --- Reading -----------------------------------------------------------------------------------------------
 async function ready() {
@@ -125,7 +136,7 @@ async function ready() {
     await tg('getChat', { chat_id: me.id }).catch(() => tg('createPrivateChat', { user_id: me.id, force: false }));
     tg('loadSavedMessagesTopics', { limit: 100 }).catch(() => {});   // the folders arrive as updates
     await load();
-  } catch (e) { booted = false; say(e.message, true) }
+  } catch (e) { booted = false; trouble(e.message, ready) }
 }
 
 const inTopic = (m) => topic === 'all' || m.topic_id?.saved_messages_topic_id === topic;
@@ -153,7 +164,7 @@ async function load() {
       }
     }
   } catch (e) {
-    if (run === loadRun) $('view').innerHTML = `<div class="empty error">${esc(e.message)}</div>`;
+    if (run === loadRun) trouble(e.message, () => { $('top').hidden = false; load() });
     return;
   }
   if (run !== loadRun) return;
@@ -324,7 +335,7 @@ function add(paths) {
 gizmate.telegram.on(async (u) => {
   switch (u['@type']) {
     case 'updateAuthorizationState': return onAuth(u.authorization_state);
-    case 'error': return say(u.message.replace(/^telegram: /, ''), true);
+    case 'error': return trouble(u.message, boot);
     case 'updateSavedMessagesTopic': {
       topics.set(u.topic.id, u.topic);
       const chat = u.topic.type?.chat_id;

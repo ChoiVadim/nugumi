@@ -318,6 +318,24 @@ enum WebGizmoAssets {
     </div>
     ```
 
+    Connecting through the browser (Composio, an OAuth sign-in) is the same
+    gate: its title names the service ("Connect Gmail"), its sentence says
+    what the gizmo will do with it, and its button ("Connect Gmail…") opens
+    the page. While the browser is out, the gate says so ("Finish signing in
+    in your browser") with a button to open the page again, and checks by
+    itself until the account is there; the person never reloads anything.
+
+    A panel that cannot show what it is for (signed out, a service that did
+    not answer, a permission missing) is a gate too, never a red line at the
+    top of an empty panel: a symbol for the trouble (`wifi.slash`, `lock`,
+    `exclamationmark.triangle`), a title in plain words ("Gmail Is Not
+    Connected", "Telegram Did Not Answer"), one sentence on what to do, and
+    the button that does it (Connect…, Try Again, Open Settings…). A
+    service's raw message, JSON or code is never the message: say it in
+    words, and keep the raw text, when it helps, as one `.caption .tertiary`
+    line under the button. A failure of one action (a send, a save) is a
+    `toast` or a line under that control, and the panel stays as it was.
+
     Look at `.gizmate/preview.png` after every save and compare it with Control
     Center: if it would look out of place there, it is not done.
     """#
