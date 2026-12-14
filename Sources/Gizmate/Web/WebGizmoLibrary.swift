@@ -127,6 +127,17 @@ extension WebGizmos {
     /// Where a gizmo is now, in the words the Tools page shows: "Ring › More",
     /// "Right edge", "Background". Empty when it is nowhere.
     func places(of gizmo: WebGizmo) -> [String] {
+        // The Tools page asks for every card on every pass (a search keystroke too), and each answer
+        // sorts the ring and rebuilds three edges: kept until the next revision, which every reload
+        // and every layout change makes.
+        if placed.revision != revision { placed = (revision, [:]) }
+        if let known = placed.places[gizmo.id] { return known }
+        let out = whereIs(gizmo)
+        placed.places[gizmo.id] = out
+        return out
+    }
+
+    private func whereIs(_ gizmo: WebGizmo) -> [String] {
         var out: [String] = []
         if gizmo.onRing {
             let all = gizmos.values.filter(\.onRing).sorted { $0.name < $1.name }

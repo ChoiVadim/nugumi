@@ -12,6 +12,8 @@ final class WebGizmos: ObservableObject {
     /// Bumped whenever a gizmo or the layout changes, so the Ring and Edges
     /// pages redraw on an agent's edit as on their own.
     @Published private(set) var revision = 0
+    /// `places(of:)`'s answers for one revision.
+    var placed: (revision: Int, places: [String: [String]]) = (-1, [:])
     /// Edge and background gizmos: one page each, alive while the app runs.
     private var live: [String: WebGizmoInstance] = [:]
     /// Ring presses still open, and the preview a save of a ring gizmo renders.

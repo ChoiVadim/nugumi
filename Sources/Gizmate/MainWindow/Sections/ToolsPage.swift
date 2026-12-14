@@ -181,13 +181,25 @@ private struct ToolCard: View {
 }
 
 /// A gizmo's own picture of itself, or its icon when it has none yet.
+/// Read and scaled off the main thread: opening the page decoded a hundred
+/// full-size PNGs on it, and kept every one.
 private struct ToolPreview: View {
     let gizmo: WebGizmo
+    /// The most pixels it is shown at: a card's, or the sheet's larger one.
+    var pixels = CGSize(width: 560, height: 240)
+    @ObservedObject private var library = WebGizmos.shared
+    @State private var image: NSImage?
+
+    init(gizmo: WebGizmo, pixels: CGSize = CGSize(width: 560, height: 240)) {
+        self.gizmo = gizmo
+        self.pixels = pixels
+        _image = State(initialValue: PreviewCache.last(gizmo, pixels))
+    }
 
     var body: some View {
         ZStack {
             FlowTheme.recess
-            if let image = PreviewCache.image(for: gizmo) {
+            if let image {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFit()
@@ -196,6 +208,8 @@ private struct ToolPreview: View {
                 ToolIcon(gizmo: gizmo, size: 28).foregroundStyle(FlowTheme.inkTertiary)
             }
         }
+        // On appear and on each reload: a save draws a new picture.
+        .task(id: library.revision) { image = await PreviewCache.image(for: gizmo, pixels) }
     }
 }
 
@@ -212,37 +226,63 @@ private struct ToolIcon: View {
 
 /// Previews are rewritten on every save; one is read again only when its file changed.
 @MainActor
-private enum PreviewCache {
-    private static var images: [URL: (Date, NSImage?)] = [:]
+enum PreviewCache {
+    private static var images: [String: (date: Date, image: NSImage?)] = [:]
 
-    static func image(for gizmo: WebGizmo) -> NSImage? {
+    private static func key(_ gizmo: WebGizmo, _ pixels: CGSize) -> String { "\(gizmo.id)@\(Int(pixels.height))" }
+
+    /// What was last read, without touching the disk: a card shows it at once.
+    static func last(_ gizmo: WebGizmo, _ pixels: CGSize) -> NSImage? { images[key(gizmo, pixels)]?.image }
+
+    static func image(for gizmo: WebGizmo, _ pixels: CGSize) async -> NSImage? {
+        let key = key(gizmo, pixels)
         let url = gizmo.folder.appending(path: ".gizmate/preview.png")
-        guard let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
-        else { return nil }
-        if let (cached, image) = images[url], cached == date { return image }
-        guard let image = NSImage(contentsOf: url) else { return nil }
-        // A page that draws nothing at rest (a ring tool before it runs) previews
-        // as one flat colour; its icon says more than an empty rectangle.
-        let shown = isFlat(image) ? nil : image
-        images[url] = (date, shown)
-        return shown
+        let known = images[key]?.date
+        let read = await Task.detached(priority: .userInitiated) { () -> Read in
+            guard let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date else { return .missing }
+            if date == known { return .unchanged }
+            // A page that draws nothing at rest (a ring tool before it runs) previews
+            // as one flat colour; its icon says more than an empty rectangle.
+            return .read(date, thumbnail(url, fitting: pixels).flatMap { isFlat($0) ? nil : $0 })
+        }.value
+        switch read {
+        case .missing: images[key] = nil
+        case .unchanged: break
+        case .read(let date, let picture): images[key] = (date, picture.map { NSImage(cgImage: $0, size: .zero) })
+        }
+        return images[key]?.image
+    }
+
+    private enum Read: @unchecked Sendable { case missing, unchanged, read(Date, CGImage?) }
+
+    /// Decoded straight at the size it is shown, not at the page's full Retina size.
+    nonisolated static func thumbnail(_ url: URL, fitting box: CGSize) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = info[kCGImagePropertyPixelWidth] as? CGFloat, let height = info[kCGImagePropertyPixelHeight] as? CGFloat,
+              width > 0, height > 0 else { return nil }
+        let scale = min(1, box.width / width, box.height / height)
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                        kCGImageSourceThumbnailMaxPixelSize: max(1, Int(max(width, height) * scale)),
+                                        kCGImageSourceShouldCacheImmediately: true]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 
     /// Whether every pixel of a 24×24 reduction is within a few levels of the first.
-    static func isFlat(_ image: NSImage) -> Bool {
+    nonisolated static func isFlat(_ image: CGImage) -> Bool {
         let side = 24
-        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8,
-                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
-        else { return false }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        image.draw(in: NSRect(x: 0, y: 0, width: side, height: side))
-        NSGraphicsContext.restoreGraphicsState()
-        guard let data = rep.bitmapData else { return false }
-        let first = (Int(data[0]), Int(data[1]), Int(data[2]))
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return false }
+        let first = (Int(pixels[0]), Int(pixels[1]), Int(pixels[2]))
         for i in stride(from: 0, to: side * side * 4, by: 4) {
-            if abs(Int(data[i]) - first.0) > 6 || abs(Int(data[i + 1]) - first.1) > 6 || abs(Int(data[i + 2]) - first.2) > 6 { return false }
+            if abs(Int(pixels[i]) - first.0) > 6 || abs(Int(pixels[i + 1]) - first.1) > 6 || abs(Int(pixels[i + 2]) - first.2) > 6 { return false }
         }
         return true
     }
@@ -309,7 +349,7 @@ private struct ToolSheet: View {
                     .keyboardShortcut(.cancelAction)
                     .help("Close")
             }
-            ToolPreview(gizmo: gizmo)
+            ToolPreview(gizmo: gizmo, pixels: CGSize(width: 1200, height: 440))
                 .frame(height: 220)
                 .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
