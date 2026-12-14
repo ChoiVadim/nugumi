@@ -117,7 +117,10 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         var url = gizmo.folder.appending(path: parts[0])
         // A folder moved or deleted while it reloaded: loading a page that is gone once took WebKit down with it
         // (a web process that failed to launch, 2026-12-11, while evals moved their folders out).
-        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            if mode == .preview { dispose() } // nothing will load, so nothing would ever end it
+            return
+        }
         releasePageResources()
         // A preview whose page never finishes loading still ends (its minute is counted from didFinish).
         if mode == .preview { DispatchQueue.main.asyncAfter(deadline: .now() + 120) { [weak self] in self?.dispose() } }
@@ -523,7 +526,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     /// Once no bridge call has been in flight for a second, or after 30 s.
     private func snapshotWhenSettled(since loaded: Date) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            guard let self else { return }
+            guard let self, !self.closed else { return }
             let settled = self.pendingCalls == 0 && Date().timeIntervalSince(self.lastActivity) >= 1
             if settled || Date().timeIntervalSince(loaded) > 30 { self.snapshot() } else { self.snapshotWhenSettled(since: loaded) }
         }
@@ -548,7 +551,8 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
                 }
                 guard let tiff = composed.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
                 try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: false)
-                try? png.write(to: url)
+                // A picture that did not land must not be marked as the preview's.
+                guard (try? png.write(to: url, options: .atomic)) != nil else { return self.log("snapshot failed: preview.png could not be written") }
                 // Only a preview's picture may stand in for a preview at launch: before 2026-12-14 a ring
                 // press's real run wrote preview.png too, with whatever the person had selected.
                 if self.mode == .preview { try? Data().write(to: url.deletingLastPathComponent().appending(path: "preview-rendered")) }

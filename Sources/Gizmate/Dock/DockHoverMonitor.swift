@@ -52,9 +52,9 @@ final class DockHoverMonitor {
     /// The monitors miss moves over the menu bar and notch, during a system
     /// drag, and anywhere outside our windows while Gizmate is frontmost, so
     /// the position is sampled too, without a catcher window. At 60 Hz only
-    /// while the pointer is moving (or a button is held, or it is in the menu
-    /// bar); at rest it drops to 5 Hz, which still hears the first move. At
-    /// rest it used to wake the app 60 times a second for nothing.
+    /// while the pointer is moving or a button is held; at rest, menu bar
+    /// included, it drops to 5 Hz, which still hears the first move within a
+    /// tick. At rest it used to wake the app 60 times a second for nothing.
     private func heardPointer() {
         heard = ProcessInfo.processInfo.systemUptime
         if pollingFast != true { poll(fast: true) }
@@ -79,10 +79,7 @@ final class DockHoverMonitor {
             fire()
             return heardPointer()
         }
-        let inMenuBar = NSScreen.screens.contains {
-            point.y >= min($0.visibleFrame.maxY, $0.frame.maxY - 8) && point.y <= $0.frame.maxY && point.x >= $0.frame.minX && point.x <= $0.frame.maxX
-        }
-        if pollingFast == true, !inMenuBar, NSEvent.pressedMouseButtons == 0, ProcessInfo.processInfo.systemUptime - heard > 2 {
+        if pollingFast == true, NSEvent.pressedMouseButtons == 0, ProcessInfo.processInfo.systemUptime - heard > 2 {
             poll(fast: false)
         }
     }

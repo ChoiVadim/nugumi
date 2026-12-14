@@ -25,6 +25,20 @@ final class WebGizmoReloadTests: XCTestCase {
         XCTAssertTrue(instance.recorder === recording, "a save must not end a running recording")
     }
 
+    /// A preview whose page is gone by the time it loads ends at once: nothing else would end it.
+    func testAPreviewWithNoPageLeftEnds() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "gone-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{"name": "Gone", "icon": "doc", "place": "ring"}"#.utf8).write(to: folder.appending(path: "gizmo.json"))
+        try Data("<p>gone</p>".utf8).write(to: folder.appending(path: "index.html"))
+        let preview = WebGizmoInstance(gizmo: try WebGizmo.load(id: "gone", folder: folder), mode: .preview, storage: [:])
+        var ended = false
+        preview.onClose = { ended = true }
+        try FileManager.default.removeItem(at: folder.appending(path: "index.html"))
+        preview.load()
+        XCTAssertTrue(ended)
+    }
+
     /// Launch trusts a preview.png only when a preview drew it after the last change to the gizmo.
     func testOnlyAPreviewsOwnPictureStandsInAtLaunch() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "previewed-\(UUID().uuidString)")

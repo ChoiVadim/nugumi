@@ -289,6 +289,9 @@ final class WebGizmos: ObservableObject {
     private func reload(_ id: String, launching: Bool = false) {
         // A save reloads the main page, and its second windows would keep the old code: they go, and it opens them again.
         transient.values.filter { $0.gizmo.id == id && $0.windowName != nil }.forEach { $0.close() }
+        // So does a preview still settling, whatever this save turns out to be (broken, now a resident,
+        // a newer preview): its older picture must not land last.
+        transient.values.filter { $0.gizmo.id == id && $0.mode == .preview }.forEach { $0.dispose() }
         let folder = root.appending(path: id, directoryHint: .isDirectory)
         let gizmo: WebGizmo
         do {
@@ -321,8 +324,6 @@ final class WebGizmos: ObservableObject {
                 WebGizmoInstance.writeLog(gizmo.log, fresh: false, "Preview not rerun at launch: the last preview is newer than every file")
                 return rebuildDocks()
             }
-            // Saved again before the last preview settled: that one ends, or its older picture could land last.
-            transient.values.filter { $0.gizmo.id == id && $0.mode == .preview }.forEach { $0.dispose() }
             let preview = WebGizmoInstance(gizmo: gizmo, mode: .preview, storage: storage(gizmo))
             preview.selection = Self.testInputs(gizmo)["selection"] as? String ?? WebGizmoAssets.sampleSelection
             keep(preview)
