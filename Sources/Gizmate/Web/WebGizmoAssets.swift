@@ -1397,6 +1397,9 @@ enum WebGizmoAssets {
     // args: launch arguments, which start a new copy of the app as `open -na` does, urlOrPath going last:
     // open(url, {app: 'com.google.Chrome', args: ['--profile-directory=Profile 1']}) opens it in that Chrome profile
     fileMenu(paths): Promise<boolean>             // Finder's menu: Open With, Get Info, Rename, Trash...
+    menu(items): Promise<id | null>              // a right-click menu drawn by macOS at the pointer: items are {title, id?, symbol?,
+        // enabled?, checked?, items?: [...] (a submenu)}, {separator: true} or {section: 'Title'}; resolves with the chosen id
+        // (its title when it has none), null when dismissed. Use it, never a menu drawn in HTML
     annotate(marks, {screenshot}): Promise<number> // draws over the real screen a screenshot('screen'|'draw'|'drawArea') came from;
         // marks: {type: 'ellipse'|'rect', cx, cy, w, h} | {type: 'arrow', fromX, fromY, toX, toY} | {type: 'label', x, y, text},
         // 0–1 over the screenshot, optional color: green red blue yellow orange purple pink cyan. annotate([]) clears
@@ -1404,9 +1407,6 @@ enum WebGizmoAssets {
     dictate({into: 'app'}): Promise<true>         // types what is said into the app with the caret; again to stop
     notes.add({text, title?, tag?}): Promise<id>; notes.update(id, {title?, text?, tag?}); notes.delete(id)
     notes.move(id, beforeId); notes.attach(id, paths); notes.removeImage(id, imageId)
-    menu(items): Promise<id | null>              // a right-click menu drawn by macOS at the pointer: items are {title, id?, symbol?,
-        // enabled?, checked?, items?: [...] (a submenu)}, {separator: true} or {section: 'Title'}; resolves with the chosen id
-        // (its title when it has none), null when dismissed. Use it, never a menu drawn in HTML
     notes.addTag(name, symbol?); notes.updateTag(id, {name?, symbol?}); notes.deleteTag(id)
 
     // Thinking
