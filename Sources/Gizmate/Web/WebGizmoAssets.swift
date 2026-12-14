@@ -344,6 +344,13 @@ enum WebGizmoAssets {
     draws it. A failure of one action (a send, a save) is a `toast` or a
     line under that control, and the panel stays as it was.
 
+    A panel that takes files says so while they are over it:
+    `gizmate.ui.dropTarget({symbol, title, text})` dims the page and shows a
+    well with what a drop does ("Drop to Save to Telegram", and where they
+    land). Never only a coloured outline: the person has to see the panel
+    is listening and what will happen. A drop onto one item of many (a
+    task, a folder in a list) highlights that item instead.
+
     Look at `.gizmate/preview.png` after every save and compare it with Control
     Center: if it would look out of place there, it is not done.
     """#
@@ -682,6 +689,27 @@ enum WebGizmoAssets {
           return `<svg class="g-chart" viewBox="0 0 ${w} ${height}" preserveAspectRatio="none" style="height:${height}px">${all.map((s) =>
             `<polyline style="stroke:${esc(s.color)}" vector-effect="non-scaling-stroke" points="${s.values.map((v, i) =>
               `${((i + n - s.values.length) / (n - 1)) * w},${height - 2 - part(v) * (height - 4)}`).join(' ')}"/>`).join('')}</svg>`;
+        },
+        /** The drop well (DESIGN.md): while files are dragged over the page it dims, and a well in the
+            middle says what a drop does. The page's own on('drop') still takes the files. Returns {set}
+            to change the words (another folder, another destination) and {off} to stop showing it. */
+        dropTarget(options = {}) {
+          const g = window.gizmate;
+          let o = { symbol: 'arrow.down', title: 'Drop to Add', text: '', ...options }, el = null, enabled = true;
+          const paint = () => {
+            el.innerHTML = `<div class="g-drop-well"><span class="g-drop-badge"><span data-symbol="${esc(o.symbol)}"></span></span>
+              <div class="title">${esc(o.title)}</div>${o.text ? `<div class="subheadline secondary">${esc(o.text)}</div>` : ''}</div>`;
+          };
+          const show = () => {
+            if (!enabled) return;
+            if (!el) { el = document.createElement('div'); el.className = 'g-drop'; document.body.append(el); paint() }
+            void el.offsetWidth; el.classList.add('on');   // a reflow first, so it fades in; rAF never fires in a hidden window
+            document.body.classList.add('g-dropping');
+          };
+          const hide = () => { if (el) el.classList.remove('on'); document.body.classList.remove('g-dropping') };
+          g.on('dragover', ({ x }) => (x === null ? hide() : show()));
+          g.on('drop', hide);
+          return { set(next) { o = { ...o, ...next }; if (el) paint() }, off(stop = true) { enabled = !stop; if (stop) hide() } };
         },
         /** DESIGN.md's gate, drawn into `into` (the panel's main element): a symbol, a title, one
             sentence, a primary and a plain button, the raw detail small. Returns the two buttons. */
@@ -1036,6 +1064,22 @@ enum WebGizmoAssets {
     :where(.gate > input) { min-height: 28px; text-align: center; }
     :where(.gate > button.primary) { min-height: 28px; border-radius: 14px; }
     :where(.qr) { width: 176px; height: 176px; border-radius: var(--concentric); image-rendering: pixelated; }
+    /* ui.dropTarget: while files are dragged over the panel it dims under a well that says what a drop does. */
+    .g-drop { position: fixed; inset: 0; z-index: 1000; pointer-events: none; display: grid; padding: 8px; opacity: 0;
+      background: rgba(0,0,0,.3); transition: opacity .14s ease-out; }
+    .g-drop.on { opacity: 1; }
+    /* The page under it steps back: blurred and dimmed, so the well is the one thing to read. */
+    :where(body > :not(.g-drop)) { transition: filter .14s ease-out, opacity .14s ease-out; }   /* zero weight: a page's own transition wins */
+    body.g-dropping > :not(.g-drop) { filter: blur(3px) saturate(.6); opacity: .3; }
+    .g-drop-well { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 16px;
+      text-align: center; color: var(--label); border: 2px dashed color-mix(in srgb, var(--accent) 75%, transparent);
+      border-radius: max(6px, calc(var(--window-radius) - 8px)); background: color-mix(in srgb, var(--accent) 10%, transparent);
+      transform: scale(.97); transition: transform .18s cubic-bezier(.2,.9,.3,1.2); }
+    .g-drop.on .g-drop-well { transform: none; }
+    .g-drop-badge { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 6px;
+      background: var(--accent); color: #fff; font-size: 24px; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+    .g-drop-well .subheadline { max-width: 240px; }
+    @media (prefers-reduced-motion: reduce) { .g-drop, .g-drop-well, :where(body > :not(.g-drop)) { transition: none; } .g-drop-well { transform: none; } }
     :where(.form) { display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; align-items: center; }
     :where(.form > label) { color: var(--label-2); }
     :where(.form > input, .form > select, .form > textarea) { width: 100%; min-width: 0; }
@@ -1321,6 +1365,9 @@ enum WebGizmoAssets {
     ui.trouble(into, {title, text, detail?, button?, symbol?}): Promise   // a panel that cannot go on: the gate in words, the raw
         // error as detail; resolves when its button (Try Again) is pressed
     ui.gate(into, {symbol, title, text?, button?, plain?, detail?}): {button, plain}   // any other gate (sign-in steps)
+    ui.dropTarget({symbol?, title, text?}): {set(options), off(stop?)}   // a page that takes files: while they are dragged over it,
+        // it dims under a well saying what a drop does ('Drop to Put in Drive', where they go). on('drop') still takes the
+        // files; set() changes the words, off() stops it (before sign-in). Not for drops onto one item of many (todo)
     ui.fit({max?}?)                               // makes the window as tall as the page's content, up to max (540), and keeps
                                                   // it so as the page changes: call it once; past max a `flex: 1; overflow: auto` list scrolls
 

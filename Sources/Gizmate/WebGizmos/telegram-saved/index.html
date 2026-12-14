@@ -4,9 +4,7 @@
   #top .row { gap: 6px; }
   #search { flex: 1; min-width: 0; }
   #folder { flex: 0 0 124px; min-width: 0; }
-  #view { flex: 1; min-height: 0; overflow: auto; border-radius: var(--concentric); outline: 2px solid transparent; outline-offset: -2px;
-          transition: outline-color .12s ease-out; }
-  #view.drop { outline-color: var(--accent); }
+  #view { flex: 1; min-height: 0; overflow: auto; border-radius: var(--concentric); }
   #view [data-id] { cursor: default; border-radius: 6px; }
   #view [data-id]:hover { background: var(--fill-3); }
   #view [data-id].sel { background: var(--fill); }
@@ -137,6 +135,7 @@ function onAuth(state) {
         send: (password) => tg('checkAuthenticationPassword', { password }) });
     case 'authorizationStateReady': return ready();
     case 'authorizationStateLoggingOut':
+      well?.off();
       topics.clear(); titles = {}; localStorage.removeItem('topics'); localStorage.removeItem('titles');   // another account may sign in
       // fall through
     case 'authorizationStateClosing': case 'authorizationStateClosed':
@@ -163,6 +162,7 @@ async function ready() {
   if (booted) return;
   booted = true;
   $('top').hidden = false; $('foot').hidden = false; foot();
+  (well ||= gizmate.ui.dropTarget({ symbol: 'paperplane', title: 'Drop to Save to Telegram', text: 'Into your Saved Messages, in My Notes.' })).off(false);
   $('view').innerHTML = '<div class="empty">Reading Saved Messages…</div>';
   try {
     me = await tg('getMe');
@@ -502,11 +502,11 @@ function foot() {
     const t = moving[0], pct = Math.round(100 * t.done / t.total);
     $('foot').innerHTML = `<span class="grow truncate">${t.up ? 'Saving' : 'Getting'} ${esc(t.name)}${moving.length > 1 ? ` and ${moving.length - 1} more` : ''}</span>
       <progress value="${t.done / t.total}"></progress><span class="numeric">${pct}%</span>`;
-  } else $('foot').textContent = dropping ? 'Drop to save to My Notes' : hint || HINT;
+  } else $('foot').textContent = hint || HINT;
 }
 
 // --- Saving files ------------------------------------------------------------------------------------------
-let queue = Promise.resolve(), dropping = false;
+let queue = Promise.resolve(), well = null;   // well: ui.dropTarget, once signed in
 function add(paths) {
   if (!me) return gizmate.toast('Sign in to Telegram first');
   for (const path of [].concat(paths || [])) {
@@ -604,8 +604,7 @@ document.addEventListener('keydown', (e) => {
   if ((e.code === 'Enter' || e.code === 'NumpadEnter') && selected.size === 1) { e.preventDefault(); return open(chosen()[0]) }
   step(e);
 });
-gizmate.on('dragover', ({ x }) => { dropping = x !== null; $('view').classList.toggle('drop', dropping); foot() });
-gizmate.on('drop', ({ paths }) => { dropping = false; $('view').classList.remove('drop'); foot(); add(paths) });
+gizmate.on('drop', ({ paths }) => add(paths));
 gizmate.on('press', ({ files }) => { if (files?.length) { add(files); gizmate.show() } });
 gizmate.on('message', ({ data }) => { if (data?.add) add(data.add) });
 

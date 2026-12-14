@@ -5,8 +5,7 @@
   .bar .segmented { flex: none; }
   .bar > [data-symbol] { font-size: 11px; color: var(--label-3); }
   .grid { flex: 1; overflow: auto; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; align-content: start;
-          border-radius: var(--concentric); outline: 1.5px dashed transparent; outline-offset: -1.5px; }
-  .grid.drop { outline-color: var(--accent); }
+          border-radius: var(--concentric); }
   .cell { padding: 8px 6px 6px; border-radius: var(--concentric); text-align: center; }
   .cell.sel { box-shadow: inset 0 0 0 2px var(--accent); }
   .thumb { height: 72px; display: grid; place-items: center; overflow: hidden; border-radius: 6px; }
@@ -52,8 +51,10 @@ function drawChips() {
   };
 }
 
+const well = gizmate.ui.dropTarget({ symbol: 'folder', title: 'Drop to Move Here' });
 async function open(folder) {
   current = folder; selected.clear();
+  well.set({ text: `Into ${folder.split('/').pop() || folder}. Hold ⌥ to copy them instead.` });
   if (unwatch) unwatch();
   unwatch = gizmate.watch(folder, () => load(true));
   drawChips();
@@ -107,9 +108,7 @@ const paint = () => $('grid').querySelectorAll('.cell').forEach((c) => c.classLi
 document.addEventListener('keydown', (e) => {
   if (e.metaKey && e.code === 'Backspace' && selected.size) { e.preventDefault(); gizmate.fs.trash([...selected]) }
 });
-gizmate.on('dragover', ({ x }) => $('grid').classList.toggle('drop', x !== null));
 gizmate.on('drop', async ({ paths, option }) => {
-  $('grid').classList.remove('drop');
   try { await gizmate.fs.put(paths, current, { copy: option }) } catch (e) { gizmate.toast(e.message) }
 });
 gizmate.on('show', () => { if (current !== root) open(root); else load(true) });
