@@ -299,6 +299,25 @@ enum WebGizmoAssets {
     `<input type="search">` over a `.menu` of results, with ↑↓ and Return
     working from the field and a `.hints` line under it for the keys.
 
+    Before any of them, a panel that waits for the person (sign in, connect
+    an account, a first setup) is a `.gate`, as macOS's own sign-in sheets
+    are: centred in the panel, an SF Symbol, a `.title` saying what it opens,
+    one sentence, then the field or QR code (`.qr`) and one primary button,
+    each as wide as the gate; any other way in is a plain button under them.
+    It is the only centred layout and the only one with a title, because a
+    form pinned to the top of an empty panel reads as broken:
+
+    ```html
+    <div class="gate">
+      <span data-symbol="paperplane"></span>
+      <div class="title">Sign in to Telegram</div>
+      <div class="subheadline secondary">Your number, with its country code.</div>
+      <input type="tel" placeholder="+82 10 1234 5678">
+      <button class="primary">Send Code</button>
+      <button class="plain">Log In with QR Code</button>
+    </div>
+    ```
+
     Look at `.gizmate/preview.png` after every save and compare it with Control
     Center: if it would look out of place there, it is not done.
     """#
@@ -829,6 +848,8 @@ enum WebGizmoAssets {
     :where(button:disabled) { color: rgba(255,255,255,.345); background: rgba(255,255,255,.051); -webkit-backdrop-filter: brightness(1.054); backdrop-filter: brightness(1.054); }
     :where(button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible) {
       outline: 3px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 1px; }
+    /* A text field's ring sits on its edge, as macOS draws it: a gap shows the panel as a second border. */
+    :where(input:focus-visible, textarea:focus-visible) { outline-offset: 0; }
     :where(button.primary) { background: var(--accent); color: #fff; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
       -webkit-mask-box-image: none; border-radius: 5.75px; }
     :where(button.primary:hover) { background: color-mix(in srgb, var(--accent) 85%, #fff); }
@@ -846,7 +867,7 @@ enum WebGizmoAssets {
     :where(.on.accent, [aria-pressed="true"].accent) { background: var(--accent); color: #fff; }
 
     :where(input:not([type]), input[type=text], input[type=search], input[type=email], input[type=url],
-      input[type=number], input[type=password], textarea) { font: 13px/16px system-ui, -apple-system, sans-serif;
+      input[type=number], input[type=password], input[type=tel], textarea) { font: 13px/16px system-ui, -apple-system, sans-serif;
       color: var(--label); background: #202021; border: 0; box-shadow: 0 0 0 1px rgba(255,255,255,.043);
       border-radius: 6px; padding: 4px 6px; min-height: 24px; }
     :where(input[type=search]) { border-radius: 12px; padding: 4px 10px 4px 24px;
@@ -915,6 +936,14 @@ enum WebGizmoAssets {
     :where(.spread > *) { margin: 0; }
     :where(.truncate) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     :where(.empty) { padding: 24px 12px; text-align: center; color: var(--label-2); }
+    :where(.gate) { min-height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 10px; padding: 12px 8px; text-align: center; }
+    :where(.gate > [data-symbol]:first-child) { font-size: 36px; color: var(--label-2); margin-bottom: 2px; }
+    :where(.gate > .subheadline) { max-width: 280px; margin-top: -4px; }
+    :where(.gate > input, .gate > textarea, .gate > button.primary) { width: 100%; max-width: 260px; box-sizing: border-box; }
+    :where(.gate > input) { min-height: 28px; text-align: center; }
+    :where(.gate > button.primary) { min-height: 28px; }
+    :where(.qr) { width: 176px; height: 176px; border-radius: var(--concentric); image-rendering: pixelated; }
     :where(.form) { display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; align-items: center; }
     :where(.form > label) { color: var(--label-2); }
     :where(.form > input, .form > select, .form > textarea) { width: 100%; min-width: 0; }
