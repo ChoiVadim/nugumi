@@ -1,39 +1,39 @@
 <style>
+  /* Two across on the top's 596 pt, one under another on a side's 360. */
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wide { grid-column: 1 / -1; }
+  @media (max-width: 480px) { .grid { grid-template-columns: minmax(0, 1fr); } }
   .spread .secondary { font-weight: 400; }
-  select { width: 100%; margin-bottom: 4px; }
-  .list > .row { align-items: flex-start; }
-  .list .icon { width: 24px; height: 24px; margin-top: 4px; }
-  .list .name { display: flex; align-items: center; gap: 6px; }
-  .list .name > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .list .grow > .row { min-height: 24px; }
+  .module select { width: 100%; margin-bottom: 2px; }
+  .apps input { min-width: 100px; }
+  .apps .name { flex: 0 1 30%; min-width: 0; display: flex; align-items: center; gap: 6px; }
+  .apps .name > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
 
-<div class="column">
+<div class="grid">
   <div class="module">
-    <div class="headline">Output</div>
+    <div class="headline spread"><span>Output</span><span class="secondary numeric" id="outPct"></span></div>
     <select id="out"></select>
     <div class="row" id="outSlide">
       <button class="plain" id="outMute"><span data-symbol="speaker.wave.3.fill"></span></button>
       <input type="range" class="grow" id="outVol" min="0" max="100">
-      <span class="value" id="outPct"></span>
     </div>
     <div class="subheadline secondary" id="outNote" hidden>This device sets its own volume.</div>
   </div>
 
   <div class="module">
-    <div class="headline">Input</div>
+    <div class="headline spread"><span>Input</span><span class="secondary numeric" id="inPct"></span></div>
     <select id="in"></select>
     <div class="row" id="inSlide">
       <button class="plain" id="inMute"><span data-symbol="mic.fill"></span></button>
       <input type="range" class="grow" id="inVol" min="0" max="100">
-      <span class="value" id="inPct"></span>
     </div>
     <div class="subheadline secondary" id="inNote" hidden>This device sets its own input level.</div>
   </div>
 
-  <div class="module">
+  <div class="module wide">
     <div class="headline spread"><span>Apps</span><span class="secondary">0–200%</span></div>
-    <div class="list" id="apps"><div class="secondary">Looking for apps that use sound.</div></div>
+    <div class="list apps" id="apps"><div class="secondary">Looking for apps that use sound.</div></div>
   </div>
 </div>
 <div class="error" id="err" hidden></div>
@@ -124,12 +124,10 @@ function drawApps() {
   if (box.dataset.keys !== keys) {
     box.dataset.keys = keys;
     box.innerHTML = apps.map((a) => `<div class="row">
-        ${a.path ? `<img class="icon" src="${gizmate.thumbnail(a.path, 48)}" alt="">` : '<span class="icon secondary" data-symbol="app"></span>'}
-        <div class="grow">
-          <div class="name"><span>${esc(a.name)}</span><span class="playing secondary" data-symbol="speaker.wave.2.fill" title="Playing"></span></div>
-          <div class="row"><input type="range" class="grow" min="0" max="200"><span class="value"></span>
-            <button class="plain" title="Back to 100%"><span data-symbol="arrow.counterclockwise"></span></button></div>
-        </div></div>`).join('');
+        ${a.path ? `<img src="${gizmate.thumbnail(a.path, 56)}" alt="">` : '<span class="secondary" data-symbol="app"></span>'}
+        <div class="name"><span>${esc(a.name)}</span><span class="playing secondary" data-symbol="speaker.wave.2.fill" title="Playing"></span></div>
+        <input type="range" class="grow" min="0" max="200"><span class="value"></span>
+        <button class="plain" title="Back to 100%"><span data-symbol="arrow.counterclockwise"></span></button></div>`).join('');
     box.querySelectorAll(':scope > .row').forEach((row, i) => {
       const key = appKey(apps[i]), target = apps[i].bundleID || apps[i].pid;
       const slider = row.querySelector('input'), reset = row.querySelector('button');
@@ -172,7 +170,7 @@ function watchApps() {
   timer = setInterval(() => dragging || refreshApps(), 3000);
 }
 document.addEventListener('visibilitychange', watchApps);
-gizmate.on('show', watchApps);
+gizmate.on('show', () => { document.activeElement?.blur(); watchApps() });
 refreshDevices();
 refreshApps();
 </script>

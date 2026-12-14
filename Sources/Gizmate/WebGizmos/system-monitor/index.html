@@ -1,16 +1,18 @@
 <style>
-  .grid { grid-template-columns: 1fr 1fr; }
-  .wide { grid-column: span 2; }
+  /* Three across on the top's 596 pt; on a side's 360 the temperatures pair up and the rest take the width. */
+  .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 480px) { .grid { grid-template-columns: 1fr 1fr; } .grid > .wide { grid-column: span 2; } }
+  .grid > .module { display: flex; flex-direction: column; }
   .detail { margin-top: 2px; }
-  progress, .segments { margin-top: 8px; }
+  .foot { margin-top: auto; padding-top: 8px; }
   progress.warn::-webkit-progress-value { background: var(--orange); }
   progress.bad::-webkit-progress-value { background: var(--red); }
-  .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 6px; }
   .legend b { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 4px; }
-  .g-chart { margin-top: 6px; }
-  .fan { margin-top: 8px; }
+  .fan + .fan { margin-top: 6px; }
+  .fan progress { margin-top: 3px; }
 </style>
-<div class="grid" id="rows"><div class="empty wide">Reading this Mac…</div></div>
+<div class="grid" id="rows"><div class="empty" style="grid-column: 1 / -1">Reading this Mac…</div></div>
 <script>
 // Temperatures, fans, battery health, memory and the startup disk, read every 2 s while the panel is open and once at
 // start so it opens on numbers. The last two minutes of each temperature are drawn as a line.
@@ -20,17 +22,16 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const gb = (b) => (b / 1073741824).toFixed(b >= 10 * 1073741824 ? 0 : 1) + ' GB';
 const clock = (min) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`;
 const meter = (f, cls = '') => `<progress class="${cls}" value="${Math.max(0, Math.min(1, f))}"></progress>`;
-const of = (v, total) => `${v} <span class="subheadline secondary">of ${total}</span>`;
 
 function line(values, color) {
-  if (values.length < 2) return '';
-  return gizmate.ui.chart({ height: 26, slots: KEEP, min: Math.min(...values) - 2, max: Math.max(...values) + 2, series: [{ values, color }] });
+  if (values.length < 2) values = [values[0], values[0]]; // the tile opens on a line, not an empty space
+  return gizmate.ui.chart({ height: 32, slots: values.length, min: Math.min(...values) - 2, max: Math.max(...values) + 2, series: [{ values, color }] });
 }
 
 // A module: its name, the reading that matters, a line of detail, then a meter or a line.
-function card(name, value, detail, extra = '', wide = true) {
-  return `<div class="module${wide ? ' wide' : ''}"><div class="spread"><span class="headline">${name}</span><span class="title numeric">${value}</span></div>
-    ${detail ? `<div class="detail subheadline secondary numeric">${detail}</div>` : ''}${extra}</div>`;
+function card(name, value, detail, extra = '', wide = true, tip = '') {
+  return `<div class="module${wide ? ' wide' : ''}"${tip ? ` title="${esc(tip)}"` : ''}><div class="spread"><span class="headline">${name}</span><span class="title numeric">${value}</span></div>
+    ${detail ? `<div class="detail subheadline secondary numeric">${detail}</div>` : ''}${extra ? `<div class="foot">${extra}</div>` : ''}</div>`;
 }
 
 function tempCard(label, key, value) {
@@ -44,25 +45,27 @@ function fansCard(fans) {
   if (!fans?.length) return card('Fans', '–', 'This Mac reports no fans');
   const rows = fans.map((f) => {
     const span = f.max > f.min && f.rpm > 0 ? (f.rpm - f.min) / (f.max - f.min) : 0;
-    return `<div class="fan"><div class="spread subheadline"><span class="secondary">Fan ${f.index + 1} · ${Math.round(f.min)}–${Math.round(f.max)} rpm</span>
-      <span class="numeric">${Math.round(f.rpm)} rpm</span></div>${meter(span)}</div>`;
+    return `<div class="fan"><div class="spread subheadline"><span class="secondary">Fan ${f.index + 1}</span>
+      <span class="numeric">${Math.round(f.rpm)}</span></div>${meter(span)}</div>`;
   }).join('');
   const total = fans.reduce((a, f) => a + f.rpm, 0);
-  return card('Fans', total > 0 ? Math.round(total / fans.length) + ' rpm' : 'Off', '', rows);
+  const lo = Math.min(...fans.map((f) => f.min)), hi = Math.max(...fans.map((f) => f.max));
+  return card('Fans', total > 0 ? Math.round(total / fans.length) + ' rpm' : 'Off', `${Math.round(lo)}–${Math.round(hi)} rpm`, rows);
 }
 
 function batteryCard(b) {
   if (!b.present) return card('Battery', '–', 'No battery in this Mac');
   const bits = [`${b.percent}% charged` + (b.charging ? ', charging' : b.source === 'AC' ? ', on power' : '')];
-  if (b.cycles != null) bits.push(`${b.cycles} cycles`);
-  if (b.capacity && b.designCapacity) bits.push(`${b.capacity} / ${b.designCapacity} mAh`);
-  if (b.temperature != null) bits.push(`${b.temperature.toFixed(1)}°C`);
-  if (b.watts) bits.push(`${b.watts > 0 ? '+' : ''}${b.watts.toFixed(1)} W`);
   if (b.source === 'Battery' && b.minutesLeft > 0) bits.push(`${clock(b.minutesLeft)} left`);
   if (b.charging && b.minutesToFull > 0) bits.push(`${clock(b.minutesToFull)} to full`);
-  if (b.health == null) return card('Battery', '–', bits.join(' · '), meter(0));
+  if (b.cycles != null) bits.push(`${b.cycles} cycles`);
+  const more = [];
+  if (b.capacity && b.designCapacity) more.push(`${b.capacity} of ${b.designCapacity} mAh`);
+  if (b.temperature != null) more.push(`${b.temperature.toFixed(1)}°C`);
+  if (b.watts) more.push(`${b.watts > 0 ? '+' : ''}${b.watts.toFixed(1)} W`);
+  if (b.health == null) return card('Battery', '–', bits.join(' · '), meter(0), true, more.join(' · '));
   const f = Math.min(b.health, 100) / 100;
-  return card('Battery', Math.round(b.health) + '% health', bits.join(' · '), meter(f, f < 0.8 ? 'bad' : f < 0.9 ? 'warn' : ''));
+  return card('Battery Health', Math.round(b.health) + '%', bits.join(' · '), meter(f, f < 0.8 ? 'warn' : ''), true, more.join(' · '));
 }
 
 function memoryCard(m) {
@@ -70,17 +73,17 @@ function memoryCard(m) {
   const stack = parts.map(([, v, c]) => `<i style="width:${(v / m.total) * 100}%;background:${c}"></i>`).join('');
   const legend = parts.map(([n, v, c]) => `<span><b style="background:${c}"></b>${n} ${gb(v)}</span>`).join('');
   const tint = { warning: 'var(--orange)', critical: 'var(--red)' }[m.pressure] || '';
-  return `<div class="module wide"><div class="spread"><span class="headline">Memory</span><span class="title numeric">${of(gb(m.used), gb(m.total))}</span></div>
-    <div class="detail subheadline secondary numeric" style="color:${tint}">Pressure ${esc(m.pressure)} · swap ${gb(m.swap || 0)}</div>
-    <div class="segments">${stack}</div><div class="legend subheadline secondary numeric">${legend}</div></div>`;
+  return `<div class="module wide"><div class="spread"><span class="headline">Memory</span><span class="title numeric">${gb(m.used)}</span></div>
+    <div class="detail subheadline secondary numeric" style="color:${tint}">of ${gb(m.total)}${m.pressure === 'normal' ? '' : `, pressure ${esc(m.pressure)}`}, swap ${gb(m.swap || 0)}</div>
+    <div class="foot"><div class="segments">${stack}</div><div class="legend subheadline secondary numeric">${legend}</div></div></div>`;
 }
 
 function diskCard(volumes) {
   const d = volumes.find((v) => v.root);
   if (!d) return card('Disk', '–', 'No startup disk reported');
   const used = d.total - d.available, f = used / d.total;
-  return card('Disk', of(gb(used), gb(d.total)), `${gb(d.available)} free on ${esc(d.name)}`,
-    meter(f, f > 0.95 ? 'bad' : f > 0.85 ? 'warn' : ''));
+  return card('Disk', gb(used), `of ${gb(d.total)}, ${gb(d.available)} free`,
+    meter(f, f > 0.95 ? 'bad' : f > 0.85 ? 'warn' : ''), true, d.name);
 }
 
 const failed = (what, r) => `<div class="module wide"><div class="headline">${what}</div><div class="subheadline error">${esc(r.reason?.message || r.reason)}</div></div>`;

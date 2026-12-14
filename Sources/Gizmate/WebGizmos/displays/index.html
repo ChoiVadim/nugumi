@@ -2,6 +2,11 @@
   .head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
   .head .headline { flex: 1; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .note { margin: 2px 0; }
+  .kind { white-space: nowrap; }
+  /* Two screens across on the top's 596 pt, one under another on a side. */
+  #list { grid-template-columns: 1fr 1fr; align-items: start; }
+  #list > .empty { grid-column: 1 / -1; }
+  @media (max-width: 480px) { #list { grid-template-columns: 1fr; } }
   .error { margin-top: 6px; }
 </style>
 
@@ -45,11 +50,10 @@ function plan(s) {
 
 const cardHTML = (s) => `<div class="module screen" data-id="${esc(s.id)}">
     <div class="head"><span data-symbol="${s.builtin ? 'laptopcomputer' : 'display'}"></span><span class="headline">${esc(s.name)}</span>
-      <span class="subheadline secondary">${[s.builtin ? 'Built-in' : 'External', s.main ? 'Main' : ''].filter(Boolean).join(' · ')}</span></div>
+      <span class="kind subheadline secondary"></span></div>
     <div class="row"><span class="secondary" data-symbol="sun.max.fill"></span><input type="range" class="b grow" min="0" max="100"><span class="value bp"></span></div>
     <div class="note bn subheadline secondary"></div>
-    ${s.builtin ? '' : `<div class="row"><span class="secondary" data-symbol="speaker.wave.2.fill"></span><input type="range" class="v grow" min="0" max="100"><span class="value vp"></span></div>
-    <div class="note vn subheadline secondary"></div>`}
+    ${s.builtin ? '' : `<div class="row"><span class="secondary" data-symbol="speaker.wave.2.fill"></span><input type="range" class="v grow" min="0" max="100"><span class="value vp"></span></div>`}
   </div>`;
 
 function wire(card) {
@@ -85,20 +89,22 @@ function draw() {
     b.min = p.hw ? 0 : MIN_DIM * 100;
     if (dragging !== b) b.value = Math.round(p.bright * 100);
     card.querySelector('.bp').textContent = pct(b.value / 100);
-    const note = p.hw ? (s.dim < 0.995 ? `Also dimmed in software to ${pct(s.dim)}. <a class="undim">Undo</a>` : '')
-      : s.builtin ? 'Dimmed in software.'
-      : s.ddc ? 'Gave no brightness over DDC, so this dims in software; the backlight stays as set on the monitor.'
-      : 'No DDC: dims in software; the backlight stays as set on the monitor.';
+    // How the slider works goes in a few words beside the name, and why on hover: a paragraph per screen buried the sliders.
+    const kind = card.querySelector('.kind');
+    kind.textContent = [s.builtin ? 'Built-in' : 'External', s.main ? 'Main' : '', p.hw ? '' : 'Software'].filter(Boolean).join(' · ');
+    kind.title = p.hw ? '' : s.builtin ? 'The backlight could not be reached, so the picture is dimmed instead.'
+      : s.ddc ? 'This monitor gives no brightness over DDC, so the picture is dimmed instead. Its backlight stays as set on the monitor.'
+      : 'This monitor does not answer DDC, so the picture is dimmed instead. Its backlight stays as set on the monitor.';
+    const note = p.hw && s.dim < 0.995 ? `Also dimmed in software to ${pct(s.dim)}. <a class="undim">Undo</a>` : '';
     const bn = card.querySelector('.bn');
     if (bn.innerHTML !== note) bn.innerHTML = note;
     bn.hidden = !note;
     if (s.builtin) return;
-    const v = card.querySelector('.v'), vn = card.querySelector('.vn');
+    // A monitor whose speakers give no volume over DDC simply has no volume slider.
+    const v = card.querySelector('.v');
     v.closest('.row').hidden = p.vol === null;
     if (p.vol !== null && dragging !== v) v.value = Math.round(p.vol * 100);
     card.querySelector('.vp').textContent = pct(v.value / 100);
-    vn.textContent = p.vol !== null ? '' : s.ddc ? 'Speakers: no volume reported over DDC.' : 'Speakers: not reachable without DDC.';
-    vn.hidden = !vn.textContent;
   });
 }
 
