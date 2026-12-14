@@ -674,6 +674,9 @@ enum WebGizmoAssets {
         };
         return fit;
       })();
+      // A test render is a window nobody sees, where animations and transitions never advance: what fades in would
+      // stay invisible in preview.png. There everything is shown in its end state.
+      if (window.gizmate.preview) document.documentElement.classList.add('g-preview');
       window.gizmate.ui = {
         icon: (name) => icons[name] || '',
         fit,
@@ -709,6 +712,13 @@ enum WebGizmoAssets {
         },
         /** A refresh of what is on screen (a search, Refresh): it stays, dimmed, until busy(el, false). */
         busy(el, on = true) { if (el) on ? el.setAttribute('aria-busy', 'true') : el.removeAttribute('aria-busy') },
+        /** What replaced a skeleton fades in, only where someone sees it: a closed panel's page is hidden, its
+            animations stand still, and a fade from nothing would leave the content invisible until it opens. */
+        reveal(el) {
+          if (!el || document.visibilityState !== 'visible' || window.gizmate.preview) return;
+          el.classList.remove('g-in'); void el.offsetWidth; el.classList.add('g-in');
+          el.addEventListener('animationend', () => el.classList.remove('g-in'), { once: true });
+        },
         /** The drop well (DESIGN.md): while files are dragged over the page it dims, and a well in the
             middle says what a drop does. The page's own on('drop') still takes the files. Returns {set}
             to change the words (another folder, another destination) and {off} to stop showing it. */
@@ -1119,6 +1129,7 @@ enum WebGizmoAssets {
       -webkit-mask-composite: source-in; mask-composite: intersect; animation: g-spin .9s steps(12) infinite; }
     @keyframes g-spin { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) { .g-sk, .g-in { animation: none; } }
+    .g-preview *, .g-preview *::before, .g-preview *::after { animation: none !important; transition: none !important; }
     :where(.form) { display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; align-items: center; }
     :where(.form > label) { color: var(--label-2); }
     :where(.form > input, .form > select, .form > textarea) { width: 100%; min-width: 0; }
@@ -1410,8 +1421,8 @@ enum WebGizmoAssets {
     ui.skeleton({kind?: 'rows' | 'tiles', count?, thumb?, square?, lines?}): string   // placeholders shaped like what is coming:
         // put them in your .list or grid on the press that asked (a tab, a folder, the first read), so no press waits on the old view
     ui.busy(el, on?)                              // a refresh of what is shown (search, Refresh): it stays, dimmed, until busy(el, false)
-        // <span class="spinner"></span> is macOS's spinner, for a wait inside a control (in place of a Refresh button's icon);
-        // class g-in fades in what replaces a skeleton
+        // <span class="spinner"></span> is macOS's spinner, for a wait inside a control (in place of a Refresh button's icon)
+    ui.reveal(el)                                 // fades in what replaced a skeleton, only while the page is seen
     ui.fit({max?}?)                               // makes the window as tall as the page's content, up to max (540), and keeps
                                                   // it so as the page changes: call it once; past max a `flex: 1; overflow: auto` list scrolls
 

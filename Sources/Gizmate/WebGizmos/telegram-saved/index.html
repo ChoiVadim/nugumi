@@ -219,7 +219,7 @@ async function load(how = 'switch') {
     return;
   } finally { if (run === loadRun) gizmate.ui.busy($('view'), false) }
   draw(true);
-  if (how === 'switch') { $('view').classList.remove('g-in'); void $('view').offsetWidth; $('view').classList.add('g-in') }
+  if (how === 'switch') gizmate.ui.reveal($('view'));
   ahead();
 }
 

@@ -2,14 +2,18 @@
   body { height: 100vh; display: flex; flex-direction: column; gap: 8px; }
   .bar { flex: none; display: flex; align-items: center; gap: 4px; }
   .bar input[type=search] { flex: 1; min-width: 0; }
+  #where { flex: 1; min-width: 0; }
   .filters { flex: none; }
+  .filters > button { padding: 0 9px; }
   .grid { flex: 1; overflow: auto; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; align-content: start;
           border-radius: var(--concentric); }
   .cell { padding: 8px 6px 6px; border-radius: var(--concentric); text-align: center; position: relative; transition: opacity .15s ease-out; }
   .cell.sel { box-shadow: inset 0 0 0 2px var(--accent); }
   .thumb { height: 72px; display: grid; place-items: center; overflow: hidden; border-radius: 6px; font-size: 30px; color: var(--label-2); }
   .thumb img { max-width: 100%; max-height: 72px; object-fit: contain; border-radius: 4px; }
+  .folder .thumb img { width: 64px; height: 64px; border-radius: 0; }
   .name { margin-top: 4px; height: 30px; overflow: hidden; word-break: break-word; }
+  .cell input { width: 100%; box-sizing: border-box; margin-top: 4px; text-align: center; }
   .badge { position: absolute; top: 6px; right: 6px; font-size: 10px; color: var(--label-3); }
   .cell.getting .thumb, .cell.up .thumb { animation: g-pulse 1.2s ease-in-out infinite; }
   .cell.failed .subheadline { color: var(--red); }
@@ -21,20 +25,29 @@
   <button class="plain" id="anyone" title="New uploads: anyone with the link can open them"><span data-symbol="link"></span></button>
   <button class="plain" id="refresh" title="Refresh"><span data-symbol="arrow.clockwise"></span></button>
 </div>
-<div class="bar"><div class="segmented filters" id="filters">
-  <button data-f="" class="selected">All</button><button data-f="image">Images</button><button data-f="video">Videos</button><button data-f="doc">Docs</button>
-</div></div>
+<div class="bar">
+  <button class="plain" id="back" title="Back"><span data-symbol="chevron.left"></span></button>
+  <select id="where" title="Where"></select>
+  <div class="segmented filters" id="filters">
+    <button data-f="" class="selected" title="All"><span data-symbol="square.grid.2x2"></span></button><button data-f="image" title="Images"><span data-symbol="photo"></span></button><button data-f="video" title="Videos"><span data-symbol="film"></span></button><button data-f="doc" title="Documents"><span data-symbol="doc.text"></span></button>
+  </div>
+  <button class="plain" id="newFolder" title="New Folder"><span data-symbol="folder.badge.plus"></span></button>
+</div>
 <div class="grid" id="grid"></div>
 <script>
-// Your Google Drive on the edge, through your Composio connection: the newest files with their previews.
-// Drag a card out to Files, Finder or any app (small files are fetched ahead, so they are on disk when the drag
-// starts; a big one is fetched on the press), double-click or Space for Quick Look, right-click for links.
-// Drop files or folders here, or on this tool's button, to put them in Drive (gizmate.share.link).
+// Your Google Drive on the edge, through your Composio connection: Recent (the newest files anywhere), My Drive and
+// its folders, each filterable to images, videos or documents. Drag a card out to Files, Finder or any app (small files
+// are fetched ahead); double-click a file or Space for Quick Look, a folder to open it; right-click for links and Move to.
+// Drop files here, or on this tool's button, to put them in the folder shown (gizmate.share.link with folder).
+// Composio's Drive answers in one second or in thirty, so every list is kept (localStorage) and shown at once, read
+// again behind it, and the other filters of a place are read ahead; previews are kept on disk (.gizmate/data/thumbs).
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const size = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(1)} GB`;
-const CACHE = `${gizmate.folder}/.gizmate/data/cache`;
+const CACHE = `${gizmate.folder}/.gizmate/data/cache`, THUMBS = `${gizmate.folder}/.gizmate/data/thumbs`;
 const AHEAD_MB = 25, AHEAD_COUNT = 12;
+const FOLDER = 'application/vnd.google-apps.folder';
+const FOLDER_ICON = gizmate.thumbnail('/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericFolderIcon.icns', 128);
 // Google's own files have no bytes of their own: they come down exported.
 const EXPORT = {
   'application/vnd.google-apps.document': ['application/pdf', '.pdf'],
@@ -43,17 +56,24 @@ const EXPORT = {
   'application/vnd.google-apps.drawing': ['image/png', '.png'],
 };
 const SYMBOL = (m) => m.startsWith('image/') ? 'photo' : m.startsWith('video/') ? 'film' : m.startsWith('audio/') ? 'waveform'
-  : m.includes('spreadsheet') ? 'tablecells' : m.includes('presentation') ? 'rectangle.on.rectangle' : m.includes('folder') ? 'folder'
+  : m.includes('spreadsheet') ? 'tablecells' : m.includes('presentation') ? 'rectangle.on.rectangle'
   : m.includes('pdf') || m.includes('document') ? 'doc.richtext' : 'doc';
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch (_) { return d } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)) } catch (_) {} } };
 
-let files = [], uploads = [], selected = new Set(), filter = '', query = '', loadedAt = 0;
-const local = {};           // Drive id → path on disk, once fetched
-const getting = new Map();  // Drive id → the fetch in flight
+// Where: 'recent', 'root' (My Drive) or a folder id, with the path down to it from My Drive.
+let where = store.get('where', { id: 'root', path: [] });
+let files = [], folders = [], uploads = [], selected = new Set(), filter = '', query = '', loadedAt = 0;
+const local = {};                     // Drive id → path on disk, once fetched
+const getting = new Map();            // Drive id → the fetch in flight
+const thumbs = store.get('thumbs', {}); // Drive id → {mod, rel}: its preview on disk, for that version of the file
 let anyone = localStorage.getItem('anyone') !== 'no';
 const well = gizmate.ui.dropTarget({ symbol: 'icloud.and.arrow.up', title: 'Drop to Put in Drive' });
+const placeName = () => where.id === 'recent' || where.id === 'root' ? 'My Drive' : where.path[where.path.length - 1]?.name || 'this folder';
+const paintWell = () => well.set({ text: `Into ${placeName()}, ${anyone ? 'with a link anyone can open' : 'for you only'}.` });
 const paintAnyone = () => {
   $('anyone').classList.toggle('on', anyone); $('anyone').title = anyone ? 'New uploads: anyone with the link can open them' : 'New uploads: only you';
-  well.set({ text: anyone ? 'Into your Google Drive, with a link anyone can open.' : 'Into your Google Drive, for you only.' });
+  paintWell();
 };
 $('anyone').onclick = () => { anyone = !anyone; localStorage.setItem('anyone', anyone ? 'yes' : 'no'); paintAnyone(); gizmate.toast(anyone ? 'Uploads shared by link' : 'Uploads private') };
 paintAnyone();
@@ -70,38 +90,98 @@ async function drive(method, endpoint, query, body) {
   return out.data.data;
 }
 
-// A tab or the first read shows tiles shaped like the files at once (ui.skeleton); a search or Refresh keeps what is
-// shown, dimmed (ui.busy), Refresh with its spinner. Only the newest read draws: tabs pressed fast never show a stale one.
+// --- Lists: kept, shown at once, read again behind ----------------------------------------------------------
+const keyOf = (id = where.id, f = filter, q = query) => `${id}|${f}|${q}`;
+function remember(k, list) {
+  const all = store.get('lists', {});
+  all[k] = { ...list, at: Date.now() };
+  // ponytail: the 40 newest lists; a Drive of many folders reads the older ones again, as on the first visit.
+  for (const old of Object.keys(all).sort((a, b) => all[b].at - all[a].at).slice(40)) delete all[old];
+  store.set('lists', all);
+}
+const forget = (...ids) => { const all = store.get('lists', {}); for (const k of Object.keys(all)) if (ids.some((id) => k.startsWith(`${id}|`))) delete all[k]; store.set('lists', all) };
+
+async function read({ id, f, q }) {
+  const inFolder = !q && id !== 'recent';
+  const qs = ['trashed = false'];
+  if (inFolder) qs.push(`'${id}' in parents`);
+  if (!inFolder || f) qs.push(`mimeType != '${FOLDER}'`);   // folders show in a folder's All only
+  if (f === 'image') qs.push("mimeType contains 'image/'");
+  if (f === 'video') qs.push("mimeType contains 'video/'");
+  if (f === 'doc') qs.push("(mimeType contains 'pdf' or mimeType contains 'document' or mimeType contains 'spreadsheet' or mimeType contains 'presentation' or mimeType contains 'text/')");
+  if (q) qs.push(`name contains '${q.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`);
+  const data = await drive('GET', 'https://www.googleapis.com/drive/v3/files', { pageSize: 100, q: qs.join(' and '),
+    orderBy: inFolder ? 'folder,modifiedTime desc' : 'modifiedTime desc',
+    fields: 'files(id,name,mimeType,size,modifiedTime,thumbnailLink,webViewLink,parents)' });
+  const all = data.files || [];
+  return { folders: all.filter((x) => x.mimeType === FOLDER), files: all.filter((x) => x.mimeType !== FOLDER) };
+}
+
+// A press shows the kept list at once, or tiles shaped like files (ui.skeleton) the first time; the read behind it
+// spins in Refresh. Only the newest read draws: places and filters pressed fast never show a stale one.
 let loadRun = 0;
 async function load(how = 'switch') {
-  const run = ++loadRun, grid = $('grid');
-  if (how === 'switch') { grid.removeAttribute('aria-busy'); grid.innerHTML = gizmate.ui.skeleton({ kind: 'tiles', count: 12, thumb: 72 }) }
+  const run = ++loadRun, grid = $('grid'), spec = { id: where.id, f: filter, q: query }, k = keyOf(), kept = store.get('lists', {})[k];
+  if (kept && how !== 'refresh') {
+    if (how !== 'quiet') { files = kept.files; folders = kept.folders; draw(); if (how === 'switch') fadeIn() }
+  } else if (how === 'switch') { grid.removeAttribute('aria-busy'); grid.innerHTML = gizmate.ui.skeleton({ kind: 'tiles', count: 12, thumb: 72 }) }
   else if (how !== 'quiet') gizmate.ui.busy(grid);
-  if (how === 'refresh') $('refresh').innerHTML = '<span class="spinner"></span>';
-  const q = ['trashed = false', "mimeType != 'application/vnd.google-apps.folder'"];
-  if (filter === 'image') q.push("mimeType contains 'image/'");
-  if (filter === 'video') q.push("mimeType contains 'video/'");
-  if (filter === 'doc') q.push("(mimeType contains 'pdf' or mimeType contains 'document' or mimeType contains 'spreadsheet' or mimeType contains 'presentation' or mimeType contains 'text/')");
-  if (query) q.push(`name contains '${query.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`);
+  $('refresh').innerHTML = '<span class="spinner"></span>';
   try {
-    const data = await drive('GET', 'https://www.googleapis.com/drive/v3/files', { pageSize: 60, orderBy: 'modifiedTime desc', q: q.join(' and '),
-      fields: 'files(id,name,mimeType,size,modifiedTime,thumbnailLink,webViewLink)' });
+    const fresh = await read(spec);
+    remember(k, fresh);
     if (run !== loadRun) return;
-    files = data.files || [];
+    files = fresh.files; folders = fresh.folders;
     loadedAt = Date.now();
-    selected = new Set([...selected].filter((id) => files.some((f) => f.id === id)));
+    selected = new Set([...selected].filter((id) => files.some((f) => f.id === id) || folders.some((f) => f.id === id)));
     draw();
-    if (how === 'switch') { grid.classList.remove('g-in'); void grid.offsetWidth; grid.classList.add('g-in') }
-    ahead();
+    if (how === 'switch' && !kept) fadeIn();
+    ahead(); previews(); readAhead();
   } catch (e) {
     if (run !== loadRun) return;
-    gizmate.ui.trouble(grid, { title: 'Google Drive Did Not Answer', text: 'Your files could not be read. Try again in a moment.',
+    if (kept) gizmate.toast('Google Drive did not answer. This is what was here before.');
+    else gizmate.ui.trouble(grid, { title: 'Google Drive Did Not Answer', text: 'Your files could not be read. Try again in a moment.',
       detail: e.message || String(e) }).then(() => load());
   } finally {
     if (run === loadRun) { gizmate.ui.busy(grid, false); $('refresh').innerHTML = '<span data-symbol="arrow.clockwise"></span>' }
   }
 }
+const fadeIn = () => gizmate.ui.reveal($('grid'));
 
+// The other filters of this place, read ahead one by one, so pressing one shows it at once.
+let aheadReadRun = 0;
+async function readAhead() {
+  if (query) return;
+  const run = ++aheadReadRun, all = store.get('lists', {});
+  for (const f of ['', 'image', 'video', 'doc']) {
+    const k = keyOf(where.id, f, '');
+    if (run !== aheadReadRun) return;
+    if (all[k] && Date.now() - all[k].at < 5 * 60 * 1000) continue;
+    try { remember(k, await read({ id: where.id, f, q: '' })) } catch (_) { return }
+  }
+}
+
+// --- Previews kept on disk ----------------------------------------------------------------------------------
+const small = (link) => link.replace(/=s\d+$/, '=s176');   // two pixels a point for a 72pt tile, no more
+const previewOf = (f) => thumbs[f.id]?.mod === f.modifiedTime ? thumbs[f.id].rel : f.thumbnailLink ? small(f.thumbnailLink) : '';
+let previewRun = 0;
+async function previews() {
+  const run = ++previewRun;
+  const want = files.filter((f) => f.thumbnailLink && thumbs[f.id]?.mod !== f.modifiedTime).slice(0, 60);
+  const one = async (f) => {
+    // fs.download never overwrites: the version goes in the name, and a changed file gets a new preview.
+    const path = await gizmate.fs.download(small(f.thumbnailLink), `${THUMBS}/${f.id}-${Date.parse(f.modifiedTime) || 0}.jpg`).catch(() => null);
+    if (!path) return;
+    thumbs[f.id] = { mod: f.modifiedTime, rel: path.slice(gizmate.folder.length + 1) };
+    store.set('thumbs', thumbs);
+  };
+  for (let i = 0; i < want.length; i += 4) {   // four at a time
+    if (run !== previewRun) return;
+    await Promise.all(want.slice(i, i + 4).map(one));
+  }
+}
+
+// --- Files on disk ------------------------------------------------------------------------------------------
 const fileName = (f) => f.name + (EXPORT[f.mimeType] && !f.name.endsWith(EXPORT[f.mimeType][1]) ? EXPORT[f.mimeType][1] : '');
 const fetchable = (f) => !f.mimeType.startsWith('application/vnd.google-apps.') || EXPORT[f.mimeType];
 
@@ -135,17 +215,42 @@ async function ahead() {
   for (const f of list) { if (run !== aheadRun) return; await fetchLocal(f).catch(() => {}) }
 }
 
+// --- Drawing ------------------------------------------------------------------------------------------------
+function drawWhere() {
+  const showFolders = !query;
+  $('back').disabled = !query && !where.path.length;   // back from a search, or up a folder
+  const opts = [['recent', 'Recent', ''], ['root', 'My Drive', '']]
+    .concat(where.path.map((p, i) => [p.id, p.name, '  '.repeat(i + 1)]));
+  $('where').innerHTML = (query ? '<option value="">Search Results</option>' : '') +
+    opts.map(([id, name, pad]) => `<option value="${esc(id)}" ${!query && id === where.id ? 'selected' : ''}>${pad}${esc(name)}</option>`).join('');
+  $('newFolder').disabled = !!query || !showFolders;
+  paintWell();
+}
+
+function card(f) {
+  const src = previewOf(f);
+  return `<div class="module cell ${selected.has(f.id) ? 'sel' : ''}" data-id="${f.id}" data-drag-files='${local[f.id] ? esc(JSON.stringify([local[f.id]])) : '[]'}'>
+      ${local[f.id] ? '' : '<span class="badge" data-symbol="icloud" title="In Drive; fetched when you open or drag it"></span>'}
+      <div class="thumb">${src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}<span data-symbol="${SYMBOL(f.mimeType)}"${src ? ' hidden' : ''}></span></div>
+      <div class="name callout">${esc(f.name)}</div><div class="subheadline secondary">${f.size ? size(+f.size) : 'Google file'}</div></div>`;
+}
+const folderCard = (f) => `<div class="module cell folder ${selected.has(f.id) ? 'sel' : ''}" data-folder="${f.id}" title="${esc(f.name)}">
+    <div class="thumb"><img src="${FOLDER_ICON}" alt=""></div><div class="name callout">${esc(f.name)}</div><div class="subheadline secondary">Folder</div></div>`;
+
+let naming = null, drawLater = false;   // a new folder's name being typed: a redraw would take its field away
 function draw() {
+  drawWhere();
+  if (naming) { drawLater = true; return }
   const cards = uploads.map((u) => `<div class="module cell up ${u.state === 'failed' ? 'failed' : ''}" data-up="${u.id}">
       <div class="thumb"><img src="${gizmate.thumbnail(u.path, 72)}" alt=""></div>
       <div class="name callout">${esc(u.name)}</div><div class="subheadline secondary">${u.state === 'failed' ? esc(u.error) : 'Uploading…'}</div></div>`);
-  cards.push(...files.map((f) => `<div class="module cell ${selected.has(f.id) ? 'sel' : ''}" data-id="${f.id}" data-drag-files='${local[f.id] ? esc(JSON.stringify([local[f.id]])) : '[]'}'>
-      ${local[f.id] ? '' : '<span class="badge" data-symbol="icloud" title="In Drive; fetched when you open or drag it"></span>'}
-      <div class="thumb">${f.thumbnailLink ? `<img src="${esc(f.thumbnailLink)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'), {className: 'fallback'}))">` : ''}<span data-symbol="${SYMBOL(f.mimeType)}"${f.thumbnailLink ? ' hidden' : ''}></span></div>
-      <div class="name callout">${esc(f.name)}</div><div class="subheadline secondary">${f.size ? size(+f.size) : 'Google file'}</div></div>`));
-  $('grid').innerHTML = cards.length ? cards.join('') : `<div class="empty">${query || filter ? 'Nothing matches.' : 'Your Drive is empty.'}</div>`;
-  for (const img of $('grid').querySelectorAll('.thumb img')) img.addEventListener('error', () => { img.nextElementSibling?.removeAttribute('hidden'); img.remove() });
+  if (!query && !filter) cards.push(...folders.map(folderCard));
+  cards.push(...files.map(card));
+  const empty = query || filter ? 'Nothing matches.' : where.id === 'recent' ? 'Your Drive is empty.' : 'This folder is empty. Drop files here to put them in it.';
+  $('grid').innerHTML = cards.length ? cards.join('') : `<div class="empty">${empty}</div>`;
+  for (const img of $('grid').querySelectorAll('[data-id] .thumb img')) img.addEventListener('error', () => { img.nextElementSibling?.removeAttribute('hidden'); img.remove() });
   for (const cell of $('grid').querySelectorAll('[data-id]')) wire(cell, files.find((f) => f.id === cell.dataset.id));
+  for (const cell of $('grid').querySelectorAll('[data-folder]')) wireFolder(cell, folders.find((f) => f.id === cell.dataset.folder));
 }
 
 const mark = (id, cls, on) => document.querySelector(`[data-id="${id}"]`)?.classList.toggle(cls, on);
@@ -156,7 +261,7 @@ function armDrag(id) {
   cell.dataset.dragFiles = JSON.stringify(paths);
   if (local[id]) cell.querySelector('.badge')?.remove();
 }
-const paint = () => $('grid').querySelectorAll('[data-id]').forEach((c) => c.classList.toggle('sel', selected.has(c.dataset.id)));
+const paint = () => $('grid').querySelectorAll('[data-id], [data-folder]').forEach((c) => c.classList.toggle('sel', selected.has(c.dataset.id || c.dataset.folder)));
 
 function wire(cell, f) {
   cell.onmousedown = (e) => {
@@ -173,7 +278,67 @@ function wire(cell, f) {
   cell.ondblclick = () => look([f]);
   cell.oncontextmenu = (e) => { e.preventDefault(); if (!selected.has(f.id)) { selected = new Set([f.id]); paint() } menu(f) };
 }
+function wireFolder(cell, f) {
+  cell.onclick = () => { selected = new Set([f.id]); paint() };
+  cell.ondblclick = () => go(f);
+  cell.oncontextmenu = async (e) => {
+    e.preventDefault(); selected = new Set([f.id]); paint();
+    const pick = await gizmate.menu([{ title: 'Open', id: 'open', symbol: 'folder' }, { title: 'Open in Drive', id: 'web', symbol: 'safari' },
+      { separator: true }, { title: 'Copy Link', id: 'copy', symbol: 'link' }]);
+    if (pick === 'open') go(f);
+    if (pick === 'web') gizmate.open(f.webViewLink);
+    if (pick === 'copy') { await gizmate.clipboard.write(f.webViewLink); gizmate.toast('Link copied') }
+  };
+}
 
+// --- Places -------------------------------------------------------------------------------------------------
+function go(next) {
+  if (next === 'recent') where = { id: 'recent', path: [] };
+  else if (next === 'root') where = { id: 'root', path: [] };
+  else if (typeof next === 'string') { const i = where.path.findIndex((p) => p.id === next); where = { id: next, path: where.path.slice(0, i + 1) } }
+  else where = { id: next.id, path: [...(where.id === 'recent' ? [] : where.path), { id: next.id, name: next.name }] };
+  store.set('where', where);
+  if (query) { query = ''; $('search').value = '' }
+  selected.clear();
+  drawWhere();
+  load();
+}
+$('where').onchange = () => { if ($('where').value) go($('where').value) };
+$('back').onclick = () => {
+  if (query) { query = ''; $('search').value = ''; return load() }
+  if (where.path.length > 1) go(where.path[where.path.length - 2].id); else if (where.path.length) go('root');
+};
+
+// A new folder: a card with its name selected, right away; Return makes it, Esc lets it go.
+async function newFolder() {
+  if (where.id === 'recent') go('root');
+  const cell = document.createElement('div');
+  cell.className = 'module cell folder';
+  cell.innerHTML = `<div class="thumb"><img src="${FOLDER_ICON}" alt=""></div><input value="untitled folder" spellcheck="false">`;
+  $('grid').querySelector('.empty')?.remove();
+  $('grid').prepend(cell);
+  const input = cell.querySelector('input');
+  input.focus(); input.select();
+  naming = cell;
+  let done = false;
+  const finish = async (make) => {
+    if (done) return; done = true;
+    naming = null;
+    const name = input.value.trim();
+    if (!make || !name) { cell.remove(); if (drawLater) { drawLater = false; draw() } return }
+    input.disabled = true; cell.classList.add('getting');
+    try {
+      const f = await drive('POST', 'https://www.googleapis.com/drive/v3/files', { fields: 'id,name,mimeType,modifiedTime,webViewLink,parents' },
+        { name, mimeType: FOLDER, parents: [where.id === 'recent' ? 'root' : where.id] });
+      folders.unshift(f); forget(where.id); selected = new Set([f.id]); drawLater = false; draw();
+    } catch (e) { cell.remove(); drawLater = false; draw(); gizmate.toast(`The folder was not made: ${e.message}`) }
+  };
+  input.onkeydown = (e) => { if (e.code === 'Enter' && !e.isComposing) finish(true); if (e.code === 'Escape') finish(false) };
+  input.onblur = () => finish(true);
+}
+$('newFolder').onclick = newFolder;
+
+// --- Actions ------------------------------------------------------------------------------------------------
 async function look(list) {
   try {
     const paths = await Promise.all(list.filter(fetchable).map(fetchLocal));
@@ -188,23 +353,38 @@ async function shareLink(f) {
   } catch (e) { gizmate.toast(e.message) }
 }
 
+// Move to: the folders here, the one above, and My Drive.
+async function moveTo(target, list) {
+  try {
+    for (const f of list) {
+      await drive('PATCH', `https://www.googleapis.com/drive/v3/files/${f.id}`, { addParents: target.id, removeParents: (f.parents || []).join(','), fields: 'id' }, {});
+    }
+    forget(where.id, target.id);
+    if (where.id !== 'recent') { files = files.filter((f) => !list.includes(f)); selected.clear(); draw() }
+    gizmate.toast(`Moved to ${target.name}`);
+  } catch (e) { gizmate.toast(`Not moved: ${e.message}`) }
+}
+
 // macOS's own menu at the pointer (gizmate.menu).
 async function menu(f) {
-  const many = selected.size > 1;
+  const many = selected.size > 1, chosen = files.filter((g) => selected.has(g.id));
+  const up = where.path.length > 1 ? where.path[where.path.length - 2] : null;
+  const targets = [...(where.id !== 'root' ? [{ id: 'root', name: 'My Drive' }] : []), ...(up ? [up] : []), ...folders.map((x) => ({ id: x.id, name: x.name }))];
   const pick = await gizmate.menu([
     { title: many ? `Quick Look ${selected.size} Files` : 'Quick Look', id: 'look', symbol: 'eye' },
     { title: 'Open in Drive', id: 'open', symbol: 'safari', enabled: !many },
     { separator: true },
     { title: 'Copy Link', id: 'copy', symbol: 'link', enabled: !many },
     { title: 'Share by Link', id: 'share', symbol: 'person.2', enabled: !many },
+    { title: 'Move to', symbol: 'folder', enabled: targets.length > 0, items: targets.map((t) => ({ title: t.name, id: `move:${t.id}`, symbol: t.id === 'root' ? 'externaldrive' : 'folder' })) },
     { separator: true },
     { title: many ? `Save ${selected.size} Files to Downloads` : 'Save to Downloads', id: 'save', symbol: 'arrow.down.circle' },
   ]);
-  const chosen = files.filter((g) => selected.has(g.id));
   if (pick === 'look') look(chosen);
   if (pick === 'open') gizmate.open(f.webViewLink);
   if (pick === 'copy') { await gizmate.clipboard.write(f.webViewLink); gizmate.toast('Link copied') }
   if (pick === 'share') shareLink(f);
+  if (pick?.startsWith?.('move:')) moveTo(targets.find((t) => `move:${t.id}` === pick), chosen);
   if (pick === 'save') {
     try {
       const paths = await Promise.all(chosen.filter(fetchable).map(fetchLocal));
@@ -214,13 +394,14 @@ async function menu(f) {
   }
 }
 
-// Uploads: dropped on the panel, on this tool's button, or sent from Finder's Quick Actions.
+// Uploads: dropped on the panel, on this tool's button, or sent from Finder's Quick Actions, into the folder shown.
 let queue = Promise.resolve();
 function add(paths) {
+  const into = where.id === 'recent' ? 'root' : where.id;
   for (const path of [].concat(paths || [])) {
     // Our own cards dragged back onto us are already in Drive.
     if (path.startsWith(CACHE)) continue;
-    const u = { id: crypto.randomUUID(), path, name: path.split('/').pop(), state: 'waiting' };
+    const u = { id: crypto.randomUUID(), path, name: path.split('/').pop(), state: 'waiting', into };
     uploads.unshift(u);
     queue = queue.then(() => upload(u));
   }
@@ -228,9 +409,10 @@ function add(paths) {
 }
 async function upload(u) {
   try {
-    const r = await gizmate.share.link(u.path, { anyone });
+    const r = await gizmate.share.link(u.path, { anyone, folder: u.into });
     if (!r.url) throw new Error('Not uploaded in a preview');
     uploads = uploads.filter((x) => x !== u);
+    forget(u.into, 'recent');
     if (!uploads.length) { await gizmate.clipboard.write(r.url); gizmate.toast(anyone ? 'In Drive, link copied' : 'In Drive') }
     await load('quiet');   // a new upload: what is shown stays while the list is read again
   } catch (e) { u.state = 'failed'; u.error = String(e.message || e).replace(/^share\.link: /, ''); draw() }
@@ -249,7 +431,16 @@ $('search').oninput = () => { clearTimeout(typing); typing = setTimeout(() => { 
 $('refresh').onclick = () => load('refresh');
 // By key position (e.code), so it works in any keyboard layout.
 document.addEventListener('keydown', (e) => {
-  if (e.code === 'Space' && document.activeElement !== $('search') && selected.size) { e.preventDefault(); look(files.filter((f) => selected.has(f.id))) }
+  if (document.activeElement?.tagName === 'INPUT' && document.activeElement !== $('search')) return;   // naming a folder
+  if (e.code === 'Space' && document.activeElement !== $('search') && selected.size) {
+    e.preventDefault(); look(files.filter((f) => selected.has(f.id)));
+  }
+  if ((e.code === 'Enter' || e.code === 'NumpadEnter') && document.activeElement !== $('search') && selected.size === 1) {
+    const id = [...selected][0], folder = folders.find((f) => f.id === id);
+    folder ? go(folder) : look(files.filter((f) => f.id === id));
+  }
+  if (e.metaKey && e.shiftKey && e.code === 'KeyN') { e.preventDefault(); newFolder() }
+  if (e.metaKey && e.code === 'BracketLeft') { e.preventDefault(); $('back').click() }
 });
 // A card dragged into Files is moved there, out of the cache: it is fetched again the next time.
 gizmate.fs.mkdir(CACHE).then(() => gizmate.watch(CACHE, async () => {
@@ -261,7 +452,9 @@ gizmate.fs.mkdir(CACHE).then(() => gizmate.watch(CACHE, async () => {
     armDrag(id);
   }
 })).catch(() => {});
+gizmate.fs.mkdir(THUMBS).catch(() => {});
 // Preview links last a few hours: an hour on, the list is read again when the panel opens.
-gizmate.on('show', () => { if (Date.now() - loadedAt > 3600 * 1000) load('refresh') });
+gizmate.on('show', () => { if (Date.now() - loadedAt > 3600 * 1000) load('quiet') });
+drawWhere();
 load();
 </script>
