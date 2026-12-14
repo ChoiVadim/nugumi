@@ -155,7 +155,12 @@ enum WebGizmoAssets {
        surface you draw along an edge (a card, a preview, a well, a tile) takes
        `border-radius: var(--concentric)`, never a number. What does not lie
        along an edge keeps its own shape: an avatar is round, a thumbnail or
-       chip inside a row has a small fixed radius.
+       chip inside a row has a small fixed radius. Buttons, pop-ups and
+       segmented controls follow the window too, as AppKit's sizes do: a capsule
+       in a window with 24px corners (the ring, a floating edge panel), a 6px
+       corner in one of 18px or less and inside a module. The kit does it, so
+       never set a control's radius; anything inside `.segmented` (a tab of
+       your own) takes the segment's shape from it.
     9. A ring tool's window already has Gizmate's bar (✕, name, pin): no close
        button, title or drag handle of your own.
     10. Every control shows pressed, disabled and focus, and hover where macOS
@@ -200,7 +205,7 @@ enum WebGizmoAssets {
     ## The kit
 
     ```html
-    <!-- Buttons: 24px, rounded; .large is a 28px capsule -->
+    <!-- Buttons: 24px, their corners concentric with the window (8b); .large is a 28px capsule -->
     <button>Edit Controls</button>
     <button class="primary">Install</button>            <!-- the one accent button -->
     <button class="destructive">Move to Trash</button>  <!-- drawn as any push button, as macOS 26 draws one -->
@@ -823,6 +828,9 @@ enum WebGizmoAssets {
     [hidden] { display: none !important; }
     :root { color-scheme: dark; --accent: __ACCENT__; --window-radius: __RADIUS__px;
       --concentric: max(8px, calc(var(--window-radius) - 12px));
+      /* A push button, pop-up or segmented control is concentric too (8b): AppKit's 6px corner in a
+         window of 18px or less, a capsule (AppKit's large shape) 12px in from a 24px corner. */
+      --control-radius: clamp(6px, calc(var(--window-radius) - 12px), 12px);
       --label: rgba(255,255,255,.897); --label-2: rgba(255,255,255,.55); --label-3: rgba(255,255,255,.25);
       --label-4: rgba(255,255,255,.10); --separator: rgba(255,255,255,.10);
       --fill: rgba(255,255,255,.10); --fill-2: rgba(255,255,255,.08); --fill-3: rgba(255,255,255,.05);
@@ -859,7 +867,7 @@ enum WebGizmoAssets {
       background: currentColor; -webkit-mask: var(--sf) center / contain no-repeat; }
 
     :where(button, .button) { font: 13px/16px system-ui, -apple-system, sans-serif; color: var(--label); min-height: 24px;
-      padding: 0 12.25px; border: 0; border-radius: 6px; background: var(--control); -webkit-backdrop-filter: var(--lift); backdrop-filter: var(--lift);
+      padding: 0 12.25px; border: 0; border-radius: var(--control-radius); background: var(--control); -webkit-backdrop-filter: var(--lift); backdrop-filter: var(--lift);
       display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
     :where(button:not(.circle), .button, select) { -webkit-mask-box-image: var(--corner-6); }
     :where(button:active, .button:active) { background: rgba(255,255,255,.18); }
@@ -869,14 +877,16 @@ enum WebGizmoAssets {
     /* A text field's ring sits on its edge, as macOS draws it: a gap shows the panel as a second border. */
     :where(input:focus-visible, textarea:focus-visible) { outline-offset: 0; }
     :where(button.primary) { background: var(--accent); color: #fff; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
-      -webkit-mask-box-image: none; border-radius: 5.75px; }
+      -webkit-mask-box-image: none; border-radius: calc(var(--control-radius) - .25px); }
     :where(button.primary:hover) { background: color-mix(in srgb, var(--accent) 85%, #fff); }
     :where(button.primary:disabled, button.circle:disabled) { background: var(--fill-3); color: var(--label-3); }
     :where(button.plain) { background: transparent; box-shadow: none; padding: 0 6px; -webkit-backdrop-filter: none; backdrop-filter: none; }
     :where(button.plain:hover) { background: var(--fill); }
     :where(button.large) { min-height: 28px; padding: 0 14px; border-radius: 14px; -webkit-mask-box-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='28'><path d='M21.4 0L26.6 0C33.6 0 38.3.15 41.5 2.18A14 14 0 0 1 41.5 25.82C38.3 27.85 33.6 28 26.6 28L21.4 28C14.4 28 9.7 27.85 6.5 25.82A14 14 0 0 1 6.5 2.18C9.7.15 14.4 0 21.4 0Z'/></svg>") 14 22 / 14px 22px; }
-    /* The corner masks draw the corners; a border-radius under them would cut the first pixels twice. */
-    :where(button:not(.circle, .primary, .segmented > *, :focus-visible), .button:not(:focus-visible), select:not(:focus-visible)) { border-radius: 0; }
+    /* The corner masks draw the corners; a border-radius under them would cut the first pixels twice,
+       so there is one only where the control is rounder than the mask: 0 at 6px, a capsule at 12px. */
+    :where(button:not(.circle, .primary, .segmented > *, :focus-visible), .button:not(:focus-visible), select:not(:focus-visible)) {
+      border-radius: calc((var(--control-radius) - 6px) * 2); }
     :where(button.circle) { width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 50%; font-size: 13px;
       background: var(--fill); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
     :where(button.circle.large) { width: 38px; height: 38px; font-size: 17px; }
@@ -892,7 +902,7 @@ enum WebGizmoAssets {
       background: #202021 url("sf://magnifyingglass?size=13&weight=regular&color=%239b9b9b") 6px center no-repeat; }
     :where(input, textarea)::placeholder { color: rgba(255,255,255,.5); }
     :where(select) { -webkit-appearance: none; appearance: none; font: 13px/16px system-ui, -apple-system, sans-serif;
-      color: var(--label); min-height: 24px; padding: 0 36px 0 12px; border: 0; border-radius: 6px;
+      color: var(--label); min-height: 24px; padding: 0 36px 0 12px; border: 0; border-radius: var(--control-radius);
       background: var(--control) url("sf://chevron.up.chevron.down?size=10.5&weight=semibold&color=%23ecedef") right 8px center no-repeat;
       -webkit-backdrop-filter: var(--lift); backdrop-filter: var(--lift); }
     :where(input[type=checkbox]:not([switch]):not(.switch), input[type=radio]) { -webkit-appearance: none; appearance: none;
@@ -923,18 +933,21 @@ enum WebGizmoAssets {
     /* A corner mask would hide the focus ring, which is drawn outside the box. */
     :where(button:focus-visible, select:focus-visible) { -webkit-mask-box-image: none; }
 
-    :where(.segmented) { display: inline-flex; border-radius: 5.75px; background: var(--control); -webkit-backdrop-filter: var(--lift); backdrop-filter: var(--lift); }
-    :where(.segmented > button) { flex: 1; padding: 0 10.25px 0 11.25px; border-radius: 5.75px; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none;
+    :where(.segmented) { display: inline-flex; border-radius: calc(var(--control-radius) - .25px); background: var(--control); -webkit-backdrop-filter: var(--lift); backdrop-filter: var(--lift); }
+    :where(.segmented > *) { border-radius: calc(var(--control-radius) - .25px); }
+    :where(.segmented > button) { position: relative; flex: 1; padding: 0 10.25px 0 11.25px; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none;
       -webkit-mask-box-image: none; }
     :where(.segmented > button:first-child) { padding: 0 10.5px 0 10px; }
-    :where(.segmented > :not(.selected, [aria-selected="true"]) + button:not(.selected, [aria-selected="true"])) {
-      background: linear-gradient(rgba(255,255,255,.2), rgba(255,255,255,.2)) left center / 1px 14px no-repeat; }
+    /* The divider is its own box: as a background, a capsule segment's round end would clip it. */
+    :where(.segmented > :not(.selected, [aria-selected="true"]) + button:not(.selected, [aria-selected="true"]))::before {
+      content: ""; position: absolute; left: 0; top: calc(50% - 7px); width: 1px; height: 14px; background: rgba(255,255,255,.2); }
     :where(.segmented > .selected, .segmented > [aria-selected="true"]) { background: var(--accent-on); color: #fff; }
 
     /* Concentric corners: a shape along its container's edge takes var(--concentric), the container's
        radius less the gap between them. The page's gutter is 12px and so is a module's, so inside a
        module (or a card) it is the window's radius less 24px. */
-    :where(.module *, .card *) { --concentric: max(4px, calc(var(--window-radius) - 24px)); }
+    :where(.module *, .card *) { --concentric: max(4px, calc(var(--window-radius) - 24px));
+      --control-radius: clamp(6px, calc(var(--window-radius) - 24px), 12px); }
     :where(.module, .card) { background: var(--fill-2); border-radius: var(--concentric); padding: 12px; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.16); }
     :where(.tile) { display: flex; align-items: center; gap: 10px; }
     :where(.module.tile) { border-radius: 999px; padding: 8px 14px 8px 8px; align-self: start; }
@@ -960,7 +973,7 @@ enum WebGizmoAssets {
     :where(.gate > .subheadline) { max-width: 280px; margin-top: -4px; }
     :where(.gate > input, .gate > textarea, .gate > button.primary) { width: 100%; max-width: 260px; box-sizing: border-box; }
     :where(.gate > input) { min-height: 28px; text-align: center; }
-    :where(.gate > button.primary) { min-height: 28px; }
+    :where(.gate > button.primary) { min-height: 28px; border-radius: 14px; }
     :where(.qr) { width: 176px; height: 176px; border-radius: var(--concentric); image-rendering: pixelated; }
     :where(.form) { display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; align-items: center; }
     :where(.form > label) { color: var(--label-2); }

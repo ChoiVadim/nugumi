@@ -15,6 +15,8 @@ let out = URL(fileURLWithPath: args[2]); try? FileManager.default.createDirector
 let cssStart = source.range(of: "private static let css = \"\"\"\n")!.upperBound
 let css = String(source[cssStart...].prefix { _ in true }.components(separatedBy: "\n    \"\"\"")[0])
     .replacingOccurrences(of: "\n    ", with: "\n")
+    // AppKit's regular controls are the kit's shapes in a window of 18px or less; at 24px they turn capsules.
+    .replacingOccurrences(of: "__RADIUS__", with: "12")
     .replacingOccurrences(of: "__ACCENT__", with: { () -> String in
         let c = NSColor.controlAccentColor.usingColorSpace(.sRGB)!
         return String(format: "#%02X%02X%02X", Int(c.redComponent * 255), Int(c.greenComponent * 255), Int(c.blueComponent * 255)) }())

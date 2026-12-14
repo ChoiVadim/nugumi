@@ -4,8 +4,8 @@
   .bar { display: flex; align-items: center; gap: 4px; }
   .tabs { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
-  .tab { flex: none; display: inline-flex; align-items: center; gap: 2px; max-width: 140px; min-height: 20px; padding: 0 0 0 10px;
-         border-radius: 6px; user-select: none; }
+  .tab { flex: none; display: inline-flex; align-items: center; gap: 2px; max-width: 140px; min-height: 24px; padding: 0 2px 0 10px;
+         user-select: none; } /* the kit gives it the segment's corners, and the 20px ✕ sits 2px in, concentric */
   .tab:not(.selected):hover { background: var(--fill-3); }
   .tab.lifted { opacity: .3; }
   .tab .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
