@@ -592,33 +592,10 @@ final class EdgeDockController {
             var switching = false
             if case .expanded = state { switching = wasVisible }
             if edge == .top { lastTopItemID = item.id }
-            // A top panel holding several tools is wider by the column that switches them.
-            let topRail = edge == .top && items.count > 1 ? DockGeometry.topRailWidth : 0
-            let topWidth = floating ? DockGeometry.topContentWidth : DockGeometry.topPanelWidth
-            let width: CGFloat = edge == .top ? topWidth + topRail : DockGeometry.sidePanelSize.width
-            var height: CGFloat = edge == .top ? DockGeometry.topDefaultHeight : DockGeometry.sidePanelSize.height
-            if edge == .top, let preferred = item.preferredTopHeight {
-                // The resident is asked at the width its content will get, and
-                // everything `install` and `margined` take off the panel around
-                // it is put back around its answer: the margins and the tab
-                // rail when this edge holds more than one resident.
-                let insets = floating ? NSEdgeInsets() : DockGeometry.contentInsets(for: edge)
-                let margins = 2 * DockGeometry.contentMargin
-                height = preferred(width - topRail - insets.left - insets.right - margins) + margins
-                if topRail > 0 {
-                    // Never shorter than its own switcher.
-                    let tabs = CGFloat(items.count)
-                    height = max(height, 24 + tabs * DockGeometry.topTabSize + (tabs - 1) * DockGeometry.topTabSpacing)
-                }
-            }
-            // The housing's height is added rather than taken out of the content.
-            let size = NSSize(width: width, height: height + topContentInset)
             let frame: NSRect
             let view: NSView
-            if floating, edge == .top {
-                frame = DockGeometry.floatingTopFrame(contentSize: size, screenFrame: screen.frame,
-                                                      notch: DockGeometry.notchRect(on: screen),
-                                                      menuBarHeight: DockGeometry.menuBarHeight(of: screen))
+            if edge == .top {
+                frame = topFrame(for: item, items: items, on: screen)
                 view = expandedView(items: items, active: item)
             } else if floating {
                 // The buttons stay exactly where the strip had them; the panel sits beside them.
@@ -633,10 +610,9 @@ final class EdgeDockController {
                                         panel: panelRect.offsetBy(dx: -frame.minX, dy: -frame.minY),
                                         flyOut: !wasVisible)
             } else {
-                frame = edge == .top
-                    ? DockGeometry.expandedFrame(edge, contentSize: size, on: screen)
-                    : DockGeometry.sideExpandedFrame(edge: edge, contentSize: size, tabCount: items.count,
-                                                     screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
+                let size = NSSize(width: DockGeometry.sidePanelSize.width, height: DockGeometry.sidePanelSize.height + topContentInset)
+                frame = DockGeometry.sideExpandedFrame(edge: edge, contentSize: size, tabCount: items.count,
+                                                       screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
                 view = expandedView(items: items, active: item)
             }
             install(view: view, separateSurfaces: true, holdPrevious: switching)
@@ -648,7 +624,8 @@ final class EdgeDockController {
                 // blinked the whole glass (and the top's switcher inside it).
                 surface.alphaValue = switching ? 1 : 0
                 let margin = (panel.contentView as? DockContentView)?.shadowMargin ?? 0
-                panel.setFrame(frame.insetBy(dx: -margin, dy: -margin), display: true)
+                // Top tools differ in height: a switch slides the panel to the new one's.
+                if switching, edge == .top { slideTop(to: frame) } else { panel.setFrame(frame.insetBy(dx: -margin, dy: -margin), display: true) }
                 panel.alphaValue = 1
                 panel.orderFrontRegardless()
                 panel.contentView?.layoutSubtreeIfNeeded()
@@ -664,6 +641,58 @@ final class EdgeDockController {
             }
             state = .expanded(itemID: item.id)
             installDismissMonitors()
+        }
+    }
+
+    /// The top panel's frame for `item`: as tall as its page says (`ui.fit`),
+    /// with the housing above it, and wider by the switcher when it has company.
+    private func topFrame(for item: DockItem, items: [DockItem], on screen: NSScreen) -> NSRect {
+        let topRail = items.count > 1 ? DockGeometry.topRailWidth : 0
+        let width = (floating ? DockGeometry.topContentWidth : DockGeometry.topPanelWidth) + topRail
+        var height = DockGeometry.topDefaultHeight
+        if let preferred = item.preferredTopHeight {
+            // The resident is asked at the width its content will get, and
+            // everything `install` and `margined` take off the panel around
+            // it is put back around its answer: the margins and the tab
+            // rail when this edge holds more than one resident.
+            let insets = floating ? NSEdgeInsets() : DockGeometry.contentInsets(for: .top)
+            let margins = 2 * DockGeometry.contentMargin
+            height = preferred(width - topRail - insets.left - insets.right - margins) + margins
+            if topRail > 0 {
+                // Never shorter than its own switcher.
+                let tabs = CGFloat(items.count)
+                height = max(height, 24 + tabs * DockGeometry.topTabSize + (tabs - 1) * DockGeometry.topTabSpacing)
+            }
+        }
+        // The housing's height is added rather than taken out of the content.
+        let size = NSSize(width: width, height: height + topContentInset)
+        return floating
+            ? DockGeometry.floatingTopFrame(contentSize: size, screenFrame: screen.frame,
+                                            notch: DockGeometry.notchRect(on: screen),
+                                            menuBarHeight: DockGeometry.menuBarHeight(of: screen))
+            : DockGeometry.expandedFrame(.top, contentSize: size, on: screen)
+    }
+
+    /// The open top panel follows its tool's height when the page asks for a
+    /// new one (`ui.fit` after a redraw), sliding to it rather than jumping.
+    func refit(itemID: String) {
+        guard edge == .top, state == .expanded(itemID: itemID), let screen = activeScreen else { return }
+        let items = dockItems()
+        guard let item = items.first(where: { $0.id == itemID }) else { return }
+        slideTop(to: topFrame(for: item, items: items, on: screen))
+    }
+
+    /// The window's frame animates, not a view's: each step lays the glass out
+    /// at its real size, so its shape never runs ahead of the panel.
+    private func slideTop(to frame: NSRect) {
+        let margin = (panel.contentView as? DockContentView)?.shadowMargin ?? 0
+        let target = frame.insetBy(dx: -margin, dy: -margin)
+        guard panel.frame != target else { return }
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { panel.setFrame(target, display: true); return }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.22
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.16, 0.9, 0.24, 1)
+            panel.animator().setFrame(target, display: true)
         }
     }
 

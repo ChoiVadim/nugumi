@@ -20,6 +20,8 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     /// (`resize`, `ui.fit`). Kept, because a page often asks before it has a window.
     private var asked: NSSize?
     private var windowSize: NSSize { asked ?? gizmo.size }
+    /// The height the page last asked for (`ui.fit`, `resize`): what a top panel holding it is.
+    private(set) var fitHeight: CGFloat?
     let mode: Mode
     /// A second window of a gizmo (`gizmate.openWindow`): its name, the page it shows, and the page that opened it.
     /// It keeps no localStorage of its own, so it cannot write over the main page's.
@@ -170,7 +172,11 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         window.appearance = NSAppearance(named: .darkAqua)
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         window.ignoresMouseEvents = true
-        webView.frame = NSRect(origin: .zero, size: windowSize)
+        // A page on the top panel waits at the top's width, so `ui.fit` measures the height it opens at.
+        let size = gizmo.edge != nil && WebGizmos.shared.shows(gizmo, on: .top)
+            ? NSSize(width: DockGeometry.topContentWidth, height: windowSize.height) : windowSize
+        window.setContentSize(size)
+        webView.frame = NSRect(origin: .zero, size: size)
         window.contentView = webView
         window.setFrameOrigin(NSPoint(x: -30000, y: -30000))
         window.orderFrontRegardless()
@@ -178,7 +184,11 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     }
 
     func resize(_ size: NSSize) {
-        // A docked page is the dock's size; only a window keeps what its page asks for.
+        // A side panel is the dock's size; the top one is as tall as the page asks, and a window keeps all of it.
+        if fitHeight != size.height {
+            fitHeight = size.height
+            if mode == .live { WebGizmos.shared.refit(gizmo) }
+        }
         if gizmo.edge == nil { asked = size }
         guard let panel else {
             // No window yet: the parked page takes the size, so preview.png shows the window that

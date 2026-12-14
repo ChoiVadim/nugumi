@@ -109,4 +109,6 @@ async function read(first = false) {
 document.addEventListener('visibilitychange', () => read());
 gizmate.on('show', () => read());
 read(true);
+// On the top the panel is as tall as what is shown; a side panel keeps the dock's size.
+gizmate.ui.fit();
 </script>

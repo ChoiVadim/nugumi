@@ -54,27 +54,36 @@ final class WebGizmos: ObservableObject {
 
     func dockItems(on edge: DockEdge) -> [DockItem] {
         let named = layout.ids(on: edge)
-        let mine = gizmos.values.filter { gizmo in
-            named.contains(gizmo.id) || (gizmo.edge == edge && !layout.off.contains(gizmo.id)
-                                         && !layout.names(gizmo.id, onAnEdgeOtherThan: edge))
-        }
+        let mine = gizmos.values.filter { shows($0, on: edge) }
         let ordered = mine.sorted { a, b in
             let (i, j) = (named.firstIndex(of: a.id) ?? .max, named.firstIndex(of: b.id) ?? .max)
             return i != j ? i < j : a.name < b.name
         }
         return ordered.compactMap { gizmo in
             guard let instance = live[gizmo.id] else { return nil }
-            // A side gizmo moved to the top carries the side's full height; the top is a glance.
+            // As tall as the page says when it calls `ui.fit`; otherwise its own `size`, or the top's
+            // default for a side gizmo moved up, which would carry the side's full height.
             let height = gizmo.places.contains(.top) ? gizmo.size.height : DockGeometry.topDefaultHeight
             // A tool whose page hears drops takes files dropped on its tab: from Finder, or from the tool beside it.
             let receive: (([String]) -> Void)? = instance.events.contains("drop")
                 ? { [weak instance] paths in instance?.emit("drop", ["paths": paths, "x": 0, "y": 0, "option": false, "tab": true]) } : nil
             return DockItem(id: Self.dockID(gizmo.id), title: gizmo.name, icon: gizmo.icon,
-                            preferredTopHeight: edge == .top ? { _ in height } : nil, receiveFiles: receive) { instance.viewForDock() }
+                            preferredTopHeight: edge == .top ? { [weak instance] _ in instance?.fitHeight ?? height } : nil, receiveFiles: receive) { instance.viewForDock() }
         }
     }
 
     static func dockID(_ id: String) -> String { "web.\(id)" }
+
+    /// Whether `edge`'s dock holds the gizmo: the layout names it there, or its own `place` does and nothing moved it.
+    func shows(_ gizmo: WebGizmo, on edge: DockEdge) -> Bool {
+        layout.ids(on: edge).contains(gizmo.id) || (gizmo.edge == edge && !layout.off.contains(gizmo.id)
+                                                     && !layout.names(gizmo.id, onAnEdgeOtherThan: edge))
+    }
+
+    /// A top tool's page measured itself again (`ui.fit`): its open panel takes the new height.
+    func refit(_ gizmo: WebGizmo) {
+        app?.dockControllers.first { $0.edge == .top }?.refit(itemID: Self.dockID(gizmo.id))
+    }
 
     /// The ids an edge shows now, in order: the layout's and the ones their own `place` puts there.
     func edgeIDs(_ edge: DockEdge) -> [String] {

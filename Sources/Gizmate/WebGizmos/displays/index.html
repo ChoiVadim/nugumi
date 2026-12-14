@@ -134,4 +134,6 @@ function watch() {
 document.addEventListener('visibilitychange', watch);
 gizmate.on('show', watch);
 refresh();
+// On the top the panel is as tall as what is shown; a side panel keeps the dock's size.
+gizmate.ui.fit();
 </script>

@@ -176,9 +176,11 @@ enum WebGizmoAssets {
     14. Size the gizmo to what it shows. A ring window takes `size` from
        gizmo.json: make it as tall as its usual content, and call
        `gizmate.ui.fit()` once when the script starts: from then on the window
-       is as tall as what the page shows and never stands half empty. An
-       edge panel has the dock's size (a side 360×514, the top 596 wide and
-       `size` tall): a list scrolls inside it, anything shorter sits at the top.
+       is as tall as what the page shows and never stands half empty. The top
+       panel (596 wide) follows `gizmate.ui.fit()` the same way, so a tool that
+       may be put there calls it too; without it the top is `size` tall. A side
+       panel is the dock's 360×514: a list scrolls inside it, anything shorter
+       sits at the top.
        A list that scrolls takes no room for a scrollbar: the kit draws macOS's
        overlay thumb while it scrolls. Never style `::-webkit-scrollbar`.
     15. Nothing yet is said in words, not drawn as a card: one `.empty` line
@@ -658,6 +660,10 @@ enum WebGizmoAssets {
             new MutationObserver(() => fit()).observe(document.body, { childList: true, subtree: true, characterData: true,
               attributes: true, attributeFilter: ['class', 'hidden', 'open', 'src', 'value'] });
             document.addEventListener('load', () => fit(), true);
+            // A page moved to a panel of another width (a side's, the top's) lays out anew. Width only:
+            // the height is the one fit itself asked for.
+            let width = window.innerWidth;
+            window.addEventListener('resize', () => { if (window.innerWidth !== width) { width = window.innerWidth; fit() } });
           }
           if (queued) return; queued = true;
           // A timer, not requestAnimationFrame: a preview's page is off screen and gets no frames.
@@ -1272,7 +1278,7 @@ enum WebGizmoAssets {
         `show({pinned: true})` opens it pinned.
       - `"left"`, `"right"`, `"top"`: a tab on that screen edge; hovering the
         edge opens the page as a panel: a side is 360×514, the top 596 wide and as
-        tall as `size` says (320 otherwise). `size` cannot change those widths.
+        tall as `ui.fit()` measures, or `size` says (320 otherwise). `size` cannot change those widths.
       - `"background"`: no tab; it may open a window of its own (`show`).
       - `"desktop"`: a widget on the desktop, under every window and above the icons,
         on every Space, staying through Show Desktop. It shows itself when Gizmate
@@ -1427,7 +1433,7 @@ enum WebGizmoAssets {
     ui.busy(el, on?)                              // a refresh of what is shown (search, Refresh): it stays, dimmed, until busy(el, false)
         // <span class="spinner"></span> is macOS's spinner, for a wait inside a control (in place of a Refresh button's icon)
     ui.reveal(el)                                 // fades in what replaced a skeleton, only while the page is seen
-    ui.fit({max?}?)                               // makes the window as tall as the page's content, up to max (540), and keeps
+    ui.fit({max?}?)                               // makes the window (or the top panel) as tall as the page's content, up to max (540), and keeps
                                                   // it so as the page changes: call it once; past max a `flex: 1; overflow: auto` list scrolls
 
     // Anything else
