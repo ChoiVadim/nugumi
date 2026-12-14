@@ -163,7 +163,7 @@ async function ready() {
   booted = true;
   $('top').hidden = false; $('foot').hidden = false; foot();
   (well ||= gizmate.ui.dropTarget({ symbol: 'paperplane', title: 'Drop to Save to Telegram', text: 'Into your Saved Messages, in My Notes.' })).off(false);
-  $('view').innerHTML = '<div class="empty">Reading Saved Messages…</div>';
+  placeholders();
   try {
     me = await tg('getMe');
     await tg('getChat', { chat_id: me.id }).catch(() => tg('createPrivateChat', { user_id: me.id, force: false }));
@@ -197,19 +197,29 @@ async function page(from) {
   return { list, done: false };
 }
 
-async function load() {
+// What is coming, in its shape, at once (ui.skeleton): rows, or square tiles in Media.
+function placeholders() {
+  $('view').removeAttribute('aria-busy');
+  $('view').innerHTML = kind === 'media' ? `<div class="shelf">${gizmate.ui.skeleton({ kind: 'tiles', count: 16, square: true })}</div>`
+    : `<div class="list">${gizmate.ui.skeleton({ count: 14 })}</div>`;
+}
+
+// Another folder shows placeholders on the press; a search or Refresh keeps the list, dimmed, until the new one comes.
+async function load(how = 'switch') {
   if (!me) return;
   const run = ++loadRun;
-  messages = []; more = true; selected.clear(); anchor = null;
+  if (how === 'switch') { messages = []; placeholders() } else gizmate.ui.busy($('view'));
   try {
+    messages = []; more = true;
     const { list, done } = await page(0);
     if (run !== loadRun) return;
-    messages = list; more = !done;
+    messages = list; more = !done; selected.clear(); anchor = null;
   } catch (e) {
     if (run === loadRun) trouble(e.message, () => { $('top').hidden = false; $('foot').hidden = false; load() });
     return;
-  }
+  } finally { if (run === loadRun) gizmate.ui.busy($('view'), false) }
   draw(true);
+  if (how === 'switch') { $('view').classList.remove('g-in'); void $('view').offsetWidth; $('view').classList.add('g-in') }
   ahead();
 }
 
@@ -218,6 +228,9 @@ async function loadMore() {
   // ponytail: stops at 1000 messages read; a search reaches older ones.
   if (!more || paging || !messages.length || messages.length >= 1000) return;
   paging = true;
+  // A few placeholders where the next ones will land, so the end of the list never just stops.
+  $('view').querySelector('.list, .shelf')?.insertAdjacentHTML('beforeend',
+    kind === 'media' ? gizmate.ui.skeleton({ kind: 'tiles', count: 4, square: true }) : gizmate.ui.skeleton({ count: 3 }));
   const run = loadRun;
   try {
     const { list, done } = await page(messages[messages.length - 1].id);
@@ -291,8 +304,8 @@ function draw(top) {
   shown = messages.map((m) => ({ m, it: item(m) })).filter(({ it }) => !kind || it.kind === kind);
   [...selected].forEach((id) => { if (!shown.some((s) => s.m.id === id)) selected.delete(id) });
   if (!shown.length) {
-    $('view').innerHTML = `<div class="empty">${more ? 'Reading Saved Messages…' : query ? 'No results. Try another search.' : EMPTY[kind]}</div>`;
-    if (more) loadMore();
+    if (more) { placeholders(); loadMore() }
+    else $('view').innerHTML = `<div class="empty">${query ? 'No results. Try another search.' : EMPTY[kind]}</div>`;
     return;
   }
   if (kind === 'media') {
@@ -577,7 +590,7 @@ $('kinds').querySelectorAll('button').forEach((b) => b.onclick = () => {
 });
 $('kinds').querySelectorAll('button').forEach((x) => x.classList.toggle('selected', x.dataset.k === kind));
 let typing;
-$('search').oninput = () => { clearTimeout(typing); typing = setTimeout(() => { query = $('search').value.trim(); load() }, 250) };
+$('search').oninput = () => { clearTimeout(typing); typing = setTimeout(() => { query = $('search').value.trim(); load('search') }, 250) };
 $('view').addEventListener('scroll', () => { const v = $('view'); if (v.scrollTop + v.clientHeight > v.scrollHeight - 200) loadMore() });
 $('more').onclick = async () => {
   const pick = await gizmate.menu([
@@ -585,7 +598,7 @@ $('more').onclick = async () => {
     { separator: true },
     { title: 'Sign Out of Telegram', id: 'out', symbol: 'rectangle.portrait.and.arrow.right' },
   ]);
-  if (pick === 'refresh') load();
+  if (pick === 'refresh') load('refresh');
   if (pick === 'out') tg('logOut').catch((e) => gizmate.toast(e.message));
 };
 // By key position (e.code), so it works in any keyboard layout.
@@ -594,7 +607,7 @@ document.addEventListener('keydown', (e) => {
   const typingIn = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
   if (e.metaKey && e.code === 'KeyF') { e.preventDefault(); $('search').focus(); $('search').select(); return }
   if (e.code === 'Escape') {
-    if ($('search').value) { $('search').value = ''; query = ''; load() } else { selected.clear(); paint() }
+    if ($('search').value) { $('search').value = ''; query = ''; load('search') } else { selected.clear(); paint() }
     $('search').blur(); return;
   }
   if (typingIn) { if (e.code === 'ArrowDown' && document.activeElement === $('search') && shown.length) { $('search').blur(); choose(shown[0].m.id) } return }

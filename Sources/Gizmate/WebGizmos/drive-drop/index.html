@@ -13,6 +13,8 @@
   .badge { position: absolute; top: 6px; right: 6px; font-size: 10px; color: var(--label-3); }
   .cell.getting .thumb, .cell.up .thumb { animation: g-pulse 1.2s ease-in-out infinite; }
   .cell.failed .subheadline { color: var(--red); }
+  .grid .g-sk-tile { padding: 8px 6px 6px; }
+  .grid > .empty, .grid > .gate { grid-column: 1 / -1; }
 </style>
 <div class="bar">
   <input type="search" id="search" placeholder="Search Drive">
@@ -22,7 +24,7 @@
 <div class="bar"><div class="segmented filters" id="filters">
   <button data-f="" class="selected">All</button><button data-f="image">Images</button><button data-f="video">Videos</button><button data-f="doc">Docs</button>
 </div></div>
-<div class="grid" id="grid"><div class="empty">Loading your Drive…</div></div>
+<div class="grid" id="grid"></div>
 <script>
 // Your Google Drive on the edge, through your Composio connection: the newest files with their previews.
 // Drag a card out to Files, Finder or any app (small files are fetched ahead, so they are on disk when the drag
@@ -68,7 +70,14 @@ async function drive(method, endpoint, query, body) {
   return out.data.data;
 }
 
-async function load() {
+// A tab or the first read shows tiles shaped like the files at once (ui.skeleton); a search or Refresh keeps what is
+// shown, dimmed (ui.busy), Refresh with its spinner. Only the newest read draws: tabs pressed fast never show a stale one.
+let loadRun = 0;
+async function load(how = 'switch') {
+  const run = ++loadRun, grid = $('grid');
+  if (how === 'switch') { grid.removeAttribute('aria-busy'); grid.innerHTML = gizmate.ui.skeleton({ kind: 'tiles', count: 12, thumb: 72 }) }
+  else if (how !== 'quiet') gizmate.ui.busy(grid);
+  if (how === 'refresh') $('refresh').innerHTML = '<span class="spinner"></span>';
   const q = ['trashed = false', "mimeType != 'application/vnd.google-apps.folder'"];
   if (filter === 'image') q.push("mimeType contains 'image/'");
   if (filter === 'video') q.push("mimeType contains 'video/'");
@@ -77,13 +86,19 @@ async function load() {
   try {
     const data = await drive('GET', 'https://www.googleapis.com/drive/v3/files', { pageSize: 60, orderBy: 'modifiedTime desc', q: q.join(' and '),
       fields: 'files(id,name,mimeType,size,modifiedTime,thumbnailLink,webViewLink)' });
+    if (run !== loadRun) return;
     files = data.files || [];
     loadedAt = Date.now();
     selected = new Set([...selected].filter((id) => files.some((f) => f.id === id)));
     draw();
+    if (how === 'switch') { grid.classList.remove('g-in'); void grid.offsetWidth; grid.classList.add('g-in') }
     ahead();
   } catch (e) {
-    $('grid').innerHTML = `<div class="error">${esc(String(e.message || e))}</div>`;
+    if (run !== loadRun) return;
+    gizmate.ui.trouble(grid, { title: 'Google Drive Did Not Answer', text: 'Your files could not be read. Try again in a moment.',
+      detail: e.message || String(e) }).then(() => load());
+  } finally {
+    if (run === loadRun) { gizmate.ui.busy(grid, false); $('refresh').innerHTML = '<span data-symbol="arrow.clockwise"></span>' }
   }
 }
 
@@ -217,7 +232,7 @@ async function upload(u) {
     if (!r.url) throw new Error('Not uploaded in a preview');
     uploads = uploads.filter((x) => x !== u);
     if (!uploads.length) { await gizmate.clipboard.write(r.url); gizmate.toast(anyone ? 'In Drive, link copied' : 'In Drive') }
-    await load();
+    await load('quiet');   // a new upload: what is shown stays while the list is read again
   } catch (e) { u.state = 'failed'; u.error = String(e.message || e).replace(/^share\.link: /, ''); draw() }
 }
 
@@ -230,8 +245,8 @@ $('filters').querySelectorAll('button').forEach((b) => b.onclick = () => {
   filter = b.dataset.f; load();
 });
 let typing;
-$('search').oninput = () => { clearTimeout(typing); typing = setTimeout(() => { query = $('search').value.trim(); load() }, 350) };
-$('refresh').onclick = () => load();
+$('search').oninput = () => { clearTimeout(typing); typing = setTimeout(() => { query = $('search').value.trim(); load('search') }, 350) };
+$('refresh').onclick = () => load('refresh');
 // By key position (e.code), so it works in any keyboard layout.
 document.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && document.activeElement !== $('search') && selected.size) { e.preventDefault(); look(files.filter((f) => selected.has(f.id))) }
@@ -247,6 +262,6 @@ gizmate.fs.mkdir(CACHE).then(() => gizmate.watch(CACHE, async () => {
   }
 })).catch(() => {});
 // Preview links last a few hours: an hour on, the list is read again when the panel opens.
-gizmate.on('show', () => { if (Date.now() - loadedAt > 3600 * 1000) load() });
+gizmate.on('show', () => { if (Date.now() - loadedAt > 3600 * 1000) load('refresh') });
 load();
 </script>

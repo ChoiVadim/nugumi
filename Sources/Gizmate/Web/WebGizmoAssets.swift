@@ -182,9 +182,15 @@ enum WebGizmoAssets {
        A list that scrolls takes no room for a scrollbar: the kit draws macOS's
        overlay thumb while it scrolls. Never style `::-webkit-scrollbar`.
     15. Nothing yet is said in words, not drawn as a card: one `.empty` line
-       that names the next step ("Nothing copied yet."). No empty module. While
-       the page reads, the same line says what it is reading ("Reading
-       Homebrew…"), and the content replaces it.
+       that names the next step ("Nothing copied yet."). No empty module.
+       A press answers on its own frame (the tab is selected, the row is
+       chosen), and what it loads arrives into the view that already changed,
+       never after a pause on the old one. What has a shape (a list, a grid)
+       shows `gizmate.ui.skeleton(...)` in that shape until it comes; a
+       refresh of what is already shown keeps it, dimmed by
+       `gizmate.ui.busy(el)`; a wait inside a button shows a `.spinner` in
+       place of its icon. Only a read with no shape says it in the `.empty`
+       line ("Reading Homebrew…"), and the content replaces it.
     18. A row in a `.list` starts with its icon: an `<img>` (28px) for a file
        or an app, an SF Symbol (18px in a 28px column) otherwise, so names line
        up down the list whatever the icon. Leave both sizes to the kit.
@@ -690,6 +696,19 @@ enum WebGizmoAssets {
             `<polyline style="stroke:${esc(s.color)}" vector-effect="non-scaling-stroke" points="${s.values.map((v, i) =>
               `${((i + n - s.values.length) / (n - 1)) * w},${height - 2 - part(v) * (height - 4)}`).join(' ')}"/>`).join('')}</svg>`;
         },
+        /** Placeholders shaped like what is coming (DESIGN.md 15), shown on the press that asked for it:
+            'rows' for a .list (an icon, a line, a value) or 'tiles' for a grid (a picture, with lines under it
+            unless square). Markup for inside the gizmo's own .list or grid. */
+        skeleton({ kind = 'rows', count = 6, thumb = 72, square = false, lines = 2 } = {}) {
+          const widths = [72, 54, 86, 61, 44, 78, 66, 50];
+          return Array.from({ length: count }, (_, i) => kind === 'tiles'
+            ? `<div class="g-sk-tile" aria-hidden="true"><span class="g-sk g-sk-pic" style="${square ? 'aspect-ratio: 1' : `height: ${thumb}px`}"></span>${
+                square ? '' : Array.from({ length: lines }, (_, j) => `<span class="g-sk g-sk-line" style="width: ${j ? 40 : 70}%"></span>`).join('')}</div>`
+            : `<div class="row g-sk-row" aria-hidden="true"><span class="g-sk g-sk-icon"></span><span class="grow"><span class="g-sk g-sk-line" style="width: ${
+                widths[i % widths.length]}%"></span></span><span class="g-sk g-sk-line g-sk-value"></span></div>`).join('');
+        },
+        /** A refresh of what is on screen (a search, Refresh): it stays, dimmed, until busy(el, false). */
+        busy(el, on = true) { if (el) on ? el.setAttribute('aria-busy', 'true') : el.removeAttribute('aria-busy') },
         /** The drop well (DESIGN.md): while files are dragged over the page it dims, and a well in the
             middle says what a drop does. The page's own on('drop') still takes the files. Returns {set}
             to change the words (another folder, another destination) and {off} to stop showing it. */
@@ -1080,6 +1099,26 @@ enum WebGizmoAssets {
       background: var(--accent); color: #fff; font-size: 24px; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
     .g-drop-well .subheadline { max-width: 240px; }
     @media (prefers-reduced-motion: reduce) { .g-drop, .g-drop-well, :where(body > :not(.g-drop)) { transition: none; } .g-drop-well { transform: none; } }
+    /* Loading (DESIGN.md 15): skeletons shaped like what is coming, busy for a refresh, a spinner inside a control. */
+    .g-sk { display: block; border-radius: 4px; background: linear-gradient(90deg, var(--fill-2) 35%, var(--fill) 50%, var(--fill-2) 65%)
+      var(--fill-2); background-size: 300% 100%; animation: g-shine 1.5s ease-in-out infinite; }
+    .g-sk-row { pointer-events: none; }
+    .g-sk-icon { width: 28px; height: 28px; flex: none; border-radius: 6px; }
+    .g-sk-line { height: 9px; border-radius: 4.5px; }
+    .g-sk-value { width: 40px; flex: none; }
+    .g-sk-tile { pointer-events: none; min-width: 0; }
+    .g-sk-pic { border-radius: var(--concentric); }
+    .g-sk-tile .g-sk-line { margin: 8px auto 0; }
+    @keyframes g-shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
+    [aria-busy="true"] { opacity: .45; pointer-events: none; transition: opacity .2s ease-out .1s; }   /* a fast answer never flashes */
+    .g-in { animation: g-in .2s ease-out; }
+    @keyframes g-in { from { opacity: 0; } }
+    .spinner { display: inline-block; flex: none; width: 1.15em; height: 1.15em; vertical-align: -0.2em; color: var(--label-2);
+      background: conic-gradient(transparent 8%, currentColor);
+      -webkit-mask: repeating-conic-gradient(from -6deg, #000 0 12deg, transparent 12deg 30deg), radial-gradient(farthest-side, transparent 45%, #000 47%);
+      -webkit-mask-composite: source-in; mask-composite: intersect; animation: g-spin .9s steps(12) infinite; }
+    @keyframes g-spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .g-sk, .g-in { animation: none; } }
     :where(.form) { display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; align-items: center; }
     :where(.form > label) { color: var(--label-2); }
     :where(.form > input, .form > select, .form > textarea) { width: 100%; min-width: 0; }
@@ -1368,6 +1407,11 @@ enum WebGizmoAssets {
     ui.dropTarget({symbol?, title, text?}): {set(options), off(stop?)}   // a page that takes files: while they are dragged over it,
         // it dims under a well saying what a drop does ('Drop to Put in Drive', where they go). on('drop') still takes the
         // files; set() changes the words, off() stops it (before sign-in). Not for drops onto one item of many (todo)
+    ui.skeleton({kind?: 'rows' | 'tiles', count?, thumb?, square?, lines?}): string   // placeholders shaped like what is coming:
+        // put them in your .list or grid on the press that asked (a tab, a folder, the first read), so no press waits on the old view
+    ui.busy(el, on?)                              // a refresh of what is shown (search, Refresh): it stays, dimmed, until busy(el, false)
+        // <span class="spinner"></span> is macOS's spinner, for a wait inside a control (in place of a Refresh button's icon);
+        // class g-in fades in what replaces a skeleton
     ui.fit({max?}?)                               // makes the window as tall as the page's content, up to max (540), and keeps
                                                   // it so as the page changes: call it once; past max a `flex: 1; overflow: auto` list scrolls
 
