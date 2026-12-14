@@ -1,9 +1,8 @@
 <style>
-  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 10px; }
-  .bar .grow { flex: 1; }
-  .bar .segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-  .bar .segmented::-webkit-scrollbar { display: none; }
-  .bar .segmented > button { flex: none; }
+  .bar { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; }
+  .bar > button { flex: none; }
+  .bar .segmented { position: relative; min-width: 0; margin-right: auto; overflow-x: auto; }
+  .bar .segmented > button { flex: none; max-width: 100%; padding: 0 7px; gap: 4px; }
   .editor { margin-bottom: 10px; display: grid; gap: 8px; }
   .editor .headline { margin: 0; }
   .icons { display: grid; grid-template-columns: repeat(auto-fill, 28px); gap: 4px; max-height: 108px; overflow: auto; }
@@ -12,9 +11,9 @@
   .note.lifted { opacity: .25; }
   .note .top { display: flex; gap: 6px; align-items: center; cursor: grab; }
   .note .title, .note textarea { background: transparent; box-shadow: none; padding: 2px 0; outline: none; }
-  .note .title { flex: 1; min-width: 0; font-weight: 600; }
+  .note .title { flex: 1; min-width: 0; margin: 0; font: 600 15px/20px system-ui; }
   .note textarea { display: block; width: 100%; resize: none; min-height: 34px; max-height: 260px; overflow: auto; }
-  .note select { max-width: 110px; }
+  .note select { max-width: min(40%, 110px); }
   .acts { display: flex; }
   .pics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
   .pic { position: relative; }
@@ -24,8 +23,8 @@
 </style>
 <div class="bar">
   <div class="segmented" id="chips"></div>
-  <button class="plain" id="new-tag"><span data-symbol="plus"></span>New Tag</button><span class="grow"></span>
-  <button class="circle" id="add" title="Add note"><span data-symbol="plus"></span></button>
+  <button class="plain" id="new-tag" title="New Tag…" aria-label="New Tag"><span data-symbol="tag"></span></button>
+  <button class="circle" id="add" title="Add note" aria-label="Add note"><span data-symbol="plus"></span></button>
 </div>
 <div id="editor"></div>
 <div id="list"></div>
@@ -68,10 +67,19 @@ function write(id, fields) {
 
 // MARK: chips and the tag editor
 function drawChips() {
-  const chip = (id, name, sym) => `<button class="${selected === id ? 'selected' : ''}" data-id="${id}"><span data-symbol="${esc(sym)}"></span>${esc(name)}</button>`;
-  $('chips').innerHTML = chip('', 'All', 'tray.full') + data.tags.map((t) => chip(t.id, t.name, t.symbol)).join('');
-  $('chips').querySelectorAll('[data-id]').forEach((b) => {
-    b.onclick = () => { selected = b.dataset.id; localStorage.setItem('tag', selected); drawChips(); drawList() };
+  const chip = (id, name, sym) => `<button data-id="${id}" title="${esc(name)}"><span data-symbol="${esc(sym)}"></span><span class="truncate">${esc(name)}</span></button>`;
+  const strip = $('chips');
+  strip.innerHTML = chip('', 'All', 'tray.full') + data.tags.map((t) => chip(t.id, t.name, t.symbol)).join('');
+  const chips = strip.querySelectorAll('[data-id]');
+  function markSelected() {
+    for (const b of chips) b.classList.toggle('selected', b.dataset.id === selected);
+    // Reveal the active tag without scrolling away from the note being edited.
+    const active = strip.querySelector('.selected');
+    strip.scrollLeft = Math.min(active.offsetLeft, Math.max(strip.scrollLeft, active.offsetLeft + active.offsetWidth - strip.clientWidth));
+  }
+  markSelected();
+  chips.forEach((b) => {
+    b.onclick = () => { selected = b.dataset.id; localStorage.setItem('tag', selected); markSelected(); drawList() };
     b.ondblclick = () => { if (b.dataset.id) { editing = b.dataset.id; drawEditor() } };
   });
 }
@@ -130,11 +138,11 @@ function drawList() {
   $('list').innerHTML = shown.map((n) => `<div class="module note" data-note="${n.id}">
       <div class="top" draggable="true">
         <input class="title" placeholder="Title" value="${esc(n.title)}">
-        <select>${options(n.tag)}</select>
         <span class="acts reveal">
           <button class="plain attach" title="Add a picture"><span data-symbol="paperclip"></span></button>
           <button class="plain trash" title="Delete note"><span data-symbol="trash"></span></button>
         </span>
+        <select aria-label="Note tag">${options(n.tag)}</select>
       </div>
       <textarea placeholder="Write something…" rows="1">${esc(n.text)}</textarea>
       ${n.images.length ? `<div class="pics">${n.images.map((p, i) => `<div class="pic"><img src="${gizmate.fileURL(p.thumb)}" data-i="${i}">
