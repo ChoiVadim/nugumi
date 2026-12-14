@@ -717,13 +717,18 @@ thing side by side read as two apps.
   stay exactly where they flew to, the open one on a quiet fill (the ink at 18%, its icon at full ink). The top
   opens a rounded rectangle 8pt under the menu bar, centred on the notch, with
   its switcher column inside. A floating panel arrives by fading in while it
-  drifts 14pt off its edge into place (0.36 s), and leaves by drifting back as
-  it fades, since it was never part of the bezel. On close the buttons fly back
-  the way they came, last out first in, while the panel beside them fades.
-  Every one of these moves is an additive layer animation on an ancestor of the
-  glass (§9), never the window's alpha or frame: animating a fresh window put
-  the whole top panel on screen in one frame (recorded at 60 fps), which read
-  as it snapping open. A disc's own frame never moves.
+  drifts 14pt off its edge into place (0.36 s), and leaves by drifting 10pt
+  back toward it as it fades, accelerating, in 0.2 s (exits are shorter than
+  arrivals), since it was never part of the bezel. On close the buttons fly
+  back the way they came, last out first in, while the panel beside them
+  leaves toward the same edge; clicking the open tool's button takes the panel
+  away the same way, and a press on another button during that brings it back
+  from where it is. Every one of these moves is an additive layer animation on
+  an ancestor of the glass (§9), never the window's alpha or frame: animating a
+  fresh window put the whole top panel on screen in one frame (recorded at
+  60 fps), which read as it snapping open, and the top's close stepped the
+  window's frame on the main thread until 2026-12-14. A disc's own frame never
+  moves.
 - **Switching tools in an open dock changes the page and the selection, nothing
   else** (council, 2026-12-14). The glass, its buttons and the panel stay; a
   rebuild of all of it per switch was a hard cut. On the click's frame the

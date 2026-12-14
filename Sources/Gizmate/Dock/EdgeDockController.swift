@@ -506,7 +506,16 @@ final class EdgeDockController {
         let generation = surfaceCloseGeneration
         if next == .strip, case .expanded = state,
            !surfaceDidClose, let surface = expandedSurface {
-            // Keep the window and rail fixed while only the resident fades.
+            // Keep the window and rail fixed while only the resident goes. A floating panel leaves by
+            // its layer, as it does on close; Black's, flush beside its toolbar, fades in place.
+            if floating {
+                leave(surface)
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.leaveDuration) { [weak self] in
+                    guard let self, self.surfaceCloseGeneration == generation else { return }
+                    self.transition(to: .strip, surfaceDidClose: true)
+                }
+                return
+            }
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.16
                 context.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -595,16 +604,10 @@ final class EdgeDockController {
                 // One open tool for another: the glass and its buttons stay, the selection moves
                 // on the click's frame, and only the page changes (DESIGN.md §12).
                 selection.id = item.id
-                // A collapse still fading the panel out (its button clicked again) is called back.
-                if let surface = expandedSurface, surface.alphaValue < 1, let layer = surface.layer {
-                    let from = layer.presentation()?.opacity ?? 0
-                    surface.alphaValue = 1
-                    let fade = CABasicAnimation(keyPath: "opacity")
-                    fade.fromValue = from
-                    fade.toValue = 1
-                    fade.duration = 0.16
-                    fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                    layer.add(fade, forKey: "uncollapse")
+                // A collapse still taking the panel away (its button clicked again) is called back.
+                if let surface = expandedSurface,
+                   surface.alphaValue < 1 || surface.layer?.animation(forKey: "leaveFade") != nil {
+                    comeBack(surface)
                 }
                 // The page first: the leaving one keeps its height before the panel takes the new one's
                 // (under Reduce Motion `slideTop` sets the frame at once).
@@ -1054,16 +1057,18 @@ final class EdgeDockController {
     /// `panel.frame` rather than from the frame the dock opened at.
     private func fadeOut() {
         // The Glass look's buttons go back the way they came, last out first
-        // in, while the panel beside them fades where it is.
+        // in, while the panel beside them leaves toward the same edge.
         if floating, edge != .top, let orbs = orbColumn, orbs.window === panel {
             let duration = DockOrbs.flyBack(orbs, to: edge)
-            if let surface = expandedSurface, surface.window === panel {
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0.16
-                    surface.animator().alphaValue = 0
-                }
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in self?.finishHiding() }
+            if let surface = expandedSurface, surface.window === panel { leave(surface) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(duration, Self.leaveDuration)) { [weak self] in self?.finishHiding() }
+            return
+        }
+        // A floating panel leaves the way `present` brought it, by its layer, never the window's frame
+        // and alpha (DESIGN.md §12): those were stepped on the main thread and jumped.
+        if floating, let host = glass, host.window === panel {
+            leave(host)
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.leaveDuration) { [weak self] in self?.finishHiding() }
             return
         }
         let retract = retracted(panel.frame)
@@ -1100,6 +1105,56 @@ final class EdgeDockController {
     /// web page moved into a new hierarchy draws nothing on its first frame,
     /// and one open tool swapped for another showed that blank frame as a blink.
     private func install(view: NSView, isTabStrip: Bool = false, separateSurfaces: Bool = false,
+    /// How long a floating panel takes to leave: shorter than its 0.36 s arrival, as exits are.
+    private static let leaveDuration: TimeInterval = 0.2
+
+    /// The mirror of `present`'s arrival: drifting 10pt back toward its edge while it fades,
+    /// accelerating away. Held at the end, for the glass to be removed or called back (`comeBack`).
+    private func leave(_ view: NSView) {
+        guard let layer = view.layer else { return }
+        let drift: CGFloat = 10
+        let slide = CABasicAnimation(keyPath: edge == .top ? "transform.translation.y" : "transform.translation.x")
+        slide.fromValue = 0
+        // AppKit's y grows upward, so the top panel rises into the menu bar.
+        slide.toValue = edge == .left ? -drift : drift
+        slide.isAdditive = true
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = layer.presentation()?.opacity ?? Float(view.alphaValue)
+        fade.toValue = 0
+        for animation in [slide, fade] {
+            animation.duration = Self.leaveDuration
+            animation.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0, 1, 1)
+            animation.fillMode = .forwards
+            animation.isRemovedOnCompletion = false
+        }
+        layer.add(slide, forKey: "leave")
+        layer.add(fade, forKey: "leaveFade")
+    }
+
+    /// A panel on its way out brought back from wherever it is on screen now.
+    private func comeBack(_ view: NSView) {
+        view.alphaValue = 1
+        guard let layer = view.layer else { return }
+        let key = edge == .top ? "transform.translation.y" : "transform.translation.x"
+        let shift = (layer.presentation()?.value(forKeyPath: key) as? NSNumber)?.doubleValue ?? 0
+        let opacity = layer.presentation()?.opacity ?? 0
+        layer.removeAnimation(forKey: "leave")
+        layer.removeAnimation(forKey: "leaveFade")
+        let slide = CABasicAnimation(keyPath: key)
+        slide.fromValue = shift
+        slide.toValue = 0
+        slide.isAdditive = true
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = opacity
+        fade.toValue = 1
+        for animation in [slide, fade] {
+            animation.duration = 0.16
+            animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        }
+        layer.add(slide, forKey: "comeBack")
+        layer.add(fade, forKey: "comeBackFade")
+    }
+
                          holdPrevious: Bool = false) {
         guard let root = panel.contentView else { return }
         let previous = glass
