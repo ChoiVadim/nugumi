@@ -19,6 +19,8 @@ let package = Package(
         // The drag-into-System-Settings guide (MIT): dims the screen but the list and
         // docks Gizmate's icon beside it. Exact, because it is young and moves fast.
         .package(url: "https://github.com/fcjr/PermissionGuide.git", exact: "0.1.1"),
+        // Telegram's own client library (TDLib) as an xcframework, OpenSSL inside: gizmate.telegram.
+        .package(url: "https://github.com/Swiftgram/TDLibFramework.git", exact: "1.8.71-96f502d3"),
     ],
     targets: [
         .target(
@@ -55,6 +57,7 @@ let package = Package(
             dependencies: [
                 .product(name: "Sparkle", package: "Sparkle"),
                 .product(name: "PermissionGuide", package: "PermissionGuide"),
+                .product(name: "TDLibFramework", package: "TDLibFramework"),
                 "CSQLCipher"
             ],
             resources: [
@@ -65,7 +68,7 @@ let package = Package(
         ),
         .testTarget(
             name: "GizmateTests",
-            dependencies: ["Gizmate"]
+            dependencies: ["Gizmate", .product(name: "TDLibFramework", package: "TDLibFramework")]
         )
     ],
     swiftLanguageModes: [.v5]
