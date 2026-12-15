@@ -204,12 +204,14 @@ enum WebGizmoAssets {
     17. Numbers that change are `.numeric`; a figure at the end of a row is
        `.value`, so percentages line up down the panel.
     19. A panel of several sections (kinds of output, services) switches them
-       with a `.rail` down its leading side: the top edge's own switcher, so
-       every panel with sections looks the same. Its buttons are a symbol, or
-       a service's logo as a 20px `<img>`/`<svg>`, with a `title`; the open one
-       is `.selected`. Leave its sizes, gaps and fills to the kit. The page
-       then sets `body { padding: 0 }`, lays the rail and its content side by
-       side, and gives the content the 12px gutter itself.
+       with a `.rail` down its leading side, as Arc's sidebar: the rail on a
+       lighter ground, and the element right after it becomes a darker card
+       with rounded corners, inset from the glass. Every panel with sections
+       looks the same. Its buttons are a symbol, or a service's logo as a 20px
+       `<img>`/`<svg>`, with a `title`; the open one is `.selected`. Leave its
+       sizes, gaps, fills and the card to the kit (the one card rule 8 allows).
+       The page sets `body { padding: 0 }`, lays the rail and its content side
+       by side, and gives the content the 12px gutter inside the card itself.
 
     ## Variables
 
@@ -1145,11 +1147,16 @@ enum WebGizmoAssets {
       background: var(--fill); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
     :where(button.circle.large) { width: 38px; height: 38px; font-size: 17px; }
     :where(button.circle:hover) { background: rgba(255,255,255,.18); }
-    /* A rail (DESIGN.md 19): the top edge's own switcher (DockRoundTabs, Vadim 2026-12-14) drawn by a page. 32px buttons
-       4px apart, 12px off the glass so their corners are concentric with it; the open one on DockPick's quiet fill at
-       full ink, the rest at secondary ink; a hairline after it, stopping level with the first button. */
+    /* A rail (DESIGN.md 19), as Arc's sidebar (Vadim 2026-12-15): the rail on a lighter ground, what it switches on a
+       darker card inset 8px from the glass, its corners concentric with the window's. 32px buttons 4px apart, 12px off
+       the glass; the open one on DockPick's quiet fill at full ink, the rest at secondary ink. Inside the card the
+       radii follow the card's corner, so a module in it is concentric with the card. */
+    :root { --pane-radius: max(6px, calc(var(--window-radius) - 8px)); }
+    :where(:has(> .rail:not([hidden]))) { background: rgba(255,255,255,.05); border-radius: var(--window-radius); }
     :where(.rail) { position: relative; flex: none; display: flex; flex-direction: column; gap: 4px; padding: 12px; }
-    :where(.rail)::after { content: ''; position: absolute; right: 0; top: 12px; bottom: 12px; width: 1px; background: var(--separator); }
+    :where(.rail:not([hidden]) + *) { margin: 8px 8px 8px 0; border-radius: var(--pane-radius); background: rgba(0,0,0,.24); overflow: hidden;
+      --window-radius: var(--pane-radius); --concentric: max(8px, calc(var(--window-radius) - 12px));
+      --control-radius: clamp(6px, calc(var(--window-radius) - 12px), 12px); }
     :where(.rail > button) { position: relative; width: 32px; height: 32px; min-height: 0; padding: 0; display: grid; place-items: center;
       border-radius: var(--concentric); background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
       -webkit-mask-box-image: none; color: var(--label-2); font-size: 15px; }
