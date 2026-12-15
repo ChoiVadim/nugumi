@@ -1,0 +1,352 @@
+<style>
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; }
+  #main { display: contents; }
+  #kind { align-self: stretch; }
+  #kind button { flex: 1; }
+  #model { min-width: 0; }
+  #prompt { resize: none; height: 64px; }
+  #stage { border-radius: var(--concentric); background: var(--fill-3); overflow: hidden; display: grid; place-items: center; }
+  #stage img, #stage video { display: block; width: 100%; max-height: 180px; object-fit: contain; }
+  #stage img { cursor: zoom-in; }
+  #stage audio { width: 100%; }
+  .list { flex: 1; min-height: 0; overflow: auto; }
+  .list .row { cursor: default; }
+  .list .row.selected { background: var(--fill-3); border-radius: var(--concentric); }
+  .list img { object-fit: cover; border-radius: 4px; }
+  .list .grow { min-width: 0; }
+  .list .lead { width: 28px; display: grid; place-items: center; flex: none; }
+  [hidden] { display: none !important; }
+</style>
+
+<div id="main">
+  <div class="segmented" id="kind"><button data-k="image">Image</button><button data-k="video">Video</button><button data-k="music">Music</button></div>
+  <div class="row">
+    <select id="model" class="grow"></select>
+    <button class="plain" id="tune" title="Model Settings"><span data-symbol="slider.horizontal.3"></span></button>
+  </div>
+  <div class="form" id="settings" hidden></div>
+  <textarea id="prompt"></textarea>
+  <div class="row">
+    <span class="caption secondary truncate grow" id="price"></span>
+    <button class="primary" id="go" disabled>Make</button>
+  </div>
+  <div id="stage" hidden></div>
+  <div class="row" id="actions" hidden>
+    <span class="caption secondary truncate grow" id="caption"></span>
+    <button class="plain" id="reveal" title="Show in Finder"><span data-symbol="folder"></span></button>
+    <button id="save">Save</button>
+  </div>
+  <div class="list" id="list"></div>
+</div>
+<div id="gate" hidden></div>
+
+<script>
+// Generate: a picture, a clip or a piece of music from words, with any model treg offers for it.
+// The models are treg's own catalog (catalog_search, cached a day): every endpoint with a call_template that
+// treg runs on its own key and that takes words only (a template holding a link takes a picture or a clip in).
+// The prompt goes where the template has `prompt` or `text`; the slider button opens the template's other settings.
+// treg answers in three ways and all are handled: the file inline (base64, Lyria and Gemini), a link in the body,
+// or an async task polled with task_status until it gives a result_url or a fetch_call. Several can render at
+// once, they go on while the panel is closed (a notification says when one is ready), and a task survives a reload.
+// Files are kept in this gizmo's data folder; drag a row out, or save it to Pictures, Movies or Music.
+const KINDS = {
+  image: { query: 'image generation', hint: 'A red paper kite over a quiet beach at sunrise, soft film light' },
+  video: { query: 'video generation', hint: 'A paper boat drifts across a pond at sunrise, slow push-in' },
+  music: { query: 'music generation', hint: 'A warm lo-fi instrumental with soft piano and vinyl crackle' },
+};
+const DATA = `${gizmate.folder}/.gizmate/data`;
+const MEDIA = /\.(png|jpe?g|webp|gif|heic|avif|mp4|mov|webm|m4v|mp3|wav|m4a|aac|ogg|flac)$/i;
+const PICTURE = /\.(png|jpe?g|webp|gif|heic|avif)$/i, CLIP = /\.(mp4|mov|webm|m4v)$/i;
+const TYPES = { 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/mp4': 'm4a', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4' };
+const HIDDEN = new Set(['prompt', 'text', 'model', 'response_format', 'fields']);   // not settings a person picks
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } };
+const write = (k, v) => v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const money = (usd) => `$${usd < 0.01 ? usd.toFixed(3) : usd.toFixed(2)}`;
+const clock = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` };
+const words = (key) => key === 'n' ? 'Count' : key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+
+let kind = read('kind', 'image');
+let models = [];                 // the chosen kind's models
+let items = read('items', []);   // every request, newest first: making, done or failed
+let current = null;              // the id of the item on the stage
+let tuning = read('tuning', false);   // the settings are open
+const save = () => write('items', items.slice(0, 40));
+
+// MARK: treg
+// The envelope treg wraps every answer in; a refusal (no key, over the cap, the model said no) throws in words.
+async function treg(tool, args) {
+  const r = await gizmate.mcp.call('treg', tool, args);
+  const env = r?.structuredContent || JSON.parse(r?.content?.find((c) => c.type === 'text')?.text || 'null');
+  if (!env) throw new Error('treg gave no answer.');
+  let body = env.body;
+  if (typeof body === 'string') { try { body = JSON.parse(body) } catch {} }
+  const said = body?.error?.message || (typeof body?.error === 'string' && body.error) || body?.base_resp?.status_code && body.base_resp.status_msg;
+  if (env.error || env.status >= 400 || said) throw new Error(said || env.detail || env.error || `HTTP ${env.status}`);
+  return { ...env, body };
+}
+
+async function catalog(k) {
+  const cached = read(`models-${k}`, null);
+  if (cached && Date.now() - cached.at < 864e5) return cached.list;
+  const found = await treg('catalog_search', { query: KINDS[k].query, limit: 60 });
+  // A search row may leave its template out; catalog_get has it (free, and cached with the rest for a day).
+  const rows = await Promise.all((found.results || []).map(async (row) => row.call_template || !row.no_key_needed || !row.job?.startsWith(`${k}-gen.`) ? row
+    : { ...row, call_template: (await treg('catalog_get', { endpoint_id: row.endpoint_id }).catch(() => null))?.call_template }));
+  const seen = new Set();
+  const list = rows.map((row) => usable(row, k)).filter((m) => m && !seen.has(m.name) && seen.add(m.name));
+  write(`models-${k}`, { at: Date.now(), list });
+  return list;
+}
+function usable(row, k) {
+  if (!row.call_template || !row.no_key_needed || !(row.usd_per_call > 0)) return null;
+  if (row.job && !row.job.startsWith(`${k}-gen.`)) return null;
+  if (/https?:\/\//.test(row.call_template)) return null;      // it takes a picture or a clip in
+  let template;
+  try { template = JSON.parse(row.call_template) } catch { return null }
+  let slot = false;
+  walk(template, (o, key, v) => { if ((key === 'prompt' || key === 'text') && typeof v === 'string') slot = true });
+  if (!slot) return null;
+  const usd = Math.max(row.usd_per_call, row.usd_range?.[0] || 0);   // a quote under its own range (MiniMax H3) would be refused
+  return { id: row.endpoint_id, name: row.name, usd, max: Math.max(row.usd_range?.[1] || 0, usd), template };
+}
+// Calls fn(parent, key, value, path) for everything in the template's params and body (the query is routing).
+function walk(template, fn) {
+  const go = (o, path) => { for (const [key, v] of Object.entries(o)) { fn(o, key, v, [...path, key]); if (v && typeof v === 'object') go(v, [...path, key]) } };
+  for (const part of ['params', 'body']) if (template[part] && typeof template[part] === 'object') go(template[part], [part]);
+}
+
+// MARK: the form
+const model = () => models.find((m) => m.id === $('model').value);
+const edits = (m) => read('edits', {})[m?.id] || {};
+function settingsOf(m) {
+  const out = [];
+  walk(m.template, (o, key, v, path) => {
+    if (!HIDDEN.has(key) && ['string', 'number', 'boolean'].includes(typeof v) && !path.some((p) => /^\d+$/.test(p))) out.push({ path: path.join('.'), key, value: v });
+  });
+  return out;
+}
+const changed = (m) => settingsOf(m).some((s) => s.path in edits(m) && edits(m)[s.path] !== s.value);
+const cap = (m) => +(changed(m) ? m.max + 0.01 : m.usd * 1.2 + 0.01).toFixed(3);
+
+function drawForm() {
+  for (const b of $('kind').querySelectorAll('button')) b.classList.toggle('selected', b.dataset.k === kind);
+  $('prompt').placeholder = KINDS[kind].hint;
+  const m = model();
+  $('go').disabled = !m || !$('prompt').value.trim();
+  $('price').textContent = !m ? '' : changed(m) ? `Up to ${money(m.max)} a run with these settings.` : `Up to ${money(m.usd)} a run, from your treg balance.`;
+  $('tune').disabled = !m || !settingsOf(m).length;
+  $('settings').hidden = !tuning || $('tune').disabled;
+  if (!$('settings').hidden) drawSettings(m);
+}
+function drawSettings(m) {
+  const mine = edits(m);
+  $('settings').innerHTML = settingsOf(m).map((s) => {
+    const v = s.path in mine ? mine[s.path] : s.value;
+    const field = typeof s.value === 'boolean' ? `<input type="checkbox" switch data-p="${esc(s.path)}"${v ? ' checked' : ''}>`
+      : `<input data-p="${esc(s.path)}" type="${typeof s.value === 'number' ? 'number' : 'text'}" value="${esc(v)}">`;
+    return `<label>${esc(words(s.key))}</label>${field}`;
+  }).join('');
+  for (const input of $('settings').querySelectorAll('[data-p]')) input.onchange = () => {
+    const all = read('edits', {});
+    const s = settingsOf(m).find((x) => x.path === input.dataset.p);
+    const v = input.type === 'checkbox' ? input.checked : input.type === 'number' ? Number(input.value) : input.value;
+    all[m.id] = { ...(all[m.id] || {}), [s.path]: v };
+    write('edits', all);
+    drawForm();
+  };
+}
+
+async function loadModels() {
+  const k = kind;
+  $('model').innerHTML = '<option>Loading models…</option>';
+  $('model').disabled = true;
+  drawForm();
+  try {
+    const list = await catalog(k);
+    if (k !== kind) return;
+    models = list;
+    $('gate').hidden = true; $('main').hidden = false;
+  } catch (e) {
+    $('main').hidden = true; $('gate').hidden = false;
+    await gizmate.ui.trouble($('gate'), { symbol: 'wifi.slash', title: 'treg Did Not Answer', text: 'The models come from treg. Check its connection in Gizmate, then try again.', detail: e.message || String(e) });
+    return loadModels();
+  }
+  $('model').innerHTML = models.length ? models.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('') : '<option>No models right now</option>';
+  $('model').disabled = !models.length;
+  const chosen = read(`model-${k}`, null);
+  if (models.some((m) => m.id === chosen)) $('model').value = chosen;
+  drawForm();
+}
+
+$('kind').onclick = (e) => { const b = e.target.closest('button'); if (!b || b.dataset.k === kind) return; kind = b.dataset.k; write('kind', kind); loadModels() };
+$('model').onchange = () => { write(`model-${kind}`, $('model').value); drawForm() };
+$('tune').onclick = () => { tuning = !tuning; write('tuning', tuning); drawForm() };
+$('prompt').value = read('draft', '');
+$('prompt').oninput = () => { write('draft', $('prompt').value); drawForm() };
+$('prompt').onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !$('go').disabled) $('go').click() };
+
+// MARK: making
+$('go').onclick = () => {
+  const m = model(), prompt = $('prompt').value.trim();
+  if (!m || !prompt) return;
+  const request = structuredClone(m.template);
+  walk(request, (o, key, v) => { if ((key === 'prompt' || key === 'text') && typeof v === 'string') o[key] = prompt });
+  for (const [path, v] of Object.entries(edits(m))) {
+    const keys = path.split('.'), last = keys.pop();
+    const parent = keys.reduce((o, key) => o?.[key], request);
+    if (parent && last in parent) parent[last] = v;
+  }
+  const item = { id: crypto.randomUUID(), kind, name: m.name, prompt, request, cap: cap(m), started: Date.now(), state: 'making' };
+  items.unshift(item); save();
+  drawList();
+  run(item);
+};
+
+async function run(item) {
+  try {
+    let found;
+    if (!item.callId) {
+      // ponytail: a reply that never came is not asked for again. treg replays a stored async answer for the same
+      // idempotency key, but charged a synchronous model (Lyria) a second time when we tried, 2026-12-15.
+      if (item.sent) throw new Error('Gizmate reloaded before the answer came.');
+      item.sent = true; save();
+      const env = await treg('call', { ...item.request, idempotency_key: item.id, max_cost_usd: item.cap });
+      if (env.async_task) { item.callId = env.call_id; item.poll = env.async_task.poll_call; save() }
+      else found = env.body ?? (await treg('call_result', { call_id: env.call_id, max_chars: 50e6 })).result;
+    }
+    let paths = found ? await keep(item, found) : [];
+    if (item.callId) {
+      const task = await settle(item);
+      paths = await keep(item, { result_url: task.result_url, result: task.result });
+      // A task that ends in a fetch_call: its answer, else the status body's links (a binary fetch does not cross MCP).
+      for (const next of [task.fetch_call, item.poll]) {
+        if (paths.length || !next) continue;
+        const env = await treg('call', JSON.parse(next)).catch(() => null);
+        if (env) paths = await keep(item, env.body);
+      }
+    }
+    if (!paths.length) throw new Error('The model finished, but no file came back.');
+    Object.assign(item, { state: 'done', paths, took: Date.now() - item.started, request: undefined });
+    save();
+    if (document.hidden) gizmate.notify('Ready', item.prompt);
+    show(item, !document.hidden);
+  } catch (e) {
+    Object.assign(item, { state: 'failed', error: String(e.message || e).slice(0, 300) });
+    save();
+    console.log('not made:', item.error);
+    if (document.hidden) gizmate.notify('Not made', item.error);
+  }
+  drawList();
+}
+
+async function settle(item) {
+  for (let wait = 3, misses = 0; ; ) {
+    if (Date.now() - item.started > 30 * 60e3) throw new Error('Nothing after 30 minutes. treg’s history has the call if it finishes later.');
+    await sleep(wait * 1000);
+    let task;
+    try { task = await treg('task_status', { call_id: item.callId }); misses = 0 }
+    catch (e) { if (++misses > 5) throw e; continue }     // a dropped check is tried again
+    if (task.state === 'succeeded') return task;
+    if (['failed', 'canceled', 'cancelled', 'expired', 'error'].includes(task.state)) throw new Error(task.error || task.detail || `The model stopped (${task.status || task.state}).`);
+    wait = Math.min(Math.max(task.retry_after_s || 5, 3), 10);
+  }
+}
+
+// Every file in an answer: inline base64 is written out, links are downloaded, and what is not a picture,
+// a clip or a sound (an API link, a page) is dropped.
+async function keep(item, answer) {
+  const inline = [], links = new Set();
+  const go = (o) => {
+    if (typeof o === 'string') { if (/^https?:\/\//.test(o)) links.add(o); return }
+    if (!o || typeof o !== 'object') return;
+    const mime = o.mimeType || o.mime_type, data = o.data || o.b64_json;
+    if (typeof data === 'string' && data.length > 1000 && (mime || o.b64_json)) inline.push({ data, mime: mime || 'image/png' });
+    else Object.values(o).forEach(go);
+  };
+  go(answer);
+  const stamp = new Date(item.started).toISOString().slice(0, 19).replace(/[:T]/g, '-');
+  const paths = [];
+  for (const { data, mime } of inline) {
+    const path = `${DATA}/${stamp}-${paths.length + 1}.${TYPES[mime] || mime.split('/').pop()}`;
+    await gizmate.fs.write(path, data, { encoding: 'base64' });
+    paths.push(path);
+  }
+  for (const url of links) {
+    let path;
+    try { path = await gizmate.fs.download(url, `${DATA}/${stamp}-${paths.length + 1}`) } catch { continue }
+    if (MEDIA.test(path)) paths.push(path); else gizmate.fs.remove([path]).catch(() => {});
+  }
+  return paths;
+}
+
+// MARK: the stage and the list
+function show(item, autoplay) {
+  current = item?.id ?? null;
+  $('stage').hidden = $('actions').hidden = !item;
+  if (!item) { $('stage').innerHTML = ''; drawList(); return }
+  const path = item.paths[0];
+  $('stage').innerHTML = PICTURE.test(path) ? `<img src="${gizmate.fileURL(path)}" data-drag-image="${esc(path)}" title="Quick Look">`
+    : CLIP.test(path) ? `<video src="${gizmate.fileURL(path)}" controls playsinline loop></video>`
+    : `<audio src="${gizmate.fileURL(path)}" controls></audio>`;
+  const img = $('stage').querySelector('img');
+  if (img) img.onclick = () => gizmate.quickLook(item.paths, 0);
+  if (autoplay) $('stage').querySelector('video, audio')?.play().catch(() => {});
+  $('caption').textContent = item.prompt; $('caption').title = item.prompt;
+  $('save').textContent = `Save to ${PICTURE.test(path) ? 'Pictures' : CLIP.test(path) ? 'Movies' : 'Music'}`;
+  drawList();
+}
+$('save').onclick = async () => {
+  const item = items.find((i) => i.id === current);
+  if (!item) return;
+  try {
+    const saved = await gizmate.fs.put(item.paths, `${gizmate.home}/${$('save').textContent.replace('Save to ', '')}`, { copy: true });
+    item.saved = saved[0]; save();
+    gizmate.toast('Saved');
+  } catch (e) { gizmate.toast(`Not saved: ${e.message || e}`) }
+};
+$('reveal').onclick = () => { const item = items.find((i) => i.id === current); if (item) gizmate.reveal(item.saved || item.paths[0]) };
+document.addEventListener('visibilitychange', () => { if (document.hidden) $('stage').querySelector('video, audio')?.pause() });
+
+function drawList() {
+  $('list').innerHTML = items.length ? items.map((it) => {
+    const lead = it.state === 'done' ? `<img src="${gizmate.thumbnail(it.paths[0], 64)}" alt="">`
+      : `<span class="lead">${it.state === 'making' ? '<span class="spinner"></span>' : '<span data-symbol="exclamationmark.triangle"></span>'}</span>`;
+    const detail = it.state === 'making' ? `${esc(it.name)} · <span class="numeric" data-since="${it.started}">${clock(Date.now() - it.started)}</span>`
+      : it.state === 'failed' ? `<span class="error">${esc(it.error)}</span>`
+      : `${esc(it.name)} · ${new Date(it.started).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
+    const drag = it.state === 'done' ? ` data-drag-files="${esc(JSON.stringify(it.paths))}"` : '';
+    const remove = it.state === 'making' ? '' : `<button class="plain reveal" data-del title="Remove"><span data-symbol="xmark"></span></button>`;
+    return `<div class="row${it.id === current ? ' selected' : ''}" data-id="${it.id}"${drag} title="${esc(it.prompt)}">${lead}
+      <div class="grow"><div class="truncate">${esc(it.prompt)}</div><div class="subheadline secondary truncate">${detail}</div></div>${remove}</div>`;
+  }).join('') : '<div class="empty">Nothing made yet. Describe it above.</div>';
+  for (const row of $('list').querySelectorAll('.row')) row.onclick = (e) => {
+    const it = items.find((i) => i.id === row.dataset.id);
+    if (e.target.closest('[data-del]')) {
+      items = items.filter((i) => i !== it); save();
+      if (it.paths) gizmate.fs.remove(it.paths).catch(() => {});
+      if (current === it.id) show(null); else drawList();
+    } else if (it.state === 'done') show(it, true);
+    else if (it.state === 'failed') {   // back into the form, to change and press again
+      $('prompt').value = it.prompt; write('draft', it.prompt);
+      if (it.kind !== kind) { kind = it.kind; write('kind', kind); loadModels() } else drawForm();
+    }
+  };
+}
+setInterval(() => { if (!document.hidden) for (const el of $('list').querySelectorAll('[data-since]')) el.textContent = clock(Date.now() - el.dataset.since) }, 1000);
+
+// MARK: start: drop rows whose files are gone, pick up what was rendering, show the newest
+(async () => {
+  const kept = [];
+  for (const it of items) if (it.state !== 'done' || (await gizmate.fs.stat(it.paths[0]))) kept.push(it);
+  if (kept.length !== items.length) { items = kept; save() }
+  const newest = items.find((i) => i.state === 'done');
+  if (newest) show(newest, false); else drawList();
+  for (const it of items) if (it.state === 'making') run(it);
+  await loadModels();
+})();
+</script>

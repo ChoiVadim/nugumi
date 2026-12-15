@@ -529,7 +529,7 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
                 throw WebGizmo.Problem("fs.download: \(string("url")) is not an http(s) URL")
             }
             let named = source.lastPathComponent.isEmpty || source.lastPathComponent == "/" ? "download" : source.lastPathComponent
-            let wanted = Self.url((a["path"] as? String) ?? ".gizmate/data/\(named)", in: instance.gizmo)
+            var wanted = Self.url((a["path"] as? String) ?? ".gizmate/data/\(named)", in: instance.gizmo)
             guard acts("download \(source.absoluteString) to \(wanted.path)") else { return wanted.path }
             var request = URLRequest(url: source, timeoutInterval: 600)
             for (key, value) in a["headers"] as? [String: Any] ?? [:] { request.setValue("\(value)", forHTTPHeaderField: key) }
@@ -538,7 +538,11 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
                 try? FileManager.default.removeItem(at: file)
                 throw WebGizmo.Problem("fs.download: HTTP \(status) from \(source.host ?? "")")
             }
-            return try await Task.detached { () throws -> String in
+            // A signed link often has no extension, and Quick Look and <video> need one: the Content-Type names it.
+            if wanted.pathExtension.isEmpty, let ext = response.mimeType.flatMap({ UTType(mimeType: $0)?.preferredFilenameExtension }) {
+                wanted.appendPathExtension(ext)
+            }
+            return try await Task.detached { [wanted] () throws -> String in
                 let manager = FileManager.default
                 try manager.createDirectory(at: wanted.deletingLastPathComponent(), withIntermediateDirectories: true)
                 let to = FolderHubDrop.destination(for: wanted, in: wanted.deletingLastPathComponent()) { manager.fileExists(atPath: $0.path) }

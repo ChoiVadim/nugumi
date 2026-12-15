@@ -1291,7 +1291,7 @@ enum WebGizmoAssets {
     - `ask`: a chat on an edge that sends the screen and draws its answer on it (`screenshot`, `annotate`).
     - `live`: a floating window of its own, streaming audio translation, a window you drag by its header.
     - `todo`, `desk-pet`: desktop widgets: a list on glass that takes files dropped on it, and a character with no glass (`"glass": false`) you throw around.
-    - `place-lookup`, `person-lookup`, `company-card`, `keyword-volume`, `five-images`, `video-from-text`: treg through `mcp.call`: a catalog id with a price cap, a long render polled to the end and saved with `fs.download`, a cache so a second look costs nothing.
+    - `place-lookup`, `person-lookup`, `company-card`, `keyword-volume`, `five-images`, `generate`: treg through `mcp.call`: a catalog id with a price cap, a long render polled to the end and saved with `fs.download`, a cache so a second look costs nothing. `generate` offers every image, video and music model from `catalog_search`'s call templates.
     - `add-to-calendar`, `save-to-notion`, `composio-apps`: Composio through `mcp.call`, and the app's own sign-in when Calendar or Notion is not connected yet. Each says `"needs"` in gizmo.json.
     - `inbox`: several services in one list (Telegram through `telegram.send` and its updates, Gmail and Instagram through Composio, each offered with `ui.connect` when missing), read and answered in place.
     - `company-research`, `lead-list`: `gizmate.agent` for open work: readOnly, steps shown as they come, Stop, a window pinned while it runs.
@@ -1517,7 +1517,8 @@ enum WebGizmoAssets {
     every('1h', fn)                               // every 45s, 30m, 1h or 1d, counted across reloads; a turn missed while the Mac
         // slept runs once on wake. For a resident gizmo
     fs.download(url, path?, {headers?}?): Promise<string>   // a file a service links to (a finished video, a picture) saved straight to disk,
-        // to path or .gizmate/data/<its name>; never overwrites; returns where it went. Not through fetch + base64
+        // to path or .gizmate/data/<its name>; never overwrites; returns where it went. Not through fetch + base64.
+        // A path with no extension gets the one the answer's Content-Type names (.mp4, .webp, .mp3)
     fs.trash(paths): Promise<true>
     fs.remove(paths): Promise<true>               // deletes for good, only inside this gizmo's folder or a temporary folder
         // (fs.temp, screenshots, clipboard pictures); anywhere else use fs.trash
