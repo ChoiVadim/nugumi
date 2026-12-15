@@ -13,7 +13,7 @@ enum IMessageComponent: WebGizmoComponent {
         imessage: {
           chats: (options = {}) => post('imessage.chats', options),
           history: (chat, options = {}) => post('imessage.history', { chat, ...options }),
-          send: (chat, text) => post('imessage.send', { chat, text }),
+          send: (chat, text, options = {}) => post('imessage.send', { chat, text, ...options }),
         },
     """
 
@@ -25,8 +25,9 @@ enum IMessageComponent: WebGizmoComponent {
         // the newest of them within `days`. Messages has no way to mark one read from outside: keep lastIncoming (a message
         // id) for a chat the person opened, and leave it out while that is still its lastIncoming
     imessage.history(chat, {limit?: 40}?): Promise<{id, text, time, mine, from, attachments: [{path, mime, name}]}[]>   // oldest
-        // first; from: the sender's name in a group; show a picture attachment with fileURL(path)
-    imessage.send(chat, text): Promise<true>      // through Messages itself; macOS asks once to let Gizmate control Messages
+        // first; from: the sender's name in a group; any attachment shows with thumbnail(path) (HEIC and videos too)
+    imessage.send(chat, text, {files?: [path]}?): Promise<true>   // through Messages itself, the files first, then the text (either
+        // may be left out); macOS asks once to let Gizmate control Messages
     """
 
     static func call(_ call: WebGizmoCall) async throws -> Any? {
@@ -40,10 +41,18 @@ enum IMessageComponent: WebGizmoComponent {
             return try await Task.detached { try history(chat: chat, limit: limit) }.value
         case "send":
             let chat = call.string("chat"), text = call.string("text")
-            guard !chat.isEmpty, !text.isEmpty else { throw WebGizmo.Problem("imessage.send: a chat id from imessage.chats(), and the text") }
+            let files = (call.args["files"] as? [Any] ?? []).map { WebGizmoBridge.url("\($0)", in: call.instance.gizmo).path }
+            guard !chat.isEmpty, !text.isEmpty || !files.isEmpty else {
+                throw WebGizmo.Problem("imessage.send: a chat id from imessage.chats(), and the text or files")
+            }
+            if let missing = files.first(where: { !FileManager.default.fileExists(atPath: $0) }) {
+                throw WebGizmo.Problem("imessage.send: there is no file \(missing)")
+            }
             guard call.acts("send a message in Messages") else { return true }
-            let result = await WebGizmoBridge.exec("osascript -e \"$1\" \"$2\" \"$3\"", args: [sendScript, chat, text],
-                                                   cwd: FileManager.default.temporaryDirectory, stdin: nil, timeout: 30)
+            let staged = try files.map(stage)
+            let args = [sendScript, chat, text] + staged
+            let command = "osascript -e \"$1\"" + (2...args.count).map { " \"${\($0)}\"" }.joined()
+            let result = await WebGizmoBridge.exec(command, args: args, cwd: FileManager.default.temporaryDirectory, stdin: nil, timeout: 60)
             guard result["code"] as? Int == 0 else {
                 throw WebGizmo.Problem("imessage.send: Messages would not send it: \((result["stderr"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines))")
             }
@@ -55,9 +64,29 @@ enum IMessageComponent: WebGizmoComponent {
 
     private static let sendScript = """
     on run argv
-      tell application "Messages" to send (item 2 of argv) to chat id (item 1 of argv)
+      set theFiles to {}
+      repeat with i from 3 to count of argv
+        set end of theFiles to (POSIX file (item i of argv))
+      end repeat
+      tell application "Messages"
+        set theChat to chat id (item 1 of argv)
+        repeat with f in theFiles
+          send (contents of f) to theChat
+        end repeat
+        if (item 2 of argv) is not "" then send (item 2 of argv) to theChat
+      end tell
     end run
     """
+
+    /// A copy of a file inside Messages' own attachments folder: Messages is sandboxed, and a file it is
+    /// handed from elsewhere can fail to send without a word. The folder is the person's, and Messages keeps it.
+    private static func stage(_ path: String) throws -> String {
+        let folder = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Messages/Attachments/Gizmate/" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let copy = folder.appending(path: (path as NSString).lastPathComponent)
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: path), to: copy)
+        return copy.path
+    }
 
     // MARK: Reading
 

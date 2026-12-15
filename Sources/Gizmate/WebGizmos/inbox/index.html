@@ -46,9 +46,31 @@
   .msg.bare { padding: 0; background: none; }
   .msg.note { background: none; box-shadow: inset 0 0 0 1px var(--separator); color: var(--label-2); font-style: italic; }
   .msg.reacted { margin-bottom: 10px; }
-  .msg .pic { position: relative; width: 200px; max-width: 100%; max-height: 260px; border-radius: 12px; overflow: hidden; background: var(--fill-3); }
-  .msg .pic + * { margin-top: 4px; }
-  .msg .pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .msg .files { display: flex; flex-direction: column; gap: 4px; }
+  .msg .files + * { margin-top: 4px; }
+  .msg .pic { position: relative; width: 220px; max-width: 100%; max-height: 280px; border-radius: 12px; overflow: hidden; background: var(--fill-3); cursor: pointer; }
+  .msg .pic img { display: block; width: 100%; height: auto; }
+  .msg .pic[style] img { height: 100%; object-fit: cover; }
+  .msg .file { position: relative; display: flex; gap: 8px; align-items: center; width: 220px; max-width: 100%; box-sizing: border-box;
+               padding: 6px 8px; border-radius: 10px; background: rgba(0,0,0,.18); cursor: pointer; white-space: normal; }
+  .msg .file > img, .msg .file > [data-symbol] { width: 30px; height: 30px; flex: none; border-radius: 5px; object-fit: cover; font-size: 20px; display: grid; place-items: center; }
+  .msg .file .grow { min-width: 0; }
+  .msg .file .fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .msg .file .caption { opacity: .7; }
+  .msg [data-f] > .spinner { position: absolute; right: 8px; top: 50%; margin-top: -8px; }
+  .msg .pic > .spinner { left: 50%; right: auto; margin-left: -8px; }
+  .msg a { color: inherit; text-decoration: underline; cursor: pointer; }
+  .msg .card { display: block; margin-top: 6px; padding: 6px 9px; border-radius: 8px; border-left: 3px solid currentColor; background: rgba(0,0,0,.16);
+               cursor: pointer; white-space: normal; }
+  .msg .card img { display: block; width: 100%; max-height: 150px; object-fit: cover; border-radius: 6px; margin-bottom: 5px; }
+  .msg .card .site { font-size: 11px; opacity: .7; }
+  .msg .card .ttl { font-weight: 600; }
+  .msg .card .desc { font-size: 12px; opacity: .85; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  #attached { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  #attached > div { display: flex; gap: 6px; align-items: center; max-width: 220px; padding: 3px 2px 3px 4px; border-radius: var(--control-radius); background: var(--fill); }
+  #attached img { width: 24px; height: 24px; flex: none; border-radius: 4px; object-fit: cover; }
+  #attached .truncate { min-width: 0; }
+  #attached button { min-height: 0; height: 20px; padding: 0 4px; }
   .msg .pic.video::after { content: ''; position: absolute; left: 50%; top: 50%; width: 0; height: 0; margin: -11px 0 0 -7px;
                            border-left: 18px solid #fff; border-top: 11px solid transparent; border-bottom: 11px solid transparent;
                            filter: drop-shadow(0 1px 3px rgba(0,0,0,.5)); }
@@ -83,7 +105,9 @@
 <div class="scroll" id="main"></div>
 <div class="composer" id="composer" hidden>
   <div class="subheadline error" id="status" hidden></div>
+  <div id="attached" hidden></div>
   <div class="row">
+    <button class="circle" id="attach" title="Attach files"><span data-symbol="paperclip"></span></button>
     <button class="circle" id="draft" title="Draft a reply. Anything typed here guides it."><span data-symbol="sparkles"></span></button>
     <textarea class="grow" id="field" rows="1"></textarea>
     <button class="circle on accent" id="send" title="Send"><span data-symbol="arrow.up"></span></button>
@@ -94,7 +118,9 @@
 <script>
 // Every unread message in one list, newest first: Telegram (your own account, gizmate.telegram), Messages on this Mac
 // (gizmate.imessage), and Slack, Instagram, Gmail and Outlook (Composio, connected with ui.connect). Open one to read it and reply; opening marks it read, as the apps do.
-// A reply goes only on Send or Return (⌘Return for mail, where Return is a new line). The rail on the left shows one
+// A reply goes only on Send or Return (⌘Return for mail, where Return is a new line). Pictures, videos and files open
+// in Quick Look and drag out to Finder; links show a card. Files go with a reply from 📎, a drop or ⌘V: as themselves
+// to Telegram and Messages, as an iCloud or Drive link to the rest (Composio cannot take a file from this Mac). The rail on the left shows one
 // service at a time, each with how many messages wait for an answer; ✨ drafts a reply from the conversation.
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -186,12 +212,12 @@ function tgText(m) {
     messageVideoNote: 'Video message', messageDocument: 'File', messageAudio: 'Audio', messageAnimation: 'GIF', messageLocation: 'Location',
     messageContact: 'Contact', messagePoll: 'Poll', messageCall: 'Call', messageSticker: `${c.sticker?.emoji || ''} Sticker`.trim() })[c['@type']] || 'Message';
 }
-// A picture: what this Mac has, else TDLib's blurred preview at once and the file when it arrives (then `done`).
+// A picture: what this Mac has, else TDLib's blurred preview at once and the file when it arrives (then `done(url, path)`).
 function tgPicture(file, mini, done) {
   if (!file) return '';
   if (file.local?.is_downloading_completed) return gizmate.fileURL(file.local.path);
   tg('downloadFile', { file_id: file.id, priority: 1, synchronous: true })
-    .then((f) => f?.local?.path && done(gizmate.fileURL(f.local.path))).catch(() => {});
+    .then((f) => f?.local?.path && done(gizmate.fileURL(f.local.path), f.local.path)).catch(() => {});
   return mini ? `data:image/jpeg;base64,${mini.data}` : '';
 }
 const photos = {};   // chat id → its picture
@@ -204,18 +230,38 @@ function chatPhoto(c) {
   });
   return photos[c.id];
 }
+const tgGet = (file) => file?.local?.is_downloading_completed ? Promise.resolve(file.local.path)
+  : tg('downloadFile', { file_id: file.id, priority: 1, synchronous: true }).then((f) => f.local.path);
+const tgFile = (file, kind, name) => ({ kind, name, size: file?.size || file?.expected_size,
+  path: file?.local?.is_downloading_completed ? file.local.path : '', get: () => tgGet(file) });
+const clock = (s) => s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '';
 async function tgMessage(m, group) {
-  const c = m.content || {}, x = { id: m.id, mine: m.is_outgoing, time: m.date * 1000,
+  const c = m.content || {}, redraw = () => { if (open?.src === 'telegram') draw() };
+  const x = { id: m.id, mine: m.is_outgoing, time: m.date * 1000, files: [], text: c.text?.text || c.caption?.text || '',
     who: group && !m.is_outgoing ? await senderName(m.sender_id) : '' };
-  const sizes = c.photo?.sizes || [], size = sizes.find((z) => z.width >= 320) || sizes.at(-1);
-  const thumb = c.video?.thumbnail || c.animation?.thumbnail || c.video_note?.thumbnail;
-  const pic = size ? { file: size.photo, w: size.width, h: size.height } : thumb ? { file: thumb.file, w: thumb.width, h: thumb.height } : null;
-  if (pic) {
-    x.media = true; x.video = !size; x.ratio = pic.w && pic.h ? pic.w / pic.h : 1;
-    x.pic = tgPicture(pic.file, (c.photo || c.video || c.animation || c.video_note)?.minithumbnail, (url) => { x.pic = url; if (open?.src === 'telegram') draw() });
-    x.text = c.caption?.text || '';
-  } else if (c.text?.text || c['@type'] === 'messageSticker') x.text = c.text?.text || c.sticker?.emoji || 'Sticker';
-  else x.chip = c['@type'] === 'messageDocument' ? `File · ${c.document?.file_name || ''}` : tgText(m);
+  if (c.photo?.sizes?.length) {
+    const z = c.photo.sizes.at(-1);   // the largest: what shows is what Quick Look opens and a drag carries
+    const f = { ...tgFile(z.photo, 'image', 'Photo.jpg'), ratio: z.width / z.height };
+    f.src = tgPicture(z.photo, c.photo.minithumbnail, (url, path) => { f.src = url; f.path = path; redraw() });
+    x.files.push(f);
+  }
+  const v = c.video || c.animation || c.video_note;
+  if (v) {
+    const th = v.thumbnail, f = { ...tgFile(v.video || v.animation, 'video', v.file_name || 'Video.mp4'), ratio: th?.width ? th.width / th.height : 1 };
+    f.src = th ? tgPicture(th.file, v.minithumbnail, (url) => { f.src = url; redraw() }) : '';
+    x.files.push(f);
+  }
+  if (c.document?.document) x.files.push(tgFile(c.document.document, kindOf(c.document.mime_type, c.document.file_name), c.document.file_name));
+  if (c.audio?.audio) x.files.push(tgFile(c.audio.audio, 'audio', c.audio.file_name || c.audio.title || 'Audio'));
+  if (c.voice_note?.voice) x.files.push(tgFile(c.voice_note.voice, 'audio', `Voice message ${clock(c.voice_note.duration)}`));
+  if (c.sticker) x.text = c.sticker.emoji || 'Sticker';
+  const lp = c.link_preview || c.web_page;
+  if (lp?.url) {
+    x.card = { url: lp.url, site: lp.site_name || '', title: lp.title || lp.display_url || lp.url, text: lp.description?.text ?? lp.description ?? '' };
+    const ph = lp.photo || lp.type?.photo, pz = ph?.sizes?.find((z) => z.width >= 320) || ph?.sizes?.at(-1);
+    if (pz) x.card.image = tgPicture(pz.photo, ph.minithumbnail, (url) => { x.card.image = url; redraw() });
+  }
+  if (!x.text && !x.files.length && !x.card) x.chip = tgText(m);
   return x;
 }
 async function addTg(m) {
@@ -247,10 +293,17 @@ async function tgThread(chat) {
   tg('viewMessages', { chat_id: chat.id, message_ids: got.map((m) => m.id), force_read: true }).catch(() => {});
   return Promise.all(got.reverse().map((m) => tgMessage(m, chat.group)));
 }
-async function tgSend(chat, text) {
-  const m = await tg('sendMessage', { chat_id: chat.id,
-    input_message_content: { '@type': 'inputMessageText', text: { '@type': 'formattedText', text } } });
-  await addTg(m);   // updateNewMessage brings it too; addTg keeps one
+// A file goes as Telegram shows it: a picture as a photo, a video as a video, the rest as a file; the text rides on the first.
+async function tgSend(chat, text, files = []) {
+  const caption = (t) => ({ '@type': 'formattedText', text: t });
+  const content = (path, t) => {
+    const file = { '@type': 'inputFileLocal', path }, kind = /\.(jpe?g|png|webp)$/i.test(path) ? 'photo' : kindOf('', path) === 'video' ? 'video' : 'document';
+    if (kind === 'photo') return { '@type': 'inputMessagePhoto', photo: { '@type': 'inputPhoto', photo: file }, caption: caption(t) };
+    if (kind === 'video') return { '@type': 'inputMessageVideo', video: { '@type': 'inputVideo', video: file }, caption: caption(t) };
+    return { '@type': 'inputMessageDocument', document: { '@type': 'inputDocument', document: file }, caption: caption(t) };
+  };
+  const contents = files.length ? files.map((p, i) => content(p, i ? '' : text)) : [{ '@type': 'inputMessageText', text: caption(text) }];
+  for (const input_message_content of contents) await addTg(await tg('sendMessage', { chat_id: chat.id, input_message_content }));   // addTg keeps one copy
 }
 
 // Signing in, by QR code as Telegram Desktop does. The phone number way is in Saved Messages (telegram-saved).
@@ -333,20 +386,22 @@ async function readGmail() {
   });
 }
 // Gmail's search has no message id, so a mail is found by its sender and day; its preview line if that misses.
-async function mailText(m) {
+async function mailBody(m) {
   const s = Math.round(stamp(m) / 1000);
   try {
     const d = await cx('GMAIL_FETCH_EMAILS', { query: `from:${emailOf(m.sender)} after:${s - 86400} before:${s + 86400}`,
       max_results: 5, verbose: true, include_payload: false });
     const hit = (d.messages || []).find((x) => x.messageId === m.messageId);
-    if (hit?.messageText) return unquote(hit.messageText);
+    if (hit) return { text: unquote(hit.messageText || '') || m.preview?.body || '', files: (hit.attachmentList || []).filter((a) => a.attachmentId).map((a) => ({
+      kind: kindOf(a.mimeType, a.filename), name: a.filename || 'Attachment',
+      get: () => viaComposio('GMAIL_GET_ATTACHMENT', { message_id: m.messageId, attachment_id: a.attachmentId, file_name: a.filename || 'attachment' }, a.filename) })) };
   } catch (_) {}
-  return m.preview?.body || '';
+  return { text: m.preview?.body || '', files: [] };
 }
 async function gmailThread(t) {
-  const texts = await Promise.all(t.mails.map(mailText));
+  const bodies = await Promise.all(t.mails.map(mailBody));
   t.mails.forEach((m) => cx('GMAIL_ADD_LABEL_TO_EMAIL', { message_id: m.messageId, remove_label_ids: ['UNREAD'] }).catch(() => {}));
-  return t.mails.map((m, i) => ({ id: m.messageId, mine: false, who: nameOf(m.sender), time: stamp(m), text: texts[i] }));
+  return t.mails.map((m, i) => ({ id: m.messageId, mine: false, who: nameOf(m.sender), time: stamp(m), ...bodies[i] }));
 }
 const gmailSend = (t, text) => cx('GMAIL_REPLY_TO_THREAD', { thread_id: t.id, recipient_email: emailOf(t.mails.at(-1).sender),
   message_body: text, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
@@ -361,13 +416,14 @@ function igMessage(m) {
     react: listOf(m.reactions).map((r) => r.emoji).join('') };
   const a = listOf(m.attachments)[0], media = a?.image_data || a?.video_data || (a?.generic_template && { url: a.generic_template.media_url });
   if (media) {
-    Object.assign(x, { media: true, video: !!a.video_data, pic: media.preview_url || media.url, link: a.video_data?.url || media.url,
-      ratio: media.width && media.height ? media.width / media.height : 1 });
+    const kind = a.video_data ? 'video' : 'image', name = kind === 'video' ? 'Instagram video.mp4' : 'Instagram photo.jpg', url = media.url;
+    x.files = [{ kind, name, src: media.preview_url || media.url, ratio: media.width && media.height ? media.width / media.height : 0,
+      get: () => saveTo(url, name), url }];
   }
   const share = listOf(m.shares)[0]?.link, story = m.story?.reply_to || m.story?.mention;
   if (share) Object.assign(x, { link: share, chip: /\/reel/.test(share) ? 'Shared a reel' : 'Shared a post' });
   if (story) Object.assign(x, { link: story.link, chip: m.story.mention ? 'Mentioned in a story' : x.mine ? 'Replied to their story' : 'Replied to your story' });
-  if (!x.text && !x.media && !x.chip) x.note = 'Only in the Instagram app';
+  if (!x.text && !x.files?.length && !x.chip) x.note = 'Only in the Instagram app';
   return x;
 }
 
@@ -449,10 +505,11 @@ async function slackThread(c) {
   await slackLearn(list.flatMap((m) => [m.user, ...mentions(m.text)]));
   if (list.length) cx('SLACK_SET_READ_CURSOR_IN_A_CONVERSATION', { channel: c.id, ts: list.at(-1).ts }).catch(() => {});
   return list.map((m) => {
-    const mine = slackMe ? m.user === slackMe : !c.group && m.user !== c.other, f = (m.files || [])[0];
-    const x = { id: m.ts, mine, text: slackText(m.text), time: +m.ts * 1000, who: c.group && !mine ? slackName(m.user) : '' };
-    if (f) x.chip = `${/^image\//.test(f.mimetype || '') ? 'Photo' : 'File'} · ${f.name || f.title || ''}`;
-    if (!x.text && !x.chip) x.note = 'Only in the Slack app';
+    const mine = slackMe ? m.user === slackMe : !c.group && m.user !== c.other;
+    const x = { id: m.ts, mine, text: slackText(m.text), time: +m.ts * 1000, who: c.group && !mine ? slackName(m.user) : '',
+      files: (m.files || []).filter((f) => f.id).map((f) => ({ kind: kindOf(f.mimetype, f.name), name: f.name || f.title || 'File', size: f.size,
+        get: () => viaComposio('SLACK_DOWNLOAD_SLACK_FILE', { file: f.id }, f.name || f.title), url: f.permalink })) };
+    if (!x.text && !x.files.length) x.note = 'Only in the Slack app';
     return x;
   });
 }
@@ -476,7 +533,7 @@ function htmlText(html) {
 }
 async function readOutlook() {
   const d = await cx('OUTLOOK_LIST_MESSAGES', { folder: 'inbox', is_read: false, top: 25,
-    select: ['id', 'subject', 'from', 'receivedDateTime', 'bodyPreview', 'conversationId', 'webLink', 'inferenceClassification'] });
+    select: ['id', 'subject', 'from', 'receivedDateTime', 'bodyPreview', 'conversationId', 'webLink', 'inferenceClassification', 'hasAttachments'] });
   // ponytail: Focused only, as Outlook's own tab (and Gmail's Primary here); newsletters are not people waiting.
   const threads = new Map();
   for (const m of arrayIn(d).filter((m) => m?.id && m.inferenceClassification !== 'other')) {
@@ -492,7 +549,8 @@ async function readOutlook() {
   });
 }
 async function outlookThread(t) {
-  const full = await cxAll(t.mails.map((m) => ['OUTLOOK_GET_MESSAGE', { message_id: m.id, select: ['uniqueBody', 'body'] }]));
+  const [full, lists] = await Promise.all([cxAll(t.mails.map((m) => ['OUTLOOK_GET_MESSAGE', { message_id: m.id, select: ['uniqueBody', 'body'] }])),
+    t.mails.some((m) => m.hasAttachments) ? cxAll(t.mails.map((m) => ['OUTLOOK_LIST_OUTLOOK_ATTACHMENTS', { message_id: m.id }])) : []]);
   cxAll(t.mails.map((m) => ['OUTLOOK_UPDATE_EMAIL', { message_id: m.id, is_read: true }])).catch(() => {});
   return t.mails.map((m, i) => {
     let f = full[i] instanceof Error ? {} : full[i];
@@ -500,7 +558,10 @@ async function outlookThread(t) {
     const b = f?.uniqueBody?.content ? f.uniqueBody : f?.body;   // uniqueBody: only what is new in this mail, without the quote
     const text = b ? (/html/i.test(b.contentType || '') ? htmlText(b.content) : String(b.content || '').trim()) : '';
     const from = m.from?.emailAddress || {};
-    return { id: m.id, mine: false, who: from.name || from.address || '', time: Date.parse(m.receivedDateTime) || 0, text: text || m.bodyPreview || '' };
+    const files = (lists[i] instanceof Error ? [] : arrayIn(lists[i])).filter((a) => a?.id && !a.isInline).map((a) => ({ kind: kindOf(a.contentType, a.name),
+      name: a.name || 'Attachment', size: a.size,
+      get: () => viaComposio('OUTLOOK_DOWNLOAD_OUTLOOK_ATTACHMENT', { message_id: m.id, attachment_id: a.id, file_name: a.name || 'attachment' }, a.name) }));
+    return { id: m.id, mine: false, who: from.name || from.address || '', time: Date.parse(m.receivedDateTime) || 0, text: text || m.bodyPreview || '', files };
   });
 }
 const outlookSend = (t, text) => cx('OUTLOOK_REPLY_EMAIL', { message_id: t.mails.at(-1).id, comment: text });
@@ -517,20 +578,129 @@ async function imThread(c) {
   const list = await gizmate.imessage.history(c.id, { limit: 40 });
   if (c.lastIncoming) { imSeen[c.id] = c.lastIncoming; localStorage.setItem('imSeen', JSON.stringify(imSeen)) }
   return list.map((m) => {
-    const x = { id: m.id, mine: m.mine, text: m.text, time: m.time, who: c.group && !m.mine ? m.from : '' };
-    const pic = m.attachments.find((a) => /^image\//.test(a.mime)), file = m.attachments[0];
-    if (pic) Object.assign(x, { media: true, pic: gizmate.fileURL(pic.path), link: gizmate.fileURL(pic.path) });
-    else if (file) x.chip = `${/^audio\//.test(file.mime) ? 'Voice message' : /^video\//.test(file.mime) ? 'Video' : 'File'} · ${file.name}`;
-    if (!x.text && !x.media && !x.chip) x.note = 'Only in the Messages app';
+    const x = { id: m.id, mine: m.mine, text: m.text, time: m.time, who: c.group && !m.mine ? m.from : '',
+      files: m.attachments.filter((a) => a.path && !/pluginPayloadAttachment$/.test(a.path)).map((a) => localFile(a.path, a.mime, a.name)) };
+    if (!x.text && !x.files.length) x.note = 'Only in the Messages app';
     return x;
   });
 }
-async function imSend(c, text) { await gizmate.imessage.send(c.id, text) }
+async function imSend(c, text, files = []) { await gizmate.imessage.send(c.id, text, { files }) }
+
+// --- Files and links ---------------------------------------------------------------------------------------
+// A file in a message: {kind: 'image' | 'video' | 'audio' | 'file', name, size, path (once it is on this Mac), src (a picture
+// to show), ratio, get() (brings it here, resolves with the path), url (where it opens when it cannot come here)}.
+const size = (n) => !n ? '' : n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`;
+const kindOf = (mime = '', name = '') => /^image\//.test(mime) || /\.(jpe?g|png|gif|webp|heic|heif|tiff?)$/i.test(name) ? 'image'
+  : /^video\//.test(mime) || /\.(mp4|mov|m4v|webm)$/i.test(name) ? 'video'
+  : /^audio\//.test(mime) || /\.(mp3|m4a|caf|ogg|oga|opus|wav|aac|amr)$/i.test(name) ? 'audio' : 'file';
+const localFile = (path, mime = '', name = '') => {
+  const kind = kindOf(mime, name || path);
+  return { kind, name: name || path.split('/').pop(), path, src: kind === 'image' || kind === 'video' ? gizmate.thumbnail(path, 600) : undefined };
+};
+let scratch = null;   // where files that came from a service wait, for Quick Look and a drag
+async function saveTo(url, name) {
+  scratch ||= await gizmate.fs.temp();
+  return gizmate.fs.download(url, `${scratch}/${String(name || 'file').replace(/[\/:]/g, '-').slice(0, 120)}`);
+}
+// Composio's downloads answer with a short-lived link to the file.
+async function viaComposio(slug, args, name) {
+  const d = await cx(slug, args), url = d?.file?.s3url || d?.s3url || d?.data?.file?.s3url;
+  if (!url) throw new Error('The file did not come back.');
+  return saveTo(url, name);
+}
+// A press opens it in Quick Look, with the conversation's other files a space bar away; a file still on the service comes
+// here first. Once here it drags out too.
+async function openFile(f, el) {
+  if (!f.path && f.get && !f.busy) {
+    f.busy = true; el?.insertAdjacentHTML('beforeend', '<span class="spinner"></span>');
+    try {
+      f.path = await f.get();
+      if ((f.kind === 'image' || f.kind === 'video') && !f.src) f.src = gizmate.thumbnail(f.path, 600);
+    } catch (e) { gizmate.toast(`${f.name || 'The file'} did not open`); console.log(`file: ${e.message || e}`) }
+    f.busy = false; draw();
+  }
+  if (!f.path) { if (f.url) gizmate.open(f.url); return }
+  const all = messages.flatMap((m) => m.files || []).filter((x) => x.path);
+  gizmate.quickLook(all.map((x) => x.path), Math.max(0, all.indexOf(f)));
+}
+function fileHTML(f, i) {
+  const drag = f.path ? ` data-drag-files="${esc(JSON.stringify([f.path]))}"` : '', name = esc(f.name || 'File');
+  if ((f.kind === 'image' || f.kind === 'video') && f.src !== undefined) {
+    return `<div class="pic${f.kind === 'video' ? ' video' : ''}" data-f="${i}"${drag} title="${name}"${f.ratio ? ` style="aspect-ratio: ${f.ratio}"` : ''}>`
+      + (f.src ? `<img src="${esc(f.src)}" alt="" draggable="false">` : '') + '</div>';
+  }
+  const icon = f.path ? `<img src="${esc(gizmate.thumbnail(f.path, 64))}" alt="" draggable="false">`
+    : `<span data-symbol="${{ image: 'photo', video: 'film', audio: 'waveform' }[f.kind] || 'doc'}"></span>`;
+  const note = [size(f.size), f.path ? '' : f.get ? 'Click to open' : f.url ? 'Opens in the app' : ''].filter(Boolean).join(' · ');
+  return `<div class="file" data-f="${i}"${drag} title="${name}">${icon}<div class="grow"><div class="fname">${name}</div>`
+    + (note ? `<div class="caption">${esc(note)}</div>` : '') + '</div></div>';
+}
+
+// Links in a message are links, and the first gets a card: Telegram's own preview, else the page's title and picture,
+// read once from the Mac (the way Messages and Slack build theirs).
+const URLS = /https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/g;
+function linkify(text) {
+  let out = '', at = 0;
+  for (const m of text.matchAll(URLS)) { out += esc(text.slice(at, m.index)) + `<a data-link="${esc(m[0])}">${esc(m[0])}</a>`; at = m.index + m[0].length }
+  return out + esc(text.slice(at));
+}
+const previews = new Map();   // url → its card, or null while it is read or when it has none
+async function readPreview(url) {
+  if (previews.has(url)) return;
+  previews.set(url, null);
+  try {
+    const r = await gizmate.http(url, { timeout: 8 });
+    if (r.status >= 400) return;
+    const doc = new DOMParser().parseFromString(String(r.text || '').slice(0, 500000), 'text/html');
+    const meta = (k) => doc.querySelector(`meta[property="${k}"], meta[name="${k}"]`)?.getAttribute('content')?.trim() || '';
+    const title = meta('og:title') || meta('twitter:title') || doc.title?.trim();
+    if (!title) return;
+    const image = meta('og:image') || meta('twitter:image');
+    previews.set(url, { url, title, text: meta('og:description') || meta('description'),
+      site: meta('og:site_name') || new URL(url).hostname.replace(/^www\./, ''), image: image ? new URL(image, url).href : '' });
+    if (open) draw();
+  } catch (_) {}
+}
+const cardHTML = (c) => `<div class="card" data-link="${esc(c.url)}">${c.image ? `<img src="${esc(c.image)}" alt="" draggable="false">` : ''}`
+  + `<div class="site">${esc(c.site || '')}</div><div class="ttl">${esc(c.title)}</div>${c.text ? `<div class="desc">${esc(c.text)}</div>` : ''}</div>`;
+
+// What goes with the next reply: 📎, a drop on the panel or its tab, or ⌘V of a copied file or picture.
+let attached = [], well = null;
+function attach(paths) {
+  if (!open) return gizmate.toast('Open a conversation to attach to');
+  for (const p of [].concat(paths || [])) if (p && !attached.includes(p)) attached.push(p);
+  drawAttached();
+}
+function drawAttached() {
+  $('attached').hidden = !attached.length;
+  $('attached').innerHTML = attached.map((p, i) => `<div title="${esc(p)}"><img src="${esc(gizmate.thumbnail(p, 64))}" alt="">`
+    + `<span class="caption truncate">${esc(p.split('/').pop())}</span><button class="plain" data-x="${i}" title="Remove"><span data-symbol="xmark"></span></button></div>`).join('');
+  $('attached').querySelectorAll('[data-x]').forEach((b) => b.onclick = () => { attached.splice(+b.dataset.x, 1); drawAttached() });
+}
+$('attach').onclick = async () => attach(await gizmate.pickFiles({ multiple: true }).catch(() => []));
+gizmate.on('drop', ({ paths }) => attach(paths));
+$('field').addEventListener('paste', async (e) => {
+  if (![...(e.clipboardData?.types || [])].includes('Files')) return;   // text pastes as text
+  e.preventDefault();
+  const c = await gizmate.clipboard.read().catch(() => ({}));
+  attach(c.files?.length ? c.files : [c.file || c.image].filter(Boolean));
+});
+// Composio cannot take a file from this Mac, so a file goes to those services as a link: iCloud's, else the person's Drive.
+const linked = (s) => COMPOSIO.includes(s);
+const withLinks = (send) => async (to, text, files = []) => {
+  if (files.length) {
+    gizmate.toast(files.length > 1 ? 'Sharing the files as links…' : 'Sharing the file as a link…', { held: true });
+    try { text = [text, ...(await Promise.all(files.map((p) => gizmate.share.link(p).then((r) => r.url))))].filter(Boolean).join('\n') }
+    finally { gizmate.toast(null) }
+  }
+  return send(to, text);
+};
 
 // --- Reading -----------------------------------------------------------------------------------------------
 const READ = { telegram: readTelegram, imessage: readIMessage, slack: readSlack, instagram: readInstagram, gmail: readGmail, outlook: readOutlook };
 const THREAD = { telegram: tgThread, imessage: imThread, slack: slackThread, instagram: igThread, gmail: gmailThread, outlook: outlookThread };
-const SEND = { telegram: tgSend, imessage: imSend, slack: slackSend, instagram: igSend, gmail: gmailSend, outlook: outlookSend };
+const SEND = { telegram: tgSend, imessage: imSend, slack: withLinks(slackSend), instagram: withLinks(igSend), gmail: withLinks(gmailSend),
+  outlook: withLinks(outlookSend) };
 
 async function read(sources = Object.keys(READ)) {
   if (sources.length === Object.keys(READ).length) lastRead = Date.now();
@@ -579,20 +749,28 @@ const dayLabel = (t) => {
   return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' }) });
 };
 // What a message says, in words: for drafting, and wherever a picture cannot go.
-const describe = (m) => m.text || m.chip || m.note || (m.media ? (m.video ? 'Video' : 'Photo') : '');
-function bubble(m, cont) {
-  const cls = ['msg', m.mine && 'mine', m.failed && 'failed', m.note && 'note', m.media && !m.text && !m.chip && 'bare', m.react && 'reacted', cont && 'cont'];
+const describe = (m) => [m.text || m.chip || m.note || '', ...(m.files || []).map((f) => `[${f.kind}: ${f.name}]`), m.card ? `[link: ${m.card.title}]` : '']
+  .filter(Boolean).join(' ');
+function bubble(m, i, cont) {
+  const files = m.files || [], url = !isMail(open?.src) && m.text?.match(URLS)?.[0], card = m.card || (url && previews.get(url));
+  const bare = files.length && !m.text && !m.chip && !card && files.every((f) => f.src !== undefined);
+  const cls = ['msg', m.mine && 'mine', m.failed && 'failed', m.note && 'note', bare && 'bare', m.react && 'reacted', cont && 'cont'];
   const tip = m.failed ? 'Not sent' : m.time ? new Date(m.time).toLocaleString() : '';
-  const link = m.link ? ` data-link="${esc(m.link)}"` : '';
-  return `<div class="${cls.filter(Boolean).join(' ')}" title="${esc(tip)}">`
-    + (m.media ? `<div class="pic${m.video ? ' video' : ''}"${link} style="aspect-ratio: ${m.ratio || 1}">${m.pic ? `<img src="${esc(m.pic)}" alt="">` : ''}</div>` : '')
-    + (m.chip ? `<div class="chip"${m.media ? '' : link}>${esc(m.chip)}</div>` : '')
-    + (m.text ? `<div>${esc(m.text)}</div>` : '')
+  return `<div class="${cls.filter(Boolean).join(' ')}" data-m="${i}" title="${esc(tip)}">`
+    + (files.length ? `<div class="files">${files.map(fileHTML).join('')}</div>` : '')
+    + (m.chip ? `<div class="chip"${m.link ? ` data-link="${esc(m.link)}"` : ''}>${esc(m.chip)}</div>` : '')
+    + (m.text ? `<div>${linkify(m.text)}</div>` : '')
+    + (card ? cardHTML(card) : '')
     + (m.note ? `<div data-link="${esc(open?.url || '')}">${esc(m.note)}</div>` : '')
     + (m.pending ? '<div class="caption sending">Sending…</div>' : '')
     + (m.react ? `<span class="react">${esc(m.react)}</span>` : '') + '</div>';
 }
-$('main').addEventListener('click', (e) => { const l = e.target.closest('[data-link]'); if (l?.dataset.link) gizmate.open(l.dataset.link) });
+$('main').addEventListener('click', (e) => {
+  const f = e.target.closest('[data-f]');
+  if (f) { const file = messages[+f.closest('[data-m]')?.dataset.m]?.files?.[+f.dataset.f]; if (file) openFile(file, f); return }
+  const l = e.target.closest('[data-link]');
+  if (l?.dataset.link) gizmate.open(l.dataset.link);
+});
 
 const offered = () => Object.keys(SOURCES).filter((s) => !(s === 'telegram' && noTelegram) && !(s === 'imessage' && noIMessage));
 const wireAdd = (el) => el.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => add(b.dataset.add));
@@ -656,6 +834,7 @@ function drawThread() {
   $('via').textContent = open.subject ? `${SOURCES[open.src].name} · ${open.subject}` : SOURCES[open.src].name;
   $('out').hidden = !open.url;
   $('field').placeholder = isMail(open.src) ? `Reply to ${open.name} (⌘↩ sends)` : `Message ${open.name}`;
+  $('attach').title = linked(open.src) ? `Attach files (${SOURCES[open.src].name} gets them as iCloud or Drive links)` : 'Attach files';
   $('send').disabled = sending;
   $('draft').disabled = drafting || !messages.length;
   const main = $('main'), atBottom = main.scrollHeight - main.scrollTop - main.clientHeight < 40;
@@ -663,14 +842,16 @@ function drawThread() {
   if (!messages.length) { main.innerHTML = '<div class="empty">Nothing to show in this conversation.</div>'; return }
   // A day line where the date changes; a run from one side sits close together; a group or a mail names who wrote.
   let day = '', side = null, who = '';
-  main.innerHTML = `<div class="thread">${messages.map((m) => {
+  // Cards for the links of the last twenty messages (Telegram brings its own; mail is left alone).
+  if (open.src !== 'telegram' && !isMail(open.src)) messages.slice(-20).forEach((m) => { const u = m.text?.match(URLS)?.[0]; if (u && !m.card) readPreview(u) });
+  main.innerHTML = `<div class="thread">${messages.map((m, i) => {
     let out = '';
     const d = m.time ? new Date(m.time).toDateString() : day;
     if (d !== day) { out += `<div class="day caption tertiary">${esc(dayLabel(m.time))}</div>`; side = null; who = '' }
     day = d;
     const named = !m.mine && m.who && m.who !== who;
     if (named) out += `<div class="who caption secondary">${esc(m.who)}</div>`;
-    out += bubble(m, side === m.mine && !named && out === '');
+    out += bubble(m, i, side === m.mine && !named && out === '');
     side = m.mine; who = m.mine ? '' : m.who;
     return out;
   }).join('')}</div>`;
@@ -684,6 +865,8 @@ function setStatus(text) { $('status').textContent = text; $('status').hidden = 
 async function openRow(r) {
   const run = ++openRun;
   open = r; messages = []; loadingThread = true; setStatus(''); $('main').dataset.for = '';
+  (well ||= gizmate.ui.dropTarget({ symbol: 'paperclip', title: 'Drop to Attach' })).set({ text: `To your reply to ${r.name}` });
+  well.off(false);
   draw(); $('field').focus();
   rows[r.src] = rows[r.src].filter((x) => x.id !== r.id);   // read now; the next read brings it back if it is not
   try { const got = await THREAD[r.src](r); if (run === openRun) messages = got }
@@ -694,7 +877,8 @@ async function openRow(r) {
 
 function closeThread() {
   if (open?.src === 'telegram') tg('closeChat', { chat_id: open.id }).catch(() => {});
-  openRun++; open = null; away = null; messages = []; $('field').value = ''; fitField(); setStatus(''); draw();
+  openRun++; open = null; away = null; messages = []; $('field').value = ''; fitField(); setStatus('');
+  attached = []; drawAttached(); well?.off(); draw();
   if (Date.now() - lastRead > 30000) read();
 }
 $('back').onclick = closeThread;
@@ -768,18 +952,18 @@ async function draft() {
 $('draft').onclick = draft;
 
 async function send() {
-  const text = $('field').value.trim();
-  if (!text || !open || sending || drafting) return;
+  const text = $('field').value.trim(), files = attached.slice();
+  if ((!text && !files.length) || !open || sending || drafting) return;
   const to = open;
   sending = true; setStatus('');
-  const mine = { id: `local-${Date.now()}`, mine: true, pending: true, text, time: Date.now() };
+  const mine = { id: `local-${Date.now()}`, mine: true, pending: true, text, time: Date.now(), files: files.map((p) => localFile(p)) };
   if (to.src !== 'telegram') messages.push(mine);   // Telegram shows its own copy at once (updateNewMessage)
-  $('field').value = ''; fitField(); draw();
-  try { await SEND[to.src](to, text); mine.pending = false }
+  $('field').value = ''; attached = []; drawAttached(); fitField(); draw();
+  try { await SEND[to.src](to, text, files); mine.pending = false }
   catch (e) {
     mine.pending = false; mine.failed = true;
     if (open === to && !messages.includes(mine)) messages.push(mine);
-    if (open === to) { setStatus(`Not sent. ${friendly(e.message || String(e))}`); $('field').value = text; fitField() }
+    if (open === to) { setStatus(`Not sent. ${friendly(e.message || String(e))}`); $('field').value = text; attached = files; drawAttached(); fitField() }
   }
   sending = false; draw();
 }
