@@ -1,5 +1,4 @@
 <style>
-  :root { --gen: var(--accent); }
   html, body { height: 100%; }
   body { box-sizing: border-box; padding: 0; }
   #main { height: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr); }
@@ -37,10 +36,10 @@
   #knobs .g-sk { width: 64px; height: 24px; }
 
   /* Generate: the panel's one action, a 36px capsule (the kit stops at 28px). */
-  #go { flex: none; width: 100%; min-height: 36px; border-radius: 999px; font-size: 15px; line-height: 20px; font-weight: 600; background: var(--gen); }
+  #go { flex: none; width: 100%; min-height: 36px; border-radius: 999px; font-size: 15px; line-height: 20px; font-weight: 600; background: var(--accent); }
   #go:hover { filter: brightness(1.1); }
   #go:active { filter: brightness(.85); }
-  #go:disabled { filter: none; background: color-mix(in srgb, var(--gen) 30%, transparent); color: var(--label-2); }
+  #go:disabled { filter: none; background: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--label-2); }
   #go .price { font-weight: 400; opacity: .8; font-variant-numeric: tabular-nums; }
 
   /* The gallery sits over the composer and settles toward it: the newest result is the one above the prompt, and a
@@ -173,15 +172,6 @@ let modelId = null;                  // the chosen tab's model
 const player = new Audio();
 let playing = null;                  // the path the player has
 const save = () => write('items', items.slice(0, 60));
-
-// Generate is the one bright thing on the panel. A Graphite accent is grey, so the system blue stands in for it then.
-{
-  const probe = document.createElement('i');
-  probe.style.color = 'var(--accent)'; document.body.append(probe);
-  const [r, g, b] = (getComputedStyle(probe).color.match(/\d+/g) || [0, 0, 0]).map(Number);
-  probe.remove();
-  if (Math.max(r, g, b) - Math.min(r, g, b) < 40) document.documentElement.style.setProperty('--gen', 'var(--blue)');
-}
 
 // MARK: treg
 // The envelope treg wraps every answer in; a refusal (no key, over the cap, the model said no) throws in words.

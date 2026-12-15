@@ -50,8 +50,9 @@ in CLAUDE.md.
 - A composer's settings are one row, the model first at its own width, not
   across the card. A row that runs past the edge scrolls, fades where it runs
   off, and ends in an arrow that moves it along (2026-12-15).
-- A Graphite accent is grey, so a panel built around one action shows that
-  button in `--blue` (DESIGN.md 3; 2026-12-15).
+- Colour comes from the theme. What is coloured is `--accent`, the person's
+  own from System Settings, which follows a change live. Never a colour of your
+  own in its place, Graphite's grey included (DESIGN.md 3; 2026-12-15).
 
 ## Building
 
