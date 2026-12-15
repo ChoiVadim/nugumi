@@ -50,9 +50,9 @@ enum DockGeometry {
     static let topTabInset: CGFloat = 12
     static let topTabRadius: CGFloat = floatCornerRadius - topTabInset
     static let topRailWidth: CGFloat = topTabSize + 2 * topTabInset
-    /// Beside the switcher the page sits on a darker card this far in from the glass, as Arc's sidebar and a
-    /// page's own `.rail` (DESIGN.md 19, Vadim 2026-12-15); its corners are the panel's less this.
-    static let topCardInset: CGFloat = 8
+    /// The leading corners of the darker area the page sits on beside the switcher: the kit's smallest surface
+    /// corner, the 8px a page's own `.rail` gives the same area (DESIGN.md 19, Vadim 2026-12-15).
+    static let paneCornerRadius: CGFloat = 8
     /// How tall a top panel is for a gizmo that names no height for the top:
     /// one whose own `place` is a side, put on the top by `layout.json`.
     static let topDefaultHeight: CGFloat = 320
