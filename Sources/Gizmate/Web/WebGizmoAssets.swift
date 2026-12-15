@@ -1061,7 +1061,7 @@ enum WebGizmoAssets {
     :where(button.primary:disabled, button.circle:disabled) { background: var(--fill-3); color: var(--label-3); }
     :where(button.plain) { background: transparent; box-shadow: none; padding: 0 6px; -webkit-backdrop-filter: none; backdrop-filter: none; }
     :where(button.plain:hover) { background: var(--fill); }
-    :where(button.large) { min-height: 28px; padding: 0 14px; border-radius: 14px; -webkit-mask-box-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='28'><path d='M21.4 0L26.6 0C33.6 0 38.3.15 41.5 2.18A14 14 0 0 1 41.5 25.82C38.3 27.85 33.6 28 26.6 28L21.4 28C14.4 28 9.7 27.85 6.5 25.82A14 14 0 0 1 6.5 2.18C9.7.15 14.4 0 21.4 0Z'/></svg>") 14 22 / 14px 22px; }
+    :where(button.large:not(.circle)) { min-height: 28px; padding: 0 14px; border-radius: 14px; -webkit-mask-box-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='28'><path d='M21.4 0L26.6 0C33.6 0 38.3.15 41.5 2.18A14 14 0 0 1 41.5 25.82C38.3 27.85 33.6 28 26.6 28L21.4 28C14.4 28 9.7 27.85 6.5 25.82A14 14 0 0 1 6.5 2.18C9.7.15 14.4 0 21.4 0Z'/></svg>") 14 22 / 14px 22px; }
     /* The corner masks draw the corners; a border-radius under them would cut the first pixels twice,
        so there is one only where the control is rounder than the mask: 0 at 6px, a capsule at 12px. */
     :where(button:not(.circle, .primary, .segmented > *, :focus-visible), .button:not(:focus-visible), select:not(:focus-visible)) {
