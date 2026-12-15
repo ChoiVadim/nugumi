@@ -1,1 +1,6 @@
-{ "name": "Screen Recorder", "icon": "record.circle", "place": ["ring", "background"] }
+{ "name": "Screen Recorder", "icon": "record.circle", "place": ["ring", "background"],
+  "options": [
+    { "label": "Screen", "icon": "rectangle.inset.filled" },
+    { "label": "Screen + Mic", "icon": "mic" },
+    { "label": "Screen + Camera", "icon": "person.crop.circle" }
+  ] }

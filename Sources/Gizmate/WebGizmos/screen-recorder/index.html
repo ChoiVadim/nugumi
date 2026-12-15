@@ -1,8 +1,12 @@
 <script>
-// Records the screen under the pointer with the Mac's own sound (the microphone off) into ~/Movies.
-// The ring button starts and stops it; while it runs, the menu bar shows the time and a Stop item.
+// Records the screen under the pointer with the Mac's own sound into ~/Movies. The fan picks how:
+// Screen (the button itself too), Screen + Mic, or Screen + Camera: the microphone and the camera in a
+// round bubble in that screen's bottom-right corner (drag it anywhere; it is recorded too).
+// Any press stops it, as do Stop in the menu bar (which shows the time) and the bubble's stop button.
 // Resident (background too), so a recording outlives the press and the next press finds it.
-let busy = false, timer = null;
+const MODES = { 'Screen + Mic': { mic: true }, 'Screen + Camera': { mic: true, camera: true } };
+const BUBBLE = 200, MARGIN = 24;
+let busy = false, timer = null, cameraWait = null, mic = false;
 
 const pad = (n) => String(n).padStart(2, '0');
 const clock = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}:` : '') + `${pad(Math.floor(s / 60) % 60)}:${pad(Math.floor(s) % 60)}`;
@@ -27,25 +31,48 @@ function idle() {
   return gizmate.menubar.remove();
 }
 
-async function start() {
-  await gizmate.recorder.start({ systemAudio: true, microphone: false });
+// The bubble goes on the screen under the pointer, the one the recorder takes.
+async function openBubble() {
+  const [{ screen }, screens] = await Promise.all([gizmate.pointer.position(), gizmate.windows.screens()]);
+  const v = (screens.find((s) => s.id === screen) || screens[0]).visible;
+  const ready = new Promise((resolve) => { cameraWait = resolve });
+  await gizmate.openWindow('bubble.html', { name: 'bubble', glass: false, level: 'top', pinned: true,
+    frame: { x: v.x + v.width - BUBBLE - MARGIN, y: v.y + v.height - BUBBLE - MARGIN, width: BUBBLE, height: BUBBLE } });
+  // macOS may ask for the camera the first time: give the person time to answer.
+  const answer = await Promise.race([ready, new Promise((r) => setTimeout(() => r({ message: 'The camera did not start' }), 30000))]);
+  cameraWait = null;
+  if (answer.camera !== 'ready') throw new Error(`No camera: ${answer.message}`);
+}
+
+async function start(option) {
+  const mode = MODES[option] || {};
+  try {
+    if (mode.camera) await openBubble();
+    await gizmate.recorder.start({ systemAudio: true, microphone: !!mode.mic });
+  } catch (e) {
+    gizmate.closeWindow('bubble');
+    throw e;
+  }
+  mic = !!mode.mic;
   gizmate.toast('Recording, press again to stop');
   await showRecording();
 }
 
 async function stop() {
   await idle();
-  const { path, seconds } = await gizmate.recorder.stop();
-  const saved = await gizmate.fs.move(path, `${gizmate.home}/Movies/Screen Recording ${stamp()}.mov`);
+  gizmate.closeWindow('bubble');
+  // The microphone is a second sound track: an .mp4 mixes both into the one track a browser or a chat plays.
+  const { path, seconds } = await gizmate.recorder.stop({ mp4: mic });
+  const saved = await gizmate.fs.move(path, `${gizmate.home}/Movies/Screen Recording ${stamp()}.${path.split('.').pop()}`);
   gizmate.toast('Saved to Movies');
-  gizmate.notify('Screen recording saved', `${saved.split('/').pop()} (${clock(seconds)})`);
+  gizmate.notify('Screen recording saved', `${saved.split('/').pop()} (${clock(seconds)})`, { onClick: () => gizmate.reveal(saved) });
 }
 
-async function toggle() {
+async function toggle(option) {
   if (busy) return;
   busy = true;
   try {
-    (await gizmate.recorder.status()).recording ? await stop() : await start();
+    (await gizmate.recorder.status()).recording ? await stop() : await start(option);
   } catch (e) {
     gizmate.toast(e.message || String(e));
   } finally {
@@ -53,8 +80,12 @@ async function toggle() {
   }
 }
 
-gizmate.on('press', toggle);
+gizmate.on('press', ({ option }) => toggle(option));
 gizmate.menubar.on(({ id }) => id === 'stop' && toggle());
+gizmate.on('message', ({ data }) => {
+  if (data?.camera) cameraWait?.(data);
+  if (data?.stop) toggle();
+});
 // A save reloads the page but not a running recording: bring its menu bar clock back.
 gizmate.recorder.status().then((s) => s.recording && showRecording());
 </script>
