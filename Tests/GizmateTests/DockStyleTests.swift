@@ -20,6 +20,19 @@ final class DockStyleTests: XCTestCase {
         XCTAssertEqual(DockStore(defaults: defaults).style, .black)
     }
 
+    /// Every display by default; a choice is kept, and only that display has edges.
+    func testDisplaysDefaultToAllAndAChoiceIsKept() throws {
+        let defaults = UserDefaults(suiteName: "test.dockDisplays.\(UUID())")!
+        XCTAssertEqual(DockStore(defaults: defaults).displays, .all)
+        DockStore(defaults: defaults).setDisplays(.builtin)
+        XCTAssertEqual(DockStore(defaults: defaults).displays, .builtin)
+        let screens = NSScreen.screens
+        try XCTSkipIf(screens.isEmpty, "no display")
+        XCTAssertTrue(screens.allSatisfy(DockDisplays.all.allows))
+        XCTAssertTrue(DockDisplays.main.allows(screens[0]))
+        XCTAssertFalse(screens.dropFirst().contains(where: DockDisplays.main.allows))
+    }
+
     /// The buttons stand off the bezel, centred, and the panel sits beside
     /// them on the screen's side of them, centred on them.
     func testFloatingSideKeepsButtonsOffTheBezelAndThePanelBesideThem() {

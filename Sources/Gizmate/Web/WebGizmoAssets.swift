@@ -52,7 +52,8 @@ enum WebGizmoAssets {
     - layout.json is the person's arrangement of the ring and the edges. Change it
       only when asked to move something. To remove a tool, delete its folder.
     - settings.json is every Gizmate setting, the same values the Settings pages
-      show: general, languages, models (slot fast/standard/deep: model and
+      show: general, edges (style glass/black; displays all/main/builtin, which
+      screens have edges), languages, models (slot fast/standard/deep: model and
       thinking; `available` lists the models that work now), providers, shortcuts
       (each gizmo's key by its id, and the app's own `ring`, `invisibility`,
       `writingLanguage`; written like ⌃⌥E, ⌥Space, ⌘⌘ for a double tap, Mouse 4,

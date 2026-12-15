@@ -20,7 +20,12 @@ struct EdgesPage: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 12)
-                    if let store = library.app?.dockStore { DockStylePicker(store: store) }
+                    if let store = library.app?.dockStore {
+                        VStack(alignment: .trailing, spacing: 8) {
+                            DockStylePicker(store: store)
+                            DockDisplaysPicker(store: store)
+                        }
+                    }
                 }
                 .padding(.horizontal, 28)
                 .padding(.top, 40)
@@ -42,6 +47,28 @@ private struct DockStylePicker: View {
                    selection: Binding(get: { store.style }, set: { store.setStyle($0) }),
                    label: \.displayName)
             .help("Glass: round buttons out of the side edges and panels that float. Black: flat black panels flush with the edge.")
+    }
+}
+
+/// Which displays have edges. Only there with more than one attached.
+private struct DockDisplaysPicker: View {
+    @ObservedObject var store: DockStore
+    @State private var screenCount = NSScreen.screens.count
+
+    var body: some View {
+        Group {
+            if screenCount > 1 || store.displays != .all {
+                Picker("", selection: Binding(get: { store.displays }, set: { store.setDisplays($0) })) {
+                    ForEach(DockDisplays.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+                .help("Which displays have edges. Main is the one with the menu bar; Built-in falls back to it while the lid is closed.")
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            screenCount = NSScreen.screens.count
+        }
     }
 }
 

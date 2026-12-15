@@ -1,5 +1,5 @@
+import AppKit
 import Combine
-import Foundation
 
 /// Which screen edge a dock hangs off.
 ///
@@ -68,6 +68,39 @@ enum DockStyle: String, Codable, CaseIterable {
     }
 }
 
+/// Which displays the edges live on, for someone with more than one
+/// (Vorssaint's Dynamic Island asks the same). On every display by default,
+/// where the pointer reaching a bezel opens that display's edge.
+enum DockDisplays: String, Codable, CaseIterable {
+    case all
+    /// The one with the menu bar, as System Settings → Displays arranges them.
+    case main
+    /// The Mac's own screen; the main display while the lid is closed.
+    case builtin
+
+    var displayName: String {
+        switch self {
+        case .all: return "All displays"
+        case .main: return "Main display"
+        case .builtin: return "Built-in display"
+        }
+    }
+
+    /// The one display the edges are on, or nil for every display.
+    var screen: NSScreen? {
+        let screens = NSScreen.screens
+        switch self {
+        case .all: return nil
+        case .main: return screens.first
+        case .builtin: return screens.first { $0.displayID.map { CGDisplayIsBuiltin($0) != 0 } ?? false } ?? screens.first
+        }
+    }
+
+    func allows(_ screen: NSScreen) -> Bool {
+        self.screen.map { $0.displayID == screen.displayID } ?? true
+    }
+}
+
 /// How each edge tab closes, by its item id. Absent means its edge's
 /// default, so a person who never touched this writes nothing. Which tab sits
 /// on which edge, in what order, is `~/Gizmos/layout.json` (`WebGizmos`).
@@ -75,10 +108,12 @@ enum DockStyle: String, Codable, CaseIterable {
 final class DockStore: ObservableObject {
     @Published private(set) var dismissals: [String: DockDismissal] = [:]
     @Published private(set) var style: DockStyle
+    @Published private(set) var displays: DockDisplays
     var onChange: (() -> Void)?
 
     static let dismissalsDefaultsKey = "com.gizmate.app.dock.pinned.v2"
     static let styleDefaultsKey = "com.gizmate.app.dock.style"
+    static let displaysDefaultsKey = "com.gizmate.app.dock.displays"
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -86,6 +121,14 @@ final class DockStore: ObservableObject {
         let raw = defaults.dictionary(forKey: Self.dismissalsDefaultsKey) as? [String: String] ?? [:]
         dismissals = raw.compactMapValues(DockDismissal.init(rawValue:))
         style = defaults.string(forKey: Self.styleDefaultsKey).flatMap(DockStyle.init(rawValue:)) ?? .glass
+        displays = defaults.string(forKey: Self.displaysDefaultsKey).flatMap(DockDisplays.init(rawValue:)) ?? .all
+    }
+
+    func setDisplays(_ value: DockDisplays) {
+        guard value != displays else { return }
+        displays = value
+        defaults.set(value.rawValue, forKey: Self.displaysDefaultsKey)
+        onChange?()
     }
 
     func setStyle(_ value: DockStyle) {

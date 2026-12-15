@@ -117,7 +117,7 @@ final class SettingsFile {
                 "drafts": s.draftTargetLanguage.id,
                 "writingAlternate": s.writingToggleAlternate.id,
             ],
-            "edges": ["style": app.dockStore.style.rawValue],
+            "edges": ["style": app.dockStore.style.rawValue, "displays": app.dockStore.displays.rawValue],
             "models": models,
             "providers": Dictionary(uniqueKeysWithValues: CloudProvider.allCases.map { provider in
                 (provider.rawValue, provider.runsThroughCLI && CLIStatus.shared.state(provider) == .notInstalled
@@ -174,6 +174,10 @@ final class SettingsFile {
         if let raw = section("edges")["style"] as? String, raw != app.dockStore.style.rawValue {
             if let style = DockStyle(rawValue: raw) { app.dockStore.setStyle(style) }
             else { choice("edges.style", raw, DockStyle.allCases.map(\.rawValue)) }
+        }
+        if let raw = section("edges")["displays"] as? String, raw != app.dockStore.displays.rawValue {
+            if let displays = DockDisplays(rawValue: raw) { app.dockStore.setDisplays(displays) }
+            else { choice("edges.displays", raw, DockDisplays.allCases.map(\.rawValue)) }
         }
 
         let languages = section("languages")

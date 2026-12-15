@@ -132,7 +132,7 @@ final class EdgeDockController {
     /// looking. A dock already showing keeps the screen it is on.
     private func revealScreen() -> NSScreen? {
         if state != .hidden, let activeScreen { return activeScreen }
-        return DockGeometry.screen(under: NSEvent.mouseLocation) ?? NSScreen.main
+        return store.displays.screen ?? DockGeometry.screen(under: NSEvent.mouseLocation) ?? NSScreen.main
     }
 
     /// The top panel's own top strip, behind the menu bar and the notch: the
@@ -213,7 +213,9 @@ final class EdgeDockController {
 
     /// Placement changed. An edge with nothing left on it must not reveal.
     func rebuild() {
-        guard dockItems().isEmpty || (state != .hidden && look != store.style) else { return }
+        // Also a display it may no longer be on (Displays on the Edges page).
+        guard dockItems().isEmpty || (state != .hidden && look != store.style)
+            || activeScreen.map({ !store.displays.allows($0) }) == true else { return }
         transition(to: .hidden)
     }
 
@@ -232,7 +234,7 @@ final class EdgeDockController {
         if state == .hidden {
             // The zone is on the screen the pointer is on — see `activeScreen`
             // for why it is not `NSScreen.main`'s.
-            guard let screen = DockGeometry.screen(under: point) else { return }
+            guard let screen = DockGeometry.screen(under: point), store.displays.allows(screen) else { return }
             let atBezel = DockGeometry.revealZone(edge, on: screen).contains(point)
             // A side edge peeks from a little way off; only the bezel opens it.
             // The Glass look has no sliver to peek with: its buttons come at the bezel.
