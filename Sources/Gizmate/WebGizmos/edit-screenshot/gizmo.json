@@ -1,1 +1,3 @@
-{"name": "Edit Screenshot", "icon": "wand.and.stars", "place": "ring", "window": false, "size": [440, 420], "needs": ["treg"]}
+{"name": "Edit Picture", "icon": "wand.and.stars", "place": ["ring", "background"], "size": [440, 420],
+ "options": [{"label": "Edit", "icon": "wand.and.stars"}, {"label": "Animate", "icon": "film"}],
+ "finder": ["png", "jpg", "jpeg", "heic", "webp", "tiff", "gif", "bmp"], "needs": ["treg"]}
