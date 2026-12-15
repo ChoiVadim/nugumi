@@ -3,39 +3,51 @@
   html, body { height: 100%; }
   body { display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; }
   #main { display: contents; }
-  #kind { flex: none; }
-  #kind button { flex: 1; }
-  #feed { flex: 1; min-height: 0; overflow: auto; }
-  #card { flex: none; display: flex; flex-direction: column; gap: 8px; }
-  #card textarea { resize: none; height: 52px; padding: 0; background: transparent; border: 0; box-shadow: none; outline: none; }
-  #well { min-height: 52px; display: flex; align-items: center; gap: 8px; }
+  /* The selected tab stays neutral, so Generate is the one colour on the panel under any accent. */
+  #kind { flex: none; --accent-on: color-mix(in srgb, var(--label) 24%, transparent); }
+
+  #card { flex: none; display: flex; flex-direction: column; gap: 10px; }
+  #card textarea { resize: none; height: 32px; max-height: 80px; padding: 0; background: transparent; border: 0; box-shadow: none; outline: none; }
+  #well { min-height: 32px; display: flex; align-items: center; gap: 8px; }
+  #well > [data-symbol] { font-size: 18px; color: var(--label-2); }
   #well .name { flex: 1; min-width: 0; }
-  #chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  #chips button { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; }
-  #chips button .truncate { max-width: 150px; }
-  #go { flex: none; width: 100%; min-height: 36px; border-radius: var(--concentric); display: flex; align-items: center; justify-content: center; gap: 6px;
-    font-size: 14px; font-weight: 600; background: var(--gen); color: var(--on); }
-  #go:hover { background: color-mix(in srgb, var(--gen) 85%, #fff); }
-  #go:disabled { background: var(--gen); color: var(--on); opacity: .4; }
-  #go .price { font-weight: 400; opacity: .85; }
-  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .tile { position: relative; aspect-ratio: 1; border-radius: var(--concentric); background: var(--fill-3); overflow: hidden; display: grid; place-items: center; cursor: default; }
-  .tiles.wide .tile { aspect-ratio: 16 / 9; }
-  .tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .tile .glyph { position: absolute; right: 8px; bottom: 6px; filter: drop-shadow(0 0 3px var(--fill)); }
-  .tile .note { padding: 8px; display: flex; flex-direction: column; gap: 4px; align-items: center; text-align: center; min-width: 0; }
-  .tile .note .caption { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  #chips { display: flex; flex-direction: column; gap: 6px; }
+  #chips button { display: flex; align-items: center; justify-content: flex-start; gap: 5px; padding: 0 8px; min-width: 0; }
+  #chips > button { width: 100%; }
+  #chips .chev { margin-left: auto; font-size: 10px; color: var(--label-3); flex: none; }
+  #knobs { display: flex; gap: 6px; }
+  #knobs > * { flex: 0 1 auto; }
+  #knobs button:not(.on) > [data-symbol]:first-child { color: var(--label-2); }
+  #knobs .g-sk { width: 64px; height: 24px; }
+
+  /* Generate: the panel's one action, a 36px capsule (the kit stops at 28px). */
+  #go { flex: none; width: 100%; min-height: 36px; border-radius: 999px; font-size: 15px; line-height: 20px; font-weight: 600; background: var(--gen); }
+  #go:hover { filter: brightness(1.1); }
+  #go:active { filter: brightness(.85); }
+  #go:disabled { filter: none; background: color-mix(in srgb, var(--gen) 30%, transparent); color: var(--label-2); }
+  #go .price { font-weight: 400; opacity: .8; font-variant-numeric: tabular-nums; }
+
+  /* The results scroll under the composer and fade at the panel's edge. */
+  #feed { flex: 1; min-height: 0; overflow: auto; padding-bottom: 12px;
+    -webkit-mask-image: linear-gradient(#000 calc(100% - 20px), transparent); mask-image: linear-gradient(#000 calc(100% - 20px), transparent); }
+  .results { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .results.wide { grid-template-columns: repeat(2, 1fr); }
+  .result { position: relative; aspect-ratio: 1; border-radius: var(--concentric); background: var(--fill-3); overflow: hidden; display: grid; place-items: center; cursor: default; }
+  .results.wide .result { aspect-ratio: 16 / 9; }
+  .result img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .result .glyph { position: absolute; left: 6px; bottom: 6px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 9px;
+    -webkit-backdrop-filter: brightness(.5) blur(6px); backdrop-filter: brightness(.5) blur(6px); }
+  .result .note { display: grid; justify-items: center; gap: 4px; padding: 6px; text-align: center; color: var(--label-2); }
+  .result .note [data-symbol], .result .note .spinner { font-size: 18px; }
   .list .row { cursor: default; }
-  .list .grow { min-width: 0; }
   .list .lead { width: 28px; display: grid; place-items: center; flex: none; }
   [hidden] { display: none !important; }
 </style>
 
 <div id="main">
   <div class="segmented" id="kind"><button data-k="image">Image</button><button data-k="video">Video</button><button data-k="music">Music</button><button data-k="voice">Voice</button><button data-k="transcribe">Transcribe</button></div>
-  <div id="feed"></div>
   <div class="module" id="card">
-    <textarea id="prompt"></textarea>
+    <textarea id="prompt" rows="2"></textarea>
     <div id="well" hidden>
       <span data-symbol="waveform"></span>
       <span class="name truncate" id="fileName"></span>
@@ -44,6 +56,7 @@
     <div id="chips"></div>
   </div>
   <button class="primary" id="go" disabled title="⌘↩"></button>
+  <div id="feed"></div>
 </div>
 <div id="gate" hidden></div>
 
@@ -60,14 +73,14 @@
 // Not from treg's catalog (LOCAL): the Mac's own voices (gizmate.speak, free), and Transcribe, since treg has no
 // speech-to-text: gizmate.transcribe on the person's OpenAI key, or Gemini 3.8 Flash on treg hearing the file inline.
 // Results: click for Quick Look (or to play a sound), drag out, right-click for Save, Copy, Use This Prompt, Delete.
-// The composer sits under them as on Higgsfield: the prompt, a chip for the model and for each setting (each opens a
-// macOS menu), and Generate across the whole width, the one bright thing on the panel.
+// The composer comes first: the prompt, the model as a full-width pop-up, one row of settings (each a macOS menu; Sound a
+// toggle), and Generate across the whole width, the one colour on the panel. The results scroll under it.
 const KINDS = {
-  image: { query: 'image generation', hint: 'Describe a picture: a red paper kite over a quiet beach at sunrise', empty: 'Pictures you make show up here.', save: 'Pictures', tiles: 'square' },
-  video: { query: 'video generation', hint: 'Describe a clip: a paper boat drifts across a pond at sunrise, slow push-in', empty: 'Clips you make show up here.', save: 'Movies', tiles: 'wide' },
-  music: { query: 'music generation', hint: 'Describe the music: a warm lo-fi instrumental with soft piano', empty: 'Music you make shows up here.', save: 'Music' },
-  voice: { query: 'text to speech voice', hint: 'Type what the voice should say', empty: 'What you make speak shows up here.', save: 'Music' },
-  transcribe: { file: true, empty: 'Drop a recording above to get its text.', save: 'Documents', verb: 'Transcribe' },
+  image: { query: 'image generation', hint: 'Describe a picture', empty: 'Pictures you make show up here.', save: 'Pictures', tiles: 'square' },
+  video: { query: 'video generation', hint: 'Describe a clip', empty: 'Clips you make show up here.', save: 'Movies', tiles: 'wide' },
+  music: { query: 'music generation', hint: 'Describe the music', empty: 'Music you make shows up here.', save: 'Music' },
+  voice: { query: 'text to speech voice', hint: 'Type what the voice should say', empty: 'Speech you make shows up here.', save: 'Music' },
+  transcribe: { file: true, empty: 'Text from your recordings shows up here.', save: 'Documents', verb: 'Transcribe' },
 };
 const GEMINI = 'google-ai.video-understand.gemini-3-8-flash';
 const HEARD = 'Transcribe this recording word for word, in the language it is spoken in. Write only what is said, with a paragraph break where the speaker pauses or changes. No timestamps, labels or notes.';
@@ -94,8 +107,8 @@ const LABEL = {
   length: (v) => `${v} seconds`, count: (v) => `${v} ${v === 1 ? 'Result' : 'Results'}`, sound: (v) => v ? 'With Sound' : 'No Sound', voice: (v) => v,
 };
 const CHIP = { shape: (v) => v, quality: title, length: (v) => `${v}s`, count: (v) => `×${v}`, sound: (v) => v ? 'Sound' : 'Silent' };
-const SYMBOLS = { model: 'cpu', shape: 'aspectratio', size: 'aspectratio', resolution: 'tv', quality: 'sparkle', length: 'clock', count: 'square.on.square',
-  sound: 'speaker.wave.2', voice: 'person.wave.2', speed: 'gauge.with.dots.needle.50percent' };
+const SYMBOLS = { shape: 'aspectratio', size: 'arrow.up.left.and.arrow.down.right', resolution: 'display', quality: 'dial.medium', length: 'timer',
+  count: 'square.on.square', voice: 'person.wave.2', speed: 'speedometer' };
 const NAMES = { shape: 'Shape', size: 'Size', resolution: 'Resolution', quality: 'Quality', length: 'Length', count: 'Count', sound: 'Sound', voice: 'Voice' };
 
 const DATA = `${gizmate.folder}/.gizmate/data`;
@@ -114,7 +127,8 @@ const clock = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${
 const extOf = (path) => path.split('.').pop().toLowerCase();
 const nameOf = (path) => path.split('/').pop();
 const stamp = (item) => new Date(item.started).toISOString().slice(0, 19).replace(/[:T]/g, '-');
-const when = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const when = (t) => new Date(t).toDateString() === new Date().toDateString() ? new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  : new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' });
 // "MiniMax: Hailuo (text-to-video)" reads "MiniMax Hailuo", "google/veo-3.1-fast" reads "Veo 3.1 Fast".
 const nice = (name) => /^[\w.-]+\/[\w.-]+$/.test(name) ? name.split('/')[1].replace(/-/g, ' ').replace(/\b[a-z]/g, (c) => c.toUpperCase())
   : name.replace(/\s*\((text|image)-to-[^)]*\)/i, '').replace(/:\s+/, ' ');
@@ -261,15 +275,28 @@ function drawForm() {
   if ($('prompt').value !== (drafts[kind] || '')) $('prompt').value = drafts[kind] || '';
   $('fileName').textContent = chosen ? nameOf(chosen) : 'Drop a recording here, or choose one.';
   $('fileName').classList.toggle('secondary', !chosen);
-  const chip = (id, symbol, label, tip) => `<button data-chip="${id}" title="${esc(tip)}"><span data-symbol="${symbol}"></span><span class="truncate">${esc(label)}</span></button>`;
-  $('chips').innerHTML = (m ? chip('model', SYMBOLS.model, nice(m.name), 'Model') : chip('model', SYMBOLS.model, models.length ? 'Choose a Model' : 'Loading…', 'Model'))
-    + knobsOf(m).map((k, i) => {
-      const v = valueOf(m, k), picked = k.choices.find(([c]) => c === v);
-      const symbol = k.knob === 'sound' && !v ? 'speaker.slash' : SYMBOLS[k.knob] || 'slider.horizontal.3';
-      return chip(i, symbol, CHIP[k.knob]?.(v) ?? picked?.[1] ?? String(v), k.label);
-    }).join('');
+  $('chips').innerHTML = (m ? `<button data-chip="model" title="${esc(nice(m.name))}"><span class="truncate">${esc(nice(m.name))}</span><span class="chev" data-symbol="chevron.up.chevron.down"></span></button>`
+    : `<button disabled><span class="truncate">${models.length ? 'Choose a Model' : 'Loading Models…'}</span><span class="chev spinner"></span></button>`) + knobsHTML(m);
+  fit();
   drawButton();
 }
+// One row of settings that never wraps. While a model's settings load, the row keeps the last count in skeletons.
+function knobsHTML(m) {
+  const known = m && (m.knobs || m.detail || !m.template);
+  const knobs = knobsOf(m);
+  if (known) write(`knobs-${kind}`, knobs.length);
+  const count = known ? knobs.length : read(`knobs-${kind}`, 0);
+  if (!count) return '';
+  if (!known) return `<div id="knobs">${'<span class="g-sk"></span>'.repeat(count)}</div>`;
+  return `<div id="knobs">${knobs.map((k, i) => {
+    const v = valueOf(m, k);
+    if (k.knob === 'sound') return `<button data-chip="${i}" class="${v ? 'on' : ''}" title="${v ? 'With Sound' : 'No Sound'}"><span data-symbol="${v ? 'speaker.wave.2.fill' : 'speaker.slash'}"></span></button>`;
+    const label = CHIP[k.knob]?.(v) ?? k.choices.find(([c]) => c === v)?.[1] ?? String(v);
+    return `<button data-chip="${i}" title="${esc(k.label)}"><span data-symbol="${SYMBOLS[k.knob] || 'slider.horizontal.3'}"></span><span class="truncate">${esc(label)}</span><span class="chev" data-symbol="chevron.down"></span></button>`;
+  }).join('')}</div>`;
+}
+// The prompt is two lines and grows to five as it fills.
+function fit() { const p = $('prompt'); p.style.height = 'auto'; p.style.height = `${Math.min(Math.max(p.scrollHeight, 32), 80)}px` }
 function drawButton() {
   const K = KINDS[kind], m = model(), text = $('prompt').value.trim();
   const price = !m ? 0 : m.template ? priceOf(m, requestOf(m, text), text) : m.usd;
@@ -288,6 +315,7 @@ $('chips').onclick = async (e) => {
     return;
   }
   const k = knobsOf(m)[+button.dataset.chip], v = valueOf(m, k);
+  if (k.knob === 'sound') return setKnob(m, k, !v);
   const entry = ([c, label], i) => ({ title: label, id: String(i), checked: c === v });
   let items = k.choices.map(entry);
   if (k.choices.some((c) => c[2])) {   // many, by group (the Mac's voices by language): a submenu each
@@ -296,12 +324,14 @@ $('chips').onclick = async (e) => {
     items = [...items.filter((_, i) => !k.choices[i][2]), { separator: true }, ...Object.keys(groups).sort().map((g) => ({ title: g, items: groups[g] }))];
   }
   const id = await gizmate.menu([{ section: k.label }, ...items]);
-  if (id == null || !k.choices[+id]) return;
+  if (id != null && k.choices[+id]) setKnob(m, k, k.choices[+id][0]);
+};
+function setKnob(m, k, value) {
   const all = read('edits', {});
-  all[m.id] = { ...(all[m.id] || {}), [k.path]: k.choices[+id][0] };
+  all[m.id] = { ...(all[m.id] || {}), [k.path]: value };
   write('edits', all);
   drawForm();
-};
+}
 
 async function loadModels() {
   const k = kind;
@@ -326,7 +356,7 @@ async function loadModels() {
 function setKind(k) { if (k === kind) return drawForm(); kind = k; write('kind', k); loadModels() }
 function setFile(path) { chosen = path; write('file', path); drawForm() }
 $('kind').onclick = (e) => { const b = e.target.closest('button'); if (b) setKind(b.dataset.k) };
-$('prompt').oninput = () => { drafts[kind] = $('prompt').value; write('drafts', drafts); drawButton() };
+$('prompt').oninput = () => { drafts[kind] = $('prompt').value; write('drafts', drafts); fit(); drawButton() };
 $('prompt').onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !$('go').disabled) $('go').click() };
 $('choose').onclick = async () => { const [path] = await gizmate.pickFiles({ types: Object.keys(SOUNDS), message: 'Choose a recording to transcribe' }); if (path) setFile(path) };
 gizmate.on('show', () => { if (!KINDS[kind].file) $('prompt').focus() });
@@ -459,26 +489,26 @@ async function keep(item, answer) {
 function drawFeed() {
   const mine = items.filter((i) => i.kind === kind);
   if (!mine.length) { $('feed').innerHTML = `<div class="empty">${KINDS[kind].empty}</div>`; return }
-  const busy = (it) => it.state === 'making'
-    ? `<span class="spinner"></span><span class="caption secondary">${esc(nice(it.name))} · <span class="numeric" data-since="${it.started}">${clock(Date.now() - it.started)}</span></span>`
-    : `<span data-symbol="exclamationmark.triangle"></span><span class="caption error">${esc(it.error)}</span>`;
+  const since = (it) => `<span class="numeric" data-since="${it.started}">${clock(Date.now() - it.started)}</span>`;
   if (KINDS[kind].tiles) {
     const cells = mine.flatMap((it) => it.state === 'done' ? it.paths.map((p) => ({ it, p })) : [{ it }]);
-    $('feed').innerHTML = `<div class="tiles ${KINDS[kind].tiles}">${cells.map(({ it, p }) => p
-      ? `<div class="tile" data-id="${it.id}" data-path="${esc(p)}" data-drag-files="${esc(JSON.stringify([p]))}" title="${esc(it.prompt)}"><img src="${gizmate.thumbnail(p, 400)}" alt="">${CLIP.test(p) ? '<span class="glyph" data-symbol="play.fill"></span>' : ''}</div>`
-      : `<div class="tile" data-id="${it.id}" title="${esc(it.prompt)}"><div class="note">${busy(it)}</div></div>`).join('')}</div>`;
+    $('feed').innerHTML = `<div class="results ${KINDS[kind].tiles}">${cells.map(({ it, p }) => p
+      ? `<div class="result" data-id="${it.id}" data-path="${esc(p)}" data-drag-files="${esc(JSON.stringify([p]))}" title="${esc(it.prompt)}"><img src="${gizmate.thumbnail(p, 400)}" alt="">${CLIP.test(p) ? '<span class="glyph"><span data-symbol="play.fill"></span></span>' : ''}</div>`
+      : it.state === 'making'
+        ? `<div class="result" data-id="${it.id}" title="${esc(`${it.prompt}\n${nice(it.name)}`)}"><div class="note"><span class="spinner"></span><span class="subheadline">${since(it)}</span></div></div>`
+        : `<div class="result" data-id="${it.id}" title="${esc(it.error)}"><div class="note"><span data-symbol="exclamationmark.triangle"></span><span class="subheadline">Not Made</span><span class="caption tertiary">Click to try again</span></div></div>`).join('')}</div>`;
     return;
   }
   $('feed').innerHTML = `<div class="list">${mine.map((it) => {
-    const p = it.paths?.[0];
-    const lead = it.state === 'making' ? '<span class="spinner"></span>' : it.state === 'failed' ? '<span data-symbol="exclamationmark.triangle"></span>'
+    const p = it.paths?.[0], on = playing === p;
+    const lead = it.state === 'making' ? '<span class="lead"><span class="spinner"></span></span>'
+      : it.state === 'failed' ? '<span data-symbol="exclamationmark.triangle"></span>'
       : it.text ? '<span data-symbol="text.quote"></span>'
-      : `<button class="circle" title="${playing === p ? 'Pause' : 'Play'}"><span data-symbol="${playing === p ? 'pause.fill' : 'play.fill'}"></span></button>`;
-    const detail = it.state === 'making' ? `${esc(nice(it.name))} · <span class="numeric" data-since="${it.started}">${clock(Date.now() - it.started)}</span>`
+      : `<span class="lead"><button class="circle${on ? ' on' : ''}" title="${on ? 'Pause' : 'Play'}"><span data-symbol="${on ? 'pause.fill' : 'play.fill'}"></span></button></span>`;
+    const detail = it.state === 'making' ? `${it.file ? 'Transcribing' : 'Generating'} · ${since(it)}`
       : it.state === 'failed' ? `<span class="error">${esc(it.error)}</span>` : `${esc(nice(it.name))} · ${when(it.started)}`;
-    const copy = it.text ? '<button class="plain reveal" data-copy title="Copy"><span data-symbol="doc.on.doc"></span></button>' : '';
-    return `<div class="row" data-id="${it.id}"${p ? ` data-path="${esc(p)}" data-drag-files="${esc(JSON.stringify(it.paths))}"` : ''} title="${esc(it.text || it.prompt)}">
-      <span class="lead">${lead}</span><div class="grow"><div class="truncate">${esc(it.text || it.prompt)}</div><div class="subheadline secondary truncate">${detail}</div></div>${copy}</div>`;
+    const copy = it.text ? '<button class="plain" data-copy title="Copy"><span data-symbol="doc.on.doc"></span></button>' : '';
+    return `<div class="row" data-id="${it.id}"${p ? ` data-path="${esc(p)}" data-drag-files="${esc(JSON.stringify(it.paths))}"` : ''} title="${esc(it.text || it.prompt)}">${lead}<div class="grow"><div class="truncate">${esc(it.text || it.prompt)}</div><div class="subheadline secondary truncate">${detail}</div></div>${copy}</div>`;
   }).join('')}</div>`;
 }
 const itemOf = (el) => items.find((i) => i.id === el?.dataset.id);
