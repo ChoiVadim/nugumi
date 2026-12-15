@@ -1,0 +1,55 @@
+<style>
+  body { overflow: hidden; }
+  .head { cursor: grab; }
+  .list > .row { align-items: flex-start; padding: 8px 0; }
+  .row > img { width: 40px; height: 40px; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .actions:empty { display: none; }
+</style>
+<div class="row head" id="head"><span class="grow secondary">Working hard for over a minute</span>
+  <button class="plain" id="close" title="Not now"><span data-symbol="xmark"></span></button></div>
+<div class="list" id="list"></div>
+<script>
+// System Monitor's CPU hog window. The main page holds the readings and does the quitting: this draws the rows it
+// sends and hands every press back to it.
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+function describe(e) {
+  if (e.state === 'working') return `<span class="g-shimmer">${esc(e.message)}</span>`;
+  if (e.state === 'failed') return esc(e.message);
+  const min = Math.max(1, Math.round((Date.now() - e.since) / 60000));
+  return esc(`Using ${Math.round(e.cpu)}% CPU for ${min} min`);
+}
+
+function buttons(e) {
+  const path = `data-path="${esc(e.app.path)}"`;
+  if (e.state === 'working') return '';
+  if (e.state === 'stuck') return `<button class="destructive" data-act="force" ${path}>Force Quit</button>
+    <button data-act="skip" ${path}>Not Now</button>`;
+  return `<button class="primary" data-act="quit" ${path}>Quit ${esc(e.app.name)}</button>
+    <button data-act="skip" ${path}>Not Now</button>`;
+}
+
+gizmate.on('message', ({ data: rows }) => {
+  $('list').innerHTML = rows.map((e) => `
+    <div class="row">
+      <img src="${gizmate.thumbnail(e.app.path, 80)}" alt="">
+      <div class="grow">
+        <div class="name"><b>${esc(e.app.name)}</b></div>
+        <div class="subheadline numeric ${e.state === 'failed' || e.state === 'stuck' ? 'error' : 'secondary'}">${describe(e)}</div>
+        <div class="actions">${buttons(e)}</div>
+      </div>
+    </div>`).join('');
+  gizmate.resize(340, Math.min(560, 44 + rows.length * 106));
+});
+
+$('list').addEventListener('click', (ev) => {
+  const b = ev.target.closest('button[data-act]');
+  if (b) gizmate.send('main', { act: b.dataset.act, path: b.dataset.path });
+});
+$('head').addEventListener('mousedown', (ev) => { if (!ev.target.closest('button')) gizmate.dragWindow() });
+$('close').onclick = () => gizmate.send('main', { act: 'close' });
+gizmate.send('main', { act: 'ready' });
+</script>

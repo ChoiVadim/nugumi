@@ -11,11 +11,24 @@
   .legend b { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 4px; }
   .fan + .fan { margin-top: 6px; }
   .fan progress { margin-top: 3px; }
+  #switches { padding-top: 6px; padding-bottom: 6px; }
 </style>
-<div class="grid" id="rows"><div class="empty" style="grid-column: 1 / -1">Reading this Mac…</div></div>
+<div class="column">
+  <div class="grid" id="rows"><div class="empty" style="grid-column: 1 / -1">Reading this Mac…</div></div>
+  <div class="module list" id="switches">
+    <label class="row"><span data-symbol="menubar.rectangle"></span><div class="grow">Show in menu bar
+      <div class="subheadline secondary">The CPU temperature and the battery, every 5 seconds</div></div><input type="checkbox" switch data-key="menubar"></label>
+    <label class="row"><span data-symbol="bell"></span><div class="grow">Alerts
+      <div class="subheadline secondary">When the Mac stays hot, the battery runs low or the disk is almost full</div></div><input type="checkbox" switch data-key="alerts"></label>
+    <label class="row"><span data-symbol="flame"></span><div class="grow">CPU hog warning
+      <div class="subheadline secondary">Offers to quit an app using over 80% CPU for a minute</div></div><input type="checkbox" switch data-key="hogs"></label>
+  </div>
+</div>
 <script>
 // Temperatures, fans, battery health, memory and the startup disk, read every 2 s while the panel is open and once at
 // start so it opens on numbers. The last two minutes of each temperature are drawn as a line.
+// Under them, switches for what runs with the panel closed too (an edge gizmo's page keeps running): the readout in
+// the menu bar, the alerts and the CPU hog warning, each reading only what it needs at its own slow pace.
 const INTERVAL = 2000, KEEP = 60;
 const history = { cpu: [], gpu: [] };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -111,4 +124,206 @@ gizmate.on('show', () => read());
 read(true);
 // On the top the panel is as tall as what is shown; a side panel keeps the dock's size.
 gizmate.ui.fit();
+
+// The menu bar: the CPU temperature and the battery percent. A click opens the panel.
+async function readout() {
+  const [sensors, battery] = await Promise.all([gizmate.sensors.read().catch(() => null), gizmate.power.battery().catch(() => null)]);
+  if (!on.menubar) return;   // switched off while reading: a set now would bring the item back
+  const cpu = typeof sensors?.cpu === 'number' ? sensors.cpu : null;   // null on a Mac that reports none
+  const bat = battery?.present ? battery : null;
+  await gizmate.menubar.set({
+    symbol: 'thermometer.medium',
+    title: (cpu === null ? '–°' : `${Math.round(cpu)}°`) + (bat ? `  ${Math.round(bat.percent)}%${bat.charging ? '⚡︎' : ''}` : ''),
+    tooltip: [`CPU ${cpu === null ? 'temperature not reported' : cpu.toFixed(1) + ' °C'}`,
+      bat ? `Battery ${Math.round(bat.percent)}%, ${bat.charging ? 'charging' : bat.source === 'AC' ? 'on power' : 'on battery'}` : 'No battery'].join('\n'),
+  });
+}
+gizmate.menubar.on(() => gizmate.show());
+
+// Alerts: a notification when the Mac runs hot for a few minutes, the battery runs low while unplugged, or the startup
+// disk is almost full. What it has said is kept in localStorage, so a restart does not say it again.
+const HOT_MINUTES = 3, HOT_CPU_C = 95;      // hot: macOS reports serious or critical, or the CPU is this warm
+const BATTERY_LEVELS = [20, 10];            // percent; each is said once per discharge
+const DISK_MIN_BYTES = 10e9, DISK_MIN_FRACTION = 0.05, DISK_REARM_BYTES = 5e9;
+const state = { hotSince: null, hotAlerted: false, batteryAlerted: null, diskAlerted: false, ...JSON.parse(localStorage.getItem('alerts') || '{}') };
+const save = () => localStorage.setItem('alerts', JSON.stringify(state));
+
+async function checkHeat() {
+  const { thermal } = await gizmate.system.info();
+  const cpu = await gizmate.sensors.read().then((s) => s.cpu, () => null);
+  const hot = thermal === 'serious' || thermal === 'critical' || (cpu != null && cpu >= HOT_CPU_C);
+  if (!hot) {
+    state.hotSince = null;
+    state.hotAlerted = false;
+  } else {
+    state.hotSince ??= Date.now();
+    const minutes = (Date.now() - state.hotSince) / 60000;
+    if (minutes >= HOT_MINUTES && !state.hotAlerted) {
+      state.hotAlerted = true;
+      await gizmate.notify('Your Mac is running hot', `It has been hot for ${Math.round(minutes)} minutes${cpu != null ? ` (CPU ${Math.round(cpu)}°C)` : ''}. `
+        + 'Check Activity Monitor for something working hard, and give it some air.');
+    }
+  }
+  save();
+}
+
+async function checkBattery() {
+  const b = await gizmate.power.battery();
+  if (!b.present) return;
+  if (b.source !== 'Battery' || b.charging) {
+    state.batteryAlerted = null;
+  } else {
+    const level = BATTERY_LEVELS.filter((l) => b.percent <= l).pop(); // the lowest level reached
+    if (level != null && (state.batteryAlerted == null || level < state.batteryAlerted)) {
+      state.batteryAlerted = level;
+      await gizmate.notify(`Battery low: ${Math.round(b.percent)}%`, `Plug in your Mac soon.${b.minutesLeft > 0 ? ` About ${clock(b.minutesLeft)} left.` : ''}`);
+    }
+  }
+  save();
+}
+
+async function checkDisk() {
+  const root = (await gizmate.volumes.list()).find((v) => v.root);
+  if (!root) return;
+  const floor = Math.max(DISK_MIN_BYTES, root.total * DISK_MIN_FRACTION);
+  if (root.available < floor && !state.diskAlerted) {
+    state.diskAlerted = true;
+    await gizmate.notify('Disk almost full', `Only ${gb(root.available)} free of ${gb(root.total)} on ${root.name}.`);
+  } else if (root.available > floor + DISK_REARM_BYTES) {
+    state.diskAlerted = false;
+  }
+  save();
+}
+
+// CPU hog: every app's CPU use, its helper processes counted with it as Activity Monitor counts them (100% is one
+// core), from a read-only `ps`. An app above HOG_LIMIT for HOG_SUSTAIN_S gets a row in a small window that offers to
+// quit it; nothing is quit without a press. Not Now stays quiet about that app until it calms down. This page holds
+// the rows and does the quitting; hog.html only draws them and hands presses back.
+const HOG_LIMIT = 80, HOG_SUSTAIN_S = 60, HOG_SAMPLE_S = 10;
+let last = null, hogs = [], hogWindow = false;   // last: { at, times: Map(pid -> cpu seconds), paths }; hogs: the rows
+const hot = new Map();                            // app path -> { since, told }
+
+// ps prints cumulative CPU time as [[dd-]hh:]mm:ss.ss
+function cpuSeconds(t) {
+  const [d, rest] = t.includes('-') ? t.split('-') : ['0', t];
+  return rest.split(':').reduce((s, p) => s * 60 + parseFloat(p), 0) + Number(d) * 86400;
+}
+
+async function sample() {
+  const ps = await gizmate.exec('/bin/ps -A -o pid=,time=,comm=', { readOnly: true, timeout: 20 });
+  if (ps.code !== 0) throw new Error(ps.stderr.trim() || `ps exited ${ps.code}`);
+  const times = new Map(), paths = new Map();
+  for (const line of ps.stdout.split('\n')) {
+    const m = line.match(/^\s*(\d+)\s+(\S+)\s+(.+)$/);
+    if (m) { times.set(+m[1], cpuSeconds(m[2])); paths.set(+m[1], m[3].trim()) }
+  }
+  return { at: Date.now(), times, paths };
+}
+
+async function checkHogs() {
+  const now = await sample(), prev = last;
+  last = now;
+  const wall = prev ? (now.at - prev.at) / 1000 : 0;
+  if (wall <= 0 || wall > HOG_SAMPLE_S * 3) return;   // a gap (sleep, a stall) is not a reading
+  // Longest bundle path first, so an app inside another app's bundle claims its own processes.
+  const apps = (await gizmate.apps.running()).filter((a) => a.path).sort((a, b) => b.path.length - a.path.length);
+  if (!on.hogs) return;   // switched off while reading
+  const use = new Map();  // app path -> cpu seconds this interval
+  for (const [pid, t] of now.times) {
+    const d = t - (prev.times.get(pid) ?? 0);       // a process born in the interval: all its time is new
+    if (d <= 0) continue;
+    const path = now.paths.get(pid) || '';
+    const app = apps.find((a) => a.pid === pid) || apps.find((a) => path.startsWith(a.path + '/'));
+    if (app) use.set(app.path, (use.get(app.path) || 0) + d);
+  }
+  let fresh = false;
+  for (const app of apps) {
+    const cpu = (use.get(app.path) || 0) / wall * 100, h = hot.get(app.path), e = hogs.find((x) => x.app.path === app.path);
+    if (cpu <= HOG_LIMIT) {
+      hot.delete(app.path);
+      if (e?.state === 'ready') hogs = hogs.filter((x) => x !== e);   // it calmed down on its own
+    } else if (!h) hot.set(app.path, { since: prev.at, told: false });
+    else if (e) Object.assign(e, { cpu, app });
+    else if (!h.told && now.at - h.since >= HOG_SUSTAIN_S * 1000) {
+      h.told = fresh = true;
+      hogs.push({ app, cpu, since: h.since, state: 'ready' });
+    }
+  }
+  // An app that quit takes its row and its timer with it.
+  const alive = new Set(apps.map((a) => a.path));
+  for (const p of hot.keys()) if (!alive.has(p)) hot.delete(p);
+  hogs = hogs.filter((e) => alive.has(e.app.path) || e.state === 'working');
+  await drawHogs(fresh);
+}
+
+// The window shows whatever `hogs` holds. A new row brings it to the bottom right of the main screen at the size its
+// rows need (it has no bar and draws its own ✕); none left closes it.
+async function drawHogs(fresh = false) {
+  if (!hogs.length) { if (hogWindow) gizmate.closeWindow('hog'); hogWindow = false; return }
+  if (fresh) {
+    const v = (await gizmate.windows.screens()).find((s) => s.main).visible, h = Math.min(560, 44 + hogs.length * 106);
+    await gizmate.openWindow('hog.html', { name: 'hog', frame: { x: v.x + v.width - 360, y: v.y + v.height - h - 20, width: 340, height: h } });
+    hogWindow = true;
+  }
+  if (hogWindow) await gizmate.send('hog', hogs);
+}
+
+async function quit(e, force) {
+  Object.assign(e, { state: 'working', message: `${force ? 'Force quitting' : 'Quitting'} ${e.app.name}…` });
+  drawHogs();
+  try {
+    await gizmate.apps.quit(e.app.pid, { force });
+    for (let i = 0; i < 24; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      if (!(await gizmate.apps.running()).some((a) => a.pid === e.app.pid)) {
+        gizmate.toast(`${e.app.name} quit`);
+        hot.delete(e.app.path);
+        hogs = hogs.filter((x) => x !== e);
+        return drawHogs();
+      }
+    }
+    Object.assign(e, { state: 'stuck', message: `${e.app.name} did not quit. It may be asking to save something.` });
+  } catch (err) {
+    Object.assign(e, { state: 'failed', message: err.message || String(err) });
+  }
+  drawHogs();
+}
+
+gizmate.on('message', ({ from, data }) => {
+  if (from.window !== 'hog') return;
+  const e = hogs.find((x) => x.app.path === data.path);
+  if (data.act === 'quit' || data.act === 'force') return e && quit(e, data.act === 'force');
+  if (data.act === 'skip') hogs = hogs.filter((x) => x !== e);           // Not Now: hot.told stays set until it calms down
+  if (data.act === 'close') hogs = hogs.filter((x) => x.state === 'working');
+  drawHogs();                                                            // also 'ready': the window has loaded
+});
+
+// The switches, kept in localStorage. Each runs its jobs while it is on (seconds apart, as the separate gizmos did),
+// whether or not the panel is open; nothing else is read in the background.
+// The hog check runs ps every 10 s and opens a window, so it waits to be asked for; alerts only notify, rarely.
+const on = { menubar: false, alerts: true, hogs: false, ...JSON.parse(localStorage.getItem('switches') || '{}') };
+const jobs = { menubar: [[readout, 5]], alerts: [[checkHeat, 30], [checkBattery, 60], [checkDisk, 600]], hogs: [[checkHogs, HOG_SAMPLE_S]] };
+const timers = {};
+const run = (job) => job().catch((e) => console.error(`${job.name}: ${e.message || e}`));
+
+function apply(key) {
+  (timers[key] || []).forEach(clearInterval);
+  if (key === 'alerts') state.hotSince = null;                       // time it was off is not time hot
+  if (key === 'hogs') { last = null; hot.clear(); hogs = []; run(drawHogs) }
+  if (key === 'menubar' && !on.menubar) gizmate.menubar.remove();
+  timers[key] = on[key] ? jobs[key].map(([job, s]) => (run(job), setInterval(() => run(job), s * 1000))) : [];
+}
+
+for (const box of document.querySelectorAll('#switches input')) {
+  const key = box.dataset.key;
+  box.checked = on[key];
+  box.onchange = () => { on[key] = box.checked; localStorage.setItem('switches', JSON.stringify(on)); apply(key) };
+  apply(key);
+}
+
+gizmate.system.on(['powerSource', 'wake'], ({ type }) => {
+  if (type === 'wake') { state.hotSince = null; save(); last = null; hot.clear() }   // time asleep is not time hot or busy
+  if (on.menubar) run(readout);
+  if (on.alerts) { run(checkBattery); if (type === 'wake') run(checkDisk) }
+});
 </script>

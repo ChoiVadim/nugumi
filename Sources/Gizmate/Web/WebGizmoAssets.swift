@@ -1304,8 +1304,9 @@ enum WebGizmoAssets {
     - `image-batch`, `dictate`: files picked in a panel and processed with `exec`; dictation typed into the app.
     - `window-layout`, `paste-plain`: a ring button with no window that acts on the app in front, its fan picking how (`windows.snap`, `paste`).
     - `keep-awake`, `mic-mute`, `screen-recorder`: a ring button whose effect outlives the press (ring and background, the `press` event), with a menu bar item while it is on.
-    - `system-monitor`, `network`, `menubar-readouts`: live readings on an edge or in the menu bar (`sensors`, `power.battery`, `system.usage`), taken only while someone looks.
-    - `alerts`, `clean-url`, `dmg-installer`: background gizmos that act when something happens (`system.on`, the `clipboard` event, `volumes`), with `notify` or a window of their own.
+    - `system-monitor`, `network`: live readings on an edge (`sensors`, `power.battery`, `system.usage`), taken only while someone looks;
+      System Monitor's switches add a menu bar readout, alerts and a CPU hog warning that run while the panel is closed.
+    - `clean-url`, `dmg-installer`: background gizmos that act when something happens (`system.on`, the `clipboard` event, `volumes`), with `notify` or a window of their own.
     - `sound`, `displays`, `now-playing`: sliders and buttons over devices that follow changes made elsewhere (`audio`, `display`, `media` and their events).
     - `quick-toggles`: a grid of switches over the Mac; anything that cannot be undone asks for a second press.
     - `command-bar`: one search field over apps, files and the front app's menu commands (`apps.installed`, `spotlight.search`, `menus`).
