@@ -2,6 +2,8 @@
   body { height: 100vh; display: flex; flex-direction: column; gap: 8px; }
   .head { flex: none; gap: 8px; }
   .head button { flex: 1; }
+  .head #more { flex: none; width: 48px; padding: 0; } /* the capsule's corner mask needs 44px or more */
+  .naming { flex: none; gap: 8px; }
   .shots { flex: 1; overflow: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 8px; align-content: start; }
   .shots .empty { grid-column: 1 / -1; }
   .shot { position: relative; }
@@ -15,6 +17,11 @@
 <div class="row head">
   <button class="large" id="area" title="Drag Over an Area"><span data-symbol="rectangle.dashed"></span>Area</button>
   <button class="large" id="screen" title="The Whole Screen"><span data-symbol="rectangle.inset.filled"></span>Full Screen</button>
+  <button class="large" id="more" title="More"><span data-symbol="ellipsis.circle"></span></button>
+</div>
+<div class="row naming" id="naming" hidden>
+  <span class="subheadline secondary numeric" id="count"></span><progress class="grow" id="progress"></progress>
+  <button class="plain" id="stop" title="Stop"><span data-symbol="xmark.circle.fill"></span></button>
 </div>
 <div class="shots" id="grid"><div class="empty">Reading your screenshots…</div></div>
 <script>
@@ -22,7 +29,9 @@
 // Screenshot app says) and the ones taken here or with the Screenshot tool, kept in ~/Desktop/Screenshots.
 // Area and Full Screen take one, keep it and copy it. Press a screenshot to edit it in editor.html (arrows,
 // boxes, text, step numbers, pixelate, erase, spotlight, crop); drag one out to any app; right-click for more.
-// ⌘-click picks several (⇧-click a run of them, ⌘A all): dragged, copied, Quick Looked or trashed together.
+// ⌘-click picks several (⇧-click a run of them, ⌘A all): dragged, copied, Quick Looked, named or trashed together.
+// Name by Content (right-click) has a model look at a screenshot and names the file by what it shows; More names
+// every one still carrying the name macOS gave it.
 const OWN = `${gizmate.home}/Desktop/Screenshots`;
 const IMAGE = /\.(png|jpe?g|heic|tiff?)$/i;
 const MIN_W = 940;
@@ -35,6 +44,12 @@ let selected = new Set(), anchor = -1;
 const picked = () => shots.filter((s) => selected.has(s.path)).map((s) => s.path);
 const paint = () => $('grid').querySelectorAll('.shot').forEach((c) => c.classList.toggle('sel', selected.has(shots[Number(c.dataset.i)].path)));
 let prefs = JSON.parse(localStorage.getItem('prefs') || '{}');
+// What the editor keeps for a screenshot: its marks (.json) and its original (.png).
+const edits = (p) => `${gizmate.folder}/.gizmate/data/edits/${hash(p)}`;
+// Names macOS (and CleanShot) give a screenshot, in several languages: still one of these means not named yet.
+const SHOT_NAME = /^(Screenshot|Screen Shot|Bildschirmfoto|Capture d.écran|Captura de pantalla|Schermata|스크린샷|スクリーンショット|Снимок экрана|CleanShot)\s+\d{4}-\d{2}-\d{2}/i;
+const PROMPT = `This is a screenshot. Give it a short file name that says what it shows, so the person can find it later in Finder: the app or site and the subject, e.g. "Safari GitHub pull request review" or "Xcode build error in AppDelegate". 3 to 7 words, Title Case or as the names on screen are written, in the language most of the screenshot's text is in. No date, no file extension, no quotes, none of / : \\ * ? " < > |. Answer with the name only.`;
+const clean = (s) => s.split('\n')[0].replace(/[\/\\:*?"<>|]/g, ' ').replace(/^[\s.'`]+|[\s.'`]+$/g, '').replace(/\s+/g, ' ').slice(0, 80);
 
 function stamp(d = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
@@ -103,6 +118,7 @@ function draw() {
       const paths = picked(), many = paths.length > 1;
       const pick = await gizmate.menu([
         ...(many ? [] : [{ title: 'Edit', id: 'edit', symbol: 'pencil.tip.crop.circle' }]),
+        { title: many ? `Name ${paths.length} by Content` : 'Name by Content', id: 'name', symbol: 'wand.and.stars', enabled: !naming },
         { title: many ? `Copy ${paths.length} Screenshots` : 'Copy', id: 'copy', symbol: 'doc.on.doc' },
         { title: 'Quick Look', id: 'look', symbol: 'eye' },
         { title: 'Show in Finder', id: 'reveal', symbol: 'folder' },
@@ -110,6 +126,7 @@ function draw() {
         { title: many ? `Move ${paths.length} to Trash` : 'Move to Trash', id: 'trash', symbol: 'trash' },
       ]);
       if (pick === 'edit') edit(shot.path);
+      if (pick === 'name') nameByContent(shots.filter((s) => paths.includes(s.path)));
       if (pick === 'copy') many ? copyFiles(paths) : copy(shot.path);
       if (pick === 'look') many ? gizmate.quickLook(paths, paths.indexOf(shot.path)) : gizmate.quickLook(shots.map((s) => s.path), i);
       if (pick === 'reveal') gizmate.reveal(shot.path);
@@ -131,8 +148,7 @@ async function trash(paths) {
   await gizmate.fs.trash(paths);
   selected.clear();
   // What the editor kept for each goes too.
-  const kept = paths.map((p) => `${gizmate.folder}/.gizmate/data/edits/${hash(p)}`);
-  gizmate.fs.remove(kept.flatMap((k) => [`${k}.json`, `${k}.png`])).catch(() => {});
+  gizmate.fs.remove(paths.map(edits).flatMap((k) => [`${k}.json`, `${k}.png`])).catch(() => {});
 }
 // A click on the grid's empty space lets the selection go. Keys by position (e.code), for any layout.
 $('grid').addEventListener('click', (e) => { if (e.target === $('grid') && selected.size) { selected.clear(); paint() } });
@@ -178,6 +194,51 @@ async function capture(mode) {
 }
 $('area').onclick = () => capture('area');
 $('screen').onclick = () => capture('screen');
+
+// Each file is renamed where it is, so it stays on this edge. The date macOS wrote stays at the end of the name,
+// so they still sort by time, and fs.move never lands on another file ("... 2.png").
+let naming = null; // the run under way: {stop}
+async function nameByContent(files) {
+  if (naming || !files.length) return;
+  naming = { stop: false };
+  const named = [];
+  let failed = null;
+  $('naming').hidden = false;
+  $('progress').hidden = files.length === 1;
+  for (const [i, f] of files.entries()) {
+    if (naming.stop) break;
+    $('count').textContent = files.length > 1 ? `Naming ${i + 1} of ${files.length}…` : 'Naming…';
+    $('progress').value = i / files.length;
+    try {
+      const title = clean(await gizmate.llm(PROMPT, { images: [f.path], model: 'fast' }));
+      if (!title) throw new Error('No name came back');
+      const date = f.name.match(/\d{4}-\d{2}-\d{2}.*$/);
+      const to = `${f.path.slice(0, -f.name.length)}${title} ${date ? date[0] : stamp(new Date(f.created)) + f.name.match(/\.[^.]+$/)[0].toLowerCase()}`;
+      if (to !== f.path) {
+        const moved = await gizmate.fs.move(f.path, to);
+        // The editor's marks and original go with it, so it opens still editable under the new name.
+        for (const x of ['.json', '.png']) if (await gizmate.fs.stat(edits(f.path) + x)) await gizmate.fs.move(edits(f.path) + x, edits(moved) + x);
+        if (selected.delete(f.path)) selected.add(moved);
+        reload();
+      }
+      named.push(title);
+    } catch (e) {
+      failed = e;
+    }
+  }
+  naming = null;
+  $('naming').hidden = true;
+  gizmate.toast(!named.length && failed ? failed.message || String(failed) : files.length === 1 ? named[0] : `Named ${named.length} of ${files.length}`);
+}
+$('stop').onclick = () => { if (naming) { naming.stop = true; $('count').textContent = 'Stopping…' } };
+$('more').onclick = async () => {
+  const todo = shots.filter((f) => SHOT_NAME.test(f.name));
+  const pick = await gizmate.menu([
+    { title: todo.length ? `Name ${todo.length} Screenshot${todo.length === 1 ? '' : 's'} by Content` : 'Every Screenshot Has a Name',
+      id: 'name', symbol: 'wand.and.stars', enabled: !!todo.length && !naming },
+  ]);
+  if (pick === 'name') nameByContent(todo);
+};
 
 gizmate.on('message', ({ data }) => {
   if (data.prefs) { prefs = data.prefs; localStorage.setItem('prefs', JSON.stringify(prefs)) }
