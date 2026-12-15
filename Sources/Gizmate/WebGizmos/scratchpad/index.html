@@ -15,39 +15,51 @@
   .tab .x:hover { opacity: 1; }
   .tab .x.armed { background: var(--red); opacity: 1; }
   .page { flex: 1; min-height: 0; display: flex; padding: 0; }
-  #editor { flex: 1; resize: none; padding: 12px; background: transparent; box-shadow: none; outline: none; tab-size: 2; }
-  #preview { flex: 1; overflow: auto; padding: 12px; word-wrap: break-word; }
-  #preview:empty::before { content: 'Nothing here yet. Double-click to write.'; color: var(--label-2); }
-  #preview img { max-width: 100%; }
-  #preview table { border-collapse: collapse; }
-  #preview td, #preview th { border: 1px solid var(--separator); padding: 3px 6px; }
+  /* One view to write and read in: the Markdown itself, styled as it is typed, its marks kept but quiet. */
+  #editor { flex: 1; position: relative; overflow: auto; padding: 12px; outline: none; cursor: text;
+            white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; caret-color: var(--accent); }
+  #editor.blank::before { content: 'Write anything. # starts a heading, - a list, - [ ] a to-do.';
+                          position: absolute; color: var(--label-3); pointer-events: none; }
+  #editor .mk { color: var(--label-3); }
+  #editor .h1 { font-size: 15px; line-height: 20px; font-weight: 600; }
+  #editor .h2, #editor .b { font-weight: 700; }
+  #editor .i { font-style: italic; }
+  #editor .s { text-decoration: line-through; color: var(--label-2); }
+  #editor .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  #editor .quote, #editor .bullet { color: var(--label-2); }
+  #editor .box { color: var(--label-2); cursor: default; }
+  #editor .done { text-decoration: line-through; color: var(--label-3); }
+  #editor .u { text-decoration: underline; text-decoration-color: var(--label-3); }
   .foot { display: flex; justify-content: space-between; }
 </style>
 <div class="bar">
   <div class="tabs"><div class="segmented" id="tabs"></div></div>
-  <button class="plain" id="add" title="New tab (⌘T)"><span data-symbol="plus"></span></button>
-  <button class="plain" id="mode"></button>
+  <button class="plain" id="add" title="New Tab (⌘T)"><span data-symbol="plus"></span></button>
 </div>
-<div class="module page" id="page"></div>
+<div class="module page"><div id="editor" contenteditable="plaintext-only" spellcheck="true"></div></div>
 <div class="foot subheadline secondary"><span id="count"></span><span id="saved"></span></div>
 <script>
-// Tabs of text that save as you type and read as Markdown. ⌘E switches a tab between writing
-// and reading (double-click the reading view to write), ⌘T adds a tab, ⌘1-9 jumps to one,
+// Tabs of text that save as you type. The page is the Markdown itself, styled as it is typed (a heading
+// grows, **bold** turns bold, the marks stay but quiet), so writing and reading are one view.
+// ↩ in a list starts the next item (on an empty one it ends the list), ⇥ and ⇧⇥ indent a line,
+// a click on [ ] ticks it, ⌘-click opens a link, ⌘Z undoes. ⌘T adds a tab, ⌘1-9 jumps to one,
 // double-click a tab to rename it, drag tabs to reorder. Closing a tab with text takes a second click.
 const KEY = 'scratchpad';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-const blank = () => ({ id: uid(), name: '', text: '', mode: 'edit' });
+const blank = () => ({ id: uid(), name: '', text: '' });
+const editor = $('editor');
 
 // The first tab anyone sees.
 const WELCOME = `# Scratchpad
 
-Write in **Markdown**; it saves as you type.
+Write here: it saves as you type, and **Markdown** styles itself as you go.
 
-- ⌘E switches between *writing* and *reading*
+- [ ] Click the box to tick this
+- ↩ in a list starts the next item
 - ⌘T opens a new tab; double-click a tab to rename it
-- Drag tabs to reorder them
+- ⌘-click a [link](https://commonmark.org/help/) to open it
 
 \`\`\`
 code blocks, too
@@ -59,7 +71,7 @@ function load() {
     const s = JSON.parse(localStorage.getItem(KEY));
     if (s?.tabs?.length) return s;
   } catch {}
-  const first = { id: uid(), name: '', text: WELCOME, mode: 'preview' };
+  const first = { id: uid(), name: '', text: WELCOME };
   return { tabs: [first], active: first.id };
 }
 let state = load();
@@ -67,7 +79,8 @@ let renaming = null, armed = null, dragged = null, saveTimer = null, savedAt = n
 
 const current = () => state.tabs.find((t) => t.id === state.active) || state.tabs[0];
 // An unnamed tab is called by its first line, without Markdown marks.
-const titleOf = (t) => t.name || (t.text.split('\n').map((l) => l.replace(/^[#>\-*+\s\d.\[\]x]+/i, '').trim()).find(Boolean) || 'Untitled').slice(0, 40);
+const titleOf = (t) => t.name || (t.text.split('\n').map((l) => l.replace(/^[#>\-*+\s\d.\[\]x]+/i, '')
+  .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_~`]/g, '').trim()).find(Boolean) || 'Untitled').slice(0, 40);
 
 // MARK: saving
 function saveNow() {
@@ -79,6 +92,169 @@ function saveNow() {
 function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 250); $('saved').textContent = 'Saving…' }
 document.addEventListener('visibilitychange', () => { if (saveTimer) saveNow() });
 window.addEventListener('pagehide', () => { if (saveTimer) saveNow() });
+
+// MARK: styling the text
+// Every character stays in the page, marks included, so the page's text is the tab's text exactly and
+// spans only style it. Text is escaped as innerHTML writes it back, so an edit that changes no styling
+// leaves the page alone and the browser's own typing (an IME's half-built syllable too) goes on undisturbed.
+// ponytail: the whole tab is styled again on each keystroke; fine to ~100 KB, style the edited lines only past that.
+const text = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+const mk = (s) => `<span class="mk">${text(s)}</span>`;
+const wrap = (cls, mark, body) => `<span class="${cls}">${mk(mark)}${inline(body)}${mk(mark)}</span>`;
+// `code`, **bold**, *italic* or _italic_, ~~struck~~, [a link](url), a bare URL
+const INLINE = /(`+)(.+?)\1|\*\*(?=\S)(.+?)(?<=\S)\*\*|\*(?=[^\s*])(.+?)(?<=[^\s*])\*|(?<!\w)_(?=\S)(.+?)(?<=\S)_(?!\w)|~~(?=\S)(.+?)(?<=\S)~~|\[([^\]]+)\]\(([^)\s]+)\)|https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"]/g;
+function inline(s) {
+  let out = '', at = 0;
+  for (const m of s.matchAll(INLINE)) {
+    const [all, tick, code, bold, it, it_, struck, label, url] = m;
+    out += text(s.slice(at, m.index)); at = m.index + all.length;
+    out += tick ? `<span class="code">${mk(tick)}${text(code)}${mk(tick)}</span>`
+      : bold ? wrap('b', '**', bold)
+      : it ? wrap('i', '*', it)
+      : it_ ? wrap('i', '_', it_)
+      : struck ? wrap('s', '~~', struck)
+      : label ? `<span class="a" title="⌘-click to open">${mk('[')}<span class="u">${inline(label)}</span>${mk(`](${url})`)}</span>`
+      : `<span class="a u" title="⌘-click to open">${text(all)}</span>`;
+  }
+  return out + text(s.slice(at));
+}
+const ITEM = /^(\s*(?:(?:[-*+]|\d+[.)])\s+|>\s?))(\[[ xX]\]\s+)?/; // what ↩ carries to the next line
+function render(source) {
+  let fenced = false;
+  return source.split('\n').map((line) => {
+    let m;
+    if (/^\s*(```|~~~)/.test(line)) { fenced = !fenced; return `<span class="code mk">${text(line)}</span>` }
+    if (fenced) return `<span class="code">${text(line)}</span>`;
+    if ((m = line.match(/^(#{1,6}\s+)(.*)$/))) return `<span class="h${Math.min(m[1].trim().length, 2)}">${mk(m[1])}${inline(m[2])}</span>`;
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) return mk(line);
+    if ((m = line.match(/^(\s*>+\s?)(.*)$/))) return `<span class="quote">${mk(m[1])}${inline(m[2])}</span>`;
+    if ((m = line.match(/^(\s*(?:[-*+]|\d+[.)])\s+)(\[[ xX]\](?=\s|$))?(.*)$/))) {
+      const [, bullet, box, rest] = m;
+      return `<span class="bullet">${text(bullet)}</span>${box ? `<span class="box" title="Tick">${text(box)}</span>` : ''}${
+        box && box !== '[ ]' ? `<span class="done">${inline(rest)}</span>` : inline(rest)}`;
+    }
+    return inline(line);
+  }).join('\n') + '<br>'; // the <br> holds a last empty line open, and has no text
+}
+
+// MARK: the caret, as offsets into the tab's text
+function caret() {
+  const s = getSelection();
+  if (!s.rangeCount || !editor.contains(s.anchorNode)) return null;
+  const at = (node, offset) => { const r = document.createRange(); r.selectNodeContents(editor); r.setEnd(node, offset); return r.toString().length };
+  const a = at(s.anchorNode, s.anchorOffset), b = at(s.focusNode, s.focusOffset);
+  return [Math.min(a, b), Math.max(a, b)];
+}
+function place([start, end]) {
+  const point = (n) => {
+    const walk = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+    for (let node; (node = walk.nextNode()); n -= node.length) if (n < node.length) return [node, n];
+    return [editor, editor.childNodes.length - 1]; // the end: before the <br>
+  };
+  getSelection().setBaseAndExtent(...point(start), ...point(end));
+  // keep the caret in sight, as typing does
+  let box = getSelection().getRangeAt(0).getBoundingClientRect();
+  if (!box.height) box = editor.lastChild.getBoundingClientRect();
+  const view = editor.getBoundingClientRect();
+  if (box.bottom > view.bottom - 12) editor.scrollTop += box.bottom - view.bottom + 12;
+  else if (box.top < view.top + 12) editor.scrollTop -= view.top + 12 - box.top;
+}
+
+// MARK: editing
+function paint(sel) {
+  const tab = current(), html = render(tab.text);
+  editor.classList.toggle('blank', !tab.text);
+  if (html !== editor.innerHTML) editor.innerHTML = html;
+  if (sel && document.activeElement === editor) place(sel);
+}
+function set(tab, value, sel) {
+  const title = titleOf(tab);
+  tab.text = value; tab.sel = sel; save(); drawFoot(); paint(sel);
+  if (!tab.name && titleOf(tab) !== title) drawTabs();
+}
+// The page is restyled as it is typed, which the browser's own undo cannot follow, so it keeps its own:
+// a step for each word, each pause, and each edit of its own (↩, ⇥, a paste, a tick).
+const undos = {};
+function remember(tab, kind = 'edit', data) {
+  const h = (undos[tab.id] ??= { back: [], fwd: [], kind: '', at: 0 });
+  if (kind === 'edit' || kind !== h.kind || data === ' ' || Date.now() - h.at > 1500) h.back.push({ text: tab.text, sel: tab.sel });
+  if (h.back.length > 300) h.back.shift();
+  Object.assign(h, { kind, at: Date.now(), fwd: [] });
+}
+function undo(redo) {
+  const tab = current(), h = undos[tab.id];
+  const [from, to] = redo ? [h?.fwd, h?.back] : [h?.back, h?.fwd];
+  if (!from?.length) return;
+  to.push({ text: tab.text, sel: tab.sel });
+  const step = from.pop(); h.kind = '';
+  set(tab, step.text, step.sel || [step.text.length, step.text.length]);
+}
+function edit(start, end, insert, sel = [start + insert.length, start + insert.length]) {
+  const tab = current();
+  remember(tab);
+  set(tab, tab.text.slice(0, start) + insert + tab.text.slice(end), sel);
+}
+// What the browser typed (keys, an IME, a cut, a drop) is read back from the page, and is read before
+// any edit of the page's own, so ↩ right after a Korean syllable keeps the syllable.
+let composing = false;
+function sync(e = { inputType: 'insertText' }) {
+  if (composing) return; // an IME is still building the character: restyling now would break it
+  const tab = current(), value = editor.textContent.replace(/\u00a0/g, ' ');
+  if (value === tab.text) return;
+  const sel = caret();
+  remember(tab, e.inputType, e.data);
+  set(tab, value, sel);
+}
+function newline(start, end, plain) {
+  const all = current().text, from = all.lastIndexOf('\n', start - 1) + 1, to = (all.indexOf('\n', end) + 1 || all.length + 1) - 1;
+  const m = !plain && all.slice(from, start).match(ITEM);
+  if (!m) return edit(start, end, '\n' + (plain ? '' : all.slice(from, start).match(/^[ \t]*/)[0]));
+  if (start === from + m[0].length && end === to) return edit(from, end, ''); // ↩ on an empty item ends the list
+  edit(start, end, '\n' + m[1].replace(/\d+/, (n) => +n + 1) + (m[2] ? '[ ] ' : ''));
+}
+// ⇥ indents a list item or the selected lines (two spaces mid-text), ⇧⇥ takes the indent back.
+function indent(start, end, out) {
+  const all = current().text, from = all.lastIndexOf('\n', start - 1) + 1;
+  if (!out && start === end && !ITEM.test(all.slice(from, start))) return edit(start, end, '  ');
+  const lines = all.slice(from, end).split('\n'), moved = lines.map((l) => (out ? l.replace(/^ {1,2}/, '') : '  ' + l));
+  const first = moved[0].length - lines[0].length, block = moved.join('\n');
+  edit(from, end, block, [Math.max(from, start + first), from + block.length]);
+}
+
+editor.addEventListener('input', (e) => sync(e));
+editor.addEventListener('compositionstart', () => { composing = true });
+editor.addEventListener('compositionend', () => { composing = false; sync() });
+editor.addEventListener('beforeinput', (e) => {
+  if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { e.preventDefault(); undo(e.inputType === 'historyRedo') }
+});
+editor.addEventListener('keydown', (e) => {
+  if (composing || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.altKey) return;
+  sync();
+  const sel = caret();
+  if (!sel) return;
+  if (e.key === 'Enter' && !e.metaKey) { e.preventDefault(); newline(...sel, e.shiftKey) }
+  else if (e.key === 'Tab' && !e.metaKey) { e.preventDefault(); indent(...sel, e.shiftKey) }
+  else if (e.metaKey && e.code === 'KeyZ') { e.preventDefault(); undo(e.shiftKey) } // by key position, for any layout
+});
+editor.addEventListener('paste', (e) => {
+  e.preventDefault(); sync();
+  const sel = caret(), pasted = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
+  if (sel && pasted) edit(sel[0], sel[1], pasted);
+});
+editor.addEventListener('mousedown', (e) => { // a click on [ ] ticks it, and leaves the caret where it was
+  const box = e.target.closest('.box');
+  if (!box) return;
+  e.preventDefault(); sync();
+  const r = document.createRange(); r.selectNodeContents(editor); r.setEndBefore(box);
+  const i = r.toString().length + 1, tab = current();
+  edit(i, i + 1, tab.text[i] === ' ' ? 'x' : ' ', tab.sel || [i, i]);
+});
+editor.addEventListener('click', (e) => {
+  const link = e.metaKey && e.target.closest('.a');
+  if (link) { e.preventDefault(); gizmate.open(link.textContent.match(/\]\((\S+)\)$/)?.[1] || link.textContent) }
+});
+document.addEventListener('selectionchange', () => { const sel = caret(); if (sel) current().sel = sel });
+editor.addEventListener('scroll', () => { current().scroll = editor.scrollTop });
 
 // MARK: drawing
 function drawTabs() {
@@ -120,35 +296,21 @@ function drawTabs() {
 
 function drawPage() {
   const tab = current();
-  $('mode').innerHTML = `<span data-symbol="${tab.mode === 'preview' ? 'pencil' : 'eye'}"></span>`;
-  $('mode').title = tab.mode === 'preview' ? 'Write (⌘E)' : 'Preview (⌘E)';
-  if (tab.mode === 'preview') {
-    $('page').innerHTML = `<div id="preview"></div>`;
-    $('preview').innerHTML = tab.text.trim() ? gizmate.markdown(tab.text) : '';
-    $('preview').ondblclick = (e) => { if (!e.target.closest('a')) setMode('edit') };
-  } else {
-    $('page').innerHTML = `<textarea id="editor" placeholder="Write anything. Markdown shows with ⌘E." spellcheck="true"></textarea>`;
-    const ed = $('editor');
-    ed.value = tab.text;
-    if (tab.sel) ed.setSelectionRange(...tab.sel);
-    ed.scrollTop = tab.scroll || 0;
-    ed.oninput = () => {
-      const before = titleOf(tab);
-      tab.text = ed.value; save(); drawFoot();
-      if (!tab.name && titleOf(tab) !== before) drawTabs();
-    };
-    ed.onselect = ed.onkeyup = ed.onmouseup = ed.onscroll = () => { tab.sel = [ed.selectionStart, ed.selectionEnd]; tab.scroll = ed.scrollTop };
-    ed.onkeydown = (e) => { // Tab indents instead of leaving the field
-      if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); document.execCommand('insertText', false, '  ') }
-    };
-    if (!document.hidden) ed.focus();
-  }
+  paint(null);
+  editor.scrollTop = tab.scroll || 0;
+  if (!document.hidden) focus();
   drawFoot();
+}
+// The caret comes back where it was, at the end of a tab never written in.
+function focus() {
+  const tab = current();
+  editor.focus({ preventScroll: true });
+  place(tab.sel || [tab.text.length, tab.text.length]);
 }
 
 function drawFoot() {
-  const text = current().text, words = (text.match(/\S+/g) || []).length;
-  $('count').textContent = `${words} word${words === 1 ? '' : 's'} · ${text.length} characters`;
+  const words = (current().text.match(/\S+/g) || []).length;
+  $('count').textContent = `${words} word${words === 1 ? '' : 's'} · ${current().text.length} characters`;
   if (!saveTimer) $('saved').textContent = savedAt ? `Saved ${savedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Saved';
 }
 
@@ -174,32 +336,25 @@ function closeTab(id) {
   if (state.active === id) state.active = state.tabs[Math.min(i, state.tabs.length - 1)].id;
   save(); draw();
 }
-function setMode(mode) {
-  const tab = current();
-  tab.mode = mode || (tab.mode === 'preview' ? 'edit' : 'preview');
-  save(); drawPage();
-}
 
 $('add').onclick = addTab;
-$('mode').onclick = () => setMode();
 // By key position (e.code), so the shortcuts work in any keyboard layout.
 document.addEventListener('keydown', (e) => {
   if (!e.metaKey || e.altKey || e.ctrlKey) return;
-  if (e.code === 'KeyE') { e.preventDefault(); setMode() }
-  else if (e.code === 'KeyT') { e.preventDefault(); addTab() }
+  if (e.code === 'KeyT') { e.preventDefault(); addTab() }
   else if (/^Digit[1-9]$/.test(e.code)) {
     e.preventDefault();
     const t = state.tabs[Math.min(+e.code.slice(5), state.tabs.length) - 1];
     if (t) select(t.id);
   }
 });
-gizmate.on('show', () => { if (current().mode === 'edit') $('editor')?.focus() });
+gizmate.on('show', focus);
 // Other gizmos write here too: gizmate.send('scratchpad', { text }) adds it to the open tab.
 gizmate.on('message', ({ data }) => {
   if (!data?.text) return;
-  const tab = current();
-  tab.text = tab.text.replace(/\n*$/, tab.text.trim() ? '\n\n' : '') + String(data.text);
-  saveNow(); draw();
+  sync();
+  const tab = current(), value = tab.text.replace(/\n*$/, tab.text.trim() ? '\n\n' : '') + String(data.text);
+  remember(tab); set(tab, value, [value.length, value.length]); saveNow();
 });
 
 draw();
