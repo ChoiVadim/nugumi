@@ -908,13 +908,16 @@ $('main').addEventListener('click', (e) => {
   if (l?.dataset.link) gizmate.open(l.dataset.link);
 });
 
-const offered = () => Object.keys(SOURCES).filter((s) => !(s === 'telegram' && noTelegram) && !(s === 'imessage' && noIMessage));
+let order = JSON.parse(localStorage.getItem('order') || '[]');   // the services as the rail was dragged into, the rest after
+const offered = () => [...new Set([...order, ...Object.keys(SOURCES)])]
+  .filter((s) => SOURCES[s] && !(s === 'telegram' && noTelegram) && !(s === 'imessage' && noIMessage));
 const wireAdd = (el) => el.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => add(b.dataset.add));
 // How many messages wait for an answer: Telegram's unread count, unread mails, Instagram's since my last reply.
 const waiting = (s) => s === 'all' ? Object.keys(SOURCES).reduce((n, k) => n + waiting(k), 0)
   : ready[s] ? rows[s].reduce((n, r) => n + (r.muted ? 0 : r.count || 0), 0) : 0;
 
 function drawRail() {
+  if ($('rail').classList.contains('g-reordering')) return;   // a drag holds the rail until it settles
   const shown = loaded && Object.values(ready).some(Boolean);
   $('rail').hidden = !shown;
   if (!shown) return;
@@ -933,6 +936,12 @@ function drawRail() {
     if (open) closeThread(); else draw();
   });
 }
+
+// Drag a service up or down the rail to put it where you want it; All stays on top.
+gizmate.ui.reorder($('rail'), { items: '[data-k]:not([data-k="all"])', onMove: (els) => {
+  order = els.map((b) => b.dataset.k);
+  localStorage.setItem('order', JSON.stringify(order));
+} });
 
 function draw() {
   if (away) return;   // the sign-in owns the panel until it is done or Back is pressed

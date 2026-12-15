@@ -731,6 +731,66 @@ enum WebGizmoAssets {
           el.classList.remove('g-in'); void el.offsetWidth; el.classList.add('g-in');
           el.addEventListener('animationend', () => el.classList.remove('g-in'), { once: true });
         },
+        /** Drag to reorder, as the Dock does: the item lifts under the pointer, the others slide aside, and on release
+            it settles into its place. `items` picks what moves (what it leaves out, an All button, stays put); a press
+            that does not move stays a click. onMove(elements) gets them in their new order, already moved in the page.
+            While a drag runs the container has .g-reordering: do not redraw it then. */
+        reorder(container, { items = ':scope > *', onMove } = {}) {
+          // ponytail: one step between slots, measured from the first two, so items of one size, as a rail or tabs.
+          const ease = 'cubic-bezier(.3,0,0,1)';
+          const shift = (n, px, vertical) => { n.style.transform = px ? `translate${vertical ? 'Y' : 'X'}(${px}px)` : '' };
+          let d = null;
+          container.addEventListener('dragstart', (e) => { if (e.target.closest?.(items)) e.preventDefault() });
+          container.addEventListener('pointerdown', (e) => {
+            const el = e.button === 0 && !container.classList.contains('g-reordering') && e.target.closest(items);
+            d = el && container.contains(el) ? { el, x: e.clientX, y: e.clientY, pointer: e.pointerId } : null;
+          });
+          container.addEventListener('pointermove', (e) => {
+            if (!d || e.pointerId !== d.pointer) return;
+            if (!d.all) {
+              if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4 || !d.el.isConnected) return;
+              d.all = [...container.querySelectorAll(items)];
+              const r = d.all.map((n) => n.getBoundingClientRect());
+              d.vertical = r.length < 2 || Math.abs(r[1].top - r[0].top) >= Math.abs(r[1].left - r[0].left);
+              d.at = r.map((q) => d.vertical ? q.top : q.left);
+              d.step = r.length < 2 ? 0 : d.at[1] - d.at[0];
+              d.from = d.to = d.all.indexOf(d.el);
+              container.setPointerCapture(e.pointerId);
+              container.classList.add('g-reordering');
+              d.all.forEach((n) => { n.style.transition = n === d.el ? `scale .18s ${ease}, filter .18s` : `transform .25s ${ease}` });
+              d.el.classList.add('g-lifted');
+            }
+            const i = d.from, last = d.at.length - 1;
+            const px = Math.min(Math.max(d.vertical ? e.clientY - d.y : e.clientX - d.x, d.at[0] - d.at[i]), d.at[last] - d.at[i]);
+            d.to = d.step ? Math.max(0, Math.min(last, i + Math.round(px / d.step))) : i;
+            d.all.forEach((n, j) => n !== d.el && shift(n, j > i && j <= d.to ? -d.step : j < i && j >= d.to ? d.step : 0, d.vertical));
+            shift(d.el, px, d.vertical);
+          });
+          const end = (e) => {
+            if (!d || e.pointerId !== d.pointer) return;
+            const { el, all, from, at, vertical } = d, to = e.type === 'pointerup' ? d.to : from;
+            d = null;
+            if (!all) return;
+            // The click this release makes belongs to the drag.
+            const eat = (c) => { c.stopPropagation(); c.preventDefault() };
+            window.addEventListener('click', eat, true);
+            setTimeout(() => window.removeEventListener('click', eat, true));
+            el.classList.remove('g-lifted');
+            el.style.transition = `transform .25s ${ease}, scale .25s ${ease}, filter .25s`;
+            shift(el, at[to] - at[from], vertical);
+            if (to === from) all.forEach((n) => n !== el && shift(n, 0, vertical));
+            setTimeout(() => {
+              all.forEach((n) => { n.style.transition = 'none'; shift(n, 0, vertical) });
+              if (to !== from && el.isConnected) to > from ? all[to].after(el) : all[to].before(el);
+              void container.offsetWidth;
+              all.forEach((n) => { n.style.transition = '' });
+              container.classList.remove('g-reordering');
+              if (to !== from) onMove?.([...container.querySelectorAll(items)]);
+            }, 250);
+          };
+          container.addEventListener('pointerup', end);
+          container.addEventListener('pointercancel', end);
+        },
         /** The drop well (DESIGN.md): while files are dragged over the page it dims, and a well in the
             middle says what a drop does. The page's own on('drop') still takes the files. Returns {set}
             to change the words (another folder, another destination) and {off} to stop showing it. */
@@ -1162,6 +1222,8 @@ enum WebGizmoAssets {
     :where(.gate > input) { min-height: 28px; text-align: center; }
     :where(.gate > button.primary) { min-height: 28px; border-radius: 14px; }
     :where(.qr) { width: 176px; height: 176px; border-radius: var(--concentric); image-rendering: pixelated; }
+    /* ui.reorder: the item being dragged, lifted above the others. */
+    .g-lifted { scale: 1.1; filter: drop-shadow(0 6px 12px rgba(0,0,0,.4)); z-index: 2; }
     /* ui.dropTarget: while files are dragged over the panel it dims under a well that says what a drop does. */
     .g-drop { position: fixed; inset: 0; z-index: 1000; pointer-events: none; display: grid; padding: 8px; opacity: 0;
       background: rgba(0,0,0,.3); transition: opacity .14s ease-out; }
@@ -1296,7 +1358,7 @@ enum WebGizmoAssets {
     - `todo`: a desktop widget: a list on glass that takes files dropped on it.
     - `place-lookup`, `generate`: treg through `mcp.call`: a catalog id with a price cap, a long render polled to the end and saved with `fs.download`, a cache so a second look costs nothing. `generate` offers every image, video, music and voice model from `catalog_search`'s call templates, the Mac's own voices (`speak`), and `transcribe` beside Gemini on treg for speech to text.
     - `add-to-calendar`: Composio through `mcp.call`, and the app's own sign-in when Calendar is not connected yet. It says `"needs"` in gizmo.json.
-    - `inbox`: several services' conversations, read and unread, in one list paged as it scrolls (each source's next page read where the merged list would run out; earlier messages as a conversation scrolls up) (Telegram through `telegram.send` and its updates, Messages through `imessage`, Slack, Instagram, Gmail and Outlook through Composio in batched calls, each offered with `ui.connect` when missing), read and answered in place; a rail of the services with their waiting counts, a reply drafted with `llm` and `context`; files opened with `quickLook` and dragged out (`data-drag-files`), attached by `pickFiles`, a drop (`ui.dropTarget`) or ⌘V (`clipboard.read`), sent as files or as `share.link` links; link cards read with `http`.
+    - `inbox`: several services' conversations, read and unread, in one list paged as it scrolls (each source's next page read where the merged list would run out; earlier messages as a conversation scrolls up) (Telegram through `telegram.send` and its updates, Messages through `imessage`, Slack, Instagram, Gmail and Outlook through Composio in batched calls, each offered with `ui.connect` when missing), read and answered in place; a rail of the services with their waiting counts, put in order by dragging (`ui.reorder`), a reply drafted with `llm` and `context`; files opened with `quickLook` and dragged out (`data-drag-files`), attached by `pickFiles`, a drop (`ui.dropTarget`) or ⌘V (`clipboard.read`), sent as files or as `share.link` links; link cards read with `http`.
     - `company-research`: `gizmate.agent` for open work: readOnly, steps shown as they come, Stop, a window pinned while it runs.
     - `drive-drop`: an edge and a Finder Quick Action that put dropped files and folders in Google Drive with `share.link`, one at a time.
     - `telegram-saved`: the person's own Telegram (`telegram.send`, TDLib's requests), signing in by QR code (`image.qr`) on a `.gate`; Saved Messages by folder, files dragged in and out.
@@ -1499,6 +1561,10 @@ enum WebGizmoAssets {
     ui.busy(el, on?)                              // a refresh of what is shown (search, Refresh): it stays, dimmed, until busy(el, false)
         // <span class="spinner"></span> is macOS's spinner, for a wait inside a control (in place of a Refresh button's icon)
     ui.reveal(el)                                 // fades in what replaced a skeleton, only while the page is seen
+    ui.reorder(container, {items?, onMove(elements)})   // drag to reorder, as the Dock: the item lifts, the others slide aside,
+        // it settles in place, a press that does not move stays a click. `items` is a selector for what moves (leave out
+        // what stays put, an All button); onMove gets them in their new order, already moved: save it. Call once, on a
+        // container you refill; skip refilling it while it has .g-reordering. Items of one size (a rail, tabs)
     ui.fit({max?}?)                               // makes the window (or the top panel) as tall as the page's content, up to max (540), and keeps
                                                   // it so as the page changes: call it once; past max a `flex: 1; overflow: auto` list scrolls
 
