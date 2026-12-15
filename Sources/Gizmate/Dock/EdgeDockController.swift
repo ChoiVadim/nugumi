@@ -480,6 +480,8 @@ final class EdgeDockController {
     private var selection = DockPick(nil)
     private weak var pageSlot: DockPageSlot?
     private var builtFaces: [Face] = []
+    /// The top panel shows its page on a card beside the switcher (`topBody`): the page's corners are the card's.
+    private var topCard = false
     /// What a tool's button shows. A renamed or re-iconed tool is a rebuild, not a reuse.
     private struct Face: Equatable {
         let id: String, title: String, icon: RingIconKind
@@ -674,7 +676,8 @@ final class EdgeDockController {
     /// The top panel's frame for `item`: as tall as its page says (`ui.fit`),
     /// with the housing above it, and wider by the switcher when it has company.
     private func topFrame(for item: DockItem, items: [DockItem], on screen: NSScreen) -> NSRect {
-        let topRail = items.count > 1 ? DockGeometry.topRailWidth : 0
+        // The switcher, and the card's inset on the far side, so the page keeps its width beside them.
+        let topRail = items.count > 1 ? DockGeometry.topRailWidth + DockGeometry.topCardInset : 0
         let width = (floating ? DockGeometry.topContentWidth : DockGeometry.topPanelWidth) + topRail
         var height = DockGeometry.topDefaultHeight
         if let preferred = item.preferredTopHeight {
@@ -686,6 +689,7 @@ final class EdgeDockController {
             let margins = 2 * DockGeometry.contentMargin
             height = preferred(width - topRail - insets.left - insets.right - margins) + margins
             if topRail > 0 {
+                height += 2 * DockGeometry.topCardInset   // the card's inset above and below the page
                 // Never shorter than its own switcher.
                 let tabs = CGFloat(items.count)
                 height = max(height, 2 * DockGeometry.topTabInset + tabs * DockGeometry.topTabSize + (tabs - 1) * DockGeometry.topTabSpacing)
@@ -748,6 +752,7 @@ final class EdgeDockController {
     private func expandedView(items: [DockItem], active: DockItem) -> NSView {
         selection = DockPick(active.id)
         builtFaces = Face.of(items)
+        topCard = edge == .top && items.count > 1
         let resident = slot(for: active)
         let content = edgeSurface(edge == .top ? topBody(resident, items: items, active: active) : resident)
         expandedSurface = content
@@ -858,31 +863,43 @@ final class EdgeDockController {
             guard let self else { return }
             self.transition(to: Self.stateAfterTabClick(id, in: self.state))
         })
-        // A hairline between the buttons and the page, macOS's dark separator.
-        let divider = NSView()
-        divider.wantsLayer = true
-        divider.layer?.backgroundColor = NSColor(white: 1, alpha: 0.1).cgColor
+        // As Arc's sidebar and a page's own `.rail` (DESIGN.md 19, Vadim 2026-12-15): the buttons on a lighter
+        // ground, the page on a darker card inset from the glass, its corners concentric with the panel's.
         let container = NSView()
-        for view in [rail, resident, divider] {
+        container.wantsLayer = true
+        container.layer?.backgroundColor = NSColor(white: 1, alpha: 0.05).cgColor
+        container.layer?.cornerRadius = floating ? pageRadius : 0   // the flared panel is masked by its own path
+        container.layer?.cornerCurve = .continuous
+        let card = NSView()
+        card.wantsLayer = true
+        card.layer?.backgroundColor = NSColor(white: 0, alpha: 0.24).cgColor
+        card.layer?.cornerRadius = pageRadius - DockGeometry.topCardInset
+        card.layer?.cornerCurve = .continuous
+        card.layer?.masksToBounds = true
+        for view in [rail, card] {
             view.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(view)
         }
+        resident.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(resident)
         let flare = floating ? 0 : DockGeometry.contentInsets(for: .top).left
+        let inset = DockGeometry.topCardInset
         NSLayoutConstraint.activate([
-            divider.leadingAnchor.constraint(equalTo: rail.trailingAnchor),
-            divider.widthAnchor.constraint(equalToConstant: 1),
-            divider.topAnchor.constraint(equalTo: container.topAnchor, constant: topContentInset + DockGeometry.topTabInset),
-            divider.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -DockGeometry.topTabInset),
             rail.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: flare),
             rail.widthAnchor.constraint(equalToConstant: DockGeometry.topRailWidth),
-            // At the top, level with the page's 12pt gutter and the hairline (Vadim, 2026-12-14). Centred
-            // on the page, the buttons moved out from under the pointer whenever a switch changed its height.
+            // At the top, level with the page's 12pt gutter (Vadim, 2026-12-14). Centred on the page, the
+            // buttons moved out from under the pointer whenever a switch changed its height.
             rail.topAnchor.constraint(equalTo: container.topAnchor, constant: topContentInset + DockGeometry.topTabInset),
             rail.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor),
-            resident.leadingAnchor.constraint(equalTo: rail.trailingAnchor, constant: -flare),
-            resident.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            resident.topAnchor.constraint(equalTo: container.topAnchor),
-            resident.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            card.leadingAnchor.constraint(equalTo: rail.trailingAnchor),
+            card.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -flare - inset),
+            card.topAnchor.constraint(equalTo: container.topAnchor, constant: topContentInset + inset),
+            card.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -inset),
+            // The resident keeps its own margins (the housing above it, the flare beside it): the page is the card.
+            resident.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: -flare),
+            resident.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: flare),
+            resident.topAnchor.constraint(equalTo: card.topAnchor, constant: -topContentInset),
+            resident.bottomAnchor.constraint(equalTo: card.bottomAnchor),
         ])
         return container
     }
@@ -932,7 +949,7 @@ final class EdgeDockController {
     private func residentBox(_ item: DockItem) -> NSView {
         let view = item.makeView()
         func page(in view: NSView) -> WebGizmoView? { view as? WebGizmoView ?? view.subviews.lazy.compactMap(page).first }
-        page(in: view)?.windowRadius = pageRadius
+        page(in: view)?.windowRadius = edge == .top && topCard ? pageRadius - DockGeometry.topCardInset : pageRadius
         page(in: view)?.menuItems = { [weak self] in self?.pageMenu(item.id) ?? [] }
         return margined(view, top: topContentInset)
     }
