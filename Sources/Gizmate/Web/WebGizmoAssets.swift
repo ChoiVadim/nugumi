@@ -16,6 +16,11 @@ enum WebGizmoAssets {
         try? readme.write(to: root.appending(path: "README.md"), atomically: true, encoding: .utf8)
         try? agents.write(to: root.appending(path: "AGENTS.md"), atomically: true, encoding: .utf8)
         try? design.write(to: root.appending(path: "DESIGN.md"), atomically: true, encoding: .utf8)
+        // RULES.md is the maker's remarks, kept as a file in Resources so each one is added the day it is said.
+        if let url = GizmateResources.bundle.url(forResource: "RULES", withExtension: "md"),
+           let rules = try? String(contentsOf: url, encoding: .utf8) {
+            try? rules.write(to: root.appending(path: "RULES.md"), atomically: true, encoding: .utf8)
+        }
         let claude = root.appending(path: "CLAUDE.md")
         if !fm.fileExists(atPath: claude.path) {
             try? "@AGENTS.md\n\n## Notes\n\nAnything worth remembering about this person's tools goes here; Gizmate never rewrites this file.\n"
@@ -42,6 +47,8 @@ enum WebGizmoAssets {
       gizmo is placed and how to check it. Read it before building or changing one.
     - DESIGN.md is how a gizmo looks: macOS's own panels, drawn with Gizmate's kit
       of controls. Read it before writing any HTML or CSS, and follow it.
+    - RULES.md is every correction Gizmate's maker gave while building its tools.
+      Read it with DESIGN.md and follow it, so the person never has to repeat one.
     - The tools Gizmate ships are gizmos here too, listed with what each shows
       under "Learn from the shipped tools" in README.md.
       They are the best examples of how things are done here; read the one closest
@@ -72,7 +79,7 @@ enum WebGizmoAssets {
       (sent as Bearer) or a whole header like "x-api-key: abc". The key reads "set"
       afterwards, like a provider's. treg and Composio are on the Providers page,
       where the person pastes their own key: when one is "not set", ask them to.
-    - Do not edit README.md, AGENTS.md or the skills: Gizmate rewrites them.
+    - Do not edit README.md, AGENTS.md, DESIGN.md, RULES.md or the skills: Gizmate rewrites them.
       Anything worth remembering goes in CLAUDE.md.
     - Gizmate has no chat of its own and nothing here should add one: you are the chat.
     - When done, say in a sentence or two where the tool lives (the ring, which
@@ -94,7 +101,7 @@ enum WebGizmoAssets {
     3. Use `window.gizmate` for anything on the Mac and plain HTML, CSS and
        JavaScript for everything else. Build the interface from the kit in
        DESIGN.md (buttons, modules, menus, lists, SF Symbols through `data-symbol`)
-       so it looks like macOS. Prompts belong in the gizmo, filled from
+       so it looks like macOS, and follow RULES.md. Prompts belong in the gizmo, filled from
        `gizmate.context()`. Scripts go in the folder and run through `gizmate.exec`;
        run them in your own shell first.
     4. Save, wait about two seconds, then read `.gizmate/log.txt` and look at

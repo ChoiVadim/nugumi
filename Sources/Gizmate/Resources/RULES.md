@@ -1,0 +1,61 @@
+# Rules from Gizmate's maker
+
+Each line here is a correction Vadim, who makes Gizmate, had to give at least
+once while building its tools. Follow them in every gizmo, so nobody has to
+give them again. DESIGN.md is the kit in full; where it spells a rule out, the
+rule's number is given. A line ends with the date it was said.
+
+Gizmate rewrites this file on every launch. A rule of this person's own goes
+in CLAUDE.md.
+
+## Words
+
+- Never an em dash in anything the person reads. Split the sentence
+  (DESIGN.md 11; 2026-08-05).
+- Short copy: a title and one sentence. Cut words before adding any
+  (2026-08-05).
+- Gizmate is not a translator. In its own words say results, replies or
+  output, not "translate", unless the person asks for a translator
+  (DESIGN.md 11).
+
+## Behaviour
+
+- A press answers on the same frame. The tab, chip or row is selected at once,
+  and what it loads fills a view that has already switched, shaped by
+  `ui.skeleton` until it comes (DESIGN.md 15; 2026-08-06).
+- Connect, sign-in, setup and error screens get the care the main screen gets:
+  a centred gate (`ui.gate`, `ui.trouble`, `ui.connect`) with the easiest way
+  in first, a QR code before a phone number. Never a form pinned to the top, a
+  red line or a service's raw JSON. A single action that fails is a toast, and
+  the panel stays (2026-12-14).
+- A tool that takes files takes them every way the Mac hands them over: dropped
+  on the panel (`ui.dropTarget`) or on its edge tab, pasted with ⌘V (a `paste`
+  listener and `clipboard.read`), and Choose File… (2026-12-15).
+- Keys are matched by `event.code` (`KeyV`), never by the letter in
+  `event.key`: the person may type in a Russian or Korean layout, where ⌘V
+  arrives as "м".
+- Content fades in only through `ui.reveal`. A closed panel is a hidden page:
+  its CSS animations and `requestAnimationFrame` stop, and what fades in from
+  zero stays invisible, in preview.png too (2026-12-14).
+
+## Look
+
+- One look everywhere. A panel with sections uses the kit's `.rail` and the
+  card after it, never a rail of its own (DESIGN.md 19; 2026-12-15).
+- Corners are concentric: a shape inside another takes the outer radius less
+  the gap between them. Never write a radius; use `--concentric` and
+  `--control-radius` (2026-12-11).
+- The same text sizes and parts on every page of a tool. A page that needs
+  room changes its layout, not its text size.
+- A Graphite accent is grey, so a panel built around one action shows that
+  button in `--blue` (DESIGN.md 3; 2026-12-15).
+
+## Building
+
+- Use what the person already has: the model slots through `llm`, any MCP
+  connection through `mcp`. Never one vendor written in.
+- A prompt's "never write X" needs a cleanup of the answer too, because small
+  local models ignore bans (2026-06-17).
+- Done means seen. Read `.gizmate/log.txt`, open `.gizmate/preview.png` and
+  look at it as you would at Control Center, the gates and errors too
+  (2026-12-14).

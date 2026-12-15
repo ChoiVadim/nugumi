@@ -41,6 +41,14 @@ and nothing should be built that brings them back.
   as `--accent`), and `~/Gizmos/DESIGN.md` (`WebGizmoAssets.design`) is the guide
   an agent builds from. The main window follows System Settings through
   `FlowTheme`'s AppKit colours and native controls. DESIGN.md §1-§3 say why.
+- **Every remark Vadim makes goes into `Sources/Gizmate/Resources/RULES.md`, the
+  same turn** (asked 2026-12-15). A correction or a decision about how a gizmo
+  looks, behaves or is worded becomes one dated line in the section it belongs
+  to, committed with the change it came with. Gizmate writes the file into
+  `~/Gizmos/RULES.md` on every launch, and AGENTS.md and the `gizmo` skill send
+  every agent to it, so his remarks ship with the app. A rule the kit draws also
+  goes into the shipped DESIGN.md, and its line in RULES.md gives the number.
+  Remarks about this repo (releases, commits) stay in this file.
 - **Prompts live in the gizmos.** Explain, Reply, Rewrite, Gen Z, Summarize,
   Ask and Live carry their prompts in their own `index.html`, to be edited.
 - **The shipped tools are the agent's examples.** They live in
