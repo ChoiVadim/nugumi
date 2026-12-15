@@ -2,7 +2,9 @@
   body { padding: 0; height: 100vh; }
   .shell { display: flex; height: 100%; }
   .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .rail { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px 8px; }
+  /* 12pt off the glass on every side, as the top edge's switcher: the buttons' corners are then concentric
+     with the panel's (control radius = window radius less 12). */
+  .rail { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
   /* The hairline stops 12pt short of top and bottom, level with the first button, as on the top edge. */
   .rail::after { content: ''; position: absolute; right: 0; top: 12px; bottom: 12px; width: 1px; background: var(--separator); }
   .rail button { position: relative; width: 36px; height: 36px; min-height: 0; padding: 0; display: grid; place-items: center;
@@ -28,6 +30,8 @@
   .bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px 6px 6px; min-height: 36px; }
   .bar .grow { flex: 1; min-width: 0; }
   .scroll { flex: 1; overflow: auto; padding: 0 12px 12px; }
+  /* With no bar above, the first row's own 6px finishes the 12pt gutter: its avatar lines up with the rail's first button. */
+  .bar[hidden] + .scroll { padding-top: 6px; }
   .list .row { cursor: default; align-items: center; gap: 10px; }
   .list .row .grow { min-width: 0; }
   .top, .line { display: flex; gap: 8px; align-items: baseline; }
