@@ -1,1 +1,10 @@
-{ "name": "Screen Share Mode", "icon": "rectangle.on.rectangle", "place": ["ring", "background"] }
+{
+  "name": "Screen Share Mode",
+  "icon": "rectangle.on.rectangle",
+  "place": ["ring", "background"],
+  "options": [
+    { "label": "Turn Off Share Mode", "icon": "rectangle.on.rectangle.slash" },
+    { "label": "Black Out Area", "icon": "rectangle.fill" },
+    { "label": "Blur Area", "icon": "drop.halffull" }
+  ]
+}

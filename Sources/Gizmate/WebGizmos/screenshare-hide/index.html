@@ -1,6 +1,11 @@
 <script>
-// When a screen share (or a screen recording) starts, hides the desktop widgets and turns on Do Not Disturb;
-// when it stops, puts back only what this gizmo changed. The ring button arms and disarms it (armed by default).
+// Keeps what the people watching a screen share should not see off it, two ways:
+// - Share Mode: when a share (or a screen recording) starts, hides the desktop widgets and turns on Do Not Disturb;
+//   when it stops, puts back only what this gizmo changed. The button itself or the fan turns it on and off (on by default).
+// - Covers: Black Out Area or Blur Area, then drag a rectangle. It is covered in black, or by a pixelated, blurred
+//   picture of what was there, over every window, the menu bar and the Dock, letting clicks through, until removed
+//   from the fan or the menu bar item. A blurred cover is a picture taken when it was made: it does not follow a
+//   window that moves underneath. Covers are this page's windows, so a reload takes them away.
 // Resident so it hears the share start; loading only reads: nothing is toggled until a share starts or stops.
 const KEY = 'screenshare-hide';
 const state = {
@@ -14,17 +19,35 @@ const save = () => localStorage.setItem(KEY, JSON.stringify(state));
 let busy = Promise.resolve();
 const serial = (fn) => (busy = busy.then(fn, fn));
 
-function drawMenubar() {
-  if (!state.applied) return gizmate.menubar.remove();
-  const done = [state.hidWidgets && 'widgets hidden', state.setFocus && 'Do Not Disturb on'].filter(Boolean).join(', ');
+const ON = 'Turn On Share Mode', OFF = 'Turn Off Share Mode';
+const BLACK = { label: 'Black Out Area', icon: 'rectangle.fill' };
+const BLUR = { label: 'Blur Area', icon: 'drop.halffull' };
+const REMOVE_LAST = { label: 'Remove Last Cover', icon: 'arrow.uturn.backward' };
+const REMOVE_ALL = { label: 'Remove All Covers', icon: 'eye' };
+let covers = [];   // [{name, shot}] oldest first
+let count = 0;
+
+// The fan and the one menu bar item follow both parts; the item shows while either is hiding something.
+function refresh() {
+  const n = covers.length;
+  const toggle = state.armed ? { label: OFF, icon: 'rectangle.on.rectangle.slash' } : { label: ON, icon: 'rectangle.on.rectangle' };
+  const removals = [...(n > 1 ? [REMOVE_LAST] : []), ...(n ? [REMOVE_ALL] : [])];
+  gizmate.setOptions([toggle, BLACK, BLUR, ...removals]);
+  if (!state.applied && !n) return gizmate.menubar.remove();
+  const done = [state.hidWidgets && 'Widgets hidden', state.setFocus && 'Do Not Disturb on',
+    n && `${n} ${n === 1 ? 'area' : 'areas'} covered`].filter(Boolean).join(', ') || 'Sharing: nothing changed';
   return gizmate.menubar.set({
     symbol: 'rectangle.on.rectangle.slash',
-    tooltip: `Screen Share Mode: ${done || 'nothing changed'}`,
+    tooltip: `Screen Share Mode: ${done}`,
     menu: [
-      { label: `Sharing: ${done || 'nothing changed'}`, enabled: false },
+      { label: done, enabled: false },
       '-',
-      { label: 'Restore Now', id: 'restore' },
-      { label: 'Turn Off Screen Share Mode', id: 'disarm' },
+      { label: `${BLACK.label}…`, id: BLACK.label },
+      { label: `${BLUR.label}…`, id: BLUR.label },
+      ...removals.map(({ label }) => ({ label, id: label })),
+      '-',
+      ...(state.applied ? [{ label: 'Restore Now', id: 'restore' }] : []),
+      { label: toggle.label, id: toggle.label },
     ],
   });
 }
@@ -41,7 +64,7 @@ async function apply() {
     const f = await gizmate.focus.status();
     if (!f.on) { await gizmate.focus.set(true); state.setFocus = true; save() }
   } catch (e) { console.error(`Do Not Disturb on: ${e.message || e}`) }
-  await drawMenubar();
+  await refresh();
 }
 
 async function restore() {
@@ -61,11 +84,7 @@ async function restore() {
   }
   state.applied = state.hidWidgets = state.setFocus = false;
   save();
-  await drawMenubar();
-}
-
-function onCapture(active) {
-  return serial(() => (active ? apply() : restore()));
+  await refresh();
 }
 
 function setArmed(armed) {
@@ -74,21 +93,68 @@ function setArmed(armed) {
     save();
     if (!armed) await restore();
     else if ((await gizmate.system.screenCapture()).active) await apply();
-    gizmate.toast(armed ? 'Screen Share Mode on' : 'Screen Share Mode off');
+    await refresh(); // the fan's first choice turns over either way
+    gizmate.toast(armed ? 'Share Mode on' : 'Share Mode off');
   });
 }
 
-gizmate.on('press', () => setArmed(!state.armed));
-gizmate.menubar.on(({ id }) => {
-  if (id === 'restore') serial(restore);
-  if (id === 'disarm') setArmed(false);
-});
-gizmate.system.on('screenCapture', ({ active }) => onCapture(active));
+async function warnIfHiddenFromSharing() {
+  try {
+    const s = JSON.parse(await gizmate.fs.read(`${gizmate.home}/Gizmos/settings.json`));
+    if (s.general?.hideFromScreenSharing) {
+      await gizmate.notify('Screen Share Mode', 'Gizmate is hidden from screen sharing, so the people watching will not see this cover. Turn off Invisibility to hide the area from them.');
+    }
+  } catch (_) {}
+}
+
+async function cover(mode) {
+  const shot = await gizmate.screenshot('area');
+  if (!shot) return; // Esc
+  if (!shot.rect) {
+    await gizmate.toast('Drag a rectangle instead of picking a window');
+    if (shot.path) gizmate.fs.remove([shot.path]).catch(() => {});
+    return;
+  }
+  const name = `cover-${++count}`;
+  const page = mode === 'blur' ? `cover.html?mode=blur&img=${encodeURIComponent(shot.path)}` : 'cover.html?mode=black';
+  const { x, y, width, height } = shot.rect;
+  await gizmate.openWindow(page, { name, frame: { x, y, width, height }, level: 'overlay', glass: false, clickThrough: true });
+  if (mode !== 'blur') gizmate.fs.remove([shot.path]).catch(() => {});
+  covers.push({ name, shot: mode === 'blur' ? shot.path : null });
+  await refresh();
+  warnIfHiddenFromSharing();
+}
+
+async function uncover(list) {
+  for (const c of list) {
+    await gizmate.closeWindow(c.name).catch(() => {});
+    if (c.shot) gizmate.fs.remove([c.shot]).catch(() => {});
+  }
+  covers = covers.filter((c) => !list.includes(c));
+  await refresh();
+}
+
+async function choose(option) {
+  option ??= state.armed ? OFF : ON; // the button itself turns Share Mode over
+  try {
+    if (option === ON || option === OFF) return await setArmed(option === ON);
+    if (option === 'restore') return await serial(restore);
+    if (option === REMOVE_LAST.label) return await uncover(covers.slice(-1));
+    if (option === REMOVE_ALL.label) { await uncover([...covers]); return gizmate.toast('Shown again') }
+    if (option === BLACK.label || option === BLUR.label) await cover(option === BLUR.label ? 'blur' : 'black');
+  } catch (e) {
+    gizmate.toast(`Screen Share Mode: ${e.message || e}`);
+  }
+}
+
+gizmate.on('press', ({ option }) => choose(option));
+gizmate.menubar.on(({ id }) => id && choose(id));
+gizmate.system.on('screenCapture', ({ active }) => serial(() => (active ? apply() : restore())));
 
 // Load: read only. Show the menu bar item if our changes are still in effect from before a reload,
 // so the person can restore them; the next stop of the share restores them too.
 gizmate.system.screenCapture().then(({ active }) => {
   console.log(`armed ${state.armed}, sharing ${active}, applied ${state.applied}`);
-  return drawMenubar();
+  return refresh();
 }).catch((e) => console.error(e.message || e));
 </script>

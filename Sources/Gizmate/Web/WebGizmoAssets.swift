@@ -1299,7 +1299,8 @@ enum WebGizmoAssets {
     - `company-research`: `gizmate.agent` for open work: readOnly, steps shown as they come, Stop, a window pinned while it runs.
     - `drive-drop`: an edge and a Finder Quick Action that put dropped files and folders in Google Drive with `share.link`, one at a time.
     - `telegram-saved`: the person's own Telegram (`telegram.send`, TDLib's requests), signing in by QR code (`image.qr`) on a `.gate`; Saved Messages by folder, files dragged in and out.
-    - `screenshare-hide`: reacting to the Mac's state: `system.on('screenCapture')`, `focus.set`.
+    - `screenshare-hide`: reacting to the Mac's state (`system.on('screenCapture')`, `focus.set`), and covers over an area
+      as click-through windows of its own (`screenshot('area')`, `openWindow` with `clickThrough`).
     - `image-batch`, `dictate`: files picked in a panel and processed with `exec`; dictation typed into the app.
     - `window-layout`, `paste-plain`: a ring button with no window that acts on the app in front, its fan picking how (`windows.snap`, `paste`).
     - `keep-awake`, `mic-mute`, `screen-recorder`: a ring button whose effect outlives the press (ring and background, the `press` event), with a menu bar item while it is on.
