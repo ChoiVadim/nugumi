@@ -48,7 +48,7 @@ struct ToolsPage: View {
             accessory: SecondaryButton(title: "Show in Finder") { NSWorkspace.shared.open(library.root) }
         ) {
             HStack(spacing: 12) {
-                SearchField(text: $query)
+                SearchField(text: $query).frame(maxWidth: 260)
                 PillPicker(options: Kind.allCases, selection: $kind) { $0.rawValue }
             }
             if gizmos.isEmpty {
@@ -293,7 +293,7 @@ enum PreviewCache {
     }
 }
 
-private struct SearchField: View {
+struct SearchField: View {
     @Binding var text: String
 
     var body: some View {
@@ -312,7 +312,6 @@ private struct SearchField: View {
         .font(.system(size: 13))
         .padding(.horizontal, 8)
         .frame(height: 28)
-        .frame(maxWidth: 260)
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(FlowTheme.card))
     }
 }

@@ -280,40 +280,55 @@ private struct RingPanel<Content: View, Footer: View>: View {
 struct RingPickerPanel: View {
     let current: WebGizmoLayout.RingEntry
     let gizmos: [WebGizmo]
-    /// Named somewhere on the ring already: picking one moves it here.
+    /// Named somewhere on the ring already: left out, so the grid offers only what is not there yet.
     let onRing: Set<String>
     /// A place in a folder's fan takes a gizmo, never another folder.
     var allowsFolder = true
     let onClose: () -> Void
     let onPick: (WebGizmoLayout.RingEntry) -> Void
+    @State private var query = ""
 
     private var currentGizmo: WebGizmo? {
         guard case .gizmo(let id) = current else { return nil }
         return gizmos.first { $0.id == id }
     }
 
+    /// The slot's own gizmo stays, so the person sees what is there now.
+    private var shown: [WebGizmo] {
+        let words = query.trimmingCharacters(in: .whitespaces)
+        return gizmos.filter { gizmo in
+            (gizmo.id == currentGizmo?.id || !onRing.contains(gizmo.id))
+                && (words.isEmpty || [gizmo.name, gizmo.id, gizmo.summary].contains { $0.localizedCaseInsensitiveContains(words) })
+        }
+    }
+
     var body: some View {
         RingPanel(title: "Choose a gizmo",
                   subtitle: currentGizmo.map { "Currently: \($0.name)" } ?? "Ask your agent on Home for one that isn't here.",
                   width: 560, onClose: onClose) {
+            let gizmos = shown
+            SearchField(text: $query)
+                .padding([.horizontal, .top], 16)
             ScrollView {
+                if gizmos.isEmpty {
+                    Text(query.isEmpty ? "Every gizmo is on the ring already." : "No gizmo matches “\(query)”.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(FlowTheme.inkSecondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 40)
+                }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 96, maximum: 124), spacing: 10)], spacing: 10) {
                     ForEach(gizmos, id: \.id) { gizmo in
                         Button { onPick(.gizmo(gizmo.id)) } label: {
                             GizmoTile(gizmo: gizmo, selected: gizmo.id == currentGizmo?.id)
-                                .overlay(alignment: .topTrailing) {
-                                    if onRing.contains(gizmo.id), gizmo.id != currentGizmo?.id {
-                                        Circle().fill(FlowTheme.inkTertiary).frame(width: 5, height: 5).padding(7)
-                                            .help("Already on the ring. Picking it moves it here.")
-                                    }
-                                }
                         }
                         .plainButton()
+                        .help(gizmo.summary)
                     }
                 }
                 .padding(16)
             }
-            .frame(height: 340)
+            .frame(height: 300)
         } footer: {
             if allowsFolder {
                 SecondaryButton(title: "New folder") { onPick(.folder(name: "Folder", icon: "folder", items: [])) }
