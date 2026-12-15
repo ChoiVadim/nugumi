@@ -5,7 +5,9 @@
   .shots { flex: 1; overflow: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 8px; align-content: start; }
   .shots .empty { grid-column: 1 / -1; }
   .shot { position: relative; }
-  .shot img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-radius: var(--concentric); background: var(--fill); }
+  .shot img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-radius: var(--concentric); background: var(--fill);
+              transition: box-shadow .12s; }
+  .shot.sel img { box-shadow: 0 0 0 2px var(--accent); }
   .shot .when { margin-top: 4px; }
   .shot .copy { position: absolute; top: 6px; right: 6px; opacity: 0; transition: opacity .12s; }
   .shot:hover .copy { opacity: 1; }
@@ -20,6 +22,7 @@
 // Screenshot app says) and the ones taken here or with the Screenshot tool, kept in ~/Desktop/Screenshots.
 // Area and Full Screen take one, keep it and copy it. Press a screenshot to edit it in editor.html (arrows,
 // boxes, text, step numbers, pixelate, erase, spotlight, crop); drag one out to any app; right-click for more.
+// ⌘-click picks several (⇧-click a run of them, ⌘A all): dragged, copied, Quick Looked or trashed together.
 const OWN = `${gizmate.home}/Desktop/Screenshots`;
 const IMAGE = /\.(png|jpe?g|heic|tiff?)$/i;
 const MIN_W = 940;
@@ -27,6 +30,10 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + s.length };
 let shots = [], watching = new Map(), timer = 0;
+let selected = new Set(), anchor = -1;
+// The picked screenshots in the grid's order, newest first.
+const picked = () => shots.filter((s) => selected.has(s.path)).map((s) => s.path);
+const paint = () => $('grid').querySelectorAll('.shot').forEach((c) => c.classList.toggle('sel', selected.has(shots[Number(c.dataset.i)].path)));
 let prefs = JSON.parse(localStorage.getItem('prefs') || '{}');
 
 function stamp(d = new Date()) {
@@ -60,38 +67,53 @@ async function load() {
     marked = run.stdout.split('\n');
   }
   shots = [...own, ...theirs.filter((f) => marked.includes(f.path))].sort((a, b) => b.created - a.created).slice(0, 150);
+  selected = new Set([...selected].filter((p) => shots.some((s) => s.path === p)));
+  anchor = -1;
   draw();
 }
 
 function draw() {
   if (!shots.length) { $('grid').innerHTML = '<div class="empty">No screenshots yet.</div>'; return }
-  $('grid').innerHTML = shots.map((f, i) => `<div class="shot" data-i="${i}" data-drag-files='${esc(JSON.stringify([f.path]))}' title="${esc(f.name)}">
+  $('grid').innerHTML = shots.map((f, i) => `<div class="shot ${selected.has(f.path) ? 'sel' : ''}" data-i="${i}" data-drag-files='${esc(JSON.stringify([f.path]))}' title="${esc(f.name)}">
       <img src="${gizmate.thumbnail(f.path, 320)}&v=${f.modified}" alt="" loading="lazy">
       <div class="subheadline secondary when">${esc(when(f.created))}</div>
       <button class="circle copy" title="Copy"><span data-symbol="doc.on.doc"></span></button></div>`).join('');
   for (const cell of $('grid').querySelectorAll('.shot')) {
     const shot = shots[Number(cell.dataset.i)];
-    cell.onclick = (e) => e.target.closest('.copy') ? copy(shot.path) : edit(shot.path);
+    const i = Number(cell.dataset.i);
+    // Before the drag starts: a picked screenshot carries every picked one, any other goes alone.
+    cell.onmousedown = (e) => {
+      if (e.button === 0) cell.dataset.dragFiles = JSON.stringify(selected.has(shot.path) ? picked() : [shot.path]);
+    };
+    cell.onclick = (e) => {
+      if (e.target.closest('.copy')) return copy(shot.path);
+      if (e.metaKey) { selected.has(shot.path) ? selected.delete(shot.path) : selected.add(shot.path); anchor = i; return paint() }
+      if (e.shiftKey) {
+        const from = anchor < 0 ? i : anchor;
+        for (let k = Math.min(from, i); k <= Math.max(from, i); k++) selected.add(shots[k].path);
+        return paint();
+      }
+      selected.clear(); anchor = i; paint();
+      edit(shot.path);
+    };
     cell.oncontextmenu = async (e) => {
       e.preventDefault();
+      // As in Finder: the menu is for the selection, and a screenshot outside it becomes the selection.
+      if (!selected.has(shot.path)) { selected = new Set([shot.path]); anchor = i; paint() }
+      const paths = picked(), many = paths.length > 1;
       const pick = await gizmate.menu([
-        { title: 'Edit', id: 'edit', symbol: 'pencil.tip.crop.circle' },
-        { title: 'Copy', id: 'copy', symbol: 'doc.on.doc' },
+        ...(many ? [] : [{ title: 'Edit', id: 'edit', symbol: 'pencil.tip.crop.circle' }]),
+        { title: many ? `Copy ${paths.length} Screenshots` : 'Copy', id: 'copy', symbol: 'doc.on.doc' },
         { title: 'Quick Look', id: 'look', symbol: 'eye' },
         { title: 'Show in Finder', id: 'reveal', symbol: 'folder' },
         { separator: true },
-        { title: 'Move to Trash', id: 'trash', symbol: 'trash' },
+        { title: many ? `Move ${paths.length} to Trash` : 'Move to Trash', id: 'trash', symbol: 'trash' },
       ]);
       if (pick === 'edit') edit(shot.path);
-      if (pick === 'copy') copy(shot.path);
-      if (pick === 'look') gizmate.quickLook(shots.map((s) => s.path), shots.indexOf(shot));
+      if (pick === 'copy') many ? copyFiles(paths) : copy(shot.path);
+      if (pick === 'look') many ? gizmate.quickLook(paths, paths.indexOf(shot.path)) : gizmate.quickLook(shots.map((s) => s.path), i);
       if (pick === 'reveal') gizmate.reveal(shot.path);
-      if (pick === 'trash') {
-        await gizmate.fs.trash([shot.path]);
-        // What the editor kept for it goes too.
-        const kept = `${gizmate.folder}/.gizmate/data/edits/${hash(shot.path)}`;
-        gizmate.fs.remove([`${kept}.json`, `${kept}.png`]).catch(() => {});
-      }
+      if (pick === 'trash') trash(paths);
     };
   }
 }
@@ -100,6 +122,25 @@ async function copy(path) {
   await gizmate.clipboard.write({ image: path });
   gizmate.toast('Copied');
 }
+// Several go as files, the way Finder copies them: a picture can only be one.
+async function copyFiles(paths) {
+  await gizmate.clipboard.write({ file: paths });
+  gizmate.toast(`Copied ${paths.length}`);
+}
+async function trash(paths) {
+  await gizmate.fs.trash(paths);
+  selected.clear();
+  // What the editor kept for each goes too.
+  const kept = paths.map((p) => `${gizmate.folder}/.gizmate/data/edits/${hash(p)}`);
+  gizmate.fs.remove(kept.flatMap((k) => [`${k}.json`, `${k}.png`])).catch(() => {});
+}
+// A click on the grid's empty space lets the selection go. Keys by position (e.code), for any layout.
+$('grid').addEventListener('click', (e) => { if (e.target === $('grid') && selected.size) { selected.clear(); paint() } });
+document.addEventListener('keydown', (e) => {
+  if (!e.metaKey) return;
+  if (e.code === 'KeyA' && shots.length) { e.preventDefault(); selected = new Set(shots.map((s) => s.path)); paint() }
+  if (e.code === 'Backspace' && selected.size) { e.preventDefault(); trash(picked()) }
+});
 
 // The editor opens over the screen the pointer is on, as big as the screenshot was on screen, up to 90% of it.
 async function edit(path) {
