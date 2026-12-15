@@ -1,0 +1,436 @@
+<style>
+  body { padding: 0; height: 100vh; display: flex; flex-direction: column; }
+  .bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px 4px; min-height: 32px; }
+  .bar .grow { min-width: 0; }
+  .scroll { flex: 1; overflow: auto; padding: 0 12px 12px; }
+  .list .row { cursor: default; align-items: flex-start; }
+  .list .row .grow { min-width: 0; }
+  .list .row > [data-symbol] { margin-top: 2px; }
+  .list .row .badge { align-self: center; }
+  .top { display: flex; gap: 8px; align-items: baseline; }
+  .top .name { flex: 1; min-width: 0; font-weight: 600; }
+  .thread { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
+  .who { margin: 6px 0 -2px 10px; }
+  .msg { max-width: 85%; padding: 6px 10px; border-radius: 14px; background: var(--fill); white-space: pre-wrap;
+         word-break: break-word; user-select: text; -webkit-user-select: text; }
+  .msg.mine { align-self: flex-end; background: var(--fill-3); }
+  .msg.failed { outline: 1px solid var(--red); }
+  .composer { padding: 0 12px 12px; }
+  .composer .row { gap: 8px; align-items: flex-end; }
+  #field { resize: none; min-height: 28px; max-height: 160px; padding: 6px 12px; border-radius: var(--concentric); }
+  #status { margin-bottom: 8px; }
+  .foot { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; padding: 4px 12px 10px; }
+  .gate .sources { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .qr { width: 180px; height: 180px; padding: 8px; border-radius: 8px; background: #fff; }
+</style>
+<div class="bar" id="bar" hidden>
+  <button class="plain" id="back" title="All messages"><span data-symbol="chevron.left"></span></button>
+  <div class="grow"><div class="headline truncate" id="who"></div><div class="caption secondary truncate" id="via"></div></div>
+  <button class="plain" id="out" title="Open the original" hidden><span data-symbol="arrow.up.right.square"></span></button>
+</div>
+<div class="scroll" id="main"></div>
+<div class="foot caption secondary" id="foot" hidden></div>
+<div class="composer" id="composer" hidden>
+  <div class="subheadline error" id="status" hidden></div>
+  <div class="row">
+    <textarea class="grow" id="field" rows="1"></textarea>
+    <button class="circle on accent" id="send" title="Send"><span data-symbol="arrow.up"></span></button>
+  </div>
+</div>
+<script>
+// Every unread message in one list, newest first: Telegram (your own account, gizmate.telegram), Gmail and Instagram
+// (Composio, connected with ui.connect). Open one to read it and reply; opening marks it read, as the apps do.
+// A reply goes only on Send or Return (⌘Return for mail, where Return is a new line).
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const tg = (type, fields = {}) => gizmate.telegram.send({ '@type': type, ...fields });
+
+const SOURCES = {
+  telegram: { name: 'Telegram', symbol: 'paperplane' },
+  gmail: { name: 'Gmail', symbol: 'envelope' },
+  instagram: { name: 'Instagram', symbol: 'camera',
+    why: 'Connect an Instagram Business or Creator account. Meta does not let apps read personal accounts.' },
+};
+const ready = { telegram: false, gmail: false, instagram: false };   // signed in or connected
+const rows = { telegram: [], gmail: [], instagram: [] };            // {src, id, name, text, time, count?, ...}
+const failed = {};                                                  // source → what its last read said
+let noTelegram = false, loaded = false, lastRead = 0;
+let open = null, messages = [], loadingThread = false, sending = false, openRun = 0;
+let away = null;                                                    // a source whose sign-in fills the panel
+
+// --- Composio ----------------------------------------------------------------------------------------------
+function readable(e) {
+  const text = e?.message || String(e), at = text.indexOf('{');
+  if (at >= 0) try { const j = JSON.parse(text.slice(at)); return j?.data?.results?.[0]?.error || j?.error || text } catch (_) {}
+  return text;
+}
+const disconnected = (msg) => /no active connection|connection.*(expired|inactive|not found)/i.test(msg);
+
+/** Runs one Composio tool and returns its data, unwrapped from Composio's envelope. */
+async function cx(slug, args) {
+  let r;
+  try {
+    r = await gizmate.mcp.call('composio', 'COMPOSIO_MULTI_EXECUTE_TOOL', {
+      tools: [{ tool_slug: slug, arguments: args }], sync_response_to_workbench: false, thought: 'Inbox panel', current_step: slug });
+  } catch (e) { throw new Error(readable(e)) }
+  let j = r?.structuredContent;
+  if (!j) { const t = r?.content?.find((c) => c.type === 'text')?.text; j = t ? JSON.parse(t) : {} }
+  const res = j?.data?.results?.[0] ?? j;
+  if (res?.error) throw new Error(typeof res.error === 'string' ? res.error : JSON.stringify(res.error));
+  const resp = res?.response ?? res;
+  if (resp?.successful === false) throw new Error(typeof resp.error === 'string' ? resp.error : JSON.stringify(resp.error || 'The request failed.'));
+  return resp?.data ?? resp;
+}
+
+// --- Telegram ----------------------------------------------------------------------------------------------
+const names = new Map();   // user id → name, for who said what in a group
+function senderName(s) {
+  if (s?.['@type'] === 'messageSenderChat') return tg('getChat', { chat_id: s.chat_id }).then((c) => c.title, () => '');
+  if (!s?.user_id) return Promise.resolve('');
+  if (!names.has(s.user_id)) names.set(s.user_id, tg('getUser', { user_id: s.user_id })
+    .then((u) => [u.first_name, u.last_name].filter(Boolean).join(' '), () => ''));
+  return names.get(s.user_id);
+}
+function tgText(m) {
+  const c = m?.content || {};
+  return c.text?.text || c.caption?.text || ({ messagePhoto: 'Photo', messageVideo: 'Video', messageVoiceNote: 'Voice message',
+    messageVideoNote: 'Video message', messageDocument: 'File', messageAudio: 'Audio', messageAnimation: 'GIF', messageLocation: 'Location',
+    messageContact: 'Contact', messagePoll: 'Poll', messageCall: 'Call', messageSticker: `${c.sticker?.emoji || ''} Sticker`.trim() })[c['@type']] || 'Message';
+}
+const tgMessage = async (m, group) => ({ id: m.id, mine: m.is_outgoing, text: tgText(m), time: m.date * 1000,
+  who: group && !m.is_outgoing ? await senderName(m.sender_id) : '' });
+async function addTg(m) {
+  const x = await tgMessage(m, open?.group);
+  if (open?.src !== 'telegram' || open.id !== m.chat_id || messages.some((y) => y.id === x.id)) return;
+  messages.push(x); draw();
+}
+
+async function readTelegram() {
+  const { chat_ids } = await tg('getChats', { chat_list: { '@type': 'chatListMain' }, limit: 100 });
+  const chats = await Promise.all(chat_ids.map((chat_id) => tg('getChat', { chat_id }).catch(() => null)));
+  // ponytail: muted chats and channels stay out (Telegram's own badge skips muted ones; a channel takes no reply).
+  // A chat muted only by its type's default still shows.
+  const muted = (n) => !n?.use_default_mute_for && n?.mute_for > 0;
+  return chats.filter((c) => c && c.unread_count > 0 && !c.type?.is_channel && !muted(c.notification_settings))
+    .map((c) => ({ src: 'telegram', id: c.id, name: c.title, count: c.unread_count, time: (c.last_message?.date || 0) * 1000,
+      text: tgText(c.last_message), group: c.type?.['@type'] !== 'chatTypePrivate' }));
+}
+async function tgThread(chat) {
+  tg('openChat', { chat_id: chat.id }).catch(() => {});
+  // TDLib answers the first page from what this Mac has, often one message: ask again until there are enough.
+  const got = [];
+  for (let i = 0; i < 4 && got.length < 40; i++) {
+    const { messages: page } = await tg('getChatHistory', { chat_id: chat.id, from_message_id: got.at(-1)?.id || 0, offset: 0,
+      limit: 40 - got.length, only_local: false });
+    if (!page.length) break;
+    got.push(...page);
+  }
+  tg('viewMessages', { chat_id: chat.id, message_ids: got.map((m) => m.id), force_read: true }).catch(() => {});
+  return Promise.all(got.reverse().map((m) => tgMessage(m, chat.group)));
+}
+async function tgSend(chat, text) {
+  const m = await tg('sendMessage', { chat_id: chat.id,
+    input_message_content: { '@type': 'inputMessageText', text: { '@type': 'formattedText', text } } });
+  await addTg(m);   // updateNewMessage brings it too; addTg keeps one
+}
+
+// Signing in, by QR code as Telegram Desktop does. The phone number way is in Saved Messages (telegram-saved).
+let asking = false;
+function onAuth(state) {
+  const t = state['@type'], was = ready.telegram;
+  ready.telegram = t === 'authorizationStateReady';
+  if (away !== 'telegram') { if (ready.telegram !== was) { if (!ready.telegram) rows.telegram = []; read(['telegram']) } return }
+  if (t !== 'authorizationStateWaitPhoneNumber') asking = false;
+  switch (t) {
+    case 'authorizationStateReady': away = null; draw(); return read(['telegram']);
+    case 'authorizationStateWaitPhoneNumber':
+      if (asking) return;
+      asking = true;
+      return tg('requestQrCodeAuthentication', { other_user_ids: [] }).catch((e) => { asking = false; signInTrouble(e) });
+    case 'authorizationStateWaitOtherDeviceConfirmation': return showQR(state.link);
+    case 'authorizationStateWaitPassword': return askPassword(state.password_hint);
+    default: $('main').innerHTML = '<div class="empty">One moment…</div>';
+  }
+}
+async function showQR(link) {
+  const src = await gizmate.image.qr(link);
+  if ($('qr')) { $('qr').src = src; return }
+  $('main').innerHTML = `<div class="gate"><span data-symbol="paperplane"></span><div class="title">Sign In to Telegram</div>
+    <div class="subheadline secondary">On your phone, open Telegram › Settings › Devices › Link Desktop Device, and point it at this code.</div>
+    <img class="qr" id="qr" src="${src}" alt=""></div>`;
+}
+function askPassword(hint) {
+  $('main').innerHTML = `<div class="gate"><span data-symbol="lock"></span><div class="title">Two-Step Password</div>
+    <div class="subheadline secondary">${esc(hint ? `The password you set in Telegram. Hint: ${hint}` : 'The password you set in Telegram for two-step verification.')}</div>
+    <input id="pw" type="password"><div class="subheadline error" id="pwProblem" hidden></div>
+    <button class="primary" id="pwGo">Sign In</button></div>`;
+  const go = async () => {
+    if (!$('pw').value) return $('pw').focus();
+    $('pwGo').disabled = true;
+    try { await tg('checkAuthenticationPassword', { password: $('pw').value }) }
+    catch (e) { $('pwProblem').textContent = e.message.replace(/^telegram: /, ''); $('pwProblem').hidden = false; $('pwGo').disabled = false }
+  };
+  $('pwGo').onclick = go;
+  $('pw').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) go() };
+  $('pw').focus();
+}
+const signInTrouble = (e) => gizmate.ui.trouble($('main'), { title: 'Telegram Did Not Answer', detail: e.message,
+  text: 'Check that this Mac is online, then try again.' }).then(() => add('telegram'));
+
+let soon = null;
+gizmate.telegram.on((u) => {
+  const t = u['@type'];
+  if (t === 'updateAuthorizationState') return onAuth(u.authorization_state);
+  if (t === 'updateMessageSendSucceeded') { const m = messages.find((x) => x.id === u.old_message_id); if (m) m.id = u.message.id }
+  if (t === 'updateNewMessage' && open?.src === 'telegram' && u.message.chat_id === open.id) {
+    addTg(u.message);
+    if (!u.message.is_outgoing) tg('viewMessages', { chat_id: open.id, message_ids: [u.message.id], force_read: true }).catch(() => {});
+  }
+  if (t === 'updateNewMessage' || t === 'updateChatReadInbox') { clearTimeout(soon); soon = setTimeout(() => read(['telegram']), 1500) }
+});
+
+// --- Gmail -------------------------------------------------------------------------------------------------
+const emailOf = (s) => { s = String(s || ''); return (s.match(/<([^>]+)>/) || [])[1] || (s.match(/[^\s<>"]+@[^\s<>"]+/) || [])[0] || '' };
+const nameOf = (s) => { const m = String(s || '').match(/^\s*"?([^"<]*?)"?\s*</); return (m && m[1].trim()) || emailOf(s) || 'Unknown sender' };
+const stamp = (m) => Date.parse(m.messageTimestamp) || +m.messageTimestamp || 0;
+// ponytail: the quoted history is cut at "On … wrote:" or the first "> " line; a client that quotes otherwise shows it all.
+const unquote = (s) => String(s).replace(/\r/g, '').split(/\n[ \t]*On .{4,200}wrote:[ \t]*\n|\n>/)[0].replace(/\n{3,}/g, '\n\n').trim();
+
+async function readGmail() {
+  // No bodies here: Composio shortens a large answer to a sample of three. Each mail opened is fetched by itself.
+  const d = await cx('GMAIL_FETCH_EMAILS', { query: 'is:unread in:inbox', max_results: 25, verbose: false, include_payload: false });
+  const threads = new Map();
+  for (const m of d.messages || []) {
+    if (!threads.has(m.threadId)) threads.set(m.threadId, { src: 'gmail', id: m.threadId, mails: [], url: m.display_url });
+    threads.get(m.threadId).mails.push(m);
+  }
+  return [...threads.values()].map((t) => {
+    t.mails.sort((a, b) => stamp(a) - stamp(b));
+    const last = t.mails.at(-1);
+    return { ...t, name: nameOf(last.sender), time: stamp(last), count: t.mails.length, subject: last.subject || '(no subject)',
+      text: [last.subject || '(no subject)', last.preview?.body].filter(Boolean).join(' · ') };
+  });
+}
+// Gmail's search has no message id, so a mail is found by its sender and day; its preview line if that misses.
+async function mailText(m) {
+  const s = Math.round(stamp(m) / 1000);
+  try {
+    const d = await cx('GMAIL_FETCH_EMAILS', { query: `from:${emailOf(m.sender)} after:${s - 86400} before:${s + 86400}`,
+      max_results: 5, verbose: true, include_payload: false });
+    const hit = (d.messages || []).find((x) => x.messageId === m.messageId);
+    if (hit?.messageText) return unquote(hit.messageText);
+  } catch (_) {}
+  return m.preview?.body || '';
+}
+async function gmailThread(t) {
+  const texts = await Promise.all(t.mails.map(mailText));
+  t.mails.forEach((m) => cx('GMAIL_ADD_LABEL_TO_EMAIL', { message_id: m.messageId, remove_label_ids: ['UNREAD'] }).catch(() => {}));
+  return t.mails.map((m, i) => ({ id: m.messageId, mine: false, who: nameOf(m.sender), time: stamp(m), text: texts[i] }));
+}
+const gmailSend = (t, text) => cx('GMAIL_REPLY_TO_THREAD', { thread_id: t.id, recipient_email: emailOf(t.mails.at(-1).sender),
+  message_body: text, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+
+// --- Instagram ---------------------------------------------------------------------------------------------
+let me = JSON.parse(localStorage.getItem('me') || 'null');   // {id, user_id, username}
+const listOf = (d) => { for (let i = 0; i < 4 && d && !Array.isArray(d); i++) d = d.data; return Array.isArray(d) ? d : [] };
+const isMe = (p) => !!p && !!me && (p.id === me.id || p.id === me.user_id || (p.username && p.username === me.username));
+const igText = (m) => m.message || (m.story ? 'Replied to a story' : listOf(m.shares).length ? 'Shared a post'
+  : listOf(m.attachments).length ? 'Sent an attachment' : 'Message');
+
+async function readInstagram() {
+  if (!me) {
+    let d = await cx('INSTAGRAM_GET_USER_INFO', { ig_user_id: 'me', fields: 'id,user_id,username' });
+    for (let i = 0; i < 4 && d && d.username === undefined; i++) d = d.data;
+    if (d) { me = { id: String(d.id ?? ''), user_id: String(d.user_id ?? ''), username: d.username }; localStorage.setItem('me', JSON.stringify(me)) }
+  }
+  const d = await cx('INSTAGRAM_LIST_ALL_CONVERSATIONS', { platform: 'instagram', limit: 25,
+    fields: 'id,updated_time,participants,messages.limit(1){message,from,created_time,attachments,shares,story}' });
+  // Instagram's API says nothing of unread: a conversation whose last word is theirs, from the past week, is.
+  const week = Date.now() - 7 * 864e5;
+  return listOf(d).map((c) => {
+    const people = listOf(c.participants), other = people.find((p) => !isMe(p)) || people.at(-1) || {}, last = listOf(c.messages)[0];
+    return { src: 'instagram', id: c.id, other: { id: other.id }, name: other.username || other.name || 'Instagram user',
+      time: Date.parse(c.updated_time) || 0, text: last ? igText(last) : '', theirs: !!last && !isMe(last.from),
+      url: 'https://www.instagram.com/direct/inbox/' };
+  }).filter((c) => c.theirs && c.time > week);
+}
+async function igThread(c) {
+  const d = await cx('INSTAGRAM_LIST_ALL_MESSAGES', { conversation_id: c.id, limit: 40, fields: 'id,from,to,message,created_time,attachments,shares,story' });
+  const list = listOf(d).reverse();
+  if (!c.other.id) c.other.id = list.find((m) => m.from && !isMe(m.from))?.from.id;
+  return list.map((m) => ({ id: m.id, mine: isMe(m.from), text: igText(m), time: Date.parse(m.created_time) || 0 }));
+}
+function igSend(c, text) {
+  if (!c.other.id) throw new Error('Cannot tell who to reply to in this conversation.');
+  return cx('INSTAGRAM_SEND_TEXT_MESSAGE', { recipient_id: c.other.id, text });
+}
+
+// --- Reading -----------------------------------------------------------------------------------------------
+const READ = { telegram: readTelegram, gmail: readGmail, instagram: readInstagram };
+const THREAD = { telegram: tgThread, gmail: gmailThread, instagram: igThread };
+const SEND = { telegram: tgSend, gmail: gmailSend, instagram: igSend };
+
+async function read(sources = Object.keys(READ)) {
+  if (sources.length === 3) lastRead = Date.now();
+  await Promise.all(sources.map(async (s) => {
+    if (!ready[s]) { rows[s] = []; delete failed[s]; return }
+    try { rows[s] = await READ[s](); delete failed[s] }
+    catch (e) {
+      const msg = e.message || String(e);
+      if (s !== 'telegram' && disconnected(msg)) { ready[s] = false; rows[s] = []; delete failed[s]; if (s === 'instagram') { me = null; localStorage.removeItem('me') } }
+      else failed[s] = msg;
+    }
+  }));
+  loaded = true;
+  draw();
+}
+
+function friendly(msg) {
+  if (/2534022|outside.*window|messaging window/i.test(msg)) return 'Instagram lets you reply only within 24 hours of their last message.';
+  if (/code.?=?\s*190|OAuthException/i.test(msg)) return 'Instagram signed you out. Reconnect it in Composio.';
+  return msg.replace(/^telegram: /, '').slice(0, 220);
+}
+
+// --- Drawing -----------------------------------------------------------------------------------------------
+function when(ms) {
+  if (!ms) return '';
+  const d = new Date(ms), now = new Date(), mins = Math.round((now - d) / 60000);
+  if (mins < 1) return 'now';
+  if (mins < 60) return `${mins}m`;
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (now - d < 6 * 864e5) return d.toLocaleDateString([], { weekday: 'short' });
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+const offered = () => Object.keys(SOURCES).filter((s) => !ready[s] && !(s === 'telegram' && noTelegram));
+const addButtons = (cls) => offered().map((s) => `<button class="${cls}" data-add="${s}">${SOURCES[s].name}</button>`).join('');
+const wireAdd = (el) => el.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => add(b.dataset.add));
+
+function draw() {
+  if (away) return;   // the sign-in owns the panel until it is done or Back is pressed
+  $('bar').hidden = !open;
+  $('composer').hidden = !open;
+  if (open) { $('foot').hidden = true; return drawThread() }
+  const main = $('main'), on = Object.keys(SOURCES).filter((s) => ready[s]);
+  const all = on.flatMap((s) => rows[s]).sort((a, b) => b.time - a.time);
+  $('foot').hidden = !loaded || !on.length || !offered().length;
+  $('foot').innerHTML = `Add ${addButtons('plain')}`;
+  wireAdd($('foot'));
+  if (!loaded) { main.innerHTML = `<div class="list">${gizmate.ui.skeleton({ count: 6, lines: 2 })}</div>`; return }
+  if (!on.length) {
+    main.innerHTML = `<div class="gate"><span data-symbol="tray"></span><div class="title">Bring Your Messages Here</div>
+      <div class="subheadline secondary">Connect Telegram, Gmail or Instagram, and every unread message shows here, ready for a reply.</div>
+      <div class="sources">${addButtons('')}</div></div>`;
+    return wireAdd(main);
+  }
+  const broken = on.filter((s) => failed[s]);
+  if (!all.length && broken.length === on.length) {
+    gizmate.ui.trouble(main, { title: `${broken.map((s) => SOURCES[s].name).join(' and ')} Did Not Answer`,
+      text: 'Your messages could not be read. Try again in a moment.', detail: friendly(failed[broken[0]]) }).then(() => { loaded = false; draw(); read() });
+    return;
+  }
+  const note = broken.length ? `<div class="caption tertiary">${esc(broken.map((s) => SOURCES[s].name).join(' and '))} did not answer, so ${broken.length > 1 ? 'they are' : 'it is'} missing here.</div>` : '';
+  if (!all.length) { main.innerHTML = `${note}<div class="empty">You are all caught up.</div>`; return }
+  main.innerHTML = `${note}<div class="list">${all.map((r, i) => `
+    <div class="row" data-i="${i}"><span data-symbol="${SOURCES[r.src].symbol}" title="${SOURCES[r.src].name}"></span>
+      <div class="grow"><div class="top"><span class="name truncate">${esc(r.name)}</span><span class="caption tertiary numeric">${esc(when(r.time))}</span></div>
+      <div class="subheadline secondary truncate">${esc(r.text)}</div></div>
+      ${r.count > 1 ? `<span class="badge numeric">${r.count}</span>` : ''}</div>`).join('')}</div>`;
+  main.querySelectorAll('.row[data-i]').forEach((el) => el.onclick = () => openRow(all[+el.dataset.i]));
+}
+
+function drawThread() {
+  $('who').textContent = open.name;
+  $('via').textContent = open.subject ? `${SOURCES[open.src].name} · ${open.subject}` : SOURCES[open.src].name;
+  $('out').hidden = !open.url;
+  $('field').placeholder = open.src === 'gmail' ? `Reply to ${open.name} (⌘↩ sends)` : `Message ${open.name}`;
+  $('send').disabled = sending;
+  const main = $('main'), atBottom = main.scrollHeight - main.scrollTop - main.clientHeight < 40;
+  if (loadingThread && !messages.length) { main.innerHTML = `<div class="list">${gizmate.ui.skeleton({ count: 3, lines: 2 })}</div>`; return }
+  if (!messages.length) { main.innerHTML = '<div class="empty">Nothing to show in this conversation.</div>'; return }
+  let lastWho = '';
+  main.innerHTML = `<div class="thread">${messages.map((m) => {
+    const who = !m.mine && m.who && m.who !== lastWho ? `<div class="who caption secondary">${esc(m.who)}</div>` : '';
+    lastWho = m.mine ? '' : m.who;
+    return `${who}<div class="msg ${m.mine ? 'mine' : ''} ${m.failed ? 'failed' : ''}" title="${esc(m.failed ? 'Not sent' : m.time ? new Date(m.time).toLocaleString() : '')}">${esc(m.text)}${m.pending ? '<div class="caption tertiary">Sending…</div>' : ''}</div>`;
+  }).join('')}</div>`;
+  if (atBottom || main.dataset.for !== String(open.id)) main.scrollTop = main.scrollHeight;
+  main.dataset.for = String(open.id);
+}
+
+function setStatus(text) { $('status').textContent = text; $('status').hidden = !text }
+
+// --- Acting ------------------------------------------------------------------------------------------------
+async function openRow(r) {
+  const run = ++openRun;
+  open = r; messages = []; loadingThread = true; setStatus(''); $('main').dataset.for = '';
+  draw(); $('field').focus();
+  rows[r.src] = rows[r.src].filter((x) => x.id !== r.id);   // read now; the next read brings it back if it is not
+  try { const got = await THREAD[r.src](r); if (run === openRun) messages = got }
+  catch (e) { if (run === openRun) setStatus(friendly(e.message || String(e))) }
+  if (run !== openRun) return;
+  loadingThread = false; draw();
+}
+
+$('back').onclick = () => {
+  if (open?.src === 'telegram') tg('closeChat', { chat_id: open.id }).catch(() => {});
+  openRun++; open = null; away = null; messages = []; $('field').value = ''; fitField(); setStatus(''); draw();
+  if (Date.now() - lastRead > 30000) read();
+};
+$('out').onclick = () => open?.url && gizmate.open(open.url);
+
+async function add(src) {
+  away = src; open = null;
+  $('bar').hidden = false; $('composer').hidden = true; $('foot').hidden = true; $('out').hidden = true;
+  $('who').textContent = `Add ${SOURCES[src].name}`; $('via').textContent = '';
+  if (src === 'telegram') {
+    $('main').innerHTML = '<div class="empty">Starting Telegram…</div>';
+    try { return onAuth(await gizmate.telegram.start()) } catch (e) { return signInTrouble(e) }
+  }
+  const s = SOURCES[src];
+  await gizmate.ui.connect(src, { name: s.name, symbol: s.symbol, into: $('main'),
+    why: s.why || `Inbox shows your unread ${s.name} and sends the replies you write here.` });
+  ready[src] = true;
+  if (away === src) away = null;
+  read([src]);
+}
+
+async function send() {
+  const text = $('field').value.trim();
+  if (!text || !open || sending) return;
+  const to = open;
+  sending = true; setStatus('');
+  const mine = { id: `local-${Date.now()}`, mine: true, pending: true, text, time: Date.now() };
+  if (to.src !== 'telegram') messages.push(mine);   // Telegram shows its own copy at once (updateNewMessage)
+  $('field').value = ''; fitField(); draw();
+  try { await SEND[to.src](to, text); mine.pending = false }
+  catch (e) {
+    mine.pending = false; mine.failed = true;
+    if (open === to && !messages.includes(mine)) messages.push(mine);
+    if (open === to) { setStatus(`Not sent. ${friendly(e.message || String(e))}`); $('field').value = text; fitField() }
+  }
+  sending = false; draw();
+}
+const fitField = () => { const f = $('field'); f.style.height = 'auto'; f.style.height = `${Math.min(160, f.scrollHeight)}px` };
+$('field').addEventListener('input', fitField);
+$('field').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.isComposing || e.shiftKey) return;
+  if (open?.src === 'gmail' && !e.metaKey) return;   // mail: Return is a new line
+  e.preventDefault(); send();
+});
+$('send').onclick = send;
+
+// Telegram stays current by its updates; mail and Instagram on a look after a minute, and every two while seen.
+gizmate.on('show', () => { if (open) $('field').focus(); else if (!away && Date.now() - lastRead > 60000) read() });
+setInterval(() => { if (!document.hidden && !open && !away) read(['gmail', 'instagram']) }, 120000);
+
+(async () => {
+  draw();
+  try { ready.telegram = (await gizmate.telegram.start())['@type'] === 'authorizationStateReady' } catch (_) { noTelegram = true }
+  // A preview makes no Composio calls: Telegram's rows are real there, mail and Instagram arrive when the panel runs.
+  if (!gizmate.preview) {
+    const acc = await gizmate.composio.accounts(['gmail', 'instagram']).catch(() => ({}));
+    ready.gmail = !!acc.gmail?.connected; ready.instagram = !!acc.instagram?.connected;
+  }
+  read();
+})();
+</script>

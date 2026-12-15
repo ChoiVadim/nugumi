@@ -1292,7 +1292,8 @@ enum WebGizmoAssets {
     - `live`: a floating window of its own, streaming audio translation, a window you drag by its header.
     - `todo`, `desk-pet`: desktop widgets: a list on glass that takes files dropped on it, and a character with no glass (`"glass": false`) you throw around.
     - `place-lookup`, `person-lookup`, `company-card`, `keyword-volume`, `five-images`, `video-from-text`: treg through `mcp.call`: a catalog id with a price cap, a long render polled to the end and saved with `fs.download`, a cache so a second look costs nothing.
-    - `unread-mail`, `add-to-calendar`, `save-to-notion`, `composio-apps`: Composio through `mcp.call`, and the app's own sign-in when Gmail or Notion is not connected yet. Each says `"needs"` in gizmo.json.
+    - `add-to-calendar`, `save-to-notion`, `composio-apps`: Composio through `mcp.call`, and the app's own sign-in when Calendar or Notion is not connected yet. Each says `"needs"` in gizmo.json.
+    - `inbox`: several services in one list (Telegram through `telegram.send` and its updates, Gmail and Instagram through Composio, each offered with `ui.connect` when missing), read and answered in place.
     - `company-research`, `lead-list`: `gizmate.agent` for open work: readOnly, steps shown as they come, Stop, a window pinned while it runs.
     - `drive-drop`: an edge and a Finder Quick Action that put dropped files and folders in Google Drive with `share.link`, one at a time.
     - `telegram-saved`: the person's own Telegram (`telegram.send`, TDLib's requests), signing in by QR code (`image.qr`) on a `.gate`; Saved Messages by folder, files dragged in and out.
