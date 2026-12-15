@@ -118,7 +118,8 @@
 </div>
 </div>
 <script>
-// Every conversation in one list, newest first, the unread ones marked, more as the list scrolls: Telegram (your own account, gizmate.telegram), Messages on this Mac
+// All: every unread conversation in one list, newest first. A service on the rail: its unread ones first, then the rest,
+// more as the list scrolls. Sources: Telegram (your own account, gizmate.telegram), Messages on this Mac
 // (gizmate.imessage), and Slack, Instagram, Gmail and Outlook (Composio, connected with ui.connect). Open one to read it and reply; opening marks it read, as the apps do.
 // A reply goes only on Send or Return (⌘Return for mail, where Return is a new line). Pictures, videos and files open
 // in Quick Look and drag out to Finder; links show a card. Files go with a reply from 📎, a drop or ⌘V: as themselves
@@ -277,13 +278,17 @@ async function addTg(m) {
 // Thirty chats a page in Telegram's own order (pinned first); a muted chat's count is grey and left out of the rail's.
 // ponytail: channels stay out, as a channel takes no reply.
 async function readTelegram(cursor = 0) {
-  const want = cursor + 30, { chat_ids } = await tg('getChats', { chat_list: { '@type': 'chatListMain' }, limit: want });
-  const chats = await Promise.all(chat_ids.slice(cursor).map((chat_id) => tg('getChat', { chat_id }).catch(() => null)));
+  const want = cursor + 30, ask = cursor ? want : Math.max(want, 100);
+  const { chat_ids } = await tg('getChats', { chat_list: { '@type': 'chatListMain' }, limit: ask });
+  const get = (ids) => Promise.all(ids.map((chat_id) => tg('getChat', { chat_id }).catch(() => null)));
+  const [chats, further] = await Promise.all([get(chat_ids.slice(cursor, want)), get(chat_ids.slice(want))]);
   const muted = (n) => !n?.use_default_mute_for && n?.mute_for > 0;
-  return { next: chat_ids.length >= want ? want : null, rows: chats.filter((c) => c && !c.type?.is_channel).map((c) => ({
-    src: 'telegram', id: c.id, name: c.title, count: c.unread_count, muted: muted(c.notification_settings),
+  const row = (c) => ({ src: 'telegram', id: c.id, name: c.title, count: c.unread_count, muted: muted(c.notification_settings),
     pinned: c.positions?.some((p) => p.is_pinned), time: (c.last_message?.date || 0) * 1000, text: tgText(c.last_message),
-    group: c.type?.['@type'] !== 'chatTypePrivate', photo: chatPhoto(c) })) };
+    group: c.type?.['@type'] !== 'chatTypePrivate', photo: chatPhoto(c) });
+  const kept = (c) => c && !c.type?.is_channel;
+  return { next: chat_ids.length >= want ? want : null, rows: chats.filter(kept).map(row),
+    unread: further.filter((c) => kept(c) && c.unread_count > 0).map(row) };
 }
 // TDLib answers a page from what this Mac has, often one message: ask again until there are enough.
 async function tgHistory(chat, from = 0, want = 40) {
@@ -384,17 +389,22 @@ function gmailRow(t) {
   return { ...t, name: nameOf(last.sender), time: stamp(last), count: t.mails.filter((m) => m.labelIds?.includes('UNREAD')).length,
     subject: last.subject || '(no subject)', text: [last.subject || '(no subject)', last.preview?.body].filter(Boolean).join(' · ') };
 }
-async function readGmail(cursor) {
-  // No bodies here: Composio shortens a large answer to a sample of three. Each mail opened is fetched by itself.
-  // ponytail: Primary only, as Gmail's own tab; promotions, social and updates are not people waiting for an answer.
-  const d = await cx('GMAIL_FETCH_EMAILS', { query: 'in:inbox category:primary', max_results: 20, verbose: false, include_payload: false,
-    ...(cursor && { page_token: cursor }) });
+function gmailThreads(d) {
   const threads = new Map();
-  for (const m of d.messages || []) {
+  for (const m of d?.messages || []) {
     if (!threads.has(m.threadId)) threads.set(m.threadId, { src: 'gmail', id: m.threadId, mails: [], url: m.display_url });
     threads.get(m.threadId).mails.push(m);
   }
-  return { next: d.nextPageToken || null, rows: [...threads.values()].map(gmailRow) };
+  return [...threads.values()].map(gmailRow);
+}
+async function readGmail(cursor) {
+  // No bodies here: Composio shortens a large answer to a sample of three. Each mail opened is fetched by itself.
+  // ponytail: Primary only, as Gmail's own tab; promotions, social and updates are not people waiting for an answer.
+  const ask = (query, extra) => ['GMAIL_FETCH_EMAILS', { query, max_results: 20, verbose: false, include_payload: false, ...extra }];
+  const [d, unread] = await cxAll([ask('in:inbox category:primary', cursor && { page_token: cursor }),
+    ...(cursor ? [] : [ask('is:unread in:inbox category:primary')])]);
+  if (d instanceof Error) throw d;
+  return { next: d.nextPageToken || null, rows: gmailThreads(d), unread: unread && !(unread instanceof Error) ? gmailThreads(unread) : [] };
 }
 // Gmail's search has no message id, so a mail is found by its sender and day; its preview line if that misses.
 async function mailBody(m) {
@@ -566,9 +576,7 @@ function outlookRow(t) {
     count: t.mails.filter((m) => m.isRead === false).length, subject: last.subject || '(no subject)',
     text: [last.subject || '(no subject)', last.bodyPreview].filter(Boolean).join(' · ') };
 }
-async function readOutlook(cursor) {
-  const d = await cx('OUTLOOK_LIST_MESSAGES', { folder: 'inbox', top: 20, ...(cursor && { page_token: cursor }),
-    select: ['id', 'subject', 'from', 'receivedDateTime', 'bodyPreview', 'conversationId', 'webLink', 'inferenceClassification', 'hasAttachments', 'isRead'] });
+function outlookThreads(d) {
   // ponytail: Focused only, as Outlook's own tab (and Gmail's Primary here); newsletters are not people waiting.
   const threads = new Map();
   for (const m of arrayIn(d).filter((m) => m?.id && m.inferenceClassification !== 'other')) {
@@ -576,9 +584,17 @@ async function readOutlook(cursor) {
     if (!threads.has(key)) threads.set(key, { src: 'outlook', id: key, mails: [], url: m.webLink });
     threads.get(key).mails.push(m);
   }
+  return [...threads.values()].map(outlookRow);
+}
+async function readOutlook(cursor) {
+  const select = ['id', 'subject', 'from', 'receivedDateTime', 'bodyPreview', 'conversationId', 'webLink', 'inferenceClassification', 'hasAttachments', 'isRead'];
+  const [d, unread] = await cxAll([['OUTLOOK_LIST_MESSAGES', { folder: 'inbox', top: 20, select, ...(cursor && { page_token: cursor }) }],
+    ...(cursor ? [] : [['OUTLOOK_LIST_MESSAGES', { folder: 'inbox', top: 20, select, is_read: false }]])]);
+  if (d instanceof Error) throw d;
   let token = d;
   for (let i = 0; i < 3 && token && !token.next_page_token && !token.nextPageToken; i++) token = token.data;
-  return { next: token?.next_page_token || token?.nextPageToken || null, rows: [...threads.values()].map(outlookRow) };
+  return { next: token?.next_page_token || token?.nextPageToken || null, rows: outlookThreads(d),
+    unread: unread && !(unread instanceof Error) ? outlookThreads(unread) : [] };
 }
 async function outlookThread(t) {
   const [full, lists] = await Promise.all([cxAll(t.mails.map((m) => ['OUTLOOK_GET_MESSAGE', { message_id: m.id, select: ['uniqueBody', 'body'] }])),
@@ -605,11 +621,13 @@ const outlookSend = (t, text) => cx('OUTLOOK_REPLY_EMAIL', { message_id: t.mails
 const imSeen = JSON.parse(localStorage.getItem('imSeen') || '{}');   // chat → the incoming message last seen here
 // Unread counts only when something came in the past two weeks: old unread SMS are codes and ads no one will read.
 async function readIMessage(cursor = 0) {
-  const chats = await gizmate.imessage.chats({ limit: 30, offset: cursor }), fresh = Date.now() - 14 * 864e5;
-  return { next: chats.length === 30 ? cursor + 30 : null, rows: chats.map((c) => ({
+  const [chats, unread] = await Promise.all([gizmate.imessage.chats({ limit: 30, offset: cursor }),
+    cursor ? [] : gizmate.imessage.chats({ unread: true, days: 14 })]);
+  const fresh = Date.now() - 14 * 864e5, row = (c) => ({
     src: 'imessage', id: c.id, name: c.name, group: c.group, lastIncoming: c.lastIncoming, time: c.last?.time || 0,
     count: c.unread && c.newestUnread > fresh && c.lastIncoming > (imSeen[c.id] || 0) ? c.unread : 0,
-    text: (c.last?.mine ? 'You: ' : '') + (c.last?.text || 'Attachment'), url: c.group ? '' : `sms:${c.handles[0] || ''}` })) };
+    text: (c.last?.mine ? 'You: ' : '') + (c.last?.text || 'Attachment'), url: c.group ? '' : `sms:${c.handles[0] || ''}` });
+  return { next: chats.length === 30 ? cursor + 30 : null, rows: chats.map(row), unread: unread.map(row) };
 }
 async function imThread(c) {
   const list = await imHistory(c);
@@ -776,7 +794,7 @@ async function read(sources = Object.keys(READ)) {
     if (!ready[s]) { rows[s] = []; delete next[s]; delete frontier[s]; delete failed[s]; return }
     try {
       const page = await READ[s](), first = !(s in next);
-      merge(s, page.rows);
+      merge(s, [...page.rows, ...(page.unread || [])]);   // unread ones further back come in, without moving the page's edge
       if (first) { next[s] = page.next; frontier[s] = edge(page.rows) }
       delete failed[s];
     } catch (e) {
@@ -795,7 +813,7 @@ const shownSources = () => Object.keys(SOURCES).filter((s) => ready[s] && (filte
 // Rows show down to the highest edge among sources with more to read, so a later page never lands above what is shown.
 const cutoff = () => Math.max(-Infinity, ...shownSources().filter((s) => next[s] != null).map((s) => frontier[s]));
 async function more() {
-  if (paging || open || away) return;
+  if (paging || open || away || filter === 'all') return;   // All holds only what waits, all of it read already
   const waiting = shownSources().filter((s) => next[s] != null);
   if (!waiting.length) return;
   const s = waiting.reduce((a, b) => (frontier[b] > frontier[a] ? b : a));
@@ -897,7 +915,7 @@ function drawRail() {
   if (filter !== 'all' && !ready[filter]) filter = 'all';
   $('rail').innerHTML = ['all', ...offered()].map((k) => {
     const off = k !== 'all' && !ready[k], n = waiting(k);
-    const tip = k === 'all' ? 'All Messages' : off ? `Add ${SOURCES[k].name}` : SOURCES[k].name;
+    const tip = k === 'all' ? 'Unread, from every service' : off ? `Add ${SOURCES[k].name}` : SOURCES[k].name;
     return `<button class="plain ${k === filter ? 'selected' : ''} ${off ? 'off' : ''}" data-k="${k}" title="${esc(tip)}">
       ${k === 'all' ? '<span data-symbol="tray.full"></span>' : LOGO[k]}
       ${n ? `<span class="count numeric">${n > 99 ? '99+' : n}</span>` : ''}</button>`;
@@ -917,8 +935,11 @@ function draw() {
   $('composer').hidden = !open;
   if (open) return drawThread();
   const main = $('main'), on = Object.keys(SOURCES).filter((s) => ready[s]);
-  const cut = cutoff(), pending = shownSources().some((s) => next[s] != null);
-  const all = shownSources().flatMap((s) => rows[s]).filter((r) => r.time >= cut).sort((a, b) => b.time - a.time);
+  // All: only what waits for an answer. One service: what waits first, then the rest, newest first, as its pages come.
+  const everyone = filter === 'all', pending = !everyone && shownSources().some((s) => next[s] != null);
+  const waits = (r) => r.count > 0 && !r.muted, byTime = (a, b) => b.time - a.time;
+  const pool = shownSources().flatMap((s) => rows[s]), cut = cutoff();
+  const all = [...pool.filter(waits).sort(byTime), ...(everyone ? [] : pool.filter((r) => !waits(r) && r.time >= cut).sort(byTime))];
   if (!loaded) { main.innerHTML = `<div class="list">${gizmate.ui.skeleton({ count: 6, lines: 2 })}</div>`; return }
   if (!on.length) {
     main.innerHTML = `<div class="gate"><span data-symbol="tray"></span><div class="title">Bring Your Messages Here</div>
@@ -933,10 +954,15 @@ function draw() {
     return;
   }
   const note = broken.length ? `<div class="caption tertiary">${esc(broken.map((s) => SOURCES[s].name).join(' and '))} did not answer, so ${broken.length > 1 ? 'they are' : 'it is'} missing here.</div>` : '';
-  if (!all.length && !pending) { main.innerHTML = `${note}<div class="empty">${filter === 'all' ? 'No conversations yet.' : `No conversations in ${SOURCES[filter].name} yet.`}</div>`; return }
+  if (!all.length && !pending) {
+    main.innerHTML = everyone ? `${note}<div class="gate"><span data-symbol="checkmark.circle"></span><div class="title">All Caught Up</div>
+      <div class="subheadline secondary">No unread messages anywhere. Pick a service on the left to see all of its conversations.</div></div>`
+      : `${note}<div class="empty">No conversations in ${SOURCES[filter].name} yet.</div>`;
+    return;
+  }
   const top = main.scrollTop;
   main.innerHTML = `${note}<div class="list">${all.map((r, i) => `
-    <div class="row${r.count ? ' fresh' : ''}" data-i="${i}">${avatar(r)}
+    <div class="row${waits(r) ? ' fresh' : ''}" data-i="${i}">${avatar(r)}
       <div class="grow"><div class="top"><span class="name truncate">${esc(r.name)}</span><span class="caption tertiary numeric">${esc(when(r.time))}</span></div>
       <div class="line"><span class="subheadline secondary truncate">${esc(r.text)}</span>${r.count ? `<span class="unread numeric${r.muted ? ' muted' : ''}">${r.count > 99 ? '99+' : r.count}</span>` : ''}</div></div></div>`).join('')}`
     + (pending ? gizmate.ui.skeleton({ count: 2, lines: 2 }) : '') + '</div>';
