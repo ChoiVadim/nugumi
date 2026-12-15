@@ -1,81 +1,137 @@
 <script>
-// Keeps the Mac and its screen awake for 30 minutes, an hour or until turned off, with the time left in the menu bar.
-// Resident so the hold outlives the press. Nothing is held at load, so a restart or a save lets the Mac sleep again.
+// Keeps the Mac awake for 30 minutes, an hour, until turned off, or while Claude Code or Codex runs in a terminal,
+// with one menu bar item saying which. A choice replaces the one before; Turn Off ends any.
+// Resident so the hold outlives the press. A timed or until-off hold is not kept, so a restart or a save lets the Mac
+// sleep again; While Agent Works is a standing rule, so it comes back, and it holds only while an agent runs.
 const CHOICES = [
   { label: '30 Minutes', icon: 'timer', minutes: 30 },
   { label: '1 Hour', icon: 'clock', minutes: 60 },
-  { label: 'Until Off', icon: 'infinity', minutes: null },
+  { label: 'Until Off', icon: 'infinity' },
+  { label: 'While Agent Works', icon: 'terminal', agent: true },
 ];
 const FAN = CHOICES.map(({ label, icon }) => ({ label, icon }));
 const OFF = { label: 'Turn Off', icon: 'moon.zzz' };
+const AGENTS = { claude: 'Claude Code', codex: 'Codex' };
+const RUNTIMES = new Set(['node', 'bun', 'deno']);
 
-let awake = null;   // the power.keepAwake id while on
-let endsAt = null;  // ms, or null for until turned off
-let ticker = null;
+let mode = null;    // the CHOICES entry while on
+let endsAt = null;  // ms, for a timed one
+let agents = '';    // in agent mode, the ones running: 'Claude Code ×2, Codex'
+let awake = null;   // {id, display} while the Mac is held
+
+const base = (p) => (p || '').split('/').pop().toLowerCase();
+
+// Which agent a process is, or null; only one with a terminal (a tty) counts. claude and codex run as their own
+// binary, or as a script under node (npm installs: .../@anthropic-ai/claude-code/cli.js, .../@openai/codex/bin/codex.js).
+function agentOf(p) {
+  if (!p.tty) return null;
+  const [cmd, arg] = (p.command || '').trim().split(/\s+/);
+  let exe = base(cmd) || base(p.name);
+  if (RUNTIMES.has(exe) && arg) {
+    if (/@anthropic-ai\/claude-code\//.test(arg)) return 'claude';
+    if (/@openai\/codex\//.test(arg)) return 'codex';
+    exe = base(arg).replace(/\.[cm]?js$/, '');
+  }
+  if (exe === 'claude') return 'claude';
+  if (exe === 'codex' && arg !== 'app-server') return 'codex';
+  return null;
+}
+
+// One per terminal: a wrapper and its binary on the same tty count once.
+async function runningAgents() {
+  const ttys = { claude: new Set(), codex: new Set() };
+  for (const p of await gizmate.system.processes()) { const a = agentOf(p); if (a) ttys[a].add(p.tty) }
+  return Object.entries(AGENTS).filter(([k]) => ttys[k].size)
+    .map(([k, name]) => name + (ttys[k].size > 1 ? ` ×${ttys[k].size}` : '')).join(', ');
+}
+
+// display: true holds the screen too, false only the Mac (an agent works unattended, so the screen may turn off),
+// null lets it sleep. The new hold comes before the old one goes, so a switch leaves no moment to fall asleep in.
+async function hold(display) {
+  if ((awake?.display ?? null) === display) return;
+  const old = awake;
+  awake = display == null ? null : { display, id: await gizmate.power.keepAwake({ display, reason: 'Keep Awake gizmo' }) };
+  if (old) await gizmate.power.allowSleep(old.id);
+}
 
 function left() {
   const min = Math.ceil(Math.max(0, endsAt - Date.now()) / 60000);
   return min >= 60 ? `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}m` : `${min}m`;
 }
 
+// One line for the menu bar's tooltip and header and the toast after a pick.
+function status() {
+  if (mode.minutes) return `Awake, ${left()} left`;
+  if (!mode.agent) return 'Awake until turned off';
+  return agents ? `Awake while ${agents} runs` : 'Awake when Claude Code or Codex runs';
+}
+
 function drawMenubar() {
-  const timed = endsAt != null;
   return gizmate.menubar.set({
-    symbol: 'cup.and.saucer.fill',
-    title: timed ? left() : '',
-    tooltip: timed ? `Keeping the Mac awake, ${left()} left` : 'Keeping the Mac awake until turned off',
+    symbol: awake ? 'cup.and.saucer.fill' : 'cup.and.saucer',   // hollow while waiting for an agent
+    title: mode.minutes ? left() : '',
+    tooltip: status(),
     menu: [
-      { label: timed ? `Awake for ${left()} more` : 'Awake until turned off', enabled: false },
+      { label: status(), enabled: false },
       '-',
-      ...CHOICES.map((c) => ({ label: c.label, id: c.label, checked: !c.minutes && !timed })),
+      ...CHOICES.map((c) => ({ label: c.label, id: c.label, checked: c === mode })),
       '-',
       { label: OFF.label, id: OFF.label },
     ],
   });
 }
 
-async function start(choice) {
-  if (awake == null) awake = await gizmate.power.keepAwake({ display: true, reason: 'Keep Awake gizmo' });
-  endsAt = choice.minutes ? Date.now() + choice.minutes * 60000 : null;
-  clearInterval(ticker);
-  ticker = setInterval(tick, 15000);
-  gizmate.setOptions([...FAN, OFF]);
+// Brings the hold and the menu bar in line with the mode: the time up, an agent started or gone.
+async function update() {
+  if (mode?.minutes && Date.now() >= endsAt) {
+    await stop();
+    return gizmate.notify('Keep Awake', 'Time is up; the Mac can sleep again.');
+  }
+  if (!mode) return;
+  if (mode.agent) agents = await runningAgents();
+  await hold(mode.agent ? (agents ? false : null) : true);
   await drawMenubar();
 }
 
+async function start(choice) {
+  mode = choice;
+  endsAt = choice.minutes ? Date.now() + choice.minutes * 60000 : null;
+  if (choice.agent) localStorage.setItem('mode', 'agent'); else localStorage.removeItem('mode');
+  gizmate.setOptions([...FAN, OFF]);
+  await update();
+}
+
 async function stop() {
-  clearInterval(ticker);
-  const id = awake;
-  awake = endsAt = null;
-  if (id != null) await gizmate.power.allowSleep(id);
+  mode = endsAt = null;
+  agents = '';
+  localStorage.removeItem('mode');
+  await hold(null);
   await gizmate.menubar.remove();
   gizmate.setOptions(FAN);
 }
 
-async function tick() {
-  if (awake == null) return;
-  if (endsAt != null && Date.now() >= endsAt) {
-    await stop();
-    gizmate.notify('Keep Awake', 'Time is up; the Mac can sleep again.');
-  } else drawMenubar();
-}
-
 async function choose(option) {
   // The button itself toggles: off becomes until off, on becomes off.
-  if (option == null) option = awake == null ? 'Until Off' : OFF.label;
+  if (option == null) option = mode ? OFF.label : 'Until Off';
   try {
     if (option === OFF.label) { await stop(); gizmate.toast('Sleep allowed'); return }
     const choice = CHOICES.find((c) => c.label === option);
     if (!choice) return;
     await start(choice);
-    gizmate.toast(choice.minutes ? `Awake for ${option.toLowerCase()}` : 'Awake until turned off');
+    gizmate.toast(status());
   } catch (e) {
     gizmate.toast(`Keep Awake: ${e.message || e}`);
   }
 }
 
-gizmate.on('press', ({ option }) => choose(option));
-gizmate.menubar.on(({ id }) => id && choose(id));
-// A wake from sleep may land past the end time: catch up at once.
-gizmate.system.on('wake', tick);
+// Every change waits for the one before, so a poll and a press never take two holds at once.
+let chain = Promise.resolve();
+const serial = (fn) => (chain = chain.then(fn).catch((e) => console.error('Keep Awake:', e.message || e)));
+
+gizmate.on('press', ({ option }) => serial(() => choose(option)));
+gizmate.menubar.on(({ id }) => id && serial(() => choose(id)));
+// A wake from sleep may land past the end time, or after an agent quit: catch up at once.
+gizmate.system.on('wake', () => serial(update));
+setInterval(() => serial(update), 10000);
+if (localStorage.getItem('mode') === 'agent') serial(() => start(CHOICES.find((c) => c.agent)));
 </script>

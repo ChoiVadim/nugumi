@@ -5,6 +5,7 @@
   "options": [
     { "label": "30 Minutes", "icon": "timer" },
     { "label": "1 Hour", "icon": "clock" },
-    { "label": "Until Off", "icon": "infinity" }
+    { "label": "Until Off", "icon": "infinity" },
+    { "label": "While Agent Works", "icon": "terminal" }
   ]
 }
