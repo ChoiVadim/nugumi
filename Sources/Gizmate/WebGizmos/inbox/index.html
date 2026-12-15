@@ -29,7 +29,9 @@
   .list .row { cursor: default; align-items: center; gap: 10px; }
   .list .row .grow { min-width: 0; }
   .top, .line { display: flex; gap: 8px; align-items: baseline; }
-  .top .name { flex: 1; min-width: 0; font-weight: 600; }
+  .top .name { flex: 1; min-width: 0; font-weight: 500; }
+  .row.fresh .top .name { font-weight: 700; }
+  .unread.muted { background: var(--fill-3); color: var(--label-2); }
   .line { align-items: center; }
   .line .truncate { flex: 1; min-width: 0; }
   .unread { flex: none; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: var(--accent);
@@ -116,7 +118,7 @@
 </div>
 </div>
 <script>
-// Every unread message in one list, newest first: Telegram (your own account, gizmate.telegram), Messages on this Mac
+// Every conversation in one list, newest first, the unread ones marked, more as the list scrolls: Telegram (your own account, gizmate.telegram), Messages on this Mac
 // (gizmate.imessage), and Slack, Instagram, Gmail and Outlook (Composio, connected with ui.connect). Open one to read it and reply; opening marks it read, as the apps do.
 // A reply goes only on Send or Return (⌘Return for mail, where Return is a new line). Pictures, videos and files open
 // in Quick Look and drag out to Finder; links show a card. Files go with a reply from 📎, a drop or ⌘V: as themselves
@@ -158,7 +160,9 @@ const LOGO = {
 };
 const ready = Object.fromEntries(Object.keys(SOURCES).map((s) => [s, false]));   // signed in or connected
 const rows = Object.fromEntries(Object.keys(SOURCES).map((s) => [s, []]));        // {src, id, name, text, time, count, ...}
-const more = { gmail: false };                                      // Gmail has more unread than one read brings
+const next = {};       // source → where its next page starts, null when there is no more
+const frontier = {};   // source → the time down to which its conversations are all here
+let paging = false, older = { more: false, busy: false };   // the list's next page, and a conversation's earlier messages
 const failed = {};                                                  // source → what its last read said
 let noTelegram = false, noIMessage = false, loaded = false, lastRead = 0;
 let open = null, messages = [], loadingThread = false, sending = false, drafting = false, openRun = 0;
@@ -270,26 +274,31 @@ async function addTg(m) {
   messages.push(x); draw();
 }
 
-async function readTelegram() {
-  const { chat_ids } = await tg('getChats', { chat_list: { '@type': 'chatListMain' }, limit: 100 });
-  const chats = await Promise.all(chat_ids.map((chat_id) => tg('getChat', { chat_id }).catch(() => null)));
-  // ponytail: muted chats and channels stay out (Telegram's own badge skips muted ones; a channel takes no reply).
-  // A chat muted only by its type's default still shows.
+// Thirty chats a page in Telegram's own order (pinned first); a muted chat's count is grey and left out of the rail's.
+// ponytail: channels stay out, as a channel takes no reply.
+async function readTelegram(cursor = 0) {
+  const want = cursor + 30, { chat_ids } = await tg('getChats', { chat_list: { '@type': 'chatListMain' }, limit: want });
+  const chats = await Promise.all(chat_ids.slice(cursor).map((chat_id) => tg('getChat', { chat_id }).catch(() => null)));
   const muted = (n) => !n?.use_default_mute_for && n?.mute_for > 0;
-  return chats.filter((c) => c && c.unread_count > 0 && !c.type?.is_channel && !muted(c.notification_settings))
-    .map((c) => ({ src: 'telegram', id: c.id, name: c.title, count: c.unread_count, time: (c.last_message?.date || 0) * 1000,
-      text: tgText(c.last_message), group: c.type?.['@type'] !== 'chatTypePrivate', photo: chatPhoto(c) }));
+  return { next: chat_ids.length >= want ? want : null, rows: chats.filter((c) => c && !c.type?.is_channel).map((c) => ({
+    src: 'telegram', id: c.id, name: c.title, count: c.unread_count, muted: muted(c.notification_settings),
+    pinned: c.positions?.some((p) => p.is_pinned), time: (c.last_message?.date || 0) * 1000, text: tgText(c.last_message),
+    group: c.type?.['@type'] !== 'chatTypePrivate', photo: chatPhoto(c) })) };
 }
-async function tgThread(chat) {
-  tg('openChat', { chat_id: chat.id }).catch(() => {});
-  // TDLib answers the first page from what this Mac has, often one message: ask again until there are enough.
+// TDLib answers a page from what this Mac has, often one message: ask again until there are enough.
+async function tgHistory(chat, from = 0, want = 40) {
   const got = [];
-  for (let i = 0; i < 4 && got.length < 40; i++) {
-    const { messages: page } = await tg('getChatHistory', { chat_id: chat.id, from_message_id: got.at(-1)?.id || 0, offset: 0,
-      limit: 40 - got.length, only_local: false });
+  for (let i = 0; i < 4 && got.length < want; i++) {
+    const { messages: page } = await tg('getChatHistory', { chat_id: chat.id, from_message_id: got.at(-1)?.id || from, offset: 0,
+      limit: want - got.length, only_local: false });
     if (!page.length) break;
     got.push(...page);
   }
+  return got;
+}
+async function tgThread(chat) {
+  tg('openChat', { chat_id: chat.id }).catch(() => {});
+  const got = await tgHistory(chat);
   tg('viewMessages', { chat_id: chat.id, message_ids: got.map((m) => m.id), force_read: true }).catch(() => {});
   return Promise.all(got.reverse().map((m) => tgMessage(m, chat.group)));
 }
@@ -368,22 +377,24 @@ const stamp = (m) => Date.parse(m.messageTimestamp) || +m.messageTimestamp || 0;
 // ponytail: the quoted history is cut at "On … wrote:" or the first "> " line; a client that quotes otherwise shows it all.
 const unquote = (s) => String(s).replace(/\r/g, '').split(/\n[ \t]*On .{4,200}wrote:[ \t]*\n|\n>/)[0].replace(/\n{3,}/g, '\n\n').trim();
 
-async function readGmail() {
+// A thread's row from its mails, again whenever a later page brings more of them.
+function gmailRow(t) {
+  t.mails.sort((a, b) => stamp(a) - stamp(b));
+  const last = t.mails.at(-1);
+  return { ...t, name: nameOf(last.sender), time: stamp(last), count: t.mails.filter((m) => m.labelIds?.includes('UNREAD')).length,
+    subject: last.subject || '(no subject)', text: [last.subject || '(no subject)', last.preview?.body].filter(Boolean).join(' · ') };
+}
+async function readGmail(cursor) {
   // No bodies here: Composio shortens a large answer to a sample of three. Each mail opened is fetched by itself.
   // ponytail: Primary only, as Gmail's own tab; promotions, social and updates are not people waiting for an answer.
-  const d = await cx('GMAIL_FETCH_EMAILS', { query: 'is:unread in:inbox category:primary', max_results: 25, verbose: false, include_payload: false });
-  more.gmail = !!d.nextPageToken;
+  const d = await cx('GMAIL_FETCH_EMAILS', { query: 'in:inbox category:primary', max_results: 20, verbose: false, include_payload: false,
+    ...(cursor && { page_token: cursor }) });
   const threads = new Map();
   for (const m of d.messages || []) {
     if (!threads.has(m.threadId)) threads.set(m.threadId, { src: 'gmail', id: m.threadId, mails: [], url: m.display_url });
     threads.get(m.threadId).mails.push(m);
   }
-  return [...threads.values()].map((t) => {
-    t.mails.sort((a, b) => stamp(a) - stamp(b));
-    const last = t.mails.at(-1);
-    return { ...t, name: nameOf(last.sender), time: stamp(last), count: t.mails.length, subject: last.subject || '(no subject)',
-      text: [last.subject || '(no subject)', last.preview?.body].filter(Boolean).join(' · ') };
-  });
+  return { next: d.nextPageToken || null, rows: [...threads.values()].map(gmailRow) };
 }
 // Gmail's search has no message id, so a mail is found by its sender and day; its preview line if that misses.
 async function mailBody(m) {
@@ -400,8 +411,11 @@ async function mailBody(m) {
 }
 async function gmailThread(t) {
   const bodies = await Promise.all(t.mails.map(mailBody));
-  t.mails.forEach((m) => cx('GMAIL_ADD_LABEL_TO_EMAIL', { message_id: m.messageId, remove_label_ids: ['UNREAD'] }).catch(() => {}));
-  return t.mails.map((m, i) => ({ id: m.messageId, mine: false, who: nameOf(m.sender), time: stamp(m), ...bodies[i] }));
+  for (const m of t.mails.filter((m) => m.labelIds?.includes('UNREAD'))) {
+    cx('GMAIL_ADD_LABEL_TO_EMAIL', { message_id: m.messageId, remove_label_ids: ['UNREAD'] }).catch(() => {});
+    m.labelIds = m.labelIds.filter((l) => l !== 'UNREAD');
+  }
+  return t.mails.map((m, i) => ({ id: m.messageId, mine: !!m.labelIds?.includes('SENT'), who: nameOf(m.sender), time: stamp(m), ...bodies[i] }));
 }
 const gmailSend = (t, text) => cx('GMAIL_REPLY_TO_THREAD', { thread_id: t.id, recipient_email: emailOf(t.mails.at(-1).sender),
   message_body: text, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
@@ -427,7 +441,7 @@ function igMessage(m) {
   return x;
 }
 
-async function readInstagram() {
+async function readInstagram(cursor) {
   if (!me) {
     let d = await cx('INSTAGRAM_GET_USER_INFO', { ig_user_id: 'me', fields: 'id,user_id,username' });
     for (let i = 0; i < 4 && d && d.username === undefined; i++) d = d.data;
@@ -435,20 +449,27 @@ async function readInstagram() {
   }
   // The ten newest conversations with their last five messages: about 20 KB, under Composio's limit.
   const d = await cx('INSTAGRAM_LIST_ALL_CONVERSATIONS', { platform: 'instagram', limit: 10,
-    fields: 'id,updated_time,participants,messages.limit(5){message,from}' });
+    fields: 'id,updated_time,participants,messages.limit(5){message,from}', ...(cursor && { after: cursor }) });
   // Instagram's API says nothing of unread: their messages since my last one (five at most), in a conversation from the past week, are.
   const week = Date.now() - 7 * 864e5;
-  return listOf(d).map((c) => {
+  return { next: afterOf(d), rows: listOf(d).map((c) => {
     const people = listOf(c.participants), other = people.find((p) => !isMe(p)) || people.at(-1) || {}, list = listOf(c.messages);
-    const mine = list.findIndex((m) => isMe(m.from));
-    return { src: 'instagram', id: c.id, other: { id: other.id }, name: other.username || other.name || 'Instagram user',
-      time: Date.parse(c.updated_time) || 0, text: list[0] ? igText(list[0]) : '', count: mine < 0 ? list.length : mine,
+    const mine = list.findIndex((m) => isMe(m.from)), time = Date.parse(c.updated_time) || 0;
+    return { src: 'instagram', id: c.id, other: { id: other.id }, name: other.username || other.name || 'Instagram user', time,
+      text: list[0] ? (isMe(list[0].from) ? 'You: ' : '') + igText(list[0]) : '', count: time > week ? (mine < 0 ? list.length : mine) : 0,
       url: 'https://www.instagram.com/direct/inbox/' };
-  }).filter((c) => c.count > 0 && c.time > week);
+  }) };
 }
+// Instagram's cursor to the next page, when there is one.
+function afterOf(d) {
+  for (let i = 0; i < 4 && d && !d.paging; i++) d = d.data;
+  return d?.paging?.next ? d.paging.cursors?.after || null : null;
+}
+const IG_FIELDS = 'id,from,message,created_time,attachments,shares,story,reactions';
 async function igThread(c) {
-  const d = await cx('INSTAGRAM_LIST_ALL_MESSAGES', { conversation_id: c.id, limit: 30, fields: 'id,from,message,created_time,attachments,shares,story,reactions' });
+  const d = await cx('INSTAGRAM_LIST_ALL_MESSAGES', { conversation_id: c.id, limit: 30, fields: IG_FIELDS });
   const list = listOf(d).reverse();
+  c.after = afterOf(d);
   if (!c.other.id) c.other.id = list.find((m) => m.from && !isMe(m.from))?.from.id;
   return list.map(igMessage);
 }
@@ -477,33 +498,40 @@ const slackText = (s) => String(s || '').replace(/<@(\w+)(\|[^>]*)?>/g, (_, id) 
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 const groupName = (c) => (c.name || '').replace(/^mpdm-|-\d+$/g, '').split('--').filter(Boolean).join(', ') || 'Group';
 
-async function readSlack() {
+let slackDMs = [];   // every DM and group DM, most recently active first; the pages are read from it
+async function readSlack(cursor = 0) {
   if (!slackMe) {
     const d = await cx('SLACK_TEST_AUTH', {}).catch(() => ({}));
     slackMe = d.user_id || ''; if (slackMe) localStorage.setItem('slackMe', slackMe);
   }
-  const d = await cx('SLACK_LIST_CONVERSATIONS', { types: 'im,mpim', exclude_archived: true, limit: 200 });
-  // ponytail: the twenty most recently active DMs, read in one batched call; one quiet for longer shows with its next message.
-  const recent = (d.channels || []).filter((c) => !c.is_user_deleted && c.user !== 'USLACKBOT')
-    .sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 20);
-  if (!recent.length) return [];
-  const unread = await cxAll(recent.map((c) => ['SLACK_LIST_UNREAD_CHANNEL_MESSAGES', { channel: c.id, limit: 10 }]));
-  const waiting = recent.map((c, i) => ({ c, ms: unread[i] instanceof Error ? [] : (unread[i].messages || []).filter((m) => m.user !== slackMe) }))
-    .filter((x) => x.ms.length);
-  await slackLearn(waiting.flatMap(({ c, ms }) => [c.user, ...ms.flatMap((m) => [m.user, ...mentions(m.text)])]));
-  return waiting.map(({ c, ms }) => {
-    const newest = ms.reduce((a, b) => (+b.ts > +a.ts ? b : a)), group = !!c.is_mpim;
+  if (!cursor) {
+    const d = await cx('SLACK_LIST_CONVERSATIONS', { types: 'im,mpim', exclude_archived: true, limit: 200 });
+    slackDMs = (d.channels || []).filter((c) => !c.is_user_deleted && c.user !== 'USLACKBOT').sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  }
+  // Fifteen a page in one batched call: Slack's info on a DM carries its last message and unread count, one request each
+  // (Slack limits how fast they may come).
+  const page = slackDMs.slice(cursor, cursor + 15);
+  const got = page.length ? await cxAll(page.map((c) => ['SLACK_RETRIEVE_CONVERSATION_INFORMATION', { channel: c.id }])) : [];
+  if (got.length && got.every((d) => d instanceof Error)) throw got[0];
+  const items = page.map((c, i) => { const ch = got[i] instanceof Error ? null : got[i].channel || got[i]; return { c, last: ch?.latest, unread: ch?.unread_count_display || 0 } })
+    .filter((x) => x.last?.ts);
+  await slackLearn(items.flatMap(({ c, last }) => [c.user, last.user, ...mentions(last.text)]));
+  return { next: cursor + 15 < slackDMs.length ? cursor + 15 : null, rows: items.map(({ c, last, unread }) => {
+    const group = !!c.is_mpim, who = last.user === slackMe ? 'You: ' : group ? `${slackName(last.user)}: ` : '';
     return { src: 'slack', id: c.id, other: c.user, group, name: group ? groupName(c) : slackName(c.user),
-      photo: group ? '' : slackPeople[c.user]?.photo || '', count: ms.length, time: +newest.ts * 1000,
-      text: (group ? `${slackName(newest.user)}: ` : '') + (slackText(newest.text) || 'Shared a file'),
-      url: c.context_team_id ? `slack://channel?team=${c.context_team_id}&id=${c.id}` : '' };
-  });
+      photo: group ? '' : slackPeople[c.user]?.photo || '', count: unread, time: +last.ts * 1000,
+      text: who + (slackText(last.text) || 'Shared a file'), url: c.context_team_id ? `slack://channel?team=${c.context_team_id}&id=${c.id}` : '' };
+  }) };
 }
 async function slackThread(c) {
-  const d = await cx('SLACK_FETCH_CONVERSATION_HISTORY', { channel: c.id, limit: 30 });
+  const list = await slackHistory(c);
+  if (list.length) cx('SLACK_SET_READ_CURSOR_IN_A_CONVERSATION', { channel: c.id, ts: list.at(-1).id }).catch(() => {});
+  return list;
+}
+async function slackHistory(c, latest) {
+  const d = await cx('SLACK_FETCH_CONVERSATION_HISTORY', { channel: c.id, limit: 30, ...(latest && { latest }) });
   const list = (d.messages || []).filter((m) => !m.subtype || m.subtype === 'file_share' || m.subtype === 'thread_broadcast').reverse();
   await slackLearn(list.flatMap((m) => [m.user, ...mentions(m.text)]));
-  if (list.length) cx('SLACK_SET_READ_CURSOR_IN_A_CONVERSATION', { channel: c.id, ts: list.at(-1).ts }).catch(() => {});
   return list.map((m) => {
     const mine = slackMe ? m.user === slackMe : !c.group && m.user !== c.other;
     const x = { id: m.ts, mine, text: slackText(m.text), time: +m.ts * 1000, who: c.group && !mine ? slackName(m.user) : '',
@@ -531,9 +559,16 @@ function htmlText(html) {
   doc.querySelectorAll('p, div, li, tr, h1, h2, h3, h4, blockquote').forEach((e) => e.append('\n'));
   return (doc.body?.textContent || '').replace(/[ \t\u00a0]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
-async function readOutlook() {
-  const d = await cx('OUTLOOK_LIST_MESSAGES', { folder: 'inbox', is_read: false, top: 25,
-    select: ['id', 'subject', 'from', 'receivedDateTime', 'bodyPreview', 'conversationId', 'webLink', 'inferenceClassification', 'hasAttachments'] });
+function outlookRow(t) {
+  t.mails.sort((a, b) => Date.parse(a.receivedDateTime) - Date.parse(b.receivedDateTime));
+  const last = t.mails.at(-1), from = last.from?.emailAddress || {};
+  return { ...t, name: from.name || from.address || 'Unknown sender', time: Date.parse(last.receivedDateTime) || 0,
+    count: t.mails.filter((m) => m.isRead === false).length, subject: last.subject || '(no subject)',
+    text: [last.subject || '(no subject)', last.bodyPreview].filter(Boolean).join(' · ') };
+}
+async function readOutlook(cursor) {
+  const d = await cx('OUTLOOK_LIST_MESSAGES', { folder: 'inbox', top: 20, ...(cursor && { page_token: cursor }),
+    select: ['id', 'subject', 'from', 'receivedDateTime', 'bodyPreview', 'conversationId', 'webLink', 'inferenceClassification', 'hasAttachments', 'isRead'] });
   // ponytail: Focused only, as Outlook's own tab (and Gmail's Primary here); newsletters are not people waiting.
   const threads = new Map();
   for (const m of arrayIn(d).filter((m) => m?.id && m.inferenceClassification !== 'other')) {
@@ -541,17 +576,16 @@ async function readOutlook() {
     if (!threads.has(key)) threads.set(key, { src: 'outlook', id: key, mails: [], url: m.webLink });
     threads.get(key).mails.push(m);
   }
-  return [...threads.values()].map((t) => {
-    t.mails.sort((a, b) => Date.parse(a.receivedDateTime) - Date.parse(b.receivedDateTime));
-    const last = t.mails.at(-1), from = last.from?.emailAddress || {};
-    return { ...t, name: from.name || from.address || 'Unknown sender', time: Date.parse(last.receivedDateTime) || 0, count: t.mails.length,
-      subject: last.subject || '(no subject)', text: [last.subject || '(no subject)', last.bodyPreview].filter(Boolean).join(' · ') };
-  });
+  let token = d;
+  for (let i = 0; i < 3 && token && !token.next_page_token && !token.nextPageToken; i++) token = token.data;
+  return { next: token?.next_page_token || token?.nextPageToken || null, rows: [...threads.values()].map(outlookRow) };
 }
 async function outlookThread(t) {
   const [full, lists] = await Promise.all([cxAll(t.mails.map((m) => ['OUTLOOK_GET_MESSAGE', { message_id: m.id, select: ['uniqueBody', 'body'] }])),
     t.mails.some((m) => m.hasAttachments) ? cxAll(t.mails.map((m) => ['OUTLOOK_LIST_OUTLOOK_ATTACHMENTS', { message_id: m.id }])) : []]);
-  cxAll(t.mails.map((m) => ['OUTLOOK_UPDATE_EMAIL', { message_id: m.id, is_read: true }])).catch(() => {});
+  const unread = t.mails.filter((m) => m.isRead === false);
+  if (unread.length) cxAll(unread.map((m) => ['OUTLOOK_UPDATE_EMAIL', { message_id: m.id, is_read: true }])).catch(() => {});
+  unread.forEach((m) => { m.isRead = true });
   return t.mails.map((m, i) => {
     let f = full[i] instanceof Error ? {} : full[i];
     for (let k = 0; k < 3 && f && !f.body && !f.uniqueBody; k++) f = f.message || f.data;
@@ -569,15 +603,21 @@ const outlookSend = (t, text) => cx('OUTLOOK_REPLY_EMAIL', { message_id: t.mails
 // --- Messages (iMessage and SMS) ---------------------------------------------------------------------------
 // Messages cannot be told a chat was read: one opened here stays out until a newer message arrives.
 const imSeen = JSON.parse(localStorage.getItem('imSeen') || '{}');   // chat → the incoming message last seen here
-async function readIMessage() {
-  return (await gizmate.imessage.chats({ unread: true, days: 14 })).filter((c) => c.lastIncoming > (imSeen[c.id] || 0)).map((c) => ({
-    src: 'imessage', id: c.id, name: c.name, group: c.group, count: c.unread, lastIncoming: c.lastIncoming, time: c.last?.time || 0,
-    text: (c.last?.mine ? 'You: ' : '') + (c.last?.text || 'Attachment'), url: c.group ? '' : `sms:${c.handles[0] || ''}` }));
+// Unread counts only when something came in the past two weeks: old unread SMS are codes and ads no one will read.
+async function readIMessage(cursor = 0) {
+  const chats = await gizmate.imessage.chats({ limit: 30, offset: cursor }), fresh = Date.now() - 14 * 864e5;
+  return { next: chats.length === 30 ? cursor + 30 : null, rows: chats.map((c) => ({
+    src: 'imessage', id: c.id, name: c.name, group: c.group, lastIncoming: c.lastIncoming, time: c.last?.time || 0,
+    count: c.unread && c.newestUnread > fresh && c.lastIncoming > (imSeen[c.id] || 0) ? c.unread : 0,
+    text: (c.last?.mine ? 'You: ' : '') + (c.last?.text || 'Attachment'), url: c.group ? '' : `sms:${c.handles[0] || ''}` })) };
 }
 async function imThread(c) {
-  const list = await gizmate.imessage.history(c.id, { limit: 40 });
+  const list = await imHistory(c);
   if (c.lastIncoming) { imSeen[c.id] = c.lastIncoming; localStorage.setItem('imSeen', JSON.stringify(imSeen)) }
-  return list.map((m) => {
+  return list;
+}
+async function imHistory(c, before) {
+  return (await gizmate.imessage.history(c.id, { limit: 40, ...(before && { before }) })).map((m) => {
     const x = { id: m.id, mine: m.mine, text: m.text, time: m.time, who: c.group && !m.mine ? m.from : '',
       files: m.attachments.filter((a) => a.path && !/pluginPayloadAttachment$/.test(a.path)).map((a) => localFile(a.path, a.mime, a.name)) };
     if (!x.text && !x.files.length) x.note = 'Only in the Messages app';
@@ -702,20 +742,92 @@ const THREAD = { telegram: tgThread, imessage: imThread, slack: slackThread, ins
 const SEND = { telegram: tgSend, imessage: imSend, slack: withLinks(slackSend), instagram: withLinks(igSend), gmail: withLinks(gmailSend),
   outlook: withLinks(outlookSend) };
 
+// Earlier messages of an open conversation, before the first one shown.
+const OLDER = {
+  telegram: async (c, first) => Promise.all((await tgHistory(c, first.id, 30)).reverse().map((m) => tgMessage(m, c.group))),
+  imessage: (c, first) => imHistory(c, first.id),
+  slack: (c, first) => slackHistory(c, first.id),
+  instagram: async (c) => {
+    if (!c.after) return [];
+    const d = await cx('INSTAGRAM_LIST_ALL_MESSAGES', { conversation_id: c.id, limit: 30, fields: IG_FIELDS, after: c.after });
+    c.after = afterOf(d);
+    return listOf(d).reverse().map(igMessage);
+  },
+};
+const BUILD = { gmail: gmailRow, outlook: outlookRow };   // a mail thread split across pages is put back together
+// The time down to which a page is whole (pinned chats sit first whatever their age).
+const edge = (page) => Math.min(...page.filter((r) => !r.pinned).map((r) => r.time));
+function merge(s, fresh) {
+  const byId = new Map(rows[s].map((r) => [r.id, r]));
+  for (const r of fresh) {
+    const old = byId.get(r.id);
+    if (old?.mails && r.mails) {
+      const mails = new Map([...old.mails, ...r.mails].map((m) => [m.messageId || m.id, m]));
+      byId.set(r.id, BUILD[s]({ ...r, mails: [...mails.values()] }));
+    } else byId.set(r.id, r);
+  }
+  rows[s] = [...byId.values()];
+}
+
+// The first page of each source again: new conversations and counts come in, pages already read stay.
 async function read(sources = Object.keys(READ)) {
   if (sources.length === Object.keys(READ).length) lastRead = Date.now();
   await Promise.all(sources.map(async (s) => {
-    if (!ready[s]) { rows[s] = []; delete failed[s]; return }
-    try { rows[s] = await READ[s](); delete failed[s] }
-    catch (e) {
+    if (!ready[s]) { rows[s] = []; delete next[s]; delete frontier[s]; delete failed[s]; return }
+    try {
+      const page = await READ[s](), first = !(s in next);
+      merge(s, page.rows);
+      if (first) { next[s] = page.next; frontier[s] = edge(page.rows) }
+      delete failed[s];
+    } catch (e) {
       const msg = e.message || String(e);
-      if (COMPOSIO.includes(s) && disconnected(msg)) { ready[s] = false; rows[s] = []; delete failed[s]; if (s === 'instagram') { me = null; localStorage.removeItem('me') } }
-      else failed[s] = msg;
+      if (COMPOSIO.includes(s) && disconnected(msg)) {
+        ready[s] = false; rows[s] = []; delete next[s]; delete frontier[s]; delete failed[s];
+        if (s === 'instagram') { me = null; localStorage.removeItem('me') }
+      } else failed[s] = msg;
     }
   }));
   loaded = true;
   draw();
 }
+
+const shownSources = () => Object.keys(SOURCES).filter((s) => ready[s] && (filter === 'all' || s === filter));
+// Rows show down to the highest edge among sources with more to read, so a later page never lands above what is shown.
+const cutoff = () => Math.max(-Infinity, ...shownSources().filter((s) => next[s] != null).map((s) => frontier[s]));
+async function more() {
+  if (paging || open || away) return;
+  const waiting = shownSources().filter((s) => next[s] != null);
+  if (!waiting.length) return;
+  const s = waiting.reduce((a, b) => (frontier[b] > frontier[a] ? b : a));
+  paging = true; draw();
+  try {
+    const page = await READ[s](next[s]);
+    merge(s, page.rows);
+    next[s] = page.next; frontier[s] = Math.min(frontier[s], edge(page.rows));
+  } catch (e) { next[s] = null; console.log(`more ${s}: ${e.message || e}`) }   // a page that fails ends that source's list
+  paging = false; draw();
+}
+async function loadOlder() {
+  if (!open || !older.more || older.busy || loadingThread || !messages.length) return;
+  const to = open, main = $('main');
+  older.busy = true; draw();
+  try {
+    const got = (await OLDER[to.src](to, messages[0])).filter((m) => !messages.some((x) => x.id === m.id));
+    if (open !== to) return;
+    if (!got.length) older.more = false;
+    const fromBottom = main.scrollHeight - main.scrollTop;
+    messages = [...got, ...messages];
+    older.busy = false; draw();
+    main.scrollTop = main.scrollHeight - fromBottom;   // what was on screen stays where it was
+  } catch (e) { older.more = false; console.log(`older: ${e.message || e}`) }
+  older.busy = false;
+  if (open === to) draw();
+}
+$('main').addEventListener('scroll', () => {
+  const m = $('main');
+  if (open) { if (m.scrollTop < 120) loadOlder() }
+  else if (m.scrollHeight - m.scrollTop - m.clientHeight < 300) more();
+});
 
 function friendly(msg) {
   if (/2534022|outside.*window|messaging window/i.test(msg)) return 'Instagram lets you reply only within 24 hours of their last message.';
@@ -776,7 +888,7 @@ const offered = () => Object.keys(SOURCES).filter((s) => !(s === 'telegram' && n
 const wireAdd = (el) => el.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => add(b.dataset.add));
 // How many messages wait for an answer: Telegram's unread count, unread mails, Instagram's since my last reply.
 const waiting = (s) => s === 'all' ? Object.keys(SOURCES).reduce((n, k) => n + waiting(k), 0)
-  : ready[s] ? rows[s].reduce((n, r) => n + (r.count || 1), 0) : 0;
+  : ready[s] ? rows[s].reduce((n, r) => n + (r.muted ? 0 : r.count || 0), 0) : 0;
 
 function drawRail() {
   const shown = loaded && Object.values(ready).some(Boolean);
@@ -784,11 +896,11 @@ function drawRail() {
   if (!shown) return;
   if (filter !== 'all' && !ready[filter]) filter = 'all';
   $('rail').innerHTML = ['all', ...offered()].map((k) => {
-    const off = k !== 'all' && !ready[k], n = waiting(k), plus = k === 'gmail' || k === 'all' ? more.gmail && ready.gmail : false;
+    const off = k !== 'all' && !ready[k], n = waiting(k);
     const tip = k === 'all' ? 'All Messages' : off ? `Add ${SOURCES[k].name}` : SOURCES[k].name;
     return `<button class="plain ${k === filter ? 'selected' : ''} ${off ? 'off' : ''}" data-k="${k}" title="${esc(tip)}">
       ${k === 'all' ? '<span data-symbol="tray.full"></span>' : LOGO[k]}
-      ${n ? `<span class="count numeric">${n > 99 ? '99+' : `${n}${plus ? '+' : ''}`}</span>` : ''}</button>`;
+      ${n ? `<span class="count numeric">${n > 99 ? '99+' : n}</span>` : ''}</button>`;
   }).join('');
   $('rail').querySelectorAll('[data-k]').forEach((b) => b.onclick = () => {
     const k = b.dataset.k;
@@ -805,7 +917,8 @@ function draw() {
   $('composer').hidden = !open;
   if (open) return drawThread();
   const main = $('main'), on = Object.keys(SOURCES).filter((s) => ready[s]);
-  const all = on.filter((s) => filter === 'all' || s === filter).flatMap((s) => rows[s]).sort((a, b) => b.time - a.time);
+  const cut = cutoff(), pending = shownSources().some((s) => next[s] != null);
+  const all = shownSources().flatMap((s) => rows[s]).filter((r) => r.time >= cut).sort((a, b) => b.time - a.time);
   if (!loaded) { main.innerHTML = `<div class="list">${gizmate.ui.skeleton({ count: 6, lines: 2 })}</div>`; return }
   if (!on.length) {
     main.innerHTML = `<div class="gate"><span data-symbol="tray"></span><div class="title">Bring Your Messages Here</div>
@@ -820,12 +933,17 @@ function draw() {
     return;
   }
   const note = broken.length ? `<div class="caption tertiary">${esc(broken.map((s) => SOURCES[s].name).join(' and '))} did not answer, so ${broken.length > 1 ? 'they are' : 'it is'} missing here.</div>` : '';
-  if (!all.length) { main.innerHTML = `${note}<div class="empty">${filter === 'all' ? 'You are all caught up.' : `Nothing waits in ${SOURCES[filter].name}.`}</div>`; return }
+  if (!all.length && !pending) { main.innerHTML = `${note}<div class="empty">${filter === 'all' ? 'No conversations yet.' : `No conversations in ${SOURCES[filter].name} yet.`}</div>`; return }
+  const top = main.scrollTop;
   main.innerHTML = `${note}<div class="list">${all.map((r, i) => `
-    <div class="row" data-i="${i}">${avatar(r)}
+    <div class="row${r.count ? ' fresh' : ''}" data-i="${i}">${avatar(r)}
       <div class="grow"><div class="top"><span class="name truncate">${esc(r.name)}</span><span class="caption tertiary numeric">${esc(when(r.time))}</span></div>
-      <div class="line"><span class="subheadline secondary truncate">${esc(r.text)}</span>${r.count ? `<span class="unread numeric">${r.count > 99 ? '99+' : r.count}</span>` : ''}</div></div></div>`).join('')}</div>`;
+      <div class="line"><span class="subheadline secondary truncate">${esc(r.text)}</span>${r.count ? `<span class="unread numeric${r.muted ? ' muted' : ''}">${r.count > 99 ? '99+' : r.count}</span>` : ''}</div></div></div>`).join('')}`
+    + (pending ? gizmate.ui.skeleton({ count: 2, lines: 2 }) : '') + '</div>';
+  main.scrollTop = top;
   main.querySelectorAll('.row[data-i]').forEach((el) => el.onclick = () => openRow(all[+el.dataset.i]));
+  // Not enough to scroll yet: read on until the panel is full.
+  if (pending && !paging && main.scrollHeight - main.scrollTop - main.clientHeight < 300) setTimeout(more, 0);
 }
 
 function drawThread() {
@@ -844,7 +962,7 @@ function drawThread() {
   let day = '', side = null, who = '';
   // Cards for the links of the last twenty messages (Telegram brings its own; mail is left alone).
   if (open.src !== 'telegram' && !isMail(open.src)) messages.slice(-20).forEach((m) => { const u = m.text?.match(URLS)?.[0]; if (u && !m.card) readPreview(u) });
-  main.innerHTML = `<div class="thread">${messages.map((m, i) => {
+  main.innerHTML = `<div class="thread">${older.busy ? '<div class="day caption tertiary">Loading earlier messages…</div>' : ''}${messages.map((m, i) => {
     let out = '';
     const d = m.time ? new Date(m.time).toDateString() : day;
     if (d !== day) { out += `<div class="day caption tertiary">${esc(dayLabel(m.time))}</div>`; side = null; who = '' }
@@ -864,15 +982,16 @@ function setStatus(text) { $('status').textContent = text; $('status').hidden = 
 // --- Acting ------------------------------------------------------------------------------------------------
 async function openRow(r) {
   const run = ++openRun;
-  open = r; messages = []; loadingThread = true; setStatus(''); $('main').dataset.for = '';
+  open = r; messages = []; loadingThread = true; setStatus(''); $('main').dataset.for = ''; older = { more: r.src in OLDER, busy: false };
   (well ||= gizmate.ui.dropTarget({ symbol: 'paperclip', title: 'Drop to Attach' })).set({ text: `To your reply to ${r.name}` });
   well.off(false);
   draw(); $('field').focus();
-  rows[r.src] = rows[r.src].filter((x) => x.id !== r.id);   // read now; the next read brings it back if it is not
-  try { const got = await THREAD[r.src](r); if (run === openRun) messages = got }
+  try { const got = await THREAD[r.src](r); if (run === openRun) { messages = got; r.count = 0 } }   // read now
   catch (e) { if (run === openRun) setStatus(friendly(e.message || String(e))) }
   if (run !== openRun) return;
   loadingThread = false; draw();
+  const main = $('main');
+  if (main.scrollHeight <= main.clientHeight + 120) loadOlder();   // a short conversation reads further back at once
 }
 
 function closeThread() {

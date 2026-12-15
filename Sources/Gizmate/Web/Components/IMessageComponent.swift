@@ -20,12 +20,12 @@ enum IMessageComponent: WebGizmoComponent {
     static let docs = """
     // Messages on this Mac (iMessage and SMS). Reading needs Full Disk Access: without it a call rejects with
     // "Full Disk Access", and open('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles') shows the switch
-    imessage.chats({unread?: bool, days?: 14, limit?: 50}?): Promise<{id, name, group, handles: [string], unread, lastIncoming,
-        last: {id, text, time, mine}}[]>   // newest first; unread: only chats with incoming messages not yet read in Messages,
-        // the newest of them within `days`. Messages has no way to mark one read from outside: keep lastIncoming (a message
+    imessage.chats({unread?: bool, days?: 14, limit?: 50, offset?: 0}?): Promise<{id, name, group, handles: [string], unread,
+        newestUnread, lastIncoming, last: {id, text, time, mine}}[]>   // newest first, `offset` chats in (pages); unread: only chats
+        // with incoming messages not yet read in Messages, the newest of them (newestUnread, a time) within `days`. Messages has no way to mark one read from outside: keep lastIncoming (a message
         // id) for a chat the person opened, and leave it out while that is still its lastIncoming
-    imessage.history(chat, {limit?: 40}?): Promise<{id, text, time, mine, from, attachments: [{path, mime, name}]}[]>   // oldest
-        // first; from: the sender's name in a group; any attachment shows with thumbnail(path) (HEIC and videos too)
+    imessage.history(chat, {limit?: 40, before?: id}?): Promise<{id, text, time, mine, from, attachments: [{path, mime, name}]}[]>
+        // oldest first, the last `limit` (before that message's, for older pages); from: the sender's name in a group; any attachment shows with thumbnail(path) (HEIC and videos too)
     imessage.send(chat, text, {files?: [path]}?): Promise<true>   // through Messages itself, the files first, then the text (either
         // may be left out); macOS asks once to let Gizmate control Messages
     """
@@ -34,11 +34,12 @@ enum IMessageComponent: WebGizmoComponent {
         switch call.name {
         case "chats":
             let unread = call.bool("unread") == true, days = call.number("days") ?? 14, limit = Int(call.number("limit") ?? 50)
-            return try await Task.detached { try chats(unread: unread, days: days, limit: limit) }.value
+            let offset = Int(call.number("offset") ?? 0)
+            return try await Task.detached { try chats(unread: unread, days: days, limit: limit, offset: offset) }.value
         case "history":
-            let chat = call.string("chat"), limit = Int(call.number("limit") ?? 40)
+            let chat = call.string("chat"), limit = Int(call.number("limit") ?? 40), before = call.number("before").map { Int64($0) }
             guard !chat.isEmpty else { throw WebGizmo.Problem("imessage.history: a chat id from imessage.chats()") }
-            return try await Task.detached { try history(chat: chat, limit: limit) }.value
+            return try await Task.detached { try history(chat: chat, limit: limit, before: before) }.value
         case "send":
             let chat = call.string("chat"), text = call.string("text")
             let files = (call.args["files"] as? [Any] ?? []).map { WebGizmoBridge.url("\($0)", in: call.instance.gizmo).path }
@@ -94,7 +95,7 @@ enum IMessageComponent: WebGizmoComponent {
     /// A message Messages shows as one: not a tapback, an edit or a group event.
     nonisolated private static let shown = "m.item_type = 0 AND m.associated_message_type = 0"
 
-    nonisolated private static func chats(unread: Bool, days: Double, limit: Int) throws -> [[String: Any]] {
+    nonisolated private static func chats(unread: Bool, days: Double, limit: Int, offset: Int) throws -> [[String: Any]] {
         let db = try Database(path)
         let names = ContactNames()
         let since = (Date().timeIntervalSinceReferenceDate - days * 86400) * 1e9
@@ -109,7 +110,7 @@ enum IMessageComponent: WebGizmoComponent {
               (SELECT MAX(j.message_date) FROM chat_message_join j WHERE j.chat_id = c.ROWID) AS last_date
             FROM chat c
             WHERE last_date IS NOT NULL \(unread ? "AND unread > 0 AND newest_unread > \(Int64(since))" : "")
-            ORDER BY last_date DESC LIMIT \(max(1, limit))
+            ORDER BY last_date DESC LIMIT \(max(1, limit)) OFFSET \(max(0, offset))
             """)
         return try rows.map { row in
             let id = row[0] as? Int64 ?? 0
@@ -124,19 +125,20 @@ enum IMessageComponent: WebGizmoComponent {
                 ?? (group ? handles.prefix(4).map { names.first($0) }.joined(separator: ", ") : names.full(handles.first ?? ""))
             return [
                 "id": row[1] as? String ?? "", "name": title, "group": group, "handles": handles,
-                "unread": row[4] as? Int64 ?? 0, "lastIncoming": row[6] as? Int64 ?? 0,
+                "unread": row[4] as? Int64 ?? 0, "newestUnread": ms(row[5]), "lastIncoming": row[6] as? Int64 ?? 0,
                 "last": last.map { ["id": $0[0] as? Int64 ?? 0, "text": text($0[1], $0[2]), "mine": ($0[3] as? Int64) == 1, "time": ms($0[4])] } ?? NSNull(),
             ]
         }
     }
 
-    nonisolated private static func history(chat: String, limit: Int) throws -> [[String: Any]] {
+    nonisolated private static func history(chat: String, limit: Int, before: Int64?) throws -> [[String: Any]] {
         let db = try Database(path)
         let names = ContactNames()
         let rows = try db.rows("""
             SELECT m.ROWID, m.text, m.attributedBody, m.is_from_me, m.date, h.id, m.cache_has_attachments
             FROM chat_message_join j JOIN message m ON m.ROWID = j.message_id LEFT JOIN handle h ON h.ROWID = m.handle_id
             WHERE j.chat_id = (SELECT ROWID FROM chat WHERE guid = ?) AND \(shown)
+              \(before.map { "AND j.message_date < (SELECT message_date FROM chat_message_join WHERE message_id = \($0) LIMIT 1)" } ?? "")
             ORDER BY j.message_date DESC LIMIT \(max(1, limit))
             """, chat)
         return try rows.reversed().map { row in
