@@ -1,11 +1,23 @@
 <style>
-  body { padding: 0; height: 100vh; display: flex; flex-direction: column; }
+  body { padding: 0; height: 100vh; }
+  .shell { display: flex; height: 100%; }
+  .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .rail { display: flex; flex-direction: column; gap: 6px; padding: 10px 0 10px 8px; }
+  .rail button { position: relative; width: 36px; height: 36px; min-height: 0; padding: 0; display: grid; place-items: center;
+                 border-radius: var(--control-radius); }
+  .rail button.selected { background: var(--fill); }
+  .rail button.off .logo { opacity: .35; filter: grayscale(1); }
+  .rail [data-symbol] { font-size: 17px; }
+  .rail .count { position: absolute; top: -3px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box;
+                 border-radius: 8px; background: var(--red); color: #fff; font-size: 10px; font-weight: 600; line-height: 16px; text-align: center; }
+  .logo { width: 24px; height: 24px; display: block; flex: none; }
+  .list .row .logo { width: 22px; height: 22px; }
   .bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px 4px; min-height: 32px; }
   .bar .grow { min-width: 0; }
   .scroll { flex: 1; overflow: auto; padding: 0 12px 12px; }
   .list .row { cursor: default; align-items: flex-start; }
   .list .row .grow { min-width: 0; }
-  .list .row > [data-symbol] { margin-top: 2px; }
+  .list .row > .logo { margin-top: 1px; }
   .list .row .badge { align-self: center; }
   .top { display: flex; gap: 8px; align-items: baseline; }
   .top .name { flex: 1; min-width: 0; font-weight: 600; }
@@ -19,28 +31,39 @@
   .composer .row { gap: 8px; align-items: flex-end; }
   #field { resize: none; min-height: 28px; max-height: 160px; padding: 6px 12px; border-radius: var(--concentric); }
   #status { margin-bottom: 8px; }
-  .foot { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; padding: 4px 12px 10px; }
   .gate .sources { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .gate .sources button { display: flex; gap: 6px; align-items: center; }
+  .gate .sources .logo { width: 16px; height: 16px; }
   .qr { width: 180px; height: 180px; padding: 8px; border-radius: 8px; background: #fff; }
 </style>
+<svg width="0" height="0" style="position: absolute"><defs>
+  <radialGradient id="ig-grad" cx="30%" cy="107%" r="150%"><stop offset="0" stop-color="#fdf497"/><stop offset=".05" stop-color="#fdf497"/>
+    <stop offset=".45" stop-color="#fd5949"/><stop offset=".6" stop-color="#d6249f"/><stop offset=".9" stop-color="#285aeb"/></radialGradient>
+</defs></svg>
+<div class="shell">
+<nav class="rail" id="rail" hidden></nav>
+<div class="pane">
 <div class="bar" id="bar" hidden>
   <button class="plain" id="back" title="All messages"><span data-symbol="chevron.left"></span></button>
   <div class="grow"><div class="headline truncate" id="who"></div><div class="caption secondary truncate" id="via"></div></div>
   <button class="plain" id="out" title="Open the original" hidden><span data-symbol="arrow.up.right.square"></span></button>
 </div>
 <div class="scroll" id="main"></div>
-<div class="foot caption secondary" id="foot" hidden></div>
 <div class="composer" id="composer" hidden>
   <div class="subheadline error" id="status" hidden></div>
   <div class="row">
+    <button class="circle" id="draft" title="Draft a reply. Anything typed here guides it."><span data-symbol="sparkles"></span></button>
     <textarea class="grow" id="field" rows="1"></textarea>
     <button class="circle on accent" id="send" title="Send"><span data-symbol="arrow.up"></span></button>
   </div>
 </div>
+</div>
+</div>
 <script>
 // Every unread message in one list, newest first: Telegram (your own account, gizmate.telegram), Gmail and Instagram
 // (Composio, connected with ui.connect). Open one to read it and reply; opening marks it read, as the apps do.
-// A reply goes only on Send or Return (⌘Return for mail, where Return is a new line).
+// A reply goes only on Send or Return (⌘Return for mail, where Return is a new line). The rail on the left shows one
+// service at a time, each with how many messages wait for an answer; ✨ drafts a reply from the conversation.
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const tg = (type, fields = {}) => gizmate.telegram.send({ '@type': type, ...fields });
@@ -51,11 +74,23 @@ const SOURCES = {
   instagram: { name: 'Instagram', symbol: 'camera',
     why: 'Connect an Instagram Business or Creator account. Meta does not let apps read personal accounts.' },
 };
+// The services' own marks, as their apps show them.
+const LOGO = {
+  telegram: `<svg class="logo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="#229ED9"/><path fill="#fff" d="M5.4 11.8l11.7-4.5c.54-.2 1.02.13.84.95l-2 9.4c-.15.67-.54.83-1.1.52l-3-2.23-1.46 1.4c-.16.16-.3.3-.6.3l.21-3.06 5.57-5.03c.24-.21-.05-.33-.38-.12l-6.88 4.33-2.97-.93c-.64-.2-.66-.64.14-.95z"/></svg>`,
+  gmail: `<svg class="logo" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#fff"/><g transform="translate(6 6) scale(.75)">
+    <path fill="#4caf50" d="M45 16.2l-5 2.75-5 4.75V40h7a3 3 0 0 0 3-3z"/><path fill="#1e88e5" d="M3 16.2l3.6 1.7 6.4 5.8V40H6a3 3 0 0 1-3-3z"/>
+    <path fill="#e53935" d="M35 11.2l-11 8.25-11-8.25-1 5.8 1 6.7 11 8.25 11-8.25 1-6.7z"/>
+    <path fill="#c62828" d="M3 12.3v3.9l10 7.5V11.2l-3.12-2.34A4.3 4.3 0 0 0 3 12.3z"/>
+    <path fill="#fbc02d" d="M45 12.3v3.9l-10 7.5V11.2l3.12-2.34A4.3 4.3 0 0 1 45 12.3z"/></g></svg>`,
+  instagram: `<svg class="logo" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="url(#ig-grad)"/><rect x="5" y="5" width="14" height="14" rx="4" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="12" r="3.3" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="16.3" cy="7.7" r="1" fill="#fff"/></svg>`,
+};
 const ready = { telegram: false, gmail: false, instagram: false };   // signed in or connected
-const rows = { telegram: [], gmail: [], instagram: [] };            // {src, id, name, text, time, count?, ...}
+const rows = { telegram: [], gmail: [], instagram: [] };            // {src, id, name, text, time, count, ...}
+const more = { gmail: false };                                      // Gmail has more unread than one read brings
 const failed = {};                                                  // source → what its last read said
 let noTelegram = false, loaded = false, lastRead = 0;
-let open = null, messages = [], loadingThread = false, sending = false, openRun = 0;
+let open = null, messages = [], loadingThread = false, sending = false, drafting = false, openRun = 0;
+let filter = 'all';                                                 // the rail's choice: 'all' or a source
 let away = null;                                                    // a source whose sign-in fills the panel
 
 // --- Composio ----------------------------------------------------------------------------------------------
@@ -79,7 +114,8 @@ async function cx(slug, args) {
   if (res?.error) throw new Error(typeof res.error === 'string' ? res.error : JSON.stringify(res.error));
   const resp = res?.response ?? res;
   if (resp?.successful === false) throw new Error(typeof resp.error === 'string' ? resp.error : JSON.stringify(resp.error || 'The request failed.'));
-  return resp?.data ?? resp;
+  // ponytail: an answer over about 32 KB comes back as data_preview, a sample of three; the reads below stay under it.
+  return resp?.data ?? resp?.data_preview ?? resp;
 }
 
 // --- Telegram ----------------------------------------------------------------------------------------------
@@ -199,6 +235,7 @@ const unquote = (s) => String(s).replace(/\r/g, '').split(/\n[ \t]*On .{4,200}wr
 async function readGmail() {
   // No bodies here: Composio shortens a large answer to a sample of three. Each mail opened is fetched by itself.
   const d = await cx('GMAIL_FETCH_EMAILS', { query: 'is:unread in:inbox', max_results: 25, verbose: false, include_payload: false });
+  more.gmail = !!d.nextPageToken;
   const threads = new Map();
   for (const m of d.messages || []) {
     if (!threads.has(m.threadId)) threads.set(m.threadId, { src: 'gmail', id: m.threadId, mails: [], url: m.display_url });
@@ -243,19 +280,21 @@ async function readInstagram() {
     for (let i = 0; i < 4 && d && d.username === undefined; i++) d = d.data;
     if (d) { me = { id: String(d.id ?? ''), user_id: String(d.user_id ?? ''), username: d.username }; localStorage.setItem('me', JSON.stringify(me)) }
   }
-  const d = await cx('INSTAGRAM_LIST_ALL_CONVERSATIONS', { platform: 'instagram', limit: 25,
-    fields: 'id,updated_time,participants,messages.limit(1){message,from,created_time,attachments,shares,story}' });
-  // Instagram's API says nothing of unread: a conversation whose last word is theirs, from the past week, is.
+  // The ten newest conversations with their last five messages: about 20 KB, under Composio's limit.
+  const d = await cx('INSTAGRAM_LIST_ALL_CONVERSATIONS', { platform: 'instagram', limit: 10,
+    fields: 'id,updated_time,participants,messages.limit(5){message,from}' });
+  // Instagram's API says nothing of unread: their messages since my last one (five at most), in a conversation from the past week, are.
   const week = Date.now() - 7 * 864e5;
   return listOf(d).map((c) => {
-    const people = listOf(c.participants), other = people.find((p) => !isMe(p)) || people.at(-1) || {}, last = listOf(c.messages)[0];
+    const people = listOf(c.participants), other = people.find((p) => !isMe(p)) || people.at(-1) || {}, list = listOf(c.messages);
+    const mine = list.findIndex((m) => isMe(m.from));
     return { src: 'instagram', id: c.id, other: { id: other.id }, name: other.username || other.name || 'Instagram user',
-      time: Date.parse(c.updated_time) || 0, text: last ? igText(last) : '', theirs: !!last && !isMe(last.from),
+      time: Date.parse(c.updated_time) || 0, text: list[0] ? igText(list[0]) : '', count: mine < 0 ? list.length : mine,
       url: 'https://www.instagram.com/direct/inbox/' };
-  }).filter((c) => c.theirs && c.time > week);
+  }).filter((c) => c.count > 0 && c.time > week);
 }
 async function igThread(c) {
-  const d = await cx('INSTAGRAM_LIST_ALL_MESSAGES', { conversation_id: c.id, limit: 40, fields: 'id,from,to,message,created_time,attachments,shares,story' });
+  const d = await cx('INSTAGRAM_LIST_ALL_MESSAGES', { conversation_id: c.id, limit: 30, fields: 'id,from,message,created_time,attachments,shares,story' });
   const list = listOf(d).reverse();
   if (!c.other.id) c.other.id = list.find((m) => m.from && !isMe(m.from))?.from.id;
   return list.map((m) => ({ id: m.id, mine: isMe(m.from), text: igText(m), time: Date.parse(m.created_time) || 0 }));
@@ -301,25 +340,45 @@ function when(ms) {
   if (now - d < 6 * 864e5) return d.toLocaleDateString([], { weekday: 'short' });
   return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
-const offered = () => Object.keys(SOURCES).filter((s) => !ready[s] && !(s === 'telegram' && noTelegram));
-const addButtons = (cls) => offered().map((s) => `<button class="${cls}" data-add="${s}">${SOURCES[s].name}</button>`).join('');
+const offered = () => Object.keys(SOURCES).filter((s) => !(s === 'telegram' && noTelegram));
 const wireAdd = (el) => el.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => add(b.dataset.add));
+// How many messages wait for an answer: Telegram's unread count, unread mails, Instagram's since my last reply.
+const waiting = (s) => s === 'all' ? Object.keys(SOURCES).reduce((n, k) => n + waiting(k), 0)
+  : ready[s] ? rows[s].reduce((n, r) => n + (r.count || 1), 0) : 0;
+
+function drawRail() {
+  const shown = loaded && Object.values(ready).some(Boolean);
+  $('rail').hidden = !shown;
+  if (!shown) return;
+  if (filter !== 'all' && !ready[filter]) filter = 'all';
+  $('rail').innerHTML = ['all', ...offered()].map((k) => {
+    const off = k !== 'all' && !ready[k], n = waiting(k), plus = k === 'gmail' || k === 'all' ? more.gmail && ready.gmail : false;
+    const tip = k === 'all' ? 'All Messages' : off ? `Add ${SOURCES[k].name}` : SOURCES[k].name;
+    return `<button class="plain ${k === filter ? 'selected' : ''} ${off ? 'off' : ''}" data-k="${k}" title="${esc(tip)}">
+      ${k === 'all' ? '<span data-symbol="tray.full"></span>' : LOGO[k]}
+      ${n ? `<span class="count numeric">${n > 99 ? '99+' : `${n}${plus ? '+' : ''}`}</span>` : ''}</button>`;
+  }).join('');
+  $('rail').querySelectorAll('[data-k]').forEach((b) => b.onclick = () => {
+    const k = b.dataset.k;
+    if (k !== 'all' && !ready[k]) return add(k);
+    filter = k;
+    if (open) closeThread(); else draw();
+  });
+}
 
 function draw() {
   if (away) return;   // the sign-in owns the panel until it is done or Back is pressed
+  drawRail();
   $('bar').hidden = !open;
   $('composer').hidden = !open;
-  if (open) { $('foot').hidden = true; return drawThread() }
+  if (open) return drawThread();
   const main = $('main'), on = Object.keys(SOURCES).filter((s) => ready[s]);
-  const all = on.flatMap((s) => rows[s]).sort((a, b) => b.time - a.time);
-  $('foot').hidden = !loaded || !on.length || !offered().length;
-  $('foot').innerHTML = `Add ${addButtons('plain')}`;
-  wireAdd($('foot'));
+  const all = on.filter((s) => filter === 'all' || s === filter).flatMap((s) => rows[s]).sort((a, b) => b.time - a.time);
   if (!loaded) { main.innerHTML = `<div class="list">${gizmate.ui.skeleton({ count: 6, lines: 2 })}</div>`; return }
   if (!on.length) {
     main.innerHTML = `<div class="gate"><span data-symbol="tray"></span><div class="title">Bring Your Messages Here</div>
       <div class="subheadline secondary">Connect Telegram, Gmail or Instagram, and every unread message shows here, ready for a reply.</div>
-      <div class="sources">${addButtons('')}</div></div>`;
+      <div class="sources">${offered().map((s) => `<button data-add="${s}">${LOGO[s]}${SOURCES[s].name}</button>`).join('')}</div></div>`;
     return wireAdd(main);
   }
   const broken = on.filter((s) => failed[s]);
@@ -329,9 +388,9 @@ function draw() {
     return;
   }
   const note = broken.length ? `<div class="caption tertiary">${esc(broken.map((s) => SOURCES[s].name).join(' and '))} did not answer, so ${broken.length > 1 ? 'they are' : 'it is'} missing here.</div>` : '';
-  if (!all.length) { main.innerHTML = `${note}<div class="empty">You are all caught up.</div>`; return }
+  if (!all.length) { main.innerHTML = `${note}<div class="empty">${filter === 'all' ? 'You are all caught up.' : `Nothing waits in ${SOURCES[filter].name}.`}</div>`; return }
   main.innerHTML = `${note}<div class="list">${all.map((r, i) => `
-    <div class="row" data-i="${i}"><span data-symbol="${SOURCES[r.src].symbol}" title="${SOURCES[r.src].name}"></span>
+    <div class="row" data-i="${i}"><span title="${SOURCES[r.src].name}">${LOGO[r.src]}</span>
       <div class="grow"><div class="top"><span class="name truncate">${esc(r.name)}</span><span class="caption tertiary numeric">${esc(when(r.time))}</span></div>
       <div class="subheadline secondary truncate">${esc(r.text)}</div></div>
       ${r.count > 1 ? `<span class="badge numeric">${r.count}</span>` : ''}</div>`).join('')}</div>`;
@@ -344,6 +403,7 @@ function drawThread() {
   $('out').hidden = !open.url;
   $('field').placeholder = open.src === 'gmail' ? `Reply to ${open.name} (⌘↩ sends)` : `Message ${open.name}`;
   $('send').disabled = sending;
+  $('draft').disabled = drafting || !messages.length;
   const main = $('main'), atBottom = main.scrollHeight - main.scrollTop - main.clientHeight < 40;
   if (loadingThread && !messages.length) { main.innerHTML = `<div class="list">${gizmate.ui.skeleton({ count: 3, lines: 2 })}</div>`; return }
   if (!messages.length) { main.innerHTML = '<div class="empty">Nothing to show in this conversation.</div>'; return }
@@ -371,16 +431,17 @@ async function openRow(r) {
   loadingThread = false; draw();
 }
 
-$('back').onclick = () => {
+function closeThread() {
   if (open?.src === 'telegram') tg('closeChat', { chat_id: open.id }).catch(() => {});
   openRun++; open = null; away = null; messages = []; $('field').value = ''; fitField(); setStatus(''); draw();
   if (Date.now() - lastRead > 30000) read();
-};
+}
+$('back').onclick = closeThread;
 $('out').onclick = () => open?.url && gizmate.open(open.url);
 
 async function add(src) {
   away = src; open = null;
-  $('bar').hidden = false; $('composer').hidden = true; $('foot').hidden = true; $('out').hidden = true;
+  $('bar').hidden = false; $('composer').hidden = true; $('rail').hidden = true; $('out').hidden = true;
   $('who').textContent = `Add ${SOURCES[src].name}`; $('via').textContent = '';
   if (src === 'telegram') {
     $('main').innerHTML = '<div class="empty">Starting Telegram…</div>';
@@ -394,9 +455,42 @@ async function add(src) {
   read([src]);
 }
 
+// ✨: a reply drafted from the conversation into the field, streamed, for the person to change and send.
+const DRAFT = `You write the user's next message in a {service} conversation. The conversation is below, oldest first; lines starting with "Me:" are the user's own.
+
+Write a natural, ready-to-send reply to the latest messages, as the user. Write in the language the conversation is in; when that is unclear, in {language}. Match the conversation's tone and its usual message length: a chat gets a chat-length reply, an email a short email body. Add a greeting or sign-off only when the conversation uses them, and never a subject line. Do not promise or invent anything the conversation gives no reason to; where a fact only the user knows is needed, leave a short [bracketed] blank for them to fill. If the user's notes are given, say what they say, in this voice.
+
+Writing style: {writingStyle}{glossary}
+
+Return only the message text. No preface, no labels, no quotes around it.`;
+const fill = (template, values) => template.replace(/\{(\w+)\}/g, (all, key) => key in values ? values[key] : all);
+let ctx = null;
+
+async function draft() {
+  if (!open || drafting || !messages.length) return;
+  const to = open, notes = $('field').value.trim();
+  drafting = true; setStatus(''); draw();
+  $('draft').innerHTML = '<span class="spinner"></span>'; $('field').readOnly = true;
+  try {
+    ctx = ctx || await gizmate.context();
+    const system = fill(DRAFT, { service: SOURCES[to.src].name, language: ctx.draftLanguage?.name || ctx.language.name,
+      writingStyle: ctx.style.directive, glossary: ctx.glossary }) + ctx.notes + ctx.aboutYou;
+    const talk = messages.filter((m) => !m.failed).slice(-20).map((m) => `${m.mine ? 'Me' : m.who || to.name}: ${m.text.slice(0, 2000)}`).join('\n\n');
+    const prompt = `${to.subject ? `Subject: ${to.subject}\n\n` : ''}${talk}${notes ? `\n\nMy notes on what to say: ${notes}` : ''}`;
+    const text = await gizmate.llm(prompt, { system, onText: (soFar) => { if (open === to) { $('field').value = soFar; fitField() } } });
+    if (open === to) { $('field').value = (await gizmate.text.clean(text)).trim(); fitField() }
+  } catch (e) {
+    if (open === to) { $('field').value = notes; fitField(); setStatus(`No draft. ${friendly(e.message || String(e))}`) }
+  }
+  drafting = false; $('field').readOnly = false;
+  $('draft').innerHTML = '<span data-symbol="sparkles"></span>'; draw();
+  if (open === to) { const f = $('field'); f.focus(); f.setSelectionRange(f.value.length, f.value.length) }
+}
+$('draft').onclick = draft;
+
 async function send() {
   const text = $('field').value.trim();
-  if (!text || !open || sending) return;
+  if (!text || !open || sending || drafting) return;
   const to = open;
   sending = true; setStatus('');
   const mine = { id: `local-${Date.now()}`, mine: true, pending: true, text, time: Date.now() };
