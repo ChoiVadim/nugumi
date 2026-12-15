@@ -896,16 +896,20 @@ then Home.
   One 736pt column; the person's messages as right-hand bubbles, the agent's
   as plain text; tools as one-line rows (icon, Orca's verb, target, chevron)
   packed together and opening to their detail; approvals as inline cards; an
-  AskUserQuestion card in the composer's place; the composer pinned under the
+  AskUserQuestion card in the composer's place; once a chat has started, the composer pinned under the
   column as Orca's is: a 12pt card with the attachments, the message, and one
   toolbar (+ attach and the permission picker, an icon alone, with Orca's four modes on the
   left; the model with its effort and a round Send, Stop while the agent works,
   on the right). The model popover switches the agent too, from a rail of icon buttons down its side (Orca's marks for Claude and Codex), and lists only what
   each CLI reports (Claude's `initialize`, Codex's `model/list`). Thinking starts at Medium for every model that has it, whatever the CLI's own config says. No header:
   only a new-chat button in the corner once a chat has started. An empty chat
-  asks "What should we build?" (no agent named: the composer's model button says which) and offers three ideas as cards (a grey
-  icon tile, no colour: Vadim rejected tinted tiles, a short name, one line on what it does) from a pool of twelve
-  that "More ideas" turns over (six was too busy). They are picked to be shown to a friend and
+  is one group a little above the middle of the pane: "What should we build?" (no agent named: the composer's model
+  button says which), the composer right under it, then "Or start from an idea" with three ideas as rows (a grey
+  icon tile, no colour: Vadim rejected tinted tiles, a short name, one line on what it does, and an arrow on hover,
+  because a press sends) from a pool of twelve that "More ideas" turns over (six was too busy). The first message
+  sends the composer down under the transcript. It used to be pinned to the bottom of the empty pane too, under the
+  ideas as cards, which left 150 to 300pt of nothing between them and put the one thing to do at the edge
+  (2026-12-15). They are picked to be shown to a friend and
   to be buildable from the components Gizmate has; a press sends the idea's
   full request, so the agent starts building at once. Files dragged over the
   chat blur the whole panel under a "Drop files here" label, and a drop adds

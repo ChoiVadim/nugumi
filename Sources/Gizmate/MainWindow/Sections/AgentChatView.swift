@@ -13,13 +13,19 @@ struct AgentChatView: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             if chat.setup == .ready {
-                VStack(spacing: 0) {
-                    AgentTranscript(chat: chat)
-                    ChatComposer(chat: chat)
-                        .frame(maxWidth: ChatLayout.column)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 8)
-                        .padding(.bottom, 16)
+                Group {
+                    if chat.items.isEmpty, chat.prompt == nil {
+                        ChatWelcome(chat: chat)
+                    } else {
+                        VStack(spacing: 0) {
+                            AgentTranscript(chat: chat)
+                            ChatComposer(chat: chat)
+                                .frame(maxWidth: ChatLayout.column)
+                                .padding(.horizontal, 16)
+                                .padding(.top, 8)
+                                .padding(.bottom, 16)
+                        }
+                    }
                 }
                 .blur(radius: dropping ? 14 : 0)
                 .overlay { if dropping { DropOverlay(agent: chat.agent).transition(.opacity) } }
@@ -111,9 +117,6 @@ private struct AgentTranscript: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
-                    if chat.items.isEmpty {
-                        ChatWelcome(chat: chat)
-                    }
                     // Orca packs a run of tool rows together; everything else gets a message's gap.
                     ForEach(chat.items) { item in
                         ChatRow(item: item)
@@ -139,8 +142,10 @@ private struct AgentTranscript: View {
     }
 }
 
-/// An empty Home: a hello, the one thing to do here, and ideas to press.
-/// A press sends the idea's full request, so the agent starts building at once.
+/// An empty Home: one group in the middle of the pane, a little above centre.
+/// The question, the composer right under it (typing is the thing to do here),
+/// and three ideas under that. The first message sends the composer down under
+/// the transcript, where a chat keeps it.
 private struct ChatWelcome: View {
     @ObservedObject var chat: AgentChat
     @State private var page = 0
@@ -197,73 +202,98 @@ private struct ChatWelcome: View {
     }
 
     var body: some View {
-        VStack(spacing: 26) {
-            VStack(spacing: 10) {
-                Text("What should we build?")
-                    .font(.system(size: 28, weight: .bold))
-                Text("Describe a tool. It lands on your ring or a screen edge.")
-                    .font(.system(size: 14))
-                    .foregroundStyle(FlowTheme.inkSecondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 480)
-            }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
-                ForEach(shown, id: \.title) { idea in
-                    IdeaCard(idea: idea) { chat.send(idea.prompt) }
-                        .transition(.opacity.combined(with: .scale(scale: 0.97)))
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 32)
+                    VStack(spacing: 8) {
+                        Text("What should we build?")
+                            .font(.system(size: 26, weight: .bold))
+                        Text("Describe a tool. It lands on your ring or a screen edge.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(FlowTheme.inkSecondary)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    ChatComposer(chat: chat)
+                        .padding(.top, 22)
+                    ideas
+                        .padding(.top, 26)
+                    Spacer(minLength: 32)
+                    // The group sits a little above the middle, where the eye lands.
+                    Color.clear.frame(height: 48)
                 }
+                .frame(maxWidth: ChatLayout.column)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, minHeight: geometry.size.height)
             }
-            Button { withAnimation(.easeInOut(duration: 0.25)) { page += 1 } } label: {
-                Label("More ideas", systemImage: "arrow.triangle.2.circlepath")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(FlowTheme.inkSecondary)
-            }
-            .buttonStyle(GhostStyle())
+            .scrollIndicators(.never)
         }
-        .frame(maxWidth: 700)
-        .frame(maxWidth: .infinity)
-        .padding(.top, 110)
+    }
+
+    private var ideas: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text("Or start from an idea")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(FlowTheme.inkTertiary)
+                Spacer(minLength: 8)
+                Button { withAnimation(.easeInOut(duration: 0.25)) { page += 1 } } label: {
+                    Label("More ideas", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 12))
+                        .foregroundStyle(FlowTheme.inkSecondary)
+                }
+                .buttonStyle(GhostStyle())
+            }
+            .padding(.leading, 8)
+            .padding(.bottom, 2)
+            ForEach(shown, id: \.title) { idea in
+                IdeaRow(idea: idea) { chat.send(idea.prompt) }
+                    .transition(.opacity)
+            }
+        }
     }
 }
 
-/// One idea: an icon tile, a short name and what it does. No colour of its own.
-private struct IdeaCard: View {
+/// One idea as a row: a grey icon tile, its name and one line on what it does.
+/// A press sends the full request, so the arrow that shows on hover says "send".
+private struct IdeaRow: View {
     let idea: ChatWelcome.Idea
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
                 Image(systemName: idea.symbol)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(FlowTheme.inkSecondary)
-                    .frame(width: 32, height: 32)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.07)))
-                VStack(alignment: .leading, spacing: 3) {
+                    .frame(width: 30, height: 30)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.07)))
+                VStack(alignment: .leading, spacing: 1) {
                     Text(idea.title)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(FlowTheme.ink)
                     Text(idea.blurb)
                         .font(.system(size: 12))
                         .foregroundStyle(FlowTheme.inkSecondary)
-                        .lineLimit(3)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(1)
                 }
-                Spacer(minLength: 0)
+                Spacer(minLength: 8)
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(FlowTheme.inkSecondary)
+                    .opacity(hovering ? 1 : 0)
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 108, alignment: .topLeading)
-            .background(shape.fill(Color.primary.opacity(hovering ? 0.07 : 0.04)))
-            .overlay(shape.strokeBorder(Color.primary.opacity(hovering ? 0.16 : 0.08)))
-            .scaleEffect(hovering ? 1.015 : 1)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(shape.fill(Color.primary.opacity(hovering ? 0.06 : 0)))
             .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .onHover { over in withAnimation(.easeOut(duration: 0.15)) { hovering = over } }
+        .onHover { over in withAnimation(.easeOut(duration: 0.12)) { hovering = over } }
         .help(idea.prompt)
     }
 }
@@ -689,10 +719,9 @@ private struct ChatComposer: View {
                 Button(action: stops ? chat.stop : submit) {
                     Image(systemName: stops ? "square.fill" : "arrow.up")
                         .font(.system(size: stops ? 11 : 14, weight: .semibold))
-                        .foregroundStyle(stops ? Color.primary : Color(nsColor: .windowBackgroundColor))
+                        .foregroundStyle(stops ? Color.primary : canSend ? Color(nsColor: .windowBackgroundColor) : FlowTheme.inkTertiary)
                         .frame(width: 32, height: 32)
-                        .background(Circle().fill(stops ? Color.primary.opacity(0.1) : Color.primary))
-                        .opacity(stops || canSend ? 1 : 0.5)
+                        .background(Circle().fill(stops ? Color.primary.opacity(0.1) : canSend ? Color.primary : Color.primary.opacity(0.08)))
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
