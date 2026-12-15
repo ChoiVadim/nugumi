@@ -1,5 +1,6 @@
 {
   "name": "Keep Awake",
+  "description": "Keeps your Mac from sleeping for 30 minutes, an hour, until you turn it off, or while an AI agent works.",
   "icon": "cup.and.saucer",
   "place": ["ring", "background"],
   "options": [

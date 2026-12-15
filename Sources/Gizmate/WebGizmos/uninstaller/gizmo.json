@@ -1,1 +1,1 @@
-{ "name": "Uninstaller", "icon": "xmark.bin", "place": "ring", "size": [420, 480] }
+{ "name": "Uninstaller", "description": "Removes an app and the files it left behind. Everything goes to the Trash, so you can undo it.", "icon": "xmark.bin", "place": "ring", "size": [420, 480] }

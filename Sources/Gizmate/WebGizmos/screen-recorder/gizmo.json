@@ -1,4 +1,4 @@
-{ "name": "Screen Recorder", "icon": "record.circle", "place": ["ring", "background"],
+{ "name": "Screen Recorder", "description": "Records the screen with its sound into Movies, with your microphone or a camera bubble if you like.", "icon": "record.circle", "place": ["ring", "background"],
   "options": [
     { "label": "Screen", "icon": "rectangle.inset.filled" },
     { "label": "Screen + Mic", "icon": "mic" },

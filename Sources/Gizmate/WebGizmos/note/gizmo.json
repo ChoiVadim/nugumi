@@ -1,1 +1,1 @@
-{ "name": "Note", "icon": "note.text.badge.plus", "place": ["right", "ring"] }
+{ "name": "Note", "description": "Saves the selected text as a note in one press, sorted by tag. Read and write your notes on the edge.", "icon": "note.text.badge.plus", "place": ["right", "ring"] }

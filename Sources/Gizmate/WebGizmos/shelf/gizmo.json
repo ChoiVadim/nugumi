@@ -1,1 +1,1 @@
-{ "name": "Shelf", "icon": "tray.full", "place": "left" }
+{ "name": "Shelf", "description": "A spot on the screen edge to drop files and text, then drag them out to any app later.", "icon": "tray.full", "place": "left" }

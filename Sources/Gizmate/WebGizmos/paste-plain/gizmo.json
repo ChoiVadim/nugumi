@@ -1,1 +1,1 @@
-{ "name": "Paste Plain", "icon": "doc.on.clipboard", "place": "ring", "window": false }
+{ "name": "Paste Plain", "description": "Pastes what you copied as plain text, without fonts, colors or links.", "icon": "doc.on.clipboard", "place": "ring", "window": false }

@@ -1,1 +1,1 @@
-{ "name": "Sound", "icon": "speaker.wave.2", "place": "right" }
+{ "name": "Sound", "description": "Output and input devices, the volume, and a separate volume for every app that plays sound.", "icon": "speaker.wave.2", "place": "right" }

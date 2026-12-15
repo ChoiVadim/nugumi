@@ -1,1 +1,1 @@
-{ "name": "Port Manager", "icon": "network", "place": "ring", "size": [440, 440] }
+{ "name": "Port Manager", "description": "Shows which programs are listening on which ports, and stops one when you ask.", "icon": "network", "place": "ring", "size": [440, 440] }

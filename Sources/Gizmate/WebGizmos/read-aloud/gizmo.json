@@ -1,1 +1,1 @@
-{"name": "Read Aloud", "icon": "speaker.wave.2.bubble", "place": "ring", "size": [380, 230]}
+{"name": "Read Aloud", "description": "Reads the selected text aloud in a natural macOS voice, and can save it as an audio file.", "icon": "speaker.wave.2.bubble", "place": "ring", "size": [380, 230]}

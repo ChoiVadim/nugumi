@@ -1,1 +1,1 @@
-{ "name": "Mic Mute", "icon": "mic.slash", "place": ["background", "ring"] }
+{ "name": "Mic Mute", "description": "Mutes every microphone with one press, and shows a crossed-out mic in the menu bar until you unmute.", "icon": "mic.slash", "place": ["background", "ring"] }

@@ -1,1 +1,1 @@
-{ "name": "Command Bar", "icon": "command", "place": "ring", "size": [520, 380] }
+{ "name": "Command Bar", "description": "One search box for the menu commands of the app in front, your apps and your files, with a calculator.", "icon": "command", "place": "ring", "size": [520, 380] }

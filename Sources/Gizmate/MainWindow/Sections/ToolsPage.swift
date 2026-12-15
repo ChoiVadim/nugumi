@@ -35,16 +35,13 @@ struct ToolsPage: View {
     private var shown: [WebGizmo] {
         let words = query.trimmingCharacters(in: .whitespaces)
         return library.gizmos.values
-            .filter { kind.holds($0) && (words.isEmpty || $0.name.localizedCaseInsensitiveContains(words) || $0.id.localizedCaseInsensitiveContains(words)) }
+            .filter { kind.holds($0) && (words.isEmpty || [$0.name, $0.id, $0.summary].contains { $0.localizedCaseInsensitiveContains(words) }) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
     var body: some View {
         let _ = library.revision
         let gizmos = shown
-        let builtIn = Self.builtInIDs
-        let yours = gizmos.filter { !builtIn.contains($0.id) }
-        let shipped = gizmos.filter { builtIn.contains($0.id) }
         DetailContainer(
             "Tools",
             subtitle: "Everything your agent made, and the ones Gizmate ships.",
@@ -60,8 +57,9 @@ struct ToolsPage: View {
                     .foregroundStyle(FlowTheme.inkSecondary)
                     .padding(.top, 8)
             }
-            if !yours.isEmpty { section("Made by your agent", yours) }
-            if !shipped.isEmpty { section("Built in", shipped) }
+            // One grid by name: whether Gizmate shipped a tool or the agent made it changes nothing
+            // about using it (Vadim, 2026-12-15), and a shipped one is the person's to edit too.
+            grid(gizmos)
         }
         .sheet(item: $opened) { gizmo in
             ToolSheet(id: gizmo.id) { opened = nil }
@@ -69,23 +67,21 @@ struct ToolsPage: View {
         }
     }
 
-    private func section(_ title: String, _ gizmos: [WebGizmo]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("\(title) · \(gizmos.count)")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(FlowTheme.inkSecondary)
-            // A plain grid, not a lazy one: 53 cards are cheap, and LazyVGrid's
-            // estimated row heights opened the page scrolled halfway down.
-            Grid(horizontalSpacing: 12, verticalSpacing: 12) {
-                ForEach(Array(stride(from: 0, to: gizmos.count, by: Self.columns)), id: \.self) { start in
-                    GridRow {
-                        ForEach(start..<start + Self.columns, id: \.self) { index in
-                            if index < gizmos.count {
-                                let gizmo = gizmos[index]
-                                ToolCard(gizmo: gizmo, places: library.places(of: gizmo), on: library.isOn(gizmo)) { opened = gizmo }
-                            } else {
-                                Color.clear.frame(height: 1)
-                            }
+    private func grid(_ gizmos: [WebGizmo]) -> some View {
+        // A plain grid, not a lazy one: 53 cards are cheap, and LazyVGrid's
+        // estimated row heights opened the page scrolled halfway down.
+        Grid(horizontalSpacing: 12, verticalSpacing: 12) {
+            ForEach(Array(stride(from: 0, to: gizmos.count, by: Self.columns)), id: \.self) { start in
+                GridRow {
+                    ForEach(start..<start + Self.columns, id: \.self) { index in
+                        if index < gizmos.count {
+                            let gizmo = gizmos[index]
+                            // Its identity is the gizmo's, not the cell's: by position, a filter left each
+                            // card showing the picture of whatever tool had been in that cell before.
+                            ToolCard(gizmo: gizmo, places: library.places(of: gizmo), on: library.isOn(gizmo)) { opened = gizmo }
+                                .id(gizmo.id)
+                        } else {
+                            Color.clear.frame(height: 1)
                         }
                     }
                 }
@@ -154,21 +150,30 @@ private struct ToolCard: View {
                 HStack(spacing: 8) {
                     ToolIcon(gizmo: gizmo, size: 15)
                         .foregroundStyle(on ? FlowTheme.ink : FlowTheme.inkTertiary)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(gizmo.name)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(on ? FlowTheme.ink : FlowTheme.inkSecondary)
-                            .lineLimit(1)
-                        Text(on ? (places.isEmpty ? "Not placed" : places.joined(separator: " · ")) : "Off")
-                            .font(.system(size: 11))
-                            .foregroundStyle(FlowTheme.inkSecondary)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
+                    Text(gizmo.name)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(on ? FlowTheme.ink : FlowTheme.inkSecondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(on ? (places.isEmpty ? "Not placed" : places.joined(separator: " · ")) : "Off")
+                        .font(.system(size: 11))
+                        .foregroundStyle(FlowTheme.inkTertiary)
+                        .lineLimit(1)
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 9)
+                .padding(.top, 9)
+                // Two lines kept for every card, so a row's cards end level.
+                Text(gizmo.summary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(FlowTheme.inkSecondary)
+                    .lineLimit(2, reservesSpace: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.top, 4)
+                    .padding(.bottom, 10)
             }
+            // As tall as the row: a card with no description still ends level with the others.
+            .frame(maxHeight: .infinity, alignment: .top)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(hovering ? FlowTheme.raised : FlowTheme.card))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -176,7 +181,7 @@ private struct ToolCard: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(gizmo.name)
+        .help(gizmo.summary.isEmpty ? gizmo.name : gizmo.summary)
     }
 }
 
@@ -209,7 +214,7 @@ private struct ToolPreview: View {
             }
         }
         // On appear and on each reload: a save draws a new picture.
-        .task(id: library.revision) { image = await PreviewCache.image(for: gizmo, pixels) }
+        .task(id: "\(gizmo.id)#\(library.revision)") { image = await PreviewCache.image(for: gizmo, pixels) }
     }
 }
 
@@ -348,6 +353,12 @@ private struct ToolSheet: View {
                 RowIconButton(symbol: "xmark", action: close)
                     .keyboardShortcut(.cancelAction)
                     .help("Close")
+            }
+            if !gizmo.summary.isEmpty {
+                Text(gizmo.summary)
+                    .font(.system(size: 13))
+                    .foregroundStyle(FlowTheme.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             ToolPreview(gizmo: gizmo, pixels: CGSize(width: 1200, height: 440))
                 .frame(height: 220)

@@ -1,3 +1,3 @@
-{"name": "Edit Picture", "icon": "wand.and.stars", "place": ["ring", "background"], "size": [440, 420],
+{"name": "Edit Picture", "description": "Take a picture from Finder or the screen, then describe a change to edit it, or animate it into a short video.", "icon": "wand.and.stars", "place": ["ring", "background"], "size": [440, 420],
  "options": [{"label": "Edit", "icon": "wand.and.stars"}, {"label": "Animate", "icon": "film"}],
  "finder": ["png", "jpg", "jpeg", "heic", "webp", "tiff", "gif", "bmp"], "needs": ["treg"]}

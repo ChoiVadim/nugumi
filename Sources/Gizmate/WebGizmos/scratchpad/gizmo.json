@@ -1,1 +1,1 @@
-{ "name": "Scratchpad", "icon": "square.and.pencil", "place": "left" }
+{ "name": "Scratchpad", "description": "Tabs of notes on the screen edge that save as you type, with simple Markdown formatting.", "icon": "square.and.pencil", "place": "left" }

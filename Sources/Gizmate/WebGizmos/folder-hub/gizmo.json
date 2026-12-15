@@ -1,1 +1,1 @@
-{ "name": "Folder hub", "icon": "folder", "place": "top", "size": [720, 300] }
+{ "name": "Folder hub", "description": "Your favorite folders on the top edge, newest files first. Drag files in and out of them.", "icon": "folder", "place": "top", "size": [720, 300] }

@@ -1,1 +1,1 @@
-{ "name": "Cleaner", "icon": "trash.circle", "place": "ring", "size": [360, 224] }
+{ "name": "Cleaner", "description": "Shows how much space caches, logs, Xcode builds and old screenshots take, and clears one when you press.", "icon": "trash.circle", "place": "ring", "size": [360, 224] }

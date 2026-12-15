@@ -1,1 +1,1 @@
-{"name": "Company Research", "icon": "building.columns", "place": "ring", "size": [440, 420]}
+{"name": "Company Research", "description": "Select a company name: your own Claude Code or Codex researches it on the web and writes a short report.", "icon": "building.columns", "place": "ring", "size": [440, 420]}

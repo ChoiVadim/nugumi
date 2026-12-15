@@ -1,1 +1,1 @@
-{ "name": "Image Batch", "icon": "photo.stack", "place": "ring", "size": [420, 360] }
+{ "name": "Image Batch", "description": "Resize a batch of images at once into a new folder, without touching the originals.", "icon": "photo.stack", "place": "ring", "size": [420, 360] }

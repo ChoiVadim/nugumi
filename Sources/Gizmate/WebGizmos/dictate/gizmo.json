@@ -1,1 +1,1 @@
-{ "name": "Dictate", "icon": "mic", "place": "ring", "window": false }
+{ "name": "Dictate", "description": "Speak and your words are typed wherever the cursor is. Press again to stop.", "icon": "mic", "place": "ring", "window": false }

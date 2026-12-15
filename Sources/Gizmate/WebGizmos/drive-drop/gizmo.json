@@ -1,1 +1,1 @@
-{ "name": "Cloud", "icon": "icloud.and.arrow.up", "place": "left", "finder": true, "needs": ["composio"] }
+{ "name": "Cloud", "description": "Your Google Drive on the screen edge: browse it, drag files out to any app, or drop files in to upload them.", "icon": "icloud.and.arrow.up", "place": "left", "finder": true, "needs": ["composio"] }

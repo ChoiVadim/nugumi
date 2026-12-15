@@ -1,1 +1,1 @@
-{ "name": "Ask", "icon": "bubble.left.and.text.bubble.right", "place": ["left", "ring"] }
+{ "name": "Ask", "description": "Ask anything about what is on your screen. It sees a screenshot and can point at the answer right on the screen.", "icon": "bubble.left.and.text.bubble.right", "place": ["left", "ring"] }

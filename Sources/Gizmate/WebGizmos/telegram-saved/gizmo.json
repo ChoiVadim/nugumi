@@ -1,1 +1,1 @@
-{ "name": "Saved Messages", "icon": "paperplane", "place": "left", "finder": true }
+{ "name": "Saved Messages", "description": "Your Telegram Saved Messages on the screen edge. Drag files out, or drop files in to save them.", "icon": "paperplane", "place": "left", "finder": true }

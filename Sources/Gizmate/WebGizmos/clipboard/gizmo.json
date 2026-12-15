@@ -1,1 +1,1 @@
-{ "name": "Clipboard", "icon": "doc.on.clipboard", "place": "right" }
+{ "name": "Clipboard", "description": "Everything you copied: text, pictures and files. Click one to paste it again, drag it out, or pin it.", "icon": "doc.on.clipboard", "place": "right" }

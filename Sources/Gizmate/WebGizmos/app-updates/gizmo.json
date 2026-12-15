@@ -1,1 +1,1 @@
-{ "name": "App Updates", "icon": "arrow.down.app", "place": "ring", "size": [420, 500] }
+{ "name": "App Updates", "description": "Finds apps with a newer version (Homebrew, App Store and apps that update themselves) and updates them.", "icon": "arrow.down.app", "place": "ring", "size": [420, 500] }

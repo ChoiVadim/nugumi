@@ -1,1 +1,1 @@
-{ "name": "Network", "icon": "network", "place": "right" }
+{ "name": "Network", "description": "Your public and local IP address, live download and upload speed, and a speed test.", "icon": "network", "place": "right" }

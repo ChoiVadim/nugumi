@@ -1,1 +1,1 @@
-{ "name": "Screenshots", "icon": "photo.on.rectangle", "place": "right" }
+{ "name": "Screenshots", "description": "All your screenshots on the screen edge. Edit them, drag them out, or name them by what they show.", "icon": "photo.on.rectangle", "place": "right" }

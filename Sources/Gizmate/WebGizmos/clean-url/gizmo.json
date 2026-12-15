@@ -1,1 +1,1 @@
-{ "name": "Clean URL", "icon": "link.badge.plus", "place": "background" }
+{ "name": "Clean URL", "description": "Strips tracking junk (utm, fbclid and the like) from every link you copy, and leaves the rest of the link alone.", "icon": "link.badge.plus", "place": "background" }

@@ -1,1 +1,1 @@
-{ "name": "Quick Toggles", "icon": "switch.2", "place": "ring", "size": [380, 300] }
+{ "name": "Quick Toggles", "description": "One-press switches for your Mac: Dark Mode, hidden files, desktop icons, lock screen, empty Trash and more.", "icon": "switch.2", "place": "ring", "size": [380, 300] }

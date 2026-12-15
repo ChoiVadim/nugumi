@@ -1,1 +1,1 @@
-{"name": "Place Lookup", "icon": "fork.knife", "place": "ring", "size": [400, 460], "needs": ["treg"]}
+{"name": "Place Lookup", "description": "Select the name of a cafe or restaurant to see its Google Maps rating, hours and newest reviews.", "icon": "fork.knife", "place": "ring", "size": [400, 460], "needs": ["treg"]}

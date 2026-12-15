@@ -1,1 +1,1 @@
-{ "name": "Run in Terminal", "icon": "terminal", "place": "ring", "window": false }
+{ "name": "Run in Terminal", "description": "Runs the selected command in a new terminal tab, so you can watch it and answer it.", "icon": "terminal", "place": "ring", "window": false }

@@ -1,1 +1,1 @@
-{ "name": "Capture & Extract", "icon": "text.viewfinder", "place": "ring", "window": false, "size": [620, 650] }
+{ "name": "Capture & Extract", "description": "Drag over the screen to pull out its text and copy any line. Read on this Mac, nothing is sent anywhere.", "icon": "text.viewfinder", "place": "ring", "window": false, "size": [620, 650] }

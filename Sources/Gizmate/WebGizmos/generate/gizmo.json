@@ -1,1 +1,1 @@
-{"name": "Generate", "icon": "wand.and.stars", "place": "right", "needs": ["treg"]}
+{"name": "Generate", "description": "Make pictures, video clips, music and speech from a description, or turn a recording into text.", "icon": "wand.and.stars", "place": "right", "needs": ["treg"]}

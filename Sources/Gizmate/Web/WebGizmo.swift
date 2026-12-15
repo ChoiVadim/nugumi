@@ -30,6 +30,8 @@ struct WebGizmo: Equatable {
     let id: String
     let folder: URL
     let name: String
+    /// What it does, in a sentence or two for someone who has never seen it (`"description"`); the Tools page shows it.
+    var summary = ""
     let icon: RingIconKind
     /// `"icon": "frontApp"`: the ring button wears the icon of the app the person is in.
     let iconIsFrontApp: Bool
@@ -78,6 +80,7 @@ struct WebGizmo: Equatable {
 
     private struct Manifest: Decodable {
         var name: String
+        var description: String?
         var icon: String?
         var place: Places
         var window: Bool?
@@ -148,6 +151,10 @@ struct WebGizmo: Equatable {
         gizmo.finder = raw.finder?.types ?? []
         gizmo.glass = raw.glass ?? true
         gizmo.needs = raw.needs ?? []
+        // A shipped tool seeded before it had one borrows the bundled copy's: ~/Gizmos is seeded only once.
+        gizmo.summary = raw.description ?? WebGizmoLibrary.bundled.flatMap { bundled in
+            (try? Data(contentsOf: bundled.appending(path: "\(id)/gizmo.json"))).flatMap { try? JSONDecoder().decode(Manifest.self, from: $0).description }
+        } ?? ""
         gizmo.readsSelection = mentionsSelection(folder)
         return gizmo
     }

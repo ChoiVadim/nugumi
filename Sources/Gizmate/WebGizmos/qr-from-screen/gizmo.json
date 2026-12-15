@@ -1,1 +1,1 @@
-{ "name": "Scan QR", "icon": "qrcode.viewfinder", "place": "ring", "window": false, "size": [360, 220] }
+{ "name": "Scan QR", "description": "Drag over a QR code on the screen. A link opens in the browser, anything else is copied.", "icon": "qrcode.viewfinder", "place": "ring", "window": false, "size": [360, 220] }

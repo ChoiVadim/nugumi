@@ -1,1 +1,1 @@
-{ "name": "DMG Installer", "icon": "externaldrive.badge.plus", "place": "background", "size": [340, 170] }
+{ "name": "DMG Installer", "description": "When you open a disk image with an app inside, offers to install it into Applications in one click.", "icon": "externaldrive.badge.plus", "place": "background", "size": [340, 170] }

@@ -1,5 +1,6 @@
 {
   "name": "AI Usage",
+  "description": "How much you used Claude Code, Codex and Cursor today, this week or this month, read from their own logs.",
   "icon": "chart.bar.xaxis",
   "place": "ring",
   "size": [400, 480],

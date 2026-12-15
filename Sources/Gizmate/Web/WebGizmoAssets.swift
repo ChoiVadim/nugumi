@@ -1323,10 +1323,12 @@ enum WebGizmoAssets {
     ## gizmo.json
 
     ```json
-    { "name": "Title Case", "icon": "textformat", "place": "ring" }
+    { "name": "Title Case", "description": "Changes the selected text to Title Case, in place.", "icon": "textformat", "place": "ring" }
     ```
 
     - `name`: what the person sees.
+    - `description`: what it does, in one or two plain sentences for someone who has never seen it: what they
+      press or drop, and what they get. Gizmate's Tools page shows it under the tool's picture. Always write one.
     - `icon`: an SF Symbol name, a .svg/.png file in the folder, or `"frontApp"` (the icon of the app the person is in).
     - `place`: one of these, or a list such as `["left", "ring"]`:
       - `"ring"`: a button on the ring the person opens over selected text or

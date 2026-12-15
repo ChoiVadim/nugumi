@@ -1,1 +1,1 @@
-{ "name": "System Monitor", "icon": "thermometer.medium", "place": "right" }
+{ "name": "System Monitor", "description": "Temperatures, fans, battery, memory and disk at a glance, with alerts when the Mac runs hot or low.", "icon": "thermometer.medium", "place": "right" }

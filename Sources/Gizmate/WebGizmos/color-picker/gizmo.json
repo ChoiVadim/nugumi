@@ -1,5 +1,6 @@
 {
   "name": "Color Picker",
+  "description": "Pick a color anywhere on the screen and copy it as HEX, RGB or HSL.",
   "icon": "eyedropper",
   "place": "ring",
   "window": false,

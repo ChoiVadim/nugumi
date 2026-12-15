@@ -1,5 +1,6 @@
 {
   "name": "Window Layout",
+  "description": "Snaps the window in front to a half, a third or the full screen, and puts it back.",
   "icon": "rectangle.split.2x1",
   "place": "ring",
   "window": false,

@@ -1,5 +1,6 @@
 {
   "name": "Screen Share Mode",
+  "description": "While you share your screen, hides desktop widgets and notifications, and blacks out or blurs any area you pick.",
   "icon": "rectangle.on.rectangle",
   "place": ["ring", "background"],
   "options": [

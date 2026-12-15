@@ -1,1 +1,1 @@
-{ "name": "Now Playing", "icon": "music.note", "place": "top", "size": [460, 150] }
+{ "name": "Now Playing", "description": "What is playing on your Mac, with its cover and play, pause and skip buttons.", "icon": "music.note", "place": "top", "size": [460, 150] }
