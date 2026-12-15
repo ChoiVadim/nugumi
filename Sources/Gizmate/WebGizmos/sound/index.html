@@ -8,6 +8,9 @@
   .apps input { min-width: 100px; }
   .apps .name { flex: 0 1 30%; min-width: 0; display: flex; align-items: center; gap: 6px; }
   .apps .name > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Not .on, the kit's white disc: a device of its own shows as the device's glyph at full ink. */
+  .apps .route { color: var(--label-3); }
+  .apps .route.own { color: var(--label); }
 </style>
 
 <div class="grid">
@@ -40,12 +43,16 @@
 
 <script>
 // The Mac's output and input: the device, its volume and its mute; and each app that uses sound at its own
-// volume (100% as it is, up to 200%; macOS 14.4+). Changes made anywhere else show up at once (audio.on).
+// volume (100% as it is, up to 200%; macOS 14.4+) and on its own output device if you pick one, the rest
+// staying on the Mac's. Changes made anywhere else show up at once (audio.on).
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const pct = (v) => `${Math.round(v * 100)}%`;
 const KIND = { out: 'output', in: 'input' };
-let apps = [];
+let apps = [], outputs = [];
+// What a device looks like, from how it is connected.
+const deviceSymbol = (d) => ({ airplay: 'airplayaudio', bluetooth: 'headphones', hdmi: 'tv', displayport: 'tv',
+  builtin: 'laptopcomputer', usb: 'cable.connector' })[d?.transport] || 'hifispeaker';
 let dragging = null; // the slider being held: a redraw leaves it where the finger is
 document.addEventListener('pointerdown', (e) => { dragging = e.target.type === 'range' ? e.target : null });
 document.addEventListener('pointerup', () => { dragging = null });
@@ -95,7 +102,9 @@ function drawSide(side, list, dev) {
 async function refreshDevices() {
   try {
     const devices = await gizmate.audio.devices();
-    drawSide('out', devices.filter((d) => d.output), devices.find((d) => d.defaultOutput));
+    outputs = devices.filter((d) => d.output);
+    drawSide('out', outputs, devices.find((d) => d.defaultOutput));
+    if (apps.length) drawApps();
     drawSide('in', devices.filter((d) => d.input), devices.find((d) => d.defaultInput));
   } catch (e) { showError(e) }
 }
@@ -125,12 +134,13 @@ function drawApps() {
     box.dataset.keys = keys;
     box.innerHTML = apps.map((a) => `<div class="row">
         ${a.path ? `<img src="${gizmate.thumbnail(a.path, 56)}" alt="">` : '<span class="secondary" data-symbol="app"></span>'}
-        <div class="name"><span>${esc(a.name)}</span><span class="playing secondary" data-symbol="speaker.wave.2.fill" title="Playing"></span></div>
+        <div class="name"><span>${esc(a.name)}<span class="via secondary"></span></span><span class="playing secondary" data-symbol="speaker.wave.2.fill" title="Playing"></span></div>
         <input type="range" class="grow" min="0" max="200"><span class="value"></span>
-        <button class="plain" title="Back to 100%"><span data-symbol="arrow.counterclockwise"></span></button></div>`).join('');
+        <button class="plain route"><span data-symbol="hifispeaker"></span></button>
+        <button class="plain reset" title="Back to 100%"><span data-symbol="arrow.counterclockwise"></span></button></div>`).join('');
     box.querySelectorAll(':scope > .row').forEach((row, i) => {
       const key = appKey(apps[i]), target = apps[i].bundleID || apps[i].pid;
-      const slider = row.querySelector('input'), reset = row.querySelector('button');
+      const slider = row.querySelector('input'), reset = row.querySelector('.reset');
       const set = (v) => {
         slider.value = v * 100;
         row.querySelector('.value').textContent = pct(v);
@@ -139,14 +149,33 @@ function drawApps() {
       };
       slider.oninput = () => set(slider.value / 100);
       slider.ondblclick = reset.onclick = () => set(1);
+      // Where this app plays: the Mac's output, or a device of its own.
+      row.querySelector('.route').onclick = async () => {
+        const now = apps[i].output, mac = outputs.find((d) => d.defaultOutput);
+        const pick = await gizmate.menu([
+          { section: 'Play On' },
+          { title: mac ? `Default Output (${mac.name})` : 'Default Output', id: 'mac', checked: !now, symbol: 'macbook' },
+          { separator: true },
+          ...outputs.map((d) => ({ title: d.name, id: d.uid, checked: now === d.uid, symbol: deviceSymbol(d) })),
+        ]);
+        if (!pick) return;
+        try { await gizmate.audio.setAppOutput(target, pick === 'mac' ? null : pick); showError(null) } catch (e) { showError(e) }
+        refreshApps();
+      };
     });
   }
   apps.forEach((a, i) => {
     const row = box.children[i], slider = row.querySelector('input');
     if (dragging !== slider) slider.value = Math.round(a.volume * 100);
     row.querySelector('.value').textContent = pct(slider.value / 100);
-    row.querySelector('button').style.visibility = Math.abs(a.volume - 1) < 0.005 ? 'hidden' : 'visible';
+    row.querySelector('.reset').style.visibility = Math.abs(a.volume - 1) < 0.005 ? 'hidden' : 'visible';
     row.querySelector('.playing').hidden = !a.playing;
+    // A device of its own shows by name; one unplugged plays on the Mac's output until it is back.
+    const own = a.output && outputs.find((d) => d.uid === a.output), route = row.querySelector('.route');
+    row.querySelector('.via').textContent = own ? ` · ${own.name}` : '';
+    route.classList.toggle('own', !!own);
+    route.firstElementChild.dataset.symbol = own ? deviceSymbol(own) : 'hifispeaker';
+    route.title = own ? `Plays on ${own.name}` : a.output ? 'Its device is not connected: plays on the Mac\'s output' : 'Plays on the Mac\'s output';
   });
 }
 

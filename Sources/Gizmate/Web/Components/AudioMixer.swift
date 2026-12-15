@@ -8,15 +8,20 @@ import Foundation
 @_silgen_name("responsibility_get_pid_responsible_for_pid")
 private func responsiblePID(_ pid: pid_t) -> pid_t
 
-/// Per-app volume: an app's sound is tapped at the source (Core Audio process
-/// taps, macOS 14.4+), muted there, and played on the output device with the
-/// gain the person chose. No audio driver: the tap and a private aggregate
-/// device are all it takes, and both go away when the app is back at 100%.
+/// Per-app volume and output: an app's sound is tapped at the source (Core Audio
+/// process taps, macOS 14.4+), muted there, and played with the gain the person
+/// chose on the device they chose for it, or the Mac's output. No audio driver:
+/// the tap and a private aggregate device are all it takes, and both go away
+/// when the app is back at 100% on the Mac's output.
 @MainActor
 enum AudioMixer {
     /// The volume the person chose for each app, kept while the app has no sound process
     /// (a browser between helpers) so the next one is tapped too.
     private static var gains: [pid_t: Float] = [:]
+    /// The output device (uid) each app plays on instead of the Mac's, kept like `gains`.
+    private static var outputs: [pid_t: String] = [:]
+    /// Every app with a gain or a device of its own.
+    private static var managed: Set<pid_t> { Set(gains.keys).union(outputs.keys) }
     /// `AppVolumeTap`s by pid; typed loosely because the type is macOS 14.4+ and this enum is not.
     private static var taps: [pid_t: AnyObject] = [:]
     private static var settling: Set<pid_t> = [], unsettled: Set<pid_t> = []
@@ -37,7 +42,7 @@ enum AudioMixer {
             guard let app = NSRunningApplication(processIdentifier: pid), playing || app.activationPolicy == .regular else { return nil }
             return ["pid": Int(pid), "name": app.localizedName ?? "", "bundleID": app.bundleIdentifier ?? "",
                     "path": (app.bundleURL ?? app.executableURL)?.path ?? "",
-                    "playing": playing, "volume": Double(gains[pid] ?? 1)]
+                    "playing": playing, "volume": Double(gains[pid] ?? 1), "output": outputs[pid] as Any? ?? NSNull()]
         }.sorted { a, b in
             let pa = a["playing"] as? Bool ?? false, pb = b["playing"] as? Bool ?? false
             return pa != pb ? pa : (a["name"] as? String ?? "").localizedStandardCompare(b["name"] as? String ?? "") == .orderedAscending
@@ -57,10 +62,24 @@ enum AudioMixer {
         try await settle(pid)
     }
 
-    /// The output device changed: every tap is rebuilt onto the new one.
+    /// The device an app plays on: a device's uid, or nil for the Mac's output again.
+    static func setOutput(_ uid: String?, pid: pid_t) async throws {
+        guard #available(macOS 14.4, *) else { throw WebGizmo.Problem("audio.setAppOutput needs macOS 14.4 or later") }
+        if let uid {
+            guard outputs[pid] != nil || !processObjects(of: pid).isEmpty else { throw WebGizmo.Problem("audio.setAppOutput: that app has not played any sound yet") }
+            outputs[pid] = uid
+            watchProcesses()
+        } else {
+            outputs[pid] = nil
+        }
+        try await settle(pid)
+    }
+
+    /// The Mac's output changed, or a device came or went: every tap is rebuilt onto
+    /// the device it should play on now (an app's own device back on the Mac's while it is unplugged).
     static func outputChanged() {
         guard #available(macOS 14.4, *) else { return }
-        for pid in gains.keys { Task { try? await settle(pid) } }
+        for pid in managed { Task { try? await settle(pid) } }
     }
 
     /// An app opened or closed sound in a process (a browser's audio helper, a
@@ -72,7 +91,7 @@ enum AudioMixer {
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList, mScope: kAudioObjectPropertyScopeGlobal,
                                                  mElement: kAudioObjectPropertyElementMain)
         AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main) { _, _ in
-            MainActor.assumeIsolated { for pid in gains.keys { Task { try? await settle(pid) } } }
+            MainActor.assumeIsolated { for pid in managed { Task { try? await settle(pid) } } }
         }
     }
 
@@ -86,13 +105,17 @@ enum AudioMixer {
         defer { settling.remove(pid) }
         repeat {
             unsettled.remove(pid)
-            if NSRunningApplication(processIdentifier: pid) == nil { gains[pid] = nil }
-            let gain = gains[pid], tap = taps[pid] as? AppVolumeTap
-            let objects = gain == nil ? [] : processObjects(of: pid), output = CoreAudioDevice.defaultDevice(kind: "output")?.uid
-            if let tap, let gain, Set(tap.processes) == Set(objects), tap.output == output { tap.gain = gain; continue }
+            if NSRunningApplication(processIdentifier: pid) == nil { gains[pid] = nil; outputs[pid] = nil }
+            // The app's own device while it is connected, else the Mac's output.
+            let own = outputs[pid].flatMap { uid in CoreAudioDevice.all().contains { $0.uid == uid && $0.hasOutput } ? uid : nil }
+            let needed = gains[pid] != nil || own != nil, gain = gains[pid] ?? 1, tap = taps[pid] as? AppVolumeTap
+            let objects = needed ? processObjects(of: pid) : [], output = own ?? CoreAudioDevice.defaultDevice(kind: "output")?.uid
+            if let tap, needed, Set(tap.processes) == Set(objects), tap.output == output { tap.gain = gain; continue }
             if let tap { taps[pid] = nil; await Task.detached { tap.stop() }.value }
-            guard let gain, !objects.isEmpty else { continue }
-            do { taps[pid] = try await Task.detached { try AppVolumeTap(processes: objects, gain: gain) }.value } catch { gains[pid] = nil; throw error }
+            guard needed, !objects.isEmpty, let output, !output.isEmpty else { continue }
+            do { taps[pid] = try await Task.detached { try AppVolumeTap(processes: objects, gain: gain, output: output) }.value } catch {
+                gains[pid] = nil; outputs[pid] = nil; throw error
+            }
         } while unsettled.contains(pid)
     }
 
@@ -128,7 +151,7 @@ enum AudioMixer {
     }
 }
 
-/// One app's sound, tapped and replayed at a gain.
+/// One app's sound, tapped and replayed at a gain on one output device.
 @available(macOS 14.4, *)
 final class AppVolumeTap: @unchecked Sendable {
     /// Read on the audio thread every buffer; a Float write is atomic on arm64.
@@ -139,7 +162,7 @@ final class AppVolumeTap: @unchecked Sendable {
     let processes: [AudioObjectID]
     private(set) var output = ""
 
-    init(processes: [AudioObjectID], gain: Float) throws {
+    init(processes: [AudioObjectID], gain: Float, output: String) throws {
         self.gain = gain
         self.processes = processes
         let description = CATapDescription(stereoMixdownOfProcesses: processes)
@@ -148,9 +171,8 @@ final class AppVolumeTap: @unchecked Sendable {
         description.isPrivate = true
         description.name = "Gizmate app volume"
         guard AudioHardwareCreateProcessTap(description, &tap) == noErr else {
-            throw WebGizmo.Problem("audio.setAppVolume: macOS refused to tap that app's sound (allow Gizmate in Privacy & Security › Audio Recording)")
+            throw WebGizmo.Problem("audio: macOS refused to tap that app's sound (allow Gizmate in Privacy & Security › Audio Recording)")
         }
-        guard let output = CoreAudioDevice.defaultDevice(kind: "output")?.uid, !output.isEmpty else { stop(); throw WebGizmo.Problem("audio.setAppVolume: no output device") }
         self.output = output
         let settings: [String: Any] = [
             kAudioAggregateDeviceNameKey: "Gizmate app volume",
@@ -162,11 +184,11 @@ final class AppVolumeTap: @unchecked Sendable {
             kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: output]],
             kAudioAggregateDeviceTapListKey: [[kAudioSubTapDriftCompensationKey: true, kAudioSubTapUIDKey: description.uuid.uuidString]],
         ]
-        guard AudioHardwareCreateAggregateDevice(settings as CFDictionary, &aggregate) == noErr else { stop(); throw WebGizmo.Problem("audio.setAppVolume: could not route the sound") }
+        guard AudioHardwareCreateAggregateDevice(settings as CFDictionary, &aggregate) == noErr else { stop(); throw WebGizmo.Problem("audio: could not route that app's sound") }
         let created = AudioDeviceCreateIOProcIDWithBlock(&proc, aggregate, nil) { [unowned self] _, input, _, output, _ in
             Self.mix(input, into: output, gain: self.gain)
         }
-        guard created == noErr, AudioDeviceStart(aggregate, proc) == noErr else { stop(); throw WebGizmo.Problem("audio.setAppVolume: could not start the sound") }
+        guard created == noErr, AudioDeviceStart(aggregate, proc) == noErr else { stop(); throw WebGizmo.Problem("audio: could not start that app's sound") }
     }
 
     /// The tap's samples, scaled, into the device's buffers, whichever of them

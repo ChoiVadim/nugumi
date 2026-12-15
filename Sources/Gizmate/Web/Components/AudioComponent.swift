@@ -20,6 +20,7 @@ enum AudioComponent: WebGizmoComponent {
           apps: () => post('audio.apps'),
           inUse: () => post('audio.inUse'),
           setAppVolume: (app, volume) => post('audio.setAppVolume', { app: String(app), volume }),
+          setAppOutput: (app, uid) => post('audio.setAppOutput', { app: String(app), uid: uid ?? '' }),
           on: (fn) => sub('audio', fn),
         },
     """
@@ -33,10 +34,13 @@ enum AudioComponent: WebGizmoComponent {
     audio.muteMicrophones(bool?): Promise<{muted, devices, unconfirmed: [name]}>   // every input: mute switch and level 0; false puts levels back
     audio.on((event) => void)                     // {type: 'devices' | 'defaultOutput' | 'defaultInput'} when devices come, go or change;
         // {type: 'volume', uid, input} when a device's volume or mute changes, from anywhere
-    audio.apps(): Promise<{pid, name, bundleID, path, playing, volume}[]>   // apps that use sound, playing first; icon: thumbnail(path)
+    audio.apps(): Promise<{pid, name, bundleID, path, playing, volume, output}[]>   // apps that use sound, playing first; icon: thumbnail(path);
+        // output: the uid of the device the app plays on, or null for the Mac's output
     audio.inUse(): Promise<{microphone, camera, devices: [name]}>   // whether any app is recording from a microphone or a camera right now
         // (a call, a recording): devices names the microphones in use
     audio.setAppVolume(app, 0–2)                  // one app's own volume: bundle ID or pid; 1 as it is, 0 silent, 2 twice as loud (macOS 14.4+)
+    audio.setAppOutput(app, uid | null)           // the output device one app plays on (a uid from devices()), while the rest play on the
+        // Mac's; null puts it back on the Mac's output. A device unplugged sends it back there until it returns (macOS 14.4+)
     """
 
     private static var listening = false
@@ -78,13 +82,18 @@ enum AudioComponent: WebGizmoComponent {
         case "apps":
             return AudioMixer.apps()
         case "setAppVolume":
-            let id = call.string("app")
-            let app = Int32(id).flatMap { NSRunningApplication(processIdentifier: $0) }
-                ?? NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == id }
-            guard let app else { throw WebGizmo.Problem("audio.setAppVolume: \(id) is not running") }
+            let app = try runningApp(call)
             let volume = Float(min(2, max(0, call.number("volume") ?? 1)))
-            guard call.acts("set \(app.localizedName ?? id) to \(Int(volume * 100))%") else { return true }
+            guard call.acts("set \(app.localizedName ?? "that app") to \(Int(volume * 100))%") else { return true }
             try await AudioMixer.setVolume(volume, pid: app.processIdentifier)
+            return true
+        case "setAppOutput":
+            let app = try runningApp(call)
+            let uid = call.string("uid")
+            let device = uid.isEmpty ? nil : try CoreAudioDevice.named(uid)
+            if let device, !device.hasOutput { throw WebGizmo.Problem("audio.setAppOutput: \(device.name) plays no sound; pick a device with output: true") }
+            guard call.acts("play \(app.localizedName ?? "that app") on \(device?.name ?? "the Mac's output")") else { return true }
+            try await AudioMixer.setOutput(device?.uid, pid: app.processIdentifier)
             return true
         case "muteMicrophones":
             let muted = call.bool("muted") ?? true
@@ -108,6 +117,15 @@ enum AudioComponent: WebGizmoComponent {
         }
     }
 
+    /// The app a per-app call names, by bundle ID or pid.
+    private static func runningApp(_ call: WebGizmoCall) throws -> NSRunningApplication {
+        let id = call.string("app")
+        let app = Int32(id).flatMap { NSRunningApplication(processIdentifier: $0) }
+            ?? NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == id }
+        guard let app else { throw WebGizmo.Problem("audio.\(call.name): \(id) is not running") }
+        return app
+    }
+
     private static func target(_ call: WebGizmoCall) throws -> (CoreAudioDevice, Bool) {
         let kind = call.string("kind").isEmpty ? "output" : call.string("kind")
         let uid = call.string("uid")
@@ -128,7 +146,8 @@ enum AudioComponent: WebGizmoComponent {
             AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main) { _, _ in
                 MainActor.assumeIsolated {
                     if type == "defaultOutput" { AudioMixer.outputChanged() }
-                    if type == "devices" { watchLevels() }
+                    // A device an app was sent to may have gone, or come back.
+                    if type == "devices" { watchLevels(); AudioMixer.outputChanged() }
                     WebGizmos.shared.broadcast("audio", ["type": type])
                 }
             }
@@ -253,7 +272,8 @@ struct CoreAudioDevice {
         guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr else { return [] }
         var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
         guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &ids) == noErr else { return [] }
-        return ids.map(CoreAudioDevice.init).filter { $0.hasInput || $0.hasOutput }
+        // Not the private devices per-app sound plays through (`AppVolumeTap`): this process sees them, nobody picks them.
+        return ids.map(CoreAudioDevice.init).filter { ($0.hasInput || $0.hasOutput) && !$0.uid.hasPrefix("gizmate-volume-") }
     }
 
     static func named(_ uid: String) throws -> CoreAudioDevice {
