@@ -20,12 +20,19 @@
   #refs img { width: 24px; height: 24px; flex: none; border-radius: 4px; object-fit: cover; }
   #refs .truncate { min-width: 0; }
   #refs button { min-height: 0; height: 20px; padding: 0 4px; }
-  #chips { display: flex; flex-direction: column; gap: 6px; }
-  #chips button { display: flex; align-items: center; justify-content: flex-start; gap: 5px; padding: 0 8px; min-width: 0; }
-  #chips > button { width: 100%; }
+  /* The model and its settings are one row. One that runs past the card scrolls, fades at the edge it runs past,
+     and an arrow at its end moves it along (back from the end). */
+  #bar { display: flex; align-items: center; gap: 6px; }
+  #chips { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; }
+  #chips.fade-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent); }
+  #chips.fade-l { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 20px), transparent); }
+  #chips.fade-l.fade-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 20px, #000 calc(100% - 20px), transparent); }
+  #chips button { flex: none; display: flex; align-items: center; justify-content: flex-start; gap: 5px; padding: 0 8px; min-width: 0; }
+  #chips > button { max-width: 140px; }
   #chips .chev { margin-left: auto; font-size: 10px; color: var(--label-3); flex: none; }
-  #knobs { display: flex; gap: 6px; }
-  #knobs > * { flex: 0 1 auto; }
+  #knobs { flex: none; display: flex; gap: 6px; }
+  #more { flex: none; width: 24px; padding: 0; justify-content: center; }
+  #more.back > [data-symbol] { transform: scaleX(-1); }
   #knobs button:not(.on) > [data-symbol]:first-child { color: var(--label-2); }
   #knobs .g-sk { width: 64px; height: 24px; }
 
@@ -73,7 +80,7 @@
       <span class="name truncate" id="fileName"></span>
       <button id="choose">Choose File…</button>
     </div>
-    <div id="chips"></div>
+    <div id="bar"><div id="chips"></div><button class="plain" id="more" hidden title="More Settings"><span data-symbol="chevron.right"></span></button></div>
   </div>
   <button class="primary" id="go" disabled title="⌘↩"></button>
   </div>
@@ -95,9 +102,9 @@
 // A picture dropped or pasted (⌘V) is what Image and Video start from: Gemini's image models take it inline, the video
 // models that list frame_images (or MiniMax H3's content) take one or two as the first and last frame.
 // Results: click for Quick Look (or to play a sound), drag out, right-click for Save, Copy, Use This Prompt, Delete.
-// The tabs are a rail on the left. The gallery is on top and settles toward the composer under it: the prompt, the
-// model as a full-width pop-up, one row of settings (each a macOS menu; Sound a toggle), and Generate across the
-// whole width, the one colour on the panel.
+// The tabs are a rail on the left. The gallery is on top and settles toward the composer under it: the prompt, one row
+// of the model and its settings (each a macOS menu; Sound a toggle) that scrolls with an arrow when it runs past the
+// card, and Generate across the whole width, the one colour on the panel.
 const KINDS = {
   image: { query: 'image generation', hint: 'Describe a picture', withPicture: 'Describe what to make from the picture', pictures: true, empty: 'Pictures you make show up here.', save: 'Pictures', tiles: 'square' },
   video: { query: 'video generation', hint: 'Describe a clip', withPicture: 'Describe how the picture moves', pictures: true, empty: 'Clips you make show up here.', save: 'Movies', tiles: 'wide' },
@@ -314,6 +321,7 @@ function priceOf(m, request, text) {
 
 // MARK: the form
 const model = () => models.find((m) => m.id === modelId);
+const chipName = (m) => nice(m.name.replace(/^[^:/]+:\s+/, ''));   // "Google: Veo 3.1" reads "Veo 3.1" on the chip
 const modelLabel = (m) => `${nice(m.name)}${m.free ? ' · Free' : m.usd > 0 ? ` · ${money(m.usd)}` : ''}`;
 function drawForm() {
   const K = KINDS[kind], m = model();
@@ -332,12 +340,22 @@ function drawForm() {
   if ($('prompt').value !== (drafts[kind] || '')) $('prompt').value = drafts[kind] || '';
   $('fileName').textContent = chosen ? nameOf(chosen) : 'Drop a recording here, or choose one.';
   $('fileName').classList.toggle('secondary', !chosen);
-  $('chips').innerHTML = (m ? `<button data-chip="model" title="${esc(nice(m.name))}"><span class="truncate">${esc(nice(m.name))}</span><span class="chev" data-symbol="chevron.up.chevron.down"></span></button>`
+  $('chips').innerHTML = (m ? `<button data-chip="model" title="${esc(nice(m.name))}"><span class="truncate">${esc(chipName(m))}</span><span class="chev" data-symbol="chevron.up.chevron.down"></span></button>`
     : `<button disabled><span class="truncate">${models.length ? 'Choose a Model' : 'Loading Models…'}</span><span class="chev spinner"></span></button>`) + knobsHTML(m);
   fit();
   drawButton();
+  drawMore();
 }
-// One row of settings that never wraps. While a model's settings load, the row keeps the last count in skeletons.
+function drawMore() {
+  const c = $('chips'), room = c.scrollWidth - c.clientWidth, left = c.scrollLeft > 1, right = c.scrollLeft < room - 1;
+  $('more').hidden = room < 2;
+  $('more').classList.toggle('back', !right);
+  c.classList.toggle('fade-l', left); c.classList.toggle('fade-r', right);
+}
+$('chips').onscroll = drawMore;
+new ResizeObserver(drawMore).observe($('chips'));
+$('more').onclick = () => { const c = $('chips'); c.scrollBy({ left: $('more').classList.contains('back') ? -c.scrollWidth : c.clientWidth * 0.7, behavior: 'smooth' }) };
+// The settings after the model, in the same row. While a model's settings load, the row keeps the last count in skeletons.
 function knobsHTML(m) {
   const known = m && (m.knobs || m.detail || !m.template);
   const knobs = knobsOf(m);
@@ -349,7 +367,7 @@ function knobsHTML(m) {
     const v = valueOf(m, k);
     if (k.knob === 'sound') return `<button data-chip="${i}" class="${v ? 'on' : ''}" title="${v ? 'With Sound' : 'No Sound'}"><span data-symbol="${v ? 'speaker.wave.2.fill' : 'speaker.slash'}"></span></button>`;
     const label = CHIP[k.knob]?.(v) ?? k.choices.find(([c]) => c === v)?.[1] ?? String(v);
-    return `<button data-chip="${i}" title="${esc(k.label)}"><span data-symbol="${SYMBOLS[k.knob] || 'slider.horizontal.3'}"></span><span class="truncate">${esc(label)}</span><span class="chev" data-symbol="chevron.down"></span></button>`;
+    return `<button data-chip="${i}" title="${esc(k.label)}"><span data-symbol="${SYMBOLS[k.knob] || 'slider.horizontal.3'}"></span><span class="truncate">${esc(label)}</span></button>`;
   }).join('')}</div>`;
 }
 // The prompt is two lines and grows to five as it fills.
