@@ -13,6 +13,13 @@
   #well { min-height: 32px; display: flex; align-items: center; gap: 8px; }
   #well > [data-symbol] { font-size: 18px; color: var(--label-2); }
   #well .name { flex: 1; min-width: 0; }
+  /* The pictures Image and Video start from, as Inbox's attachments. */
+  #refs { display: flex; gap: 6px; flex-wrap: wrap; }
+  #refs > div { display: flex; gap: 6px; align-items: center; max-width: 160px; padding: 3px 2px 3px 4px; border-radius: var(--control-radius); background: var(--fill); }
+  #refs > div.unused { opacity: .4; }
+  #refs img { width: 24px; height: 24px; flex: none; border-radius: 4px; object-fit: cover; }
+  #refs .truncate { min-width: 0; }
+  #refs button { min-height: 0; height: 20px; padding: 0 4px; }
   #chips { display: flex; flex-direction: column; gap: 6px; }
   #chips button { display: flex; align-items: center; justify-content: flex-start; gap: 5px; padding: 0 8px; min-width: 0; }
   #chips > button { width: 100%; }
@@ -59,6 +66,7 @@
   <div id="pane">
   <div id="feed"></div>
   <div class="module" id="card">
+    <div id="refs" hidden></div>
     <textarea id="prompt" rows="2"></textarea>
     <div id="well" hidden>
       <span data-symbol="waveform"></span>
@@ -84,13 +92,15 @@
 // go on while the panel is closed (a notification says when one is ready), and a task survives a reload.
 // Not from treg's catalog (LOCAL): the Mac's own voices (gizmate.speak, free), and Transcribe, since treg has no
 // speech-to-text: gizmate.transcribe on the person's OpenAI key, or Gemini 3.8 Flash on treg hearing the file inline.
+// A picture dropped or pasted (⌘V) is what Image and Video start from: Gemini's image models take it inline, the video
+// models that list frame_images (or MiniMax H3's content) take one or two as the first and last frame.
 // Results: click for Quick Look (or to play a sound), drag out, right-click for Save, Copy, Use This Prompt, Delete.
 // The tabs are a rail on the left. The gallery is on top and settles toward the composer under it: the prompt, the
 // model as a full-width pop-up, one row of settings (each a macOS menu; Sound a toggle), and Generate across the
 // whole width, the one colour on the panel.
 const KINDS = {
-  image: { query: 'image generation', hint: 'Describe a picture', empty: 'Pictures you make show up here.', save: 'Pictures', tiles: 'square' },
-  video: { query: 'video generation', hint: 'Describe a clip', empty: 'Clips you make show up here.', save: 'Movies', tiles: 'wide' },
+  image: { query: 'image generation', hint: 'Describe a picture', withPicture: 'Describe what to make from the picture', pictures: true, empty: 'Pictures you make show up here.', save: 'Pictures', tiles: 'square' },
+  video: { query: 'video generation', hint: 'Describe a clip', withPicture: 'Describe how the picture moves', pictures: true, empty: 'Clips you make show up here.', save: 'Movies', tiles: 'wide' },
   music: { query: 'music generation', hint: 'Describe the music', empty: 'Music you make shows up here.', save: 'Music' },
   voice: { query: 'text to speech voice', hint: 'Type what the voice should say', empty: 'Speech you make shows up here.', save: 'Music' },
   transcribe: { file: true, empty: 'Text from your recordings shows up here.', save: 'Documents', verb: 'Transcribe' },
@@ -151,6 +161,7 @@ let models = [];                     // the chosen tab's models
 let items = read('items', []);       // every request, newest first: making, done or failed
 let drafts = read('drafts', {});     // each tab's prompt
 let chosen = read('file', null);     // the recording Transcribe hears
+let refs = read('refs', []);         // the pictures Image and Video start from
 let modelId = null;                  // the chosen tab's model
 const player = new Audio();
 let playing = null;                  // the path the player has
@@ -265,6 +276,30 @@ function requestOf(m, prompt) {
   }
   return request;
 }
+// Where a model takes a picture: Gemini's parts, MiniMax H3's content, or frame_images when its schema lists them
+// (known once its detail is in). A model with none makes from words only.
+function slotOf(m) {
+  const body = m?.template && (m.template.params || m.template.body);
+  if (!body) return null;
+  if (Array.isArray(body.contents?.[0]?.parts)) return 'parts';
+  if (Array.isArray(body.content)) return 'content';
+  return m.detail?.input?.body?.frame_images ? 'frames' : null;
+}
+// The pictures go inline as base64, added when the call is sent so the stored request stays small. Video takes two
+// at most, the first and last frame.
+async function withPictures(request, paths) {
+  if (!paths?.length) return request;
+  request = structuredClone(request);
+  const body = request.params || request.body;
+  const pics = await Promise.all(paths.map(async (p) => ({ mime: /\.png$/i.test(p) ? 'image/png' : 'image/jpeg', data: await gizmate.fs.read(p, { encoding: 'base64' }) })));
+  const image = (x) => ({ type: 'image_url', image_url: { url: `data:${x.mime};base64,${x.data}` } });
+  const frame = (i) => i ? 'last_frame' : 'first_frame';
+  if (body.contents) body.contents[0].parts.unshift(...pics.map((x) => ({ inlineData: { mimeType: x.mime, data: x.data } })));
+  else if (body.content) body.content.push(...pics.slice(0, 2).map((x, i) => ({ ...image(x), role: frame(i) })));
+  else body.frame_images = pics.slice(0, 2).map((x, i) => ({ ...image(x), frame_type: frame(i) }));
+  return request;
+}
+
 // The price for exactly this request: the price table's matching row (times a count or a length), a price per
 // character, or one per call; a combination the table does not list costs its ceiling.
 function priceOf(m, request, text) {
@@ -284,7 +319,16 @@ function drawForm() {
   const K = KINDS[kind], m = model();
   for (const b of $('kind').querySelectorAll('button')) b.classList.toggle('selected', b.dataset.k === kind);
   $('prompt').hidden = !!K.file; $('well').hidden = !K.file;
-  $('prompt').placeholder = K.hint || '';
+  const pictured = K.pictures && refs.length;
+  $('prompt').placeholder = (pictured ? K.withPicture : K.hint) || '';
+  $('refs').hidden = !pictured;
+  $('refs').innerHTML = pictured ? refs.map((p, i) => {
+    const unused = kind === 'video' && i > 1;
+    const [label, note] = kind !== 'video' ? [`Picture ${i + 1}`, 'Image starts from this picture'] : unused ? ['Not Used', 'Video starts from the first two pictures']
+      : [['First Frame', 'Last Frame'][i], `The clip's ${['first', 'last'][i]} frame`];
+    return `<div class="${unused ? 'unused' : ''}" title="${note}"><img src="${esc(gizmate.thumbnail(p, 64))}" alt=""><span class="caption truncate">${label}</span>`
+      + `<button class="plain" data-x="${i}" title="Remove"><span data-symbol="xmark"></span></button></div>`;
+  }).join('') : '';
   if ($('prompt').value !== (drafts[kind] || '')) $('prompt').value = drafts[kind] || '';
   $('fileName').textContent = chosen ? nameOf(chosen) : 'Drop a recording here, or choose one.';
   $('fileName').classList.toggle('secondary', !chosen);
@@ -314,15 +358,18 @@ function drawButton() {
   const K = KINDS[kind], m = model(), text = $('prompt').value.trim();
   const price = !m ? 0 : m.template ? priceOf(m, requestOf(m, text), text) : m.usd;
   $('go').innerHTML = `<span data-symbol="${K.file ? 'text.quote' : 'sparkles'}"></span>${K.verb || 'Generate'}${price > 0 ? `<span class="price">· ${money(price)}</span>` : ''}`;
-  $('go').disabled = !m || !(K.file ? chosen : text);
-  $('go').title = m?.free ? 'Free, on this Mac · ⌘↩' : m?.id === 'openai.transcribe' ? 'On your OpenAI key from Settings, about $0.006 a minute' : 'From your treg balance · ⌘↩';
+  const blind = K.pictures && refs.length && m && !slotOf(m);
+  $('go').disabled = !m || !(K.file ? chosen : text) || blind;
+  $('go').title = blind ? 'This model makes from words only. Choose one that takes a picture.' : m?.free ? 'Free, on this Mac · ⌘↩' : m?.id === 'openai.transcribe' ? 'On your OpenAI key from Settings, about $0.006 a minute' : 'From your treg balance · ⌘↩';
 }
 
 $('chips').onclick = async (e) => {
   const button = e.target.closest('[data-chip]'), m = model();
   if (!button || !models.length) return;
   if (button.dataset.chip === 'model') {
-    const id = await gizmate.menu([{ section: 'Model' }, ...models.map((x) => ({ title: modelLabel(x), id: x.id, checked: x.id === modelId }))]);
+    const pictured = KINDS[kind].pictures && refs.length;
+    const id = await gizmate.menu([{ section: pictured ? 'Models That Take a Picture' : 'Model' },
+      ...models.map((x) => ({ title: modelLabel(x), id: x.id, checked: x.id === modelId, enabled: !pictured || !!slotOf(x) }))]);
     if (!id || !models.some((x) => x.id === id)) return;
     modelId = id; write(`model-${kind}`, id); drawForm(); detail(model());
     return;
@@ -364,6 +411,16 @@ async function loadModels() {
   modelId = models.some((m) => m.id === picked) ? picked : models[0]?.id ?? null;
   drawForm();
   detail(model());
+  if (KINDS[k].pictures && refs.length) pictureModel();
+}
+// With a picture in, every model's detail is read (free, cached a day) so the menu knows which take one, and a
+// model that makes from words only gives way to the first that takes a picture.
+async function pictureModel() {
+  const k = kind;
+  await Promise.all(models.map(detail));
+  if (k !== kind || slotOf(model())) return;
+  const m = models.find(slotOf);
+  if (m) { modelId = m.id; write(`model-${k}`, m.id); drawForm() }
 }
 
 function setKind(k) { if (k === kind) return drawForm(); kind = k; write('kind', k); loadModels() }
@@ -373,24 +430,55 @@ $('prompt').oninput = () => { drafts[kind] = $('prompt').value; write('drafts', 
 $('prompt').onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !$('go').disabled) $('go').click() };
 $('choose').onclick = async () => { const [path] = await gizmate.pickFiles({ types: Object.keys(SOUNDS), message: 'Choose a recording to transcribe' }); if (path) setFile(path) };
 gizmate.on('show', () => { if (!KINDS[kind].file) $('prompt').focus() });
-// A recording dropped anywhere on the panel goes to Transcribe.
-gizmate.ui.dropTarget({ symbol: 'waveform', title: 'Drop to Transcribe', text: 'An audio or video file becomes text.' });
-gizmate.on('drop', ({ paths }) => {
-  const path = (paths || []).find((p) => extOf(p) in SOUNDS);
-  if (!path) return gizmate.toast('Only audio or video');
-  setFile(path); setKind('transcribe');
+// A picture dropped or pasted anywhere on the panel is what Image or Video starts from; a recording goes to Transcribe.
+gizmate.ui.dropTarget({ symbol: 'square.and.arrow.down', title: 'Drop a Picture or Recording', text: 'Image and Video start from a picture. A recording becomes text.' });
+gizmate.on('drop', ({ paths }) => take(paths || []));
+document.addEventListener('paste', async (e) => {
+  const types = [...(e.clipboardData?.types || [])];
+  if (!types.includes('Files') && !types.some((t) => t.startsWith('image/'))) return;   // text pastes as text
+  e.preventDefault();
+  const c = await gizmate.clipboard.read().catch(() => ({}));
+  take(c.files?.length ? c.files : [c.file || c.image].filter(Boolean));
 });
+$('refs').onclick = (e) => {
+  const x = e.target.closest('[data-x]');
+  if (x) setRefs(refs.filter((_, i) => i !== +x.dataset.x));
+};
+async function take(paths) {
+  const pictures = paths.filter((p) => PICTURE.test(p)), sound = paths.find((p) => extOf(p) in SOUNDS);
+  if (!pictures.length) {
+    if (!sound) return gizmate.toast('Only pictures, audio or video');
+    setFile(sound); return setKind('transcribe');
+  }
+  const kept = (await Promise.all(pictures.map(keepPicture))).filter(Boolean);
+  if (!kept.length) return;
+  setRefs([...refs, ...kept].slice(-4));
+  if (!KINDS[kind].pictures) setKind('image'); else pictureModel();
+}
+function setRefs(paths) { refs = paths; write('refs', paths); drawForm() }
+// A picture is kept in the data folder as a PNG or JPEG at most 2048 on its long side: a HEIC or a 5K screenshot
+// goes to every model, and a pasted one outlives the clipboard's temporary file.
+// ponytail: the copies stay when a picture is removed; a 2048 JPEG is small, sweep the folder if it grows.
+const SHRINK = 'mkdir -p "$(dirname "$2")"; m=$(sips -g pixelWidth -g pixelHeight "$1" | awk \'/pixel/{if($2>m)m=$2}END{print m+0}\'); '
+  + 'z=(); (( m > 2048 )) && z=(-Z 2048); sips -s format "$3" $z "$1" --out "$2" >/dev/null';
+async function keepPicture(path) {
+  const png = /\.png$/i.test(path), out = `${DATA}/pictures/${crypto.randomUUID()}.${png ? 'png' : 'jpg'}`;
+  const r = await gizmate.exec(SHRINK, { args: [path, out, png ? 'png' : 'jpeg'] }).catch((e) => ({ code: 1, stderr: e.message }));
+  if (r.code) { gizmate.toast(`Not a picture: ${nameOf(path)}`); console.log('not kept:', r.stderr); return null }
+  return out;
+}
 
 // MARK: making
 $('go').onclick = () => {
   const m = model(), prompt = $('prompt').value.trim(), K = KINDS[kind];
-  if (!m || !(K.file ? chosen : prompt)) return;
+  const pictures = K.pictures && refs.length ? refs.slice() : null;
+  if (!m || !(K.file ? chosen : prompt) || (pictures && !slotOf(m))) return;
   const item = { id: crypto.randomUUID(), kind, name: nice(m.name), started: Date.now(), state: 'making' };
   if (K.file) Object.assign(item, { engine: m.id, file: chosen, prompt: nameOf(chosen) });
   else if (!m.template) Object.assign(item, { engine: m.id, prompt, options: Object.fromEntries(knobsOf(m).map((k) => [k.path, valueOf(m, k)])) });
   else {
     const request = requestOf(m, prompt);
-    Object.assign(item, { prompt, request, cap: +(priceOf(m, request, prompt) * 1.5 + 0.02).toFixed(3) });
+    Object.assign(item, { prompt, request, refs: pictures || undefined, cap: +(priceOf(m, request, prompt) * 1.5 + 0.02).toFixed(3) });
   }
   items.unshift(item); save();
   drawFeed(true);
@@ -431,7 +519,7 @@ async function run(item) {
     } else if (!item.callId) {
       if (item.sent) throw new Error('Gizmate reloaded before the answer came.');
       item.sent = true; save();
-      const env = await treg('call', { ...item.request, idempotency_key: item.id, max_cost_usd: item.cap });
+      const env = await treg('call', { ...await withPictures(item.request, item.refs), idempotency_key: item.id, max_cost_usd: item.cap });
       if (env.async_task) { item.callId = env.call_id; item.poll = env.async_task.poll_call; save() }
       else found = env.body ?? (await treg('call_result', { call_id: env.call_id, max_chars: 50e6 })).result;
     }
@@ -570,7 +658,7 @@ function copy(it) {
 }
 function again(it) {
   if (it.file) setFile(it.file);
-  else { drafts[it.kind] = it.prompt; write('drafts', drafts) }
+  else { drafts[it.kind] = it.prompt; write('drafts', drafts); if (KINDS[it.kind].pictures) refs = it.refs || []; write('refs', refs) }
   setKind(it.kind);
   if (!it.file) { $('prompt').value = it.prompt; drawButton(); $('prompt').focus() }
 }
@@ -588,6 +676,8 @@ setInterval(() => { if (!document.hidden) for (const el of $('feed').querySelect
   const kept = [];
   for (const it of items) if (it.state !== 'done' || (await gizmate.fs.stat(it.paths[0]))) kept.push(it);
   if (kept.length !== items.length) { items = kept; save() }
+  const present = (await Promise.all(refs.map(async (p) => (await gizmate.fs.stat(p)) && p))).filter(Boolean);
+  if (present.length !== refs.length) { refs = present; write('refs', refs) }
   for (const it of items) if (it.state === 'making') run(it);
   await loadModels();
 })();
