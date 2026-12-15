@@ -92,8 +92,8 @@
 </div>
 </div>
 <script>
-// Every unread message in one list, newest first: Telegram (your own account, gizmate.telegram), Gmail and Instagram
-// (Composio, connected with ui.connect). Open one to read it and reply; opening marks it read, as the apps do.
+// Every unread message in one list, newest first: Telegram (your own account, gizmate.telegram), Messages on this Mac
+// (gizmate.imessage), and Slack, Instagram, Gmail and Outlook (Composio, connected with ui.connect). Open one to read it and reply; opening marks it read, as the apps do.
 // A reply goes only on Send or Return (⌘Return for mail, where Return is a new line). The rail on the left shows one
 // service at a time, each with how many messages wait for an answer; ✨ drafts a reply from the conversation.
 const $ = (id) => document.getElementById(id);
@@ -102,10 +102,15 @@ const tg = (type, fields = {}) => gizmate.telegram.send({ '@type': type, ...fiel
 
 const SOURCES = {
   telegram: { name: 'Telegram', symbol: 'paperplane' },
-  gmail: { name: 'Gmail', symbol: 'envelope' },
+  imessage: { name: 'Messages', symbol: 'message' },
+  slack: { name: 'Slack', symbol: 'number' },
   instagram: { name: 'Instagram', symbol: 'camera',
     why: 'Connect an Instagram Business or Creator account. Meta does not let apps read personal accounts.' },
+  gmail: { name: 'Gmail', symbol: 'envelope' },
+  outlook: { name: 'Outlook', symbol: 'envelope' },
 };
+const COMPOSIO = ['slack', 'instagram', 'gmail', 'outlook'];
+const isMail = (s) => s === 'gmail' || s === 'outlook';   // Return is a new line there, ⌘Return sends
 // The services' own marks, as their apps show them.
 const LOGO = {
   telegram: `<svg class="logo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="#229ED9"/><path fill="#fff" d="M5.4 11.8l11.7-4.5c.54-.2 1.02.13.84.95l-2 9.4c-.15.67-.54.83-1.1.52l-3-2.23-1.46 1.4c-.16.16-.3.3-.6.3l.21-3.06 5.57-5.03c.24-.21-.05-.33-.38-.12l-6.88 4.33-2.97-.93c-.64-.2-.66-.64.14-.95z"/></svg>`,
@@ -114,13 +119,22 @@ const LOGO = {
     <path fill="#e53935" d="M35 11.2l-11 8.25-11-8.25-1 5.8 1 6.7 11 8.25 11-8.25 1-6.7z"/>
     <path fill="#c62828" d="M3 12.3v3.9l10 7.5V11.2l-3.12-2.34A4.3 4.3 0 0 0 3 12.3z"/>
     <path fill="#fbc02d" d="M45 12.3v3.9l-10 7.5V11.2l3.12-2.34A4.3 4.3 0 0 1 45 12.3z"/></g></svg>`,
+  imessage: `<svg class="logo" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#30c75a"/><path fill="#fff" d="M12 5.3c-4.1 0-7.4 2.7-7.4 6 0 1.9 1.1 3.6 2.9 4.7-.1 1-.6 1.9-1.5 2.7 1.7 0 3.1-.6 4-1.5.6.1 1.3.2 2 .2 4.1 0 7.4-2.7 7.4-6s-3.3-6.1-7.4-6.1z"/></svg>`,
+  slack: `<svg class="logo" viewBox="0 0 160 160"><rect width="160" height="160" rx="40" fill="#fff"/><g transform="translate(18 18)">
+    <path fill="#E01E5A" d="M26.4 78.2c0 7.1-5.8 12.9-12.9 12.9S.6 85.3.6 78.2s5.8-12.9 12.9-12.9h12.9zm6.5 0c0-7.1 5.8-12.9 12.9-12.9s12.9 5.8 12.9 12.9v32.3c0 7.1-5.8 12.9-12.9 12.9s-12.9-5.8-12.9-12.9z"/>
+    <path fill="#36C5F0" d="M45.8 26.4c-7.1 0-12.9-5.8-12.9-12.9S38.7.6 45.8.6s12.9 5.8 12.9 12.9v12.9zm0 6.5c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9H13.5C6.4 58.7.6 52.9.6 45.8s5.8-12.9 12.9-12.9z"/>
+    <path fill="#2EB67D" d="M97.6 45.8c0-7.1 5.8-12.9 12.9-12.9s12.9 5.8 12.9 12.9-5.8 12.9-12.9 12.9H97.6zm-6.5 0c0 7.1-5.8 12.9-12.9 12.9s-12.9-5.8-12.9-12.9V13.5C65.3 6.4 71.1.6 78.2.6s12.9 5.8 12.9 12.9z"/>
+    <path fill="#ECB22E" d="M78.2 97.6c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9-12.9-5.8-12.9-12.9V97.6zm0-6.5c-7.1 0-12.9-5.8-12.9-12.9s5.8-12.9 12.9-12.9h32.3c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9z"/></g></svg>`,
+  outlook: `<svg class="logo" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#0a64c8"/><rect x="10.5" y="6.5" width="9.5" height="11" rx="1.3" fill="#5fb0f5"/>
+    <path d="M10.5 8.8l4.75 3.3 4.75-3.3" fill="none" stroke="#0a64c8" stroke-width="1.2"/><rect x="3.5" y="5" width="10" height="14" rx="1.8" fill="#0f52a8"/>
+    <ellipse cx="8.5" cy="12" rx="2.6" ry="3.3" fill="none" stroke="#fff" stroke-width="1.7"/></svg>`,
   instagram: `<svg class="logo" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="url(#ig-grad)"/><rect x="5" y="5" width="14" height="14" rx="4" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="12" cy="12" r="3.3" fill="none" stroke="#fff" stroke-width="1.8"/><circle cx="16.3" cy="7.7" r="1" fill="#fff"/></svg>`,
 };
-const ready = { telegram: false, gmail: false, instagram: false };   // signed in or connected
-const rows = { telegram: [], gmail: [], instagram: [] };            // {src, id, name, text, time, count, ...}
+const ready = Object.fromEntries(Object.keys(SOURCES).map((s) => [s, false]));   // signed in or connected
+const rows = Object.fromEntries(Object.keys(SOURCES).map((s) => [s, []]));        // {src, id, name, text, time, count, ...}
 const more = { gmail: false };                                      // Gmail has more unread than one read brings
 const failed = {};                                                  // source → what its last read said
-let noTelegram = false, loaded = false, lastRead = 0;
+let noTelegram = false, noIMessage = false, loaded = false, lastRead = 0;
 let open = null, messages = [], loadingThread = false, sending = false, drafting = false, openRun = 0;
 let filter = 'all';                                                 // the rail's choice: 'all' or a source
 let away = null;                                                    // a source whose sign-in fills the panel
@@ -133,22 +147,29 @@ function readable(e) {
 }
 const disconnected = (msg) => /no active connection|connection.*(expired|inactive|not found)/i.test(msg);
 
-/** Runs one Composio tool and returns its data, unwrapped from Composio's envelope. */
-async function cx(slug, args) {
+/** Runs Composio tools in one call, [[slug, args], ...]: each one's data unwrapped from Composio's envelope, or an Error of
+    its own, so one bad conversation does not lose the rest. */
+async function cxAll(calls) {
   let r;
   try {
-    r = await gizmate.mcp.call('composio', 'COMPOSIO_MULTI_EXECUTE_TOOL', {
-      tools: [{ tool_slug: slug, arguments: args }], sync_response_to_workbench: false, thought: 'Inbox panel', current_step: slug });
+    r = await gizmate.mcp.call('composio', 'COMPOSIO_MULTI_EXECUTE_TOOL', { tools: calls.map(([tool_slug, args]) => ({ tool_slug, arguments: args })),
+      sync_response_to_workbench: false, thought: 'Inbox panel', current_step: calls[0][0] });
   } catch (e) { throw new Error(readable(e)) }
   let j = r?.structuredContent;
   if (!j) { const t = r?.content?.find((c) => c.type === 'text')?.text; j = t ? JSON.parse(t) : {} }
-  const res = j?.data?.results?.[0] ?? j;
-  if (res?.error) throw new Error(typeof res.error === 'string' ? res.error : JSON.stringify(res.error));
-  const resp = res?.response ?? res;
-  if (resp?.successful === false) throw new Error(typeof resp.error === 'string' ? resp.error : JSON.stringify(resp.error || 'The request failed.'));
-  // ponytail: an answer over about 32 KB comes back as data_preview, a sample of three; the reads below stay under it.
-  return resp?.data ?? resp?.data_preview ?? resp;
+  const results = j?.data?.results;
+  if (!Array.isArray(results)) throw new Error(typeof j?.error === 'string' ? j.error : JSON.stringify(j?.error || 'Composio sent no results.'));
+  const words = (e) => typeof e === 'string' ? e : JSON.stringify(e);
+  return calls.map((_, i) => {
+    const res = results.find((x) => x.index === i) ?? results[i], resp = res?.response ?? res;
+    if (!res) return new Error('Composio did not answer this one.');
+    if (res.error) return new Error(words(res.error));
+    if (resp?.successful === false) return new Error(words(resp.error || 'The request failed.'));
+    // ponytail: an answer over about 32 KB comes back as data_preview, a sample of three; the reads below stay under it.
+    return resp?.data ?? resp?.data_preview ?? resp;
+  });
 }
+async function cx(slug, args) { const [d] = await cxAll([[slug, args]]); if (d instanceof Error) throw d; return d }
 
 // --- Telegram ----------------------------------------------------------------------------------------------
 const names = new Map();   // user id → name, for who said what in a group
@@ -380,19 +401,145 @@ function igSend(c, text) {
   return cx('INSTAGRAM_SEND_TEXT_MESSAGE', { recipient_id: c.other.id, text });
 }
 
+// --- Slack -------------------------------------------------------------------------------------------------
+let slackMe = localStorage.getItem('slackMe') || '';
+const slackPeople = JSON.parse(localStorage.getItem('slackPeople') || '{}');   // user id → {name, photo}
+async function slackLearn(ids) {
+  const want = [...new Set(ids)].filter((id) => id && !slackPeople[id]);
+  if (!want.length) return;
+  (await cxAll(want.map((id) => ['SLACK_FIND_USERS', { search_query: id }]))).forEach((d, i) => {
+    const u = !(d instanceof Error) && (d.members || []).find((m) => m.id === want[i]);
+    if (u) slackPeople[want[i]] = { name: u.profile?.display_name || u.real_name || u.name, photo: u.profile?.image_192 || '' };
+  });
+  localStorage.setItem('slackPeople', JSON.stringify(slackPeople));
+}
+const mentions = (text) => [...String(text || '').matchAll(/<@(\w+)/g)].map((x) => x[1]);
+const slackName = (id) => slackPeople[id]?.name || 'Someone';
+// Slack's own markup in words: <@U1> a name, <#C1|general> #general, <https://…|label> the label.
+const slackText = (s) => String(s || '').replace(/<@(\w+)(\|[^>]*)?>/g, (_, id) => `@${slackName(id)}`).replace(/<#\w+\|([^>]*)>/g, '#$1')
+  .replace(/<(https?:[^|>]+)\|([^>]+)>/g, '$2').replace(/<(https?:[^>]+)>/g, '$1').replace(/<!(\w+)[^>]*>/g, '@$1')
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+const groupName = (c) => (c.name || '').replace(/^mpdm-|-\d+$/g, '').split('--').filter(Boolean).join(', ') || 'Group';
+
+async function readSlack() {
+  if (!slackMe) {
+    const d = await cx('SLACK_TEST_AUTH', {}).catch(() => ({}));
+    slackMe = d.user_id || ''; if (slackMe) localStorage.setItem('slackMe', slackMe);
+  }
+  const d = await cx('SLACK_LIST_CONVERSATIONS', { types: 'im,mpim', exclude_archived: true, limit: 200 });
+  // ponytail: the twenty most recently active DMs, read in one batched call; one quiet for longer shows with its next message.
+  const recent = (d.channels || []).filter((c) => !c.is_user_deleted && c.user !== 'USLACKBOT')
+    .sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 20);
+  if (!recent.length) return [];
+  const unread = await cxAll(recent.map((c) => ['SLACK_LIST_UNREAD_CHANNEL_MESSAGES', { channel: c.id, limit: 10 }]));
+  const waiting = recent.map((c, i) => ({ c, ms: unread[i] instanceof Error ? [] : (unread[i].messages || []).filter((m) => m.user !== slackMe) }))
+    .filter((x) => x.ms.length);
+  await slackLearn(waiting.flatMap(({ c, ms }) => [c.user, ...ms.flatMap((m) => [m.user, ...mentions(m.text)])]));
+  return waiting.map(({ c, ms }) => {
+    const newest = ms.reduce((a, b) => (+b.ts > +a.ts ? b : a)), group = !!c.is_mpim;
+    return { src: 'slack', id: c.id, other: c.user, group, name: group ? groupName(c) : slackName(c.user),
+      photo: group ? '' : slackPeople[c.user]?.photo || '', count: ms.length, time: +newest.ts * 1000,
+      text: (group ? `${slackName(newest.user)}: ` : '') + (slackText(newest.text) || 'Shared a file'),
+      url: c.context_team_id ? `slack://channel?team=${c.context_team_id}&id=${c.id}` : '' };
+  });
+}
+async function slackThread(c) {
+  const d = await cx('SLACK_FETCH_CONVERSATION_HISTORY', { channel: c.id, limit: 30 });
+  const list = (d.messages || []).filter((m) => !m.subtype || m.subtype === 'file_share' || m.subtype === 'thread_broadcast').reverse();
+  await slackLearn(list.flatMap((m) => [m.user, ...mentions(m.text)]));
+  if (list.length) cx('SLACK_SET_READ_CURSOR_IN_A_CONVERSATION', { channel: c.id, ts: list.at(-1).ts }).catch(() => {});
+  return list.map((m) => {
+    const mine = slackMe ? m.user === slackMe : !c.group && m.user !== c.other, f = (m.files || [])[0];
+    const x = { id: m.ts, mine, text: slackText(m.text), time: +m.ts * 1000, who: c.group && !mine ? slackName(m.user) : '' };
+    if (f) x.chip = `${/^image\//.test(f.mimetype || '') ? 'Photo' : 'File'} · ${f.name || f.title || ''}`;
+    if (!x.text && !x.chip) x.note = 'Only in the Slack app';
+    return x;
+  });
+}
+const slackSend = (c, text) => cx('SLACK_SEND_MESSAGE', { channel: c.id, markdown_text: text });
+
+// --- Outlook -----------------------------------------------------------------------------------------------
+// The first list of objects in an answer whose exact shape Composio does not promise.
+function arrayIn(d, depth = 0) {
+  if (Array.isArray(d)) return d;
+  if (!d || typeof d !== 'object' || depth > 3) return [];
+  for (const k of ['value', 'messages', 'data', 'items']) { const a = arrayIn(d[k], depth + 1); if (a.length) return a }
+  return [];
+}
+// A mail's HTML as text. A parsed document loads nothing, so no tracking picture is fetched.
+function htmlText(html) {
+  const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+  doc.querySelectorAll('style, script').forEach((e) => e.remove());
+  doc.querySelectorAll('br').forEach((e) => e.replaceWith('\n'));
+  doc.querySelectorAll('p, div, li, tr, h1, h2, h3, h4, blockquote').forEach((e) => e.append('\n'));
+  return (doc.body?.textContent || '').replace(/[ \t\u00a0]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+async function readOutlook() {
+  const d = await cx('OUTLOOK_LIST_MESSAGES', { folder: 'inbox', is_read: false, top: 25,
+    select: ['id', 'subject', 'from', 'receivedDateTime', 'bodyPreview', 'conversationId', 'webLink', 'inferenceClassification'] });
+  // ponytail: Focused only, as Outlook's own tab (and Gmail's Primary here); newsletters are not people waiting.
+  const threads = new Map();
+  for (const m of arrayIn(d).filter((m) => m?.id && m.inferenceClassification !== 'other')) {
+    const key = m.conversationId || m.id;
+    if (!threads.has(key)) threads.set(key, { src: 'outlook', id: key, mails: [], url: m.webLink });
+    threads.get(key).mails.push(m);
+  }
+  return [...threads.values()].map((t) => {
+    t.mails.sort((a, b) => Date.parse(a.receivedDateTime) - Date.parse(b.receivedDateTime));
+    const last = t.mails.at(-1), from = last.from?.emailAddress || {};
+    return { ...t, name: from.name || from.address || 'Unknown sender', time: Date.parse(last.receivedDateTime) || 0, count: t.mails.length,
+      subject: last.subject || '(no subject)', text: [last.subject || '(no subject)', last.bodyPreview].filter(Boolean).join(' · ') };
+  });
+}
+async function outlookThread(t) {
+  const full = await cxAll(t.mails.map((m) => ['OUTLOOK_GET_MESSAGE', { message_id: m.id, select: ['uniqueBody', 'body'] }]));
+  cxAll(t.mails.map((m) => ['OUTLOOK_UPDATE_EMAIL', { message_id: m.id, is_read: true }])).catch(() => {});
+  return t.mails.map((m, i) => {
+    let f = full[i] instanceof Error ? {} : full[i];
+    for (let k = 0; k < 3 && f && !f.body && !f.uniqueBody; k++) f = f.message || f.data;
+    const b = f?.uniqueBody?.content ? f.uniqueBody : f?.body;   // uniqueBody: only what is new in this mail, without the quote
+    const text = b ? (/html/i.test(b.contentType || '') ? htmlText(b.content) : String(b.content || '').trim()) : '';
+    const from = m.from?.emailAddress || {};
+    return { id: m.id, mine: false, who: from.name || from.address || '', time: Date.parse(m.receivedDateTime) || 0, text: text || m.bodyPreview || '' };
+  });
+}
+const outlookSend = (t, text) => cx('OUTLOOK_REPLY_EMAIL', { message_id: t.mails.at(-1).id, comment: text });
+
+// --- Messages (iMessage and SMS) ---------------------------------------------------------------------------
+// Messages cannot be told a chat was read: one opened here stays out until a newer message arrives.
+const imSeen = JSON.parse(localStorage.getItem('imSeen') || '{}');   // chat → the incoming message last seen here
+async function readIMessage() {
+  return (await gizmate.imessage.chats({ unread: true, days: 14 })).filter((c) => c.lastIncoming > (imSeen[c.id] || 0)).map((c) => ({
+    src: 'imessage', id: c.id, name: c.name, group: c.group, count: c.unread, lastIncoming: c.lastIncoming, time: c.last?.time || 0,
+    text: (c.last?.mine ? 'You: ' : '') + (c.last?.text || 'Attachment'), url: c.group ? '' : `sms:${c.handles[0] || ''}` }));
+}
+async function imThread(c) {
+  const list = await gizmate.imessage.history(c.id, { limit: 40 });
+  if (c.lastIncoming) { imSeen[c.id] = c.lastIncoming; localStorage.setItem('imSeen', JSON.stringify(imSeen)) }
+  return list.map((m) => {
+    const x = { id: m.id, mine: m.mine, text: m.text, time: m.time, who: c.group && !m.mine ? m.from : '' };
+    const pic = m.attachments.find((a) => /^image\//.test(a.mime)), file = m.attachments[0];
+    if (pic) Object.assign(x, { media: true, pic: gizmate.fileURL(pic.path), link: gizmate.fileURL(pic.path) });
+    else if (file) x.chip = `${/^audio\//.test(file.mime) ? 'Voice message' : /^video\//.test(file.mime) ? 'Video' : 'File'} · ${file.name}`;
+    if (!x.text && !x.media && !x.chip) x.note = 'Only in the Messages app';
+    return x;
+  });
+}
+async function imSend(c, text) { await gizmate.imessage.send(c.id, text) }
+
 // --- Reading -----------------------------------------------------------------------------------------------
-const READ = { telegram: readTelegram, gmail: readGmail, instagram: readInstagram };
-const THREAD = { telegram: tgThread, gmail: gmailThread, instagram: igThread };
-const SEND = { telegram: tgSend, gmail: gmailSend, instagram: igSend };
+const READ = { telegram: readTelegram, imessage: readIMessage, slack: readSlack, instagram: readInstagram, gmail: readGmail, outlook: readOutlook };
+const THREAD = { telegram: tgThread, imessage: imThread, slack: slackThread, instagram: igThread, gmail: gmailThread, outlook: outlookThread };
+const SEND = { telegram: tgSend, imessage: imSend, slack: slackSend, instagram: igSend, gmail: gmailSend, outlook: outlookSend };
 
 async function read(sources = Object.keys(READ)) {
-  if (sources.length === 3) lastRead = Date.now();
+  if (sources.length === Object.keys(READ).length) lastRead = Date.now();
   await Promise.all(sources.map(async (s) => {
     if (!ready[s]) { rows[s] = []; delete failed[s]; return }
     try { rows[s] = await READ[s](); delete failed[s] }
     catch (e) {
       const msg = e.message || String(e);
-      if (s !== 'telegram' && disconnected(msg)) { ready[s] = false; rows[s] = []; delete failed[s]; if (s === 'instagram') { me = null; localStorage.removeItem('me') } }
+      if (COMPOSIO.includes(s) && disconnected(msg)) { ready[s] = false; rows[s] = []; delete failed[s]; if (s === 'instagram') { me = null; localStorage.removeItem('me') } }
       else failed[s] = msg;
     }
   }));
@@ -403,6 +550,7 @@ async function read(sources = Object.keys(READ)) {
 function friendly(msg) {
   if (/2534022|outside.*window|messaging window/i.test(msg)) return 'Instagram lets you reply only within 24 hours of their last message.';
   if (/code.?=?\s*190|OAuthException/i.test(msg)) return 'Instagram signed you out. Reconnect it in Composio.';
+  if (/Full Disk Access/.test(msg)) return 'Gizmate needs Full Disk Access to read Messages.';
   return msg.replace(/^telegram: /, '').slice(0, 220);
 }
 
@@ -420,7 +568,8 @@ function when(ms) {
 function avatar(r) {
   const initials = [...String(r.name || '?').replace(/[^\p{L}\p{N}\s]/gu, '').trim().split(/\s+/).slice(0, 2)].map((w) => [...w][0] || '').join('').toUpperCase() || '?';
   const hue = [...String(r.name)].reduce((h, c) => (h * 31 + c.codePointAt(0)) % 360, 0);
-  const face = r.photo ? `<img src="${esc(r.photo)}" alt="">` : `<b style="background: hsl(${hue} 40% 42%)">${esc(initials)}</b>`;
+  const letters = /\p{L}/u.test(initials) ? esc(initials) : '<span data-symbol="person.fill"></span>';   // a phone number has no initials
+  const face = r.photo ? `<img src="${esc(r.photo)}" alt="">` : `<b style="background: hsl(${hue} 40% 42%)">${letters}</b>`;
   return `<div class="avatar">${face}<i title="${SOURCES[r.src].name}">${LOGO[r.src]}</i></div>`;
 }
 const dayLabel = (t) => {
@@ -445,7 +594,7 @@ function bubble(m, cont) {
 }
 $('main').addEventListener('click', (e) => { const l = e.target.closest('[data-link]'); if (l?.dataset.link) gizmate.open(l.dataset.link) });
 
-const offered = () => Object.keys(SOURCES).filter((s) => !(s === 'telegram' && noTelegram));
+const offered = () => Object.keys(SOURCES).filter((s) => !(s === 'telegram' && noTelegram) && !(s === 'imessage' && noIMessage));
 const wireAdd = (el) => el.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => add(b.dataset.add));
 // How many messages wait for an answer: Telegram's unread count, unread mails, Instagram's since my last reply.
 const waiting = (s) => s === 'all' ? Object.keys(SOURCES).reduce((n, k) => n + waiting(k), 0)
@@ -482,7 +631,7 @@ function draw() {
   if (!loaded) { main.innerHTML = `<div class="list">${gizmate.ui.skeleton({ count: 6, lines: 2 })}</div>`; return }
   if (!on.length) {
     main.innerHTML = `<div class="gate"><span data-symbol="tray"></span><div class="title">Bring Your Messages Here</div>
-      <div class="subheadline secondary">Connect Telegram, Gmail or Instagram, and every unread message shows here, ready for a reply.</div>
+      <div class="subheadline secondary">Connect your messengers and mail, and every unread message shows here, ready for a reply.</div>
       <div class="sources">${offered().map((s) => `<button data-add="${s}">${LOGO[s]}${SOURCES[s].name}</button>`).join('')}</div></div>`;
     return wireAdd(main);
   }
@@ -506,7 +655,7 @@ function drawThread() {
   $('who').textContent = open.name;
   $('via').textContent = open.subject ? `${SOURCES[open.src].name} · ${open.subject}` : SOURCES[open.src].name;
   $('out').hidden = !open.url;
-  $('field').placeholder = open.src === 'gmail' ? `Reply to ${open.name} (⌘↩ sends)` : `Message ${open.name}`;
+  $('field').placeholder = isMail(open.src) ? `Reply to ${open.name} (⌘↩ sends)` : `Message ${open.name}`;
   $('send').disabled = sending;
   $('draft').disabled = drafting || !messages.length;
   const main = $('main'), atBottom = main.scrollHeight - main.scrollTop - main.clientHeight < 40;
@@ -558,6 +707,24 @@ async function add(src) {
   if (src === 'telegram') {
     $('main').innerHTML = '<div class="empty">Starting Telegram…</div>';
     try { return onAuth(await gizmate.telegram.start()) } catch (e) { return signInTrouble(e) }
+  }
+  if (src === 'imessage') {
+    const check = () => gizmate.imessage.chats({ limit: 1 }).then(() => true, (e) => e);
+    const done = () => { ready.imessage = true; if (away === 'imessage') away = null; read(['imessage']) };
+    const first = await check();
+    if (first === true) return done();
+    if (!/Full Disk Access/.test(first.message)) {
+      return gizmate.ui.trouble($('main'), { title: 'Messages Did Not Open', text: 'Gizmate could not read your Messages. Try again in a moment.',
+        detail: first.message }).then(() => add('imessage'));
+    }
+    gizmate.ui.gate($('main'), { symbol: 'lock', title: 'Allow Full Disk Access', button: 'Open Settings…',
+      text: 'Gizmate reads your Messages on this Mac. Turn Gizmate on in Full Disk Access, and this opens by itself.' })
+      .button.onclick = () => gizmate.open('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles');
+    const poll = setInterval(async () => {
+      if (away !== 'imessage') return clearInterval(poll);
+      if (await check() === true) { clearInterval(poll); done() }
+    }, 3000);
+    return;
   }
   const s = SOURCES[src];
   await gizmate.ui.connect(src, { name: s.name, symbol: s.symbol, into: $('main'),
@@ -620,22 +787,24 @@ const fitField = () => { const f = $('field'); f.style.height = 'auto'; f.style.
 $('field').addEventListener('input', fitField);
 $('field').addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || e.isComposing || e.shiftKey) return;
-  if (open?.src === 'gmail' && !e.metaKey) return;   // mail: Return is a new line
+  if (isMail(open?.src) && !e.metaKey) return;   // mail: Return is a new line
   e.preventDefault(); send();
 });
 $('send').onclick = send;
 
 // Telegram stays current by its updates; mail and Instagram on a look after a minute, and every two while seen.
 gizmate.on('show', () => { if (open) $('field').focus(); else if (!away && Date.now() - lastRead > 60000) read() });
-setInterval(() => { if (!document.hidden && !open && !away) read(['gmail', 'instagram']) }, 120000);
+setInterval(() => { if (!document.hidden && !open && !away) read(Object.keys(READ).filter((s) => s !== 'telegram')) }, 120000);
 
 (async () => {
   draw();
   try { ready.telegram = (await gizmate.telegram.start())['@type'] === 'authorizationStateReady' } catch (_) { noTelegram = true }
-  // A preview makes no Composio calls: Telegram's rows are real there, mail and Instagram arrive when the panel runs.
+  if (!gizmate.imessage) noIMessage = true;   // a Gizmate from before Messages could be read
+  else ready.imessage = await gizmate.imessage.chats({ limit: 1 }).then(() => true, () => false);
+  // A preview makes no Composio calls: Telegram's and Messages' rows are real there, the rest arrive when the panel runs.
   if (!gizmate.preview) {
-    const acc = await gizmate.composio.accounts(['gmail', 'instagram']).catch(() => ({}));
-    ready.gmail = !!acc.gmail?.connected; ready.instagram = !!acc.instagram?.connected;
+    const acc = await gizmate.composio.accounts(COMPOSIO).catch(() => ({}));
+    for (const s of COMPOSIO) ready[s] = !!acc[s]?.connected;
   }
   read();
 })();
