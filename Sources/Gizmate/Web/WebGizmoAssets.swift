@@ -203,6 +203,13 @@ enum WebGizmoAssets {
        shows when the row is pointed at. A row's one real action stays visible.
     17. Numbers that change are `.numeric`; a figure at the end of a row is
        `.value`, so percentages line up down the panel.
+    19. A panel of several sections (kinds of output, services) switches them
+       with a `.rail` down its leading side: the top edge's own switcher, so
+       every panel with sections looks the same. Its buttons are a symbol, or
+       a service's logo as a 20px `<img>`/`<svg>`, with a `title`; the open one
+       is `.selected`. Leave its sizes, gaps and fills to the kit. The page
+       then sets `body { padding: 0 }`, lays the rail and its content side by
+       side, and gives the content the 12px gutter itself.
 
     ## Variables
 
@@ -245,6 +252,13 @@ enum WebGizmoAssets {
       <div class="menu-item"><button class="circle on accent"><span data-symbol="battery.100"></span></button>Automatic</div>
       <div class="menu-item"><button class="circle"><span data-symbol="battery.25"></span></button>Low Power</div>
     </div>
+
+    <!-- A rail: a panel's sections down its leading side (19), its content beside it -->
+    <body style="padding: 0"><div style="display: flex; height: 100vh">
+      <nav class="rail"><button class="selected" title="Image"><span data-symbol="photo"></span></button>
+        <button title="Video"><span data-symbol="film"></span></button></nav>
+      <div style="flex: 1; min-width: 0; padding: 12px">…</div>
+    </div></body>
 
     <!-- A list: rows with a separator between them -->
     <div class="list">
@@ -1131,6 +1145,18 @@ enum WebGizmoAssets {
       background: var(--fill); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
     :where(button.circle.large) { width: 38px; height: 38px; font-size: 17px; }
     :where(button.circle:hover) { background: rgba(255,255,255,.18); }
+    /* A rail (DESIGN.md 19): the top edge's own switcher (DockRoundTabs, Vadim 2026-12-14) drawn by a page. 32px buttons
+       4px apart, 12px off the glass so their corners are concentric with it; the open one on DockPick's quiet fill at
+       full ink, the rest at secondary ink; a hairline after it, stopping level with the first button. */
+    :where(.rail) { position: relative; flex: none; display: flex; flex-direction: column; gap: 4px; padding: 12px; }
+    :where(.rail)::after { content: ''; position: absolute; right: 0; top: 12px; bottom: 12px; width: 1px; background: var(--separator); }
+    :where(.rail > button) { position: relative; width: 32px; height: 32px; min-height: 0; padding: 0; display: grid; place-items: center;
+      border-radius: var(--concentric); background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+      -webkit-mask-box-image: none; color: var(--label-2); font-size: 15px; }
+    :where(.rail > button:hover) { background: rgba(255,255,255,.07); color: var(--label); }
+    :where(.rail > button.selected) { background: rgba(255,255,255,.15); color: var(--label); }
+    :where(.rail > button:active) { background: rgba(255,255,255,.18); }
+    :where(.rail > button > img, .rail > button > svg) { width: 20px; height: 20px; }
     :where(.on, [aria-pressed="true"]) { background: var(--on); color: var(--on-label); }
     :where(.on.accent, [aria-pressed="true"].accent) { background: var(--accent); color: #fff; }
 

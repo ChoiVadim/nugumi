@@ -1,13 +1,12 @@
 <style>
   :root { --gen: var(--accent); }
   html, body { height: 100%; }
-  body { box-sizing: border-box; }
-  #main { height: 100%; display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 8px; }
+  body { box-sizing: border-box; padding: 0; }
+  #main { height: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  #pane, #gate { padding: 12px; }
+  #gate { height: 100%; }
   #pane { min-height: 0; display: flex; flex-direction: column; gap: 8px; }
-  /* The tabs are a rail of symbols; the selected one is a filled shape, neutral, so Generate is the one colour. */
-  #kind { display: flex; flex-direction: column; gap: 4px; }
-  #kind button { width: 32px; height: 32px; min-height: 32px; padding: 0; display: grid; place-items: center; font-size: 15px; color: var(--label-2); }
-  #kind button.selected { background: var(--fill-3); color: var(--label); }
+  /* The tabs are the kit's rail (DESIGN.md 19): neutral, so Generate is the one colour. */
 
   #card { flex: none; display: flex; flex-direction: column; gap: 10px; }
   #card textarea { resize: none; height: 32px; max-height: 80px; padding: 0; background: transparent; border: 0; box-shadow: none; outline: none; }
@@ -50,13 +49,13 @@
 </style>
 
 <div id="main">
-  <div id="kind">
+  <nav class="rail" id="kind">
     <button class="plain" data-k="image" title="Image"><span data-symbol="photo"></span></button>
     <button class="plain" data-k="video" title="Video"><span data-symbol="film"></span></button>
     <button class="plain" data-k="music" title="Music"><span data-symbol="music.note"></span></button>
     <button class="plain" data-k="voice" title="Voice"><span data-symbol="person.wave.2"></span></button>
     <button class="plain" data-k="transcribe" title="Transcribe"><span data-symbol="text.quote"></span></button>
-  </div>
+  </nav>
   <div id="pane">
   <div id="feed"></div>
   <div class="module" id="card">
