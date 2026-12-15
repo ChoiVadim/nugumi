@@ -10,6 +10,7 @@
   #stage img, #stage video { display: block; width: 100%; max-height: 180px; object-fit: contain; }
   #stage img { cursor: zoom-in; }
   #stage audio { width: 100%; }
+  #stage .transcript { justify-self: stretch; max-height: 180px; overflow: auto; padding: 8px 10px; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
   .list { flex: 1; min-height: 0; overflow: auto; }
   .list .row { cursor: default; }
   .list .row.selected { background: var(--fill-3); border-radius: var(--concentric); }
@@ -20,13 +21,18 @@
 </style>
 
 <div id="main">
-  <div class="segmented" id="kind"><button data-k="image">Image</button><button data-k="video">Video</button><button data-k="music">Music</button></div>
+  <div class="segmented" id="kind"><button data-k="image">Image</button><button data-k="video">Video</button><button data-k="music">Music</button><button data-k="voice">Voice</button><button data-k="transcribe">Transcribe</button></div>
   <div class="row">
     <select id="model" class="grow"></select>
     <button class="plain" id="tune" title="Model Settings"><span data-symbol="slider.horizontal.3"></span></button>
   </div>
   <div class="form" id="settings" hidden></div>
   <textarea id="prompt"></textarea>
+  <div class="row" id="file" hidden>
+    <span data-symbol="waveform"></span>
+    <span class="grow truncate secondary" id="fileName"></span>
+    <button id="choose">Choose File…</button>
+  </div>
   <div class="row">
     <span class="caption secondary truncate grow" id="price"></span>
     <button class="primary" id="go" disabled>Make</button>
@@ -42,7 +48,7 @@
 <div id="gate" hidden></div>
 
 <script>
-// Generate: a picture, a clip or a piece of music from words, with any model treg offers for it.
+// Generate: a picture, a clip, music or a voice from words with any model treg offers for it, and text from a recording.
 // The models are treg's own catalog (catalog_search, cached a day): every endpoint with a call_template that
 // treg runs on its own key and that takes words only (a template holding a link takes a picture or a clip in).
 // The prompt goes where the template has `prompt` or `text`; the slider button opens the template's other settings.
@@ -50,16 +56,32 @@
 // or an async task polled with task_status until it gives a result_url or a fetch_call. Several can render at
 // once, they go on while the panel is closed (a notification says when one is ready), and a task survives a reload.
 // Files are kept in this gizmo's data folder; drag a row out, or save it to Pictures, Movies or Music.
+// Not from treg's catalog (LOCAL): the Mac's own voices (gizmate.speak, free), and Transcribe, since treg has no
+// speech-to-text: gizmate.transcribe on the person's OpenAI key, or Gemini 3.8 Flash on treg hearing the file inline.
 const KINDS = {
   image: { query: 'image generation', hint: 'A red paper kite over a quiet beach at sunrise, soft film light' },
   video: { query: 'video generation', hint: 'A paper boat drifts across a pond at sunrise, slow push-in' },
   music: { query: 'music generation', hint: 'A warm lo-fi instrumental with soft piano and vinyl crackle' },
+  voice: { query: 'text to speech voice', hint: 'What the voice says: Your build finished, and every test passed.' },
+  transcribe: { file: true },
+};
+const GEMINI = 'google-ai.video-understand.gemini-3-8-flash';
+const HEARD = 'Transcribe this recording word for word, in the language it is spoken in. Write only what is said, with a paragraph break where the speaker pauses or changes. No timestamps, labels or notes.';
+const LOCAL = {
+  voice: async () => [{ id: 'mac.speak', name: 'This Mac', note: 'Free, spoken on this Mac.', settings: [
+    { path: 'voice', key: 'voice', value: '', choices: [['', 'Automatic'], ...(await gizmate.voices()).map((v) => [v.id, `${v.name} (${v.language})`])] },
+    { path: 'rate', key: 'rate', value: 'normal', choices: [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']] }] }],
+  transcribe: async () => [
+    { id: 'openai.transcribe', name: 'OpenAI gpt-4o-transcribe', note: 'Your OpenAI key, about $0.006 a minute.' },
+    { id: GEMINI, name: 'Gemini 3.8 Flash', note: 'About $0.10 a file, from treg.' }],
 };
 const DATA = `${gizmate.folder}/.gizmate/data`;
 const MEDIA = /\.(png|jpe?g|webp|gif|heic|avif|mp4|mov|webm|m4v|mp3|wav|m4a|aac|ogg|flac)$/i;
-const PICTURE = /\.(png|jpe?g|webp|gif|heic|avif)$/i, CLIP = /\.(mp4|mov|webm|m4v)$/i;
+const PICTURE = /\.(png|jpe?g|webp|gif|heic|avif)$/i, CLIP = /\.(mp4|mov|webm|m4v)$/i, TEXT = /\.txt$/i;
+const SOUNDS = { mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', aac: 'audio/aac', aiff: 'audio/aiff', aif: 'audio/aiff', ogg: 'audio/ogg', flac: 'audio/flac', webm: 'audio/webm', mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime' };
+const extOf = (path) => path.split('.').pop().toLowerCase();
 const TYPES = { 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/mp4': 'm4a', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'video/mp4': 'mp4' };
-const HIDDEN = new Set(['prompt', 'text', 'model', 'response_format', 'fields']);   // not settings a person picks
+const HIDDEN = new Set(['prompt', 'text', 'model', 'response_format', 'fields', 'type', 'stream', 'output_format']);   // not settings a person picks
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -75,6 +97,8 @@ let models = [];                 // the chosen kind's models
 let items = read('items', []);   // every request, newest first: making, done or failed
 let current = null;              // the id of the item on the stage
 let tuning = read('tuning', false);   // the settings are open
+let chosen = read('file', null);      // the recording Transcribe hears
+const stamp = (item) => new Date(item.started).toISOString().slice(0, 19).replace(/[:T]/g, '-');
 const save = () => write('items', items.slice(0, 40));
 
 // MARK: treg
@@ -91,12 +115,18 @@ async function treg(tool, args) {
 }
 
 async function catalog(k) {
+  const local = await (LOCAL[k]?.() ?? []);
+  if (!KINDS[k].query) return local;
+  return [...local, ...await fromTreg(k).catch((e) => { if (local.length) return []; throw e })];
+}
+async function fromTreg(k) {
   const cached = read(`models-${k}`, null);
   if (cached && Date.now() - cached.at < 864e5) return cached.list;
   const found = await treg('catalog_search', { query: KINDS[k].query, limit: 60 });
-  // A search row may leave its template out; catalog_get has it (free, and cached with the rest for a day).
+  // A search row may leave its template out; catalog_get has it (free, and cached with the rest for a day). One that
+  // answers in binary (Fish Audio) needs call_media, which does not report a price cap, so it is left out.
   const rows = await Promise.all((found.results || []).map(async (row) => row.call_template || !row.no_key_needed || !row.job?.startsWith(`${k}-gen.`) ? row
-    : { ...row, call_template: (await treg('catalog_get', { endpoint_id: row.endpoint_id }).catch(() => null))?.call_template }));
+    : treg('catalog_get', { endpoint_id: row.endpoint_id }).then((g) => ({ ...row, call_template: /^<binary/.test(g.example_response?.body) ? null : g.call_template }), () => row)));
   const seen = new Set();
   const list = rows.map((row) => usable(row, k)).filter((m) => m && !seen.has(m.name) && seen.add(m.name));
   write(`models-${k}`, { at: Date.now(), list });
@@ -124,21 +154,27 @@ function walk(template, fn) {
 const model = () => models.find((m) => m.id === $('model').value);
 const edits = (m) => read('edits', {})[m?.id] || {};
 function settingsOf(m) {
+  if (m.settings || !m.template) return m.settings || [];
   const out = [];
   walk(m.template, (o, key, v, path) => {
-    if (!HIDDEN.has(key) && ['string', 'number', 'boolean'].includes(typeof v) && !path.some((p) => /^\d+$/.test(p))) out.push({ path: path.join('.'), key, value: v });
+    if (!HIDDEN.has(key) && !/^\d+$/.test(key) && ['string', 'number', 'boolean'].includes(typeof v)) out.push({ path: path.join('.'), key, value: v });
   });
   return out;
 }
+const optionsOf = (m) => Object.fromEntries(settingsOf(m).map((s) => [s.key, s.path in edits(m) ? edits(m)[s.path] : s.value]));
 const changed = (m) => settingsOf(m).some((s) => s.path in edits(m) && edits(m)[s.path] !== s.value);
 const cap = (m) => +(changed(m) ? m.max + 0.01 : m.usd * 1.2 + 0.01).toFixed(3);
 
 function drawForm() {
   for (const b of $('kind').querySelectorAll('button')) b.classList.toggle('selected', b.dataset.k === kind);
-  $('prompt').placeholder = KINDS[kind].hint;
+  const file = !!KINDS[kind].file;
+  $('prompt').hidden = file; $('file').hidden = !file;
+  $('prompt').placeholder = KINDS[kind].hint || '';
+  $('fileName').textContent = chosen ? chosen.split('/').pop() : 'Drop a recording here, or choose one.';
+  $('go').textContent = file ? 'Transcribe' : 'Make';
   const m = model();
-  $('go').disabled = !m || !$('prompt').value.trim();
-  $('price').textContent = !m ? '' : changed(m) ? `Up to ${money(m.max)} a run with these settings.` : `Up to ${money(m.usd)} a run, from your treg balance.`;
+  $('go').disabled = !m || !(file ? chosen : $('prompt').value.trim());
+  $('price').textContent = !m ? '' : m.note || (changed(m) ? `Up to ${money(m.max)} a run with these settings.` : `Up to ${money(m.usd)} a run, from your treg balance.`);
   $('tune').disabled = !m || !settingsOf(m).length;
   $('settings').hidden = !tuning || $('tune').disabled;
   if (!$('settings').hidden) drawSettings(m);
@@ -147,7 +183,8 @@ function drawSettings(m) {
   const mine = edits(m);
   $('settings').innerHTML = settingsOf(m).map((s) => {
     const v = s.path in mine ? mine[s.path] : s.value;
-    const field = typeof s.value === 'boolean' ? `<input type="checkbox" switch data-p="${esc(s.path)}"${v ? ' checked' : ''}>`
+    const field = s.choices ? `<select data-p="${esc(s.path)}">${s.choices.map(([value, label]) => `<option value="${esc(value)}"${value === v ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select>`
+      : typeof s.value === 'boolean' ? `<input type="checkbox" switch data-p="${esc(s.path)}"${v ? ' checked' : ''}>`
       : `<input data-p="${esc(s.path)}" type="${typeof s.value === 'number' ? 'number' : 'text'}" value="${esc(v)}">`;
     return `<label>${esc(words(s.key))}</label>${field}`;
   }).join('');
@@ -183,7 +220,17 @@ async function loadModels() {
   drawForm();
 }
 
-$('kind').onclick = (e) => { const b = e.target.closest('button'); if (!b || b.dataset.k === kind) return; kind = b.dataset.k; write('kind', kind); loadModels() };
+function setKind(k) { if (k === kind) return drawForm(); kind = k; write('kind', k); loadModels() }
+function setFile(path) { chosen = path; write('file', path); drawForm() }
+$('kind').onclick = (e) => { const b = e.target.closest('button'); if (b) setKind(b.dataset.k) };
+$('choose').onclick = async () => { const [path] = await gizmate.pickFiles({ types: Object.keys(SOUNDS), message: 'Choose a recording to transcribe' }); if (path) setFile(path) };
+// A recording dropped anywhere on the panel goes to Transcribe.
+gizmate.ui.dropTarget({ symbol: 'waveform', title: 'Drop to Transcribe', text: 'An audio or video file becomes text.' });
+gizmate.on('drop', ({ paths }) => {
+  const path = (paths || []).find((p) => extOf(p) in SOUNDS);
+  if (!path) return gizmate.toast('Only audio or video');
+  setFile(path); setKind('transcribe');
+});
 $('model').onchange = () => { write(`model-${kind}`, $('model').value); drawForm() };
 $('tune').onclick = () => { tuning = !tuning; write('tuning', tuning); drawForm() };
 $('prompt').value = read('draft', '');
@@ -193,7 +240,16 @@ $('prompt').onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKe
 // MARK: making
 $('go').onclick = () => {
   const m = model(), prompt = $('prompt').value.trim();
-  if (!m || !prompt) return;
+  if (!m || !(KINDS[kind].file ? chosen : prompt)) return;
+  const item = { id: crypto.randomUUID(), kind, name: m.name, started: Date.now(), state: 'making' };
+  if (KINDS[kind].file) Object.assign(item, { engine: m.id, file: chosen, prompt: chosen.split('/').pop() });
+  else if (m.settings) Object.assign(item, { engine: m.id, prompt, options: optionsOf(m) });
+  else Object.assign(item, { prompt, request: requestOf(m, prompt), cap: cap(m) });
+  items.unshift(item); save();
+  drawList();
+  run(item);
+};
+function requestOf(m, prompt) {
   const request = structuredClone(m.template);
   walk(request, (o, key, v) => { if ((key === 'prompt' || key === 'text') && typeof v === 'string') o[key] = prompt });
   for (const [path, v] of Object.entries(edits(m))) {
@@ -201,16 +257,39 @@ $('go').onclick = () => {
     const parent = keys.reduce((o, key) => o?.[key], request);
     if (parent && last in parent) parent[last] = v;
   }
-  const item = { id: crypto.randomUUID(), kind, name: m.name, prompt, request, cap: cap(m), started: Date.now(), state: 'making' };
-  items.unshift(item); save();
-  drawList();
-  run(item);
+  return request;
+}
+
+// The models that are not a treg template: each makes its files from the item.
+const ENGINES = {
+  'mac.speak': async (item) => [await gizmate.speak(item.prompt, { voice: item.options.voice || undefined, rate: item.options.rate, file: `${DATA}/${stamp(item)}.m4a` })],
+  'openai.transcribe': async (item) => [await keepText(item, (await gizmate.transcribe(item.file)).text)],
+  [GEMINI]: async (item) => {
+    // ponytail: the file goes inline as base64, which Gemini takes up to 100 MB; past that, `treg host` and a fileUri.
+    const data = await gizmate.fs.read(item.file, { encoding: 'base64' });
+    const env = await treg('call', { endpoint_id: GEMINI, query: { model: 'gemini-3.8-flash' }, idempotency_key: item.id, max_cost_usd: 0.3,
+      body: { contents: [{ parts: [{ inlineData: { mimeType: SOUNDS[extOf(item.file)] || 'audio/mpeg', data } }, { text: HEARD }] }], generationConfig: { thinkingConfig: { thinkingLevel: 'low' } } } });
+    const parts = env.body?.candidates?.[0]?.content?.parts || [];
+    return [await keepText(item, parts.filter((p) => p.text && !p.thought).map((p) => p.text).join(''))];
+  },
 };
+async function keepText(item, text) {
+  text = String(text || '').trim();
+  if (!text) throw new Error('No speech was heard in it.');
+  const path = `${DATA}/${stamp(item)}.txt`;
+  await gizmate.fs.write(path, text);
+  item.text = text;
+  return path;
+}
 
 async function run(item) {
   try {
-    let found;
-    if (!item.callId) {
+    let found, paths = [];
+    if (item.engine) {
+      if (item.sent) throw new Error('Gizmate reloaded before the answer came.');
+      item.sent = true; save();
+      paths = await ENGINES[item.engine](item);
+    } else if (!item.callId) {
       // ponytail: a reply that never came is not asked for again. treg replays a stored async answer for the same
       // idempotency key, but charged a synchronous model (Lyria) a second time when we tried, 2026-12-15.
       if (item.sent) throw new Error('Gizmate reloaded before the answer came.');
@@ -219,7 +298,7 @@ async function run(item) {
       if (env.async_task) { item.callId = env.call_id; item.poll = env.async_task.poll_call; save() }
       else found = env.body ?? (await treg('call_result', { call_id: env.call_id, max_chars: 50e6 })).result;
     }
-    let paths = found ? await keep(item, found) : [];
+    if (found) paths = await keep(item, found);
     if (item.callId) {
       const task = await settle(item);
       paths = await keep(item, { result_url: task.result_url, result: task.result });
@@ -269,16 +348,15 @@ async function keep(item, answer) {
     else Object.values(o).forEach(go);
   };
   go(answer);
-  const stamp = new Date(item.started).toISOString().slice(0, 19).replace(/[:T]/g, '-');
   const paths = [];
   for (const { data, mime } of inline) {
-    const path = `${DATA}/${stamp}-${paths.length + 1}.${TYPES[mime] || mime.split('/').pop()}`;
+    const path = `${DATA}/${stamp(item)}-${paths.length + 1}.${TYPES[mime] || mime.split('/').pop()}`;
     await gizmate.fs.write(path, data, { encoding: 'base64' });
     paths.push(path);
   }
   for (const url of links) {
     let path;
-    try { path = await gizmate.fs.download(url, `${DATA}/${stamp}-${paths.length + 1}`) } catch { continue }
+    try { path = await gizmate.fs.download(url, `${DATA}/${stamp(item)}-${paths.length + 1}`) } catch { continue }
     if (MEDIA.test(path)) paths.push(path); else gizmate.fs.remove([path]).catch(() => {});
   }
   return paths;
@@ -290,19 +368,21 @@ function show(item, autoplay) {
   $('stage').hidden = $('actions').hidden = !item;
   if (!item) { $('stage').innerHTML = ''; drawList(); return }
   const path = item.paths[0];
-  $('stage').innerHTML = PICTURE.test(path) ? `<img src="${gizmate.fileURL(path)}" data-drag-image="${esc(path)}" title="Quick Look">`
+  $('stage').innerHTML = TEXT.test(path) ? `<div class="transcript">${esc(item.text)}</div>`
+    : PICTURE.test(path) ? `<img src="${gizmate.fileURL(path)}" data-drag-image="${esc(path)}" title="Quick Look">`
     : CLIP.test(path) ? `<video src="${gizmate.fileURL(path)}" controls playsinline loop></video>`
     : `<audio src="${gizmate.fileURL(path)}" controls></audio>`;
   const img = $('stage').querySelector('img');
   if (img) img.onclick = () => gizmate.quickLook(item.paths, 0);
   if (autoplay) $('stage').querySelector('video, audio')?.play().catch(() => {});
   $('caption').textContent = item.prompt; $('caption').title = item.prompt;
-  $('save').textContent = `Save to ${PICTURE.test(path) ? 'Pictures' : CLIP.test(path) ? 'Movies' : 'Music'}`;
+  $('save').textContent = TEXT.test(path) ? 'Copy' : `Save to ${PICTURE.test(path) ? 'Pictures' : CLIP.test(path) ? 'Movies' : 'Music'}`;
   drawList();
 }
 $('save').onclick = async () => {
   const item = items.find((i) => i.id === current);
   if (!item) return;
+  if (item.text) return gizmate.clipboard.write(item.text).then(() => gizmate.toast('Copied'));
   try {
     const saved = await gizmate.fs.put(item.paths, `${gizmate.home}/${$('save').textContent.replace('Save to ', '')}`, { copy: true });
     item.saved = saved[0]; save();
@@ -314,15 +394,15 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) $('st
 
 function drawList() {
   $('list').innerHTML = items.length ? items.map((it) => {
-    const lead = it.state === 'done' ? `<img src="${gizmate.thumbnail(it.paths[0], 64)}" alt="">`
-      : `<span class="lead">${it.state === 'making' ? '<span class="spinner"></span>' : '<span data-symbol="exclamationmark.triangle"></span>'}</span>`;
+    const lead = it.state === 'done' && !it.text ? `<img src="${gizmate.thumbnail(it.paths[0], 64)}" alt="">`
+      : `<span class="lead">${it.state === 'making' ? '<span class="spinner"></span>' : it.text ? '<span data-symbol="text.quote"></span>' : '<span data-symbol="exclamationmark.triangle"></span>'}</span>`;
     const detail = it.state === 'making' ? `${esc(it.name)} · <span class="numeric" data-since="${it.started}">${clock(Date.now() - it.started)}</span>`
       : it.state === 'failed' ? `<span class="error">${esc(it.error)}</span>`
       : `${esc(it.name)} · ${new Date(it.started).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
     const drag = it.state === 'done' ? ` data-drag-files="${esc(JSON.stringify(it.paths))}"` : '';
     const remove = it.state === 'making' ? '' : `<button class="plain reveal" data-del title="Remove"><span data-symbol="xmark"></span></button>`;
     return `<div class="row${it.id === current ? ' selected' : ''}" data-id="${it.id}"${drag} title="${esc(it.prompt)}">${lead}
-      <div class="grow"><div class="truncate">${esc(it.prompt)}</div><div class="subheadline secondary truncate">${detail}</div></div>${remove}</div>`;
+      <div class="grow"><div class="truncate">${esc(it.text || it.prompt)}</div><div class="subheadline secondary truncate">${detail}</div></div>${remove}</div>`;
   }).join('') : '<div class="empty">Nothing made yet. Describe it above.</div>';
   for (const row of $('list').querySelectorAll('.row')) row.onclick = (e) => {
     const it = items.find((i) => i.id === row.dataset.id);
@@ -332,8 +412,8 @@ function drawList() {
       if (current === it.id) show(null); else drawList();
     } else if (it.state === 'done') show(it, true);
     else if (it.state === 'failed') {   // back into the form, to change and press again
-      $('prompt').value = it.prompt; write('draft', it.prompt);
-      if (it.kind !== kind) { kind = it.kind; write('kind', kind); loadModels() } else drawForm();
+      if (it.file) setFile(it.file); else { $('prompt').value = it.prompt; write('draft', it.prompt) }
+      setKind(it.kind);
     }
   };
 }
