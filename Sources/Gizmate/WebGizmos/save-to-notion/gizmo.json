@@ -1,1 +1,0 @@
-{"name": "Save to Notion", "icon": "square.and.arrow.down.on.square", "place": "ring", "window": false, "size": [320, 300], "options": [{"label": "Choose Database…", "icon": "tablecells"}], "needs": ["composio"]}

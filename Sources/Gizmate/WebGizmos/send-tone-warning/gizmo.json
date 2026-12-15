@@ -1,6 +1,0 @@
-{
-  "name": "Tone Check",
-  "icon": "exclamationmark.bubble",
-  "place": ["ring", "background"],
-  "size": [380, 240]
-}

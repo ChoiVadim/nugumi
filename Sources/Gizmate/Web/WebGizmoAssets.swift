@@ -1292,15 +1292,14 @@ enum WebGizmoAssets {
     - `folder-hub`: a file grid with Quick Look thumbnails, drag out, drop in, Finder's context menu, a watched folder.
     - `ask`: a chat on an edge that sends the screen and draws its answer on it (`screenshot`, `annotate`).
     - `live`: a floating window of its own, streaming audio translation, a window you drag by its header.
-    - `todo`, `desk-pet`: desktop widgets: a list on glass that takes files dropped on it, and a character with no glass (`"glass": false`) you throw around.
-    - `place-lookup`, `person-lookup`, `company-card`, `keyword-volume`, `five-images`, `generate`: treg through `mcp.call`: a catalog id with a price cap, a long render polled to the end and saved with `fs.download`, a cache so a second look costs nothing. `generate` offers every image, video, music and voice model from `catalog_search`'s call templates, the Mac's own voices (`speak`), and `transcribe` beside Gemini on treg for speech to text.
-    - `add-to-calendar`, `save-to-notion`, `composio-apps`: Composio through `mcp.call`, and the app's own sign-in when Calendar or Notion is not connected yet. Each says `"needs"` in gizmo.json.
+    - `todo`: a desktop widget: a list on glass that takes files dropped on it.
+    - `place-lookup`, `generate`: treg through `mcp.call`: a catalog id with a price cap, a long render polled to the end and saved with `fs.download`, a cache so a second look costs nothing. `generate` offers every image, video, music and voice model from `catalog_search`'s call templates, the Mac's own voices (`speak`), and `transcribe` beside Gemini on treg for speech to text.
+    - `add-to-calendar`: Composio through `mcp.call`, and the app's own sign-in when Calendar is not connected yet. It says `"needs"` in gizmo.json.
     - `inbox`: several services in one list (Telegram through `telegram.send` and its updates, Messages through `imessage`, Slack, Instagram, Gmail and Outlook through Composio in batched calls, each offered with `ui.connect` when missing), read and answered in place; a rail of the services with their waiting counts, and a reply drafted with `llm` and `context`.
-    - `company-research`, `lead-list`: `gizmate.agent` for open work: readOnly, steps shown as they come, Stop, a window pinned while it runs.
+    - `company-research`: `gizmate.agent` for open work: readOnly, steps shown as they come, Stop, a window pinned while it runs.
     - `drive-drop`: an edge and a Finder Quick Action that put dropped files and folders in Google Drive with `share.link`, one at a time.
     - `telegram-saved`: the person's own Telegram (`telegram.send`, TDLib's requests), signing in by QR code (`image.qr`) on a `.gate`; Saved Messages by folder, files dragged in and out.
-    - `link-routing`, `scroll-external-only`, `send-tone-warning`, `fan-curve`: the Mac's own plumbing: `links.route`, `pointer.scrollDirection`, `keys.hold`, `sensors.setFan`.
-    - `screenshare-hide`, `focus-session-apps`, `meeting-detect-prompt`: reacting to the Mac's state: `system.on('screenCapture')`, `focus.set`, `audio.inUse`.
+    - `screenshare-hide`: reacting to the Mac's state: `system.on('screenCapture')`, `focus.set`.
     - `image-batch`, `dictate`: files picked in a panel and processed with `exec`; dictation typed into the app.
     - `window-layout`, `paste-plain`: a ring button with no window that acts on the app in front, its fan picking how (`windows.snap`, `paste`).
     - `keep-awake`, `mic-mute`, `screen-recorder`: a ring button whose effect outlives the press (ring and background, the `press` event), with a menu bar item while it is on.
