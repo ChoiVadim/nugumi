@@ -2,31 +2,62 @@
   body { padding: 0; height: 100vh; }
   .shell { display: flex; height: 100%; }
   .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .rail { display: flex; flex-direction: column; gap: 6px; padding: 10px 0 10px 8px; }
+  .rail { display: flex; flex-direction: column; gap: 8px; padding: 10px 8px; border-right: 0.5px solid var(--separator); }
   .rail button { position: relative; width: 36px; height: 36px; min-height: 0; padding: 0; display: grid; place-items: center;
                  border-radius: var(--control-radius); }
+  .rail button { -webkit-mask-box-image: none; }   /* the kit's squircle mask would cut the count off */
   .rail button.selected { background: var(--fill); }
   .rail button.off .logo { opacity: .35; filter: grayscale(1); }
   .rail [data-symbol] { font-size: 17px; }
-  .rail .count { position: absolute; top: -3px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box;
+  .rail .count { position: absolute; top: -4px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box;
                  border-radius: 8px; background: var(--red); color: #fff; font-size: 10px; font-weight: 600; line-height: 16px; text-align: center; }
   .logo { width: 24px; height: 24px; display: block; flex: none; }
-  .list .row .logo { width: 22px; height: 22px; }
-  .bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px 4px; min-height: 32px; }
-  .bar .grow { min-width: 0; }
+
+  .avatar { position: relative; width: 36px; height: 36px; flex: none; }
+  .avatar > img, .avatar > b { width: 100%; height: 100%; border-radius: 50%; display: grid; place-items: center; object-fit: cover;
+                               color: #fff; font-size: 13px; font-weight: 600; }
+  .avatar > i { position: absolute; right: -3px; bottom: -3px; width: 16px; height: 16px; border-radius: 50%;
+                box-shadow: 0 0 0 1.5px rgba(0,0,0,.45); }
+  .avatar > i .logo { width: 16px; height: 16px; border-radius: 50%; }
+  .bar .avatar { width: 30px; height: 30px; }
+  .bar .avatar > b { font-size: 11px; }
+  .bar .avatar > i, .bar .avatar > i .logo { width: 13px; height: 13px; }
+
+  .bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px 6px 6px; min-height: 36px; }
+  .bar .grow { flex: 1; min-width: 0; }
   .scroll { flex: 1; overflow: auto; padding: 0 12px 12px; }
-  .list .row { cursor: default; align-items: flex-start; }
+  .list .row { cursor: default; align-items: center; gap: 10px; }
   .list .row .grow { min-width: 0; }
-  .list .row > .logo { margin-top: 1px; }
-  .list .row .badge { align-self: center; }
-  .top { display: flex; gap: 8px; align-items: baseline; }
+  .top, .line { display: flex; gap: 8px; align-items: baseline; }
   .top .name { flex: 1; min-width: 0; font-weight: 600; }
-  .thread { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
-  .who { margin: 6px 0 -2px 10px; }
-  .msg { max-width: 85%; padding: 6px 10px; border-radius: 14px; background: var(--fill); white-space: pre-wrap;
-         word-break: break-word; user-select: text; -webkit-user-select: text; }
-  .msg.mine { align-self: flex-end; background: var(--fill-3); }
+  .line { align-items: center; }
+  .line .truncate { flex: 1; min-width: 0; }
+  .unread { flex: none; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: var(--accent);
+            color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
+
+  .thread { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
+  .day { align-self: center; margin: 10px 0 4px; }
+  .who { margin: 8px 0 1px 12px; }
+  .msg { position: relative; align-self: flex-start; max-width: 78%; margin-top: 6px; padding: 6px 11px; border-radius: 16px;
+         background: var(--fill); white-space: pre-wrap; word-break: break-word; user-select: text; -webkit-user-select: text; }
+  .msg.cont, .who + .msg { margin-top: 0; }
+  .msg.mine { align-self: flex-end; background: var(--accent); color: #fff; }
   .msg.failed { outline: 1px solid var(--red); }
+  .msg.bare { padding: 0; background: none; }
+  .msg.note { background: none; box-shadow: inset 0 0 0 1px var(--separator); color: var(--label-2); font-style: italic; }
+  .msg.reacted { margin-bottom: 10px; }
+  .msg .pic { position: relative; width: 200px; max-width: 100%; max-height: 260px; border-radius: 12px; overflow: hidden; background: var(--fill-3); }
+  .msg .pic + * { margin-top: 4px; }
+  .msg .pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .msg .pic.video::after { content: ''; position: absolute; left: 50%; top: 50%; width: 0; height: 0; margin: -11px 0 0 -7px;
+                           border-left: 18px solid #fff; border-top: 11px solid transparent; border-bottom: 11px solid transparent;
+                           filter: drop-shadow(0 1px 3px rgba(0,0,0,.5)); }
+  .msg .chip { font-style: italic; opacity: .85; }
+  .msg [data-link] { cursor: pointer; }
+  .msg .chip[data-link]::after { content: ' ↗'; font-style: normal; }
+  .msg .react { position: absolute; bottom: -12px; right: 8px; padding: 0 4px; border-radius: 9px; background: var(--fill-3); font-size: 12px; }
+  .msg .sending { opacity: .7; }
+
   .composer { padding: 0 12px 12px; }
   .composer .row { gap: 8px; align-items: flex-end; }
   #field { resize: none; min-height: 28px; max-height: 160px; padding: 6px 12px; border-radius: var(--concentric); }
@@ -45,6 +76,7 @@
 <div class="pane">
 <div class="bar" id="bar" hidden>
   <button class="plain" id="back" title="All messages"><span data-symbol="chevron.left"></span></button>
+  <div id="face"></div>
   <div class="grow"><div class="headline truncate" id="who"></div><div class="caption secondary truncate" id="via"></div></div>
   <button class="plain" id="out" title="Open the original" hidden><span data-symbol="arrow.up.right.square"></span></button>
 </div>
@@ -133,8 +165,38 @@ function tgText(m) {
     messageVideoNote: 'Video message', messageDocument: 'File', messageAudio: 'Audio', messageAnimation: 'GIF', messageLocation: 'Location',
     messageContact: 'Contact', messagePoll: 'Poll', messageCall: 'Call', messageSticker: `${c.sticker?.emoji || ''} Sticker`.trim() })[c['@type']] || 'Message';
 }
-const tgMessage = async (m, group) => ({ id: m.id, mine: m.is_outgoing, text: tgText(m), time: m.date * 1000,
-  who: group && !m.is_outgoing ? await senderName(m.sender_id) : '' });
+// A picture: what this Mac has, else TDLib's blurred preview at once and the file when it arrives (then `done`).
+function tgPicture(file, mini, done) {
+  if (!file) return '';
+  if (file.local?.is_downloading_completed) return gizmate.fileURL(file.local.path);
+  tg('downloadFile', { file_id: file.id, priority: 1, synchronous: true })
+    .then((f) => f?.local?.path && done(gizmate.fileURL(f.local.path))).catch(() => {});
+  return mini ? `data:image/jpeg;base64,${mini.data}` : '';
+}
+const photos = {};   // chat id → its picture
+function chatPhoto(c) {
+  if (!(c.id in photos)) photos[c.id] = tgPicture(c.photo?.small, c.photo?.minithumbnail, (url) => {
+    photos[c.id] = url;
+    rows.telegram.forEach((r) => { if (r.id === c.id) r.photo = url });
+    if (open?.id === c.id) open.photo = url;
+    draw();
+  });
+  return photos[c.id];
+}
+async function tgMessage(m, group) {
+  const c = m.content || {}, x = { id: m.id, mine: m.is_outgoing, time: m.date * 1000,
+    who: group && !m.is_outgoing ? await senderName(m.sender_id) : '' };
+  const sizes = c.photo?.sizes || [], size = sizes.find((z) => z.width >= 320) || sizes.at(-1);
+  const thumb = c.video?.thumbnail || c.animation?.thumbnail || c.video_note?.thumbnail;
+  const pic = size ? { file: size.photo, w: size.width, h: size.height } : thumb ? { file: thumb.file, w: thumb.width, h: thumb.height } : null;
+  if (pic) {
+    x.media = true; x.video = !size; x.ratio = pic.w && pic.h ? pic.w / pic.h : 1;
+    x.pic = tgPicture(pic.file, (c.photo || c.video || c.animation || c.video_note)?.minithumbnail, (url) => { x.pic = url; if (open?.src === 'telegram') draw() });
+    x.text = c.caption?.text || '';
+  } else if (c.text?.text || c['@type'] === 'messageSticker') x.text = c.text?.text || c.sticker?.emoji || 'Sticker';
+  else x.chip = c['@type'] === 'messageDocument' ? `File · ${c.document?.file_name || ''}` : tgText(m);
+  return x;
+}
 async function addTg(m) {
   const x = await tgMessage(m, open?.group);
   if (open?.src !== 'telegram' || open.id !== m.chat_id || messages.some((y) => y.id === x.id)) return;
@@ -149,7 +211,7 @@ async function readTelegram() {
   const muted = (n) => !n?.use_default_mute_for && n?.mute_for > 0;
   return chats.filter((c) => c && c.unread_count > 0 && !c.type?.is_channel && !muted(c.notification_settings))
     .map((c) => ({ src: 'telegram', id: c.id, name: c.title, count: c.unread_count, time: (c.last_message?.date || 0) * 1000,
-      text: tgText(c.last_message), group: c.type?.['@type'] !== 'chatTypePrivate' }));
+      text: tgText(c.last_message), group: c.type?.['@type'] !== 'chatTypePrivate', photo: chatPhoto(c) }));
 }
 async function tgThread(chat) {
   tg('openChat', { chat_id: chat.id }).catch(() => {});
@@ -234,7 +296,8 @@ const unquote = (s) => String(s).replace(/\r/g, '').split(/\n[ \t]*On .{4,200}wr
 
 async function readGmail() {
   // No bodies here: Composio shortens a large answer to a sample of three. Each mail opened is fetched by itself.
-  const d = await cx('GMAIL_FETCH_EMAILS', { query: 'is:unread in:inbox', max_results: 25, verbose: false, include_payload: false });
+  // ponytail: Primary only, as Gmail's own tab; promotions, social and updates are not people waiting for an answer.
+  const d = await cx('GMAIL_FETCH_EMAILS', { query: 'is:unread in:inbox category:primary', max_results: 25, verbose: false, include_payload: false });
   more.gmail = !!d.nextPageToken;
   const threads = new Map();
   for (const m of d.messages || []) {
@@ -271,8 +334,21 @@ const gmailSend = (t, text) => cx('GMAIL_REPLY_TO_THREAD', { thread_id: t.id, re
 let me = JSON.parse(localStorage.getItem('me') || 'null');   // {id, user_id, username}
 const listOf = (d) => { for (let i = 0; i < 4 && d && !Array.isArray(d); i++) d = d.data; return Array.isArray(d) ? d : [] };
 const isMe = (p) => !!p && !!me && (p.id === me.id || p.id === me.user_id || (p.username && p.username === me.username));
-const igText = (m) => m.message || (m.story ? 'Replied to a story' : listOf(m.shares).length ? 'Shared a post'
-  : listOf(m.attachments).length ? 'Sent an attachment' : 'Message');
+const igText = (m) => m.message || 'Shared something';   // the list reads text only, to stay under Composio's limit
+function igMessage(m) {
+  const x = { id: m.id, mine: isMe(m.from), text: m.message || '', time: Date.parse(m.created_time) || 0,
+    react: listOf(m.reactions).map((r) => r.emoji).join('') };
+  const a = listOf(m.attachments)[0], media = a?.image_data || a?.video_data || (a?.generic_template && { url: a.generic_template.media_url });
+  if (media) {
+    Object.assign(x, { media: true, video: !!a.video_data, pic: media.preview_url || media.url, link: a.video_data?.url || media.url,
+      ratio: media.width && media.height ? media.width / media.height : 1 });
+  }
+  const share = listOf(m.shares)[0]?.link, story = m.story?.reply_to || m.story?.mention;
+  if (share) Object.assign(x, { link: share, chip: /\/reel/.test(share) ? 'Shared a reel' : 'Shared a post' });
+  if (story) Object.assign(x, { link: story.link, chip: m.story.mention ? 'Mentioned in a story' : x.mine ? 'Replied to their story' : 'Replied to your story' });
+  if (!x.text && !x.media && !x.chip) x.note = 'Only in the Instagram app';
+  return x;
+}
 
 async function readInstagram() {
   if (!me) {
@@ -294,10 +370,10 @@ async function readInstagram() {
   }).filter((c) => c.count > 0 && c.time > week);
 }
 async function igThread(c) {
-  const d = await cx('INSTAGRAM_LIST_ALL_MESSAGES', { conversation_id: c.id, limit: 30, fields: 'id,from,message,created_time,attachments,shares,story' });
+  const d = await cx('INSTAGRAM_LIST_ALL_MESSAGES', { conversation_id: c.id, limit: 30, fields: 'id,from,message,created_time,attachments,shares,story,reactions' });
   const list = listOf(d).reverse();
   if (!c.other.id) c.other.id = list.find((m) => m.from && !isMe(m.from))?.from.id;
-  return list.map((m) => ({ id: m.id, mine: isMe(m.from), text: igText(m), time: Date.parse(m.created_time) || 0 }));
+  return list.map(igMessage);
 }
 function igSend(c, text) {
   if (!c.other.id) throw new Error('Cannot tell who to reply to in this conversation.');
@@ -340,6 +416,35 @@ function when(ms) {
   if (now - d < 6 * 864e5) return d.toLocaleDateString([], { weekday: 'short' });
   return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
+// A face: the chat's own picture when there is one, else initials on a colour taken from the name; the service's mark in its corner.
+function avatar(r) {
+  const initials = [...String(r.name || '?').replace(/[^\p{L}\p{N}\s]/gu, '').trim().split(/\s+/).slice(0, 2)].map((w) => [...w][0] || '').join('').toUpperCase() || '?';
+  const hue = [...String(r.name)].reduce((h, c) => (h * 31 + c.codePointAt(0)) % 360, 0);
+  const face = r.photo ? `<img src="${esc(r.photo)}" alt="">` : `<b style="background: hsl(${hue} 40% 42%)">${esc(initials)}</b>`;
+  return `<div class="avatar">${face}<i title="${SOURCES[r.src].name}">${LOGO[r.src]}</i></div>`;
+}
+const dayLabel = (t) => {
+  const d = new Date(t), now = new Date();
+  if (d.toDateString() === now.toDateString()) return 'Today';
+  if (d.toDateString() === new Date(now - 864e5).toDateString()) return 'Yesterday';
+  return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' }) });
+};
+// What a message says, in words: for drafting, and wherever a picture cannot go.
+const describe = (m) => m.text || m.chip || m.note || (m.media ? (m.video ? 'Video' : 'Photo') : '');
+function bubble(m, cont) {
+  const cls = ['msg', m.mine && 'mine', m.failed && 'failed', m.note && 'note', m.media && !m.text && !m.chip && 'bare', m.react && 'reacted', cont && 'cont'];
+  const tip = m.failed ? 'Not sent' : m.time ? new Date(m.time).toLocaleString() : '';
+  const link = m.link ? ` data-link="${esc(m.link)}"` : '';
+  return `<div class="${cls.filter(Boolean).join(' ')}" title="${esc(tip)}">`
+    + (m.media ? `<div class="pic${m.video ? ' video' : ''}"${link} style="aspect-ratio: ${m.ratio || 1}">${m.pic ? `<img src="${esc(m.pic)}" alt="">` : ''}</div>` : '')
+    + (m.chip ? `<div class="chip"${m.media ? '' : link}>${esc(m.chip)}</div>` : '')
+    + (m.text ? `<div>${esc(m.text)}</div>` : '')
+    + (m.note ? `<div data-link="${esc(open?.url || '')}">${esc(m.note)}</div>` : '')
+    + (m.pending ? '<div class="caption sending">Sending…</div>' : '')
+    + (m.react ? `<span class="react">${esc(m.react)}</span>` : '') + '</div>';
+}
+$('main').addEventListener('click', (e) => { const l = e.target.closest('[data-link]'); if (l?.dataset.link) gizmate.open(l.dataset.link) });
+
 const offered = () => Object.keys(SOURCES).filter((s) => !(s === 'telegram' && noTelegram));
 const wireAdd = (el) => el.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => add(b.dataset.add));
 // How many messages wait for an answer: Telegram's unread count, unread mails, Instagram's since my last reply.
@@ -390,14 +495,14 @@ function draw() {
   const note = broken.length ? `<div class="caption tertiary">${esc(broken.map((s) => SOURCES[s].name).join(' and '))} did not answer, so ${broken.length > 1 ? 'they are' : 'it is'} missing here.</div>` : '';
   if (!all.length) { main.innerHTML = `${note}<div class="empty">${filter === 'all' ? 'You are all caught up.' : `Nothing waits in ${SOURCES[filter].name}.`}</div>`; return }
   main.innerHTML = `${note}<div class="list">${all.map((r, i) => `
-    <div class="row" data-i="${i}"><span title="${SOURCES[r.src].name}">${LOGO[r.src]}</span>
+    <div class="row" data-i="${i}">${avatar(r)}
       <div class="grow"><div class="top"><span class="name truncate">${esc(r.name)}</span><span class="caption tertiary numeric">${esc(when(r.time))}</span></div>
-      <div class="subheadline secondary truncate">${esc(r.text)}</div></div>
-      ${r.count > 1 ? `<span class="badge numeric">${r.count}</span>` : ''}</div>`).join('')}</div>`;
+      <div class="line"><span class="subheadline secondary truncate">${esc(r.text)}</span>${r.count ? `<span class="unread numeric">${r.count > 99 ? '99+' : r.count}</span>` : ''}</div></div></div>`).join('')}</div>`;
   main.querySelectorAll('.row[data-i]').forEach((el) => el.onclick = () => openRow(all[+el.dataset.i]));
 }
 
 function drawThread() {
+  $('face').innerHTML = avatar(open);
   $('who').textContent = open.name;
   $('via').textContent = open.subject ? `${SOURCES[open.src].name} · ${open.subject}` : SOURCES[open.src].name;
   $('out').hidden = !open.url;
@@ -407,11 +512,18 @@ function drawThread() {
   const main = $('main'), atBottom = main.scrollHeight - main.scrollTop - main.clientHeight < 40;
   if (loadingThread && !messages.length) { main.innerHTML = `<div class="list">${gizmate.ui.skeleton({ count: 3, lines: 2 })}</div>`; return }
   if (!messages.length) { main.innerHTML = '<div class="empty">Nothing to show in this conversation.</div>'; return }
-  let lastWho = '';
+  // A day line where the date changes; a run from one side sits close together; a group or a mail names who wrote.
+  let day = '', side = null, who = '';
   main.innerHTML = `<div class="thread">${messages.map((m) => {
-    const who = !m.mine && m.who && m.who !== lastWho ? `<div class="who caption secondary">${esc(m.who)}</div>` : '';
-    lastWho = m.mine ? '' : m.who;
-    return `${who}<div class="msg ${m.mine ? 'mine' : ''} ${m.failed ? 'failed' : ''}" title="${esc(m.failed ? 'Not sent' : m.time ? new Date(m.time).toLocaleString() : '')}">${esc(m.text)}${m.pending ? '<div class="caption tertiary">Sending…</div>' : ''}</div>`;
+    let out = '';
+    const d = m.time ? new Date(m.time).toDateString() : day;
+    if (d !== day) { out += `<div class="day caption tertiary">${esc(dayLabel(m.time))}</div>`; side = null; who = '' }
+    day = d;
+    const named = !m.mine && m.who && m.who !== who;
+    if (named) out += `<div class="who caption secondary">${esc(m.who)}</div>`;
+    out += bubble(m, side === m.mine && !named && out === '');
+    side = m.mine; who = m.mine ? '' : m.who;
+    return out;
   }).join('')}</div>`;
   if (atBottom || main.dataset.for !== String(open.id)) main.scrollTop = main.scrollHeight;
   main.dataset.for = String(open.id);
@@ -475,7 +587,7 @@ async function draft() {
     ctx = ctx || await gizmate.context();
     const system = fill(DRAFT, { service: SOURCES[to.src].name, language: ctx.draftLanguage?.name || ctx.language.name,
       writingStyle: ctx.style.directive, glossary: ctx.glossary }) + ctx.notes + ctx.aboutYou;
-    const talk = messages.filter((m) => !m.failed).slice(-20).map((m) => `${m.mine ? 'Me' : m.who || to.name}: ${m.text.slice(0, 2000)}`).join('\n\n');
+    const talk = messages.filter((m) => !m.failed).slice(-20).map((m) => `${m.mine ? 'Me' : m.who || to.name}: ${describe(m).slice(0, 2000)}`).join('\n\n');
     const prompt = `${to.subject ? `Subject: ${to.subject}\n\n` : ''}${talk}${notes ? `\n\nMy notes on what to say: ${notes}` : ''}`;
     const text = await gizmate.llm(prompt, { system, onText: (soFar) => { if (open === to) { $('field').value = soFar; fitField() } } });
     if (open === to) { $('field').value = (await gizmate.text.clean(text)).trim(); fitField() }
