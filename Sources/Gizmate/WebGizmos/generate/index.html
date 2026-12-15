@@ -1,16 +1,23 @@
 <style>
+  :root { --gen: var(--accent); }
   html, body { height: 100%; }
   body { display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; }
   #main { display: contents; }
+  #kind { flex: none; }
   #kind button { flex: 1; }
-  #prompt { resize: none; height: 64px; flex: none; }
-  #well { height: 64px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; flex: none; }
-  #well .name { flex: 1; min-width: 0; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .chips select { min-width: 0; max-width: 100%; }
-  #knobs { display: contents; }
-  #go { margin-left: auto; }
   #feed { flex: 1; min-height: 0; overflow: auto; }
+  #card { flex: none; display: flex; flex-direction: column; gap: 8px; }
+  #card textarea { resize: none; height: 52px; padding: 0; background: transparent; border: 0; box-shadow: none; outline: none; }
+  #well { min-height: 52px; display: flex; align-items: center; gap: 8px; }
+  #well .name { flex: 1; min-width: 0; }
+  #chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  #chips button { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; }
+  #chips button .truncate { max-width: 150px; }
+  #go { flex: none; width: 100%; min-height: 36px; border-radius: var(--concentric); display: flex; align-items: center; justify-content: center; gap: 6px;
+    font-size: 14px; font-weight: 600; background: var(--gen); color: var(--on); }
+  #go:hover { background: color-mix(in srgb, var(--gen) 85%, #fff); }
+  #go:disabled { background: var(--gen); color: var(--on); opacity: .4; }
+  #go .price { font-weight: 400; opacity: .85; }
   .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .tile { position: relative; aspect-ratio: 1; border-radius: var(--concentric); background: var(--fill-3); overflow: hidden; display: grid; place-items: center; cursor: default; }
   .tiles.wide .tile { aspect-ratio: 16 / 9; }
@@ -26,18 +33,17 @@
 
 <div id="main">
   <div class="segmented" id="kind"><button data-k="image">Image</button><button data-k="video">Video</button><button data-k="music">Music</button><button data-k="voice">Voice</button><button data-k="transcribe">Transcribe</button></div>
-  <textarea id="prompt"></textarea>
-  <div class="module" id="well" hidden>
-    <span data-symbol="waveform"></span>
-    <span class="name truncate" id="fileName"></span>
-    <button id="choose">Choose File…</button>
-  </div>
-  <div class="chips">
-    <select id="model" title="Model"></select>
-    <span id="knobs"></span>
-    <button class="primary" id="go" disabled title="⌘↩">Make</button>
-  </div>
   <div id="feed"></div>
+  <div class="module" id="card">
+    <textarea id="prompt"></textarea>
+    <div id="well" hidden>
+      <span data-symbol="waveform"></span>
+      <span class="name truncate" id="fileName"></span>
+      <button id="choose">Choose File…</button>
+    </div>
+    <div id="chips"></div>
+  </div>
+  <button class="primary" id="go" disabled title="⌘↩"></button>
 </div>
 <div id="gate" hidden></div>
 
@@ -54,11 +60,13 @@
 // Not from treg's catalog (LOCAL): the Mac's own voices (gizmate.speak, free), and Transcribe, since treg has no
 // speech-to-text: gizmate.transcribe on the person's OpenAI key, or Gemini 3.8 Flash on treg hearing the file inline.
 // Results: click for Quick Look (or to play a sound), drag out, right-click for Save, Copy, Use This Prompt, Delete.
+// The composer sits under them as on Higgsfield: the prompt, a chip for the model and for each setting (each opens a
+// macOS menu), and Generate across the whole width, the one bright thing on the panel.
 const KINDS = {
   image: { query: 'image generation', hint: 'Describe a picture: a red paper kite over a quiet beach at sunrise', empty: 'Pictures you make show up here.', save: 'Pictures', tiles: 'square' },
   video: { query: 'video generation', hint: 'Describe a clip: a paper boat drifts across a pond at sunrise, slow push-in', empty: 'Clips you make show up here.', save: 'Movies', tiles: 'wide' },
   music: { query: 'music generation', hint: 'Describe the music: a warm lo-fi instrumental with soft piano', empty: 'Music you make shows up here.', save: 'Music' },
-  voice: { query: 'text to speech voice', hint: 'Type what the voice should say', empty: 'What you make speak shows up here.', save: 'Music', verb: 'Speak' },
+  voice: { query: 'text to speech voice', hint: 'Type what the voice should say', empty: 'What you make speak shows up here.', save: 'Music' },
   transcribe: { file: true, empty: 'Drop a recording above to get its text.', save: 'Documents', verb: 'Transcribe' },
 };
 const GEMINI = 'google-ai.video-understand.gemini-3-8-flash';
@@ -66,9 +74,11 @@ const HEARD = 'Transcribe this recording word for word, in the language it is sp
 const LOCAL = {
   voice: async () => {
     const voices = await gizmate.voices().catch(() => []);
+    const language = new Intl.DisplayNames(['en'], { type: 'language' });
+    const speech = (code) => { try { return language.of(code) } catch { return code } };
     return [{ id: 'mac.speak', name: 'This Mac', usd: 0, free: true, knobs: [
-      { path: 'voice', label: 'Voice', value: '', choices: [['', 'Automatic Voice'], ...voices.map((v) => [v.id, `${v.name} (${v.language})`])] },
-      { path: 'rate', label: 'Speed', value: 'normal', choices: [['slow', 'Slow'], ['normal', 'Normal Speed'], ['fast', 'Fast']] }] }];
+      { path: 'voice', knob: 'voice', label: 'Voice', value: '', choices: [['', 'Automatic'], ...voices.map((v) => [v.id, v.name, speech(v.language)])] },
+      { path: 'rate', knob: 'speed', label: 'Speed', value: 'normal', choices: [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']] }] }];
   },
   transcribe: async () => [
     { id: 'openai.transcribe', name: 'OpenAI (Your Key)', usd: 0 },
@@ -78,10 +88,14 @@ const LOCAL = {
 const KNOBS = { aspect_ratio: 'shape', aspectRatio: 'shape', ratio: 'shape', size: 'size', imageSize: 'size', resolution: 'resolution',
   quality: 'quality', duration: 'length', seconds: 'length', n: 'count', num_outputs: 'count', generate_audio: 'sound', voiceName: 'voice' };
 const SHAPES = { '1:1': 'Square', '16:9': 'Wide 16:9', '9:16': 'Tall 9:16', '4:3': '4:3', '3:4': '3:4', '3:2': '3:2', '2:3': '2:3', '21:9': '21:9' };
+const title = (v) => `${String(v)[0].toUpperCase()}${String(v).slice(1)}`;
 const LABEL = {
-  shape: (v) => SHAPES[v] || v, size: (v) => String(v).replace('x', '×'), resolution: (v) => v, quality: (v) => `${String(v)[0].toUpperCase()}${String(v).slice(1)} Quality`,
-  length: (v) => `${v} s`, count: (v) => `${v} ${v === 1 ? 'Result' : 'Results'}`, sound: (v) => v ? 'With Sound' : 'No Sound', voice: (v) => v,
+  shape: (v) => SHAPES[v] || v, size: (v) => String(v).replace('x', '×'), resolution: (v) => v, quality: (v) => `${title(v)} Quality`,
+  length: (v) => `${v} seconds`, count: (v) => `${v} ${v === 1 ? 'Result' : 'Results'}`, sound: (v) => v ? 'With Sound' : 'No Sound', voice: (v) => v,
 };
+const CHIP = { shape: (v) => v, quality: title, length: (v) => `${v}s`, count: (v) => `×${v}`, sound: (v) => v ? 'Sound' : 'Silent' };
+const SYMBOLS = { model: 'cpu', shape: 'aspectratio', size: 'aspectratio', resolution: 'tv', quality: 'sparkle', length: 'clock', count: 'square.on.square',
+  sound: 'speaker.wave.2', voice: 'person.wave.2', speed: 'gauge.with.dots.needle.50percent' };
 const NAMES = { shape: 'Shape', size: 'Size', resolution: 'Resolution', quality: 'Quality', length: 'Length', count: 'Count', sound: 'Sound', voice: 'Voice' };
 
 const DATA = `${gizmate.folder}/.gizmate/data`;
@@ -110,9 +124,19 @@ let models = [];                     // the chosen tab's models
 let items = read('items', []);       // every request, newest first: making, done or failed
 let drafts = read('drafts', {});     // each tab's prompt
 let chosen = read('file', null);     // the recording Transcribe hears
+let modelId = null;                  // the chosen tab's model
 const player = new Audio();
 let playing = null;                  // the path the player has
 const save = () => write('items', items.slice(0, 60));
+
+// Generate is the one bright thing on the panel. A Graphite accent is grey, so the system blue stands in for it then.
+{
+  const probe = document.createElement('i');
+  probe.style.color = 'var(--accent)'; document.body.append(probe);
+  const [r, g, b] = (getComputedStyle(probe).color.match(/\d+/g) || [0, 0, 0]).map(Number);
+  probe.remove();
+  if (Math.max(r, g, b) - Math.min(r, g, b) < 40) document.documentElement.style.setProperty('--gen', 'var(--blue)');
+}
 
 // MARK: treg
 // The envelope treg wraps every answer in; a refusal (no key, over the cap, the model said no) throws in words.
@@ -186,7 +210,7 @@ function knobsOf(m) {
     const knob = KNOBS[key];
     if (!knob || (v && typeof v === 'object')) return;
     const choices = choicesFor(knob, v, path, m.detail);
-    if (choices.length > 1) out.push({ path: path.join('.'), label: NAMES[knob], value: v, choices: choices.map((c) => [c, LABEL[knob](c)]) });
+    if (choices.length > 1) out.push({ path: path.join('.'), knob, label: NAMES[knob], value: v, choices: choices.map((c) => [c, LABEL[knob](c)]) });
   });
   return out;
 }
@@ -227,7 +251,8 @@ function priceOf(m, request, text) {
 }
 
 // MARK: the form
-const model = () => models.find((m) => m.id === $('model').value);
+const model = () => models.find((m) => m.id === modelId);
+const modelLabel = (m) => `${nice(m.name)}${m.free ? ' · Free' : m.usd > 0 ? ` · ${money(m.usd)}` : ''}`;
 function drawForm() {
   const K = KINDS[kind], m = model();
   for (const b of $('kind').querySelectorAll('button')) b.classList.toggle('selected', b.dataset.k === kind);
@@ -236,30 +261,51 @@ function drawForm() {
   if ($('prompt').value !== (drafts[kind] || '')) $('prompt').value = drafts[kind] || '';
   $('fileName').textContent = chosen ? nameOf(chosen) : 'Drop a recording here, or choose one.';
   $('fileName').classList.toggle('secondary', !chosen);
-  $('knobs').innerHTML = knobsOf(m).map((k, i) => {
-    const v = valueOf(m, k);
-    return `<select data-k="${i}" title="${esc(k.label)}">${k.choices.map(([c, label]) => `<option value="${esc(JSON.stringify(c))}"${c === v ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select>`;
-  }).join('');
-  for (const select of $('knobs').querySelectorAll('select')) select.onchange = () => {
-    const k = knobsOf(m)[+select.dataset.k], all = read('edits', {});
-    all[m.id] = { ...(all[m.id] || {}), [k.path]: JSON.parse(select.value) };
-    write('edits', all);
-    drawForm();
-  };
+  const chip = (id, symbol, label, tip) => `<button data-chip="${id}" title="${esc(tip)}"><span data-symbol="${symbol}"></span><span class="truncate">${esc(label)}</span></button>`;
+  $('chips').innerHTML = (m ? chip('model', SYMBOLS.model, nice(m.name), 'Model') : chip('model', SYMBOLS.model, models.length ? 'Choose a Model' : 'Loading…', 'Model'))
+    + knobsOf(m).map((k, i) => {
+      const v = valueOf(m, k), picked = k.choices.find(([c]) => c === v);
+      const symbol = k.knob === 'sound' && !v ? 'speaker.slash' : SYMBOLS[k.knob] || 'slider.horizontal.3';
+      return chip(i, symbol, CHIP[k.knob]?.(v) ?? picked?.[1] ?? String(v), k.label);
+    }).join('');
   drawButton();
 }
 function drawButton() {
   const K = KINDS[kind], m = model(), text = $('prompt').value.trim();
   const price = !m ? 0 : m.template ? priceOf(m, requestOf(m, text), text) : m.usd;
-  $('go').textContent = `${K.verb || 'Make'}${price > 0 ? ` · ${money(price)}` : ''}`;
+  $('go').innerHTML = `<span data-symbol="${K.file ? 'text.quote' : 'sparkles'}"></span>${K.verb || 'Generate'}${price > 0 ? `<span class="price">· ${money(price)}</span>` : ''}`;
   $('go').disabled = !m || !(K.file ? chosen : text);
   $('go').title = m?.free ? 'Free, on this Mac · ⌘↩' : m?.id === 'openai.transcribe' ? 'On your OpenAI key from Settings, about $0.006 a minute' : 'From your treg balance · ⌘↩';
 }
 
+$('chips').onclick = async (e) => {
+  const button = e.target.closest('[data-chip]'), m = model();
+  if (!button || !models.length) return;
+  if (button.dataset.chip === 'model') {
+    const id = await gizmate.menu([{ section: 'Model' }, ...models.map((x) => ({ title: modelLabel(x), id: x.id, checked: x.id === modelId }))]);
+    if (!id || !models.some((x) => x.id === id)) return;
+    modelId = id; write(`model-${kind}`, id); drawForm(); detail(model());
+    return;
+  }
+  const k = knobsOf(m)[+button.dataset.chip], v = valueOf(m, k);
+  const entry = ([c, label], i) => ({ title: label, id: String(i), checked: c === v });
+  let items = k.choices.map(entry);
+  if (k.choices.some((c) => c[2])) {   // many, by group (the Mac's voices by language): a submenu each
+    const groups = {};
+    k.choices.forEach((c, i) => { if (c[2]) (groups[c[2]] ||= []).push(entry(c, i)) });
+    items = [...items.filter((_, i) => !k.choices[i][2]), { separator: true }, ...Object.keys(groups).sort().map((g) => ({ title: g, items: groups[g] }))];
+  }
+  const id = await gizmate.menu([{ section: k.label }, ...items]);
+  if (id == null || !k.choices[+id]) return;
+  const all = read('edits', {});
+  all[m.id] = { ...(all[m.id] || {}), [k.path]: k.choices[+id][0] };
+  write('edits', all);
+  drawForm();
+};
+
 async function loadModels() {
   const k = kind;
-  $('model').innerHTML = '<option>Loading…</option>';
-  $('model').disabled = true;
+  models = []; modelId = null;
   drawForm(); drawFeed();
   try {
     const list = await catalog(k);
@@ -271,10 +317,8 @@ async function loadModels() {
     await gizmate.ui.trouble($('gate'), { symbol: 'wifi.slash', title: 'treg Did Not Answer', text: 'The models come from treg. Check its connection in Gizmate, then try again.', detail: e.message || String(e) });
     return loadModels();
   }
-  $('model').innerHTML = models.length ? models.map((m) => `<option value="${esc(m.id)}">${esc(nice(m.name))}${m.free ? ' · Free' : m.usd > 0 ? ` · ${money(m.usd)}` : ''}</option>`).join('') : '<option>No models right now</option>';
-  $('model').disabled = !models.length;
   const picked = read(`model-${k}`, null);
-  if (models.some((m) => m.id === picked)) $('model').value = picked;
+  modelId = models.some((m) => m.id === picked) ? picked : models[0]?.id ?? null;
   drawForm();
   detail(model());
 }
@@ -282,7 +326,6 @@ async function loadModels() {
 function setKind(k) { if (k === kind) return drawForm(); kind = k; write('kind', k); loadModels() }
 function setFile(path) { chosen = path; write('file', path); drawForm() }
 $('kind').onclick = (e) => { const b = e.target.closest('button'); if (b) setKind(b.dataset.k) };
-$('model').onchange = () => { write(`model-${kind}`, $('model').value); drawForm(); detail(model()) };
 $('prompt').oninput = () => { drafts[kind] = $('prompt').value; write('drafts', drafts); drawButton() };
 $('prompt').onkeydown = (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !$('go').disabled) $('go').click() };
 $('choose').onclick = async () => { const [path] = await gizmate.pickFiles({ types: Object.keys(SOUNDS), message: 'Choose a recording to transcribe' }); if (path) setFile(path) };

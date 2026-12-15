@@ -128,7 +128,9 @@ enum WebGizmoAssets {
        nearly off. Hierarchy comes from weight and these three, not from new greys.
     3. The accent (`--accent`, the person's own from System Settings) goes on one
        thing per view: the primary button, the selected option, a switch that is
-       on. Everything else is monochrome.
+       on. Everything else is monochrome. A Graphite accent is grey, so a panel
+       built around one action (Generate's full-width button) shows that button
+       in `--blue` then: grey reads as disabled there (Vadim, 2026-12-15).
     4. "On" is a shape, not a hue: a white disc with a dark glyph (`.on`), a
        filled switch, a checkmark. Never colour alone.
     5. Type: 13px body (16px line), 15px semibold for a title, 13px bold for a
