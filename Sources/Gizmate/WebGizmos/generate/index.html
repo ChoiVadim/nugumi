@@ -1,10 +1,13 @@
 <style>
   :root { --gen: var(--accent); }
   html, body { height: 100%; }
-  body { display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; }
-  #main { display: contents; }
-  /* The selected tab stays neutral, so Generate is the one colour on the panel under any accent. */
-  #kind { flex: none; --accent-on: color-mix(in srgb, var(--label) 24%, transparent); }
+  body { box-sizing: border-box; }
+  #main { height: 100%; display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 8px; }
+  #pane { min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+  /* The tabs are a rail of symbols; the selected one is a filled shape, neutral, so Generate is the one colour. */
+  #kind { display: flex; flex-direction: column; gap: 4px; }
+  #kind button { width: 32px; height: 32px; min-height: 32px; padding: 0; display: grid; place-items: center; font-size: 15px; color: var(--label-2); }
+  #kind button.selected { background: var(--fill-3); color: var(--label); }
 
   #card { flex: none; display: flex; flex-direction: column; gap: 10px; }
   #card textarea { resize: none; height: 32px; max-height: 80px; padding: 0; background: transparent; border: 0; box-shadow: none; outline: none; }
@@ -27,9 +30,11 @@
   #go:disabled { filter: none; background: color-mix(in srgb, var(--gen) 30%, transparent); color: var(--label-2); }
   #go .price { font-weight: 400; opacity: .8; font-variant-numeric: tabular-nums; }
 
-  /* The results scroll under the composer and fade at the panel's edge. */
-  #feed { flex: 1; min-height: 0; overflow: auto; padding-bottom: 12px;
-    -webkit-mask-image: linear-gradient(#000 calc(100% - 20px), transparent); mask-image: linear-gradient(#000 calc(100% - 20px), transparent); }
+  /* The gallery sits over the composer and settles toward it: the newest result is the one above the prompt, and a
+     short tab leaves its room at the top. It fades at the panel's edge. */
+  #feed { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column;
+    -webkit-mask-image: linear-gradient(transparent, #000 16px); mask-image: linear-gradient(transparent, #000 16px); }
+  #feed > * { flex: none; margin-top: auto; }
   .results { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .results.wide { grid-template-columns: repeat(2, 1fr); }
   .result { position: relative; aspect-ratio: 1; border-radius: var(--concentric); background: var(--fill-3); overflow: hidden; display: grid; place-items: center; cursor: default; }
@@ -45,7 +50,15 @@
 </style>
 
 <div id="main">
-  <div class="segmented" id="kind"><button data-k="image">Image</button><button data-k="video">Video</button><button data-k="music">Music</button><button data-k="voice">Voice</button><button data-k="transcribe">Transcribe</button></div>
+  <div id="kind">
+    <button class="plain" data-k="image" title="Image"><span data-symbol="photo"></span></button>
+    <button class="plain" data-k="video" title="Video"><span data-symbol="film"></span></button>
+    <button class="plain" data-k="music" title="Music"><span data-symbol="music.note"></span></button>
+    <button class="plain" data-k="voice" title="Voice"><span data-symbol="person.wave.2"></span></button>
+    <button class="plain" data-k="transcribe" title="Transcribe"><span data-symbol="text.quote"></span></button>
+  </div>
+  <div id="pane">
+  <div id="feed"></div>
   <div class="module" id="card">
     <textarea id="prompt" rows="2"></textarea>
     <div id="well" hidden>
@@ -56,7 +69,7 @@
     <div id="chips"></div>
   </div>
   <button class="primary" id="go" disabled title="⌘↩"></button>
-  <div id="feed"></div>
+  </div>
 </div>
 <div id="gate" hidden></div>
 
@@ -73,8 +86,9 @@
 // Not from treg's catalog (LOCAL): the Mac's own voices (gizmate.speak, free), and Transcribe, since treg has no
 // speech-to-text: gizmate.transcribe on the person's OpenAI key, or Gemini 3.8 Flash on treg hearing the file inline.
 // Results: click for Quick Look (or to play a sound), drag out, right-click for Save, Copy, Use This Prompt, Delete.
-// The composer comes first: the prompt, the model as a full-width pop-up, one row of settings (each a macOS menu; Sound a
-// toggle), and Generate across the whole width, the one colour on the panel. The results scroll under it.
+// The tabs are a rail on the left. The gallery is on top and settles toward the composer under it: the prompt, the
+// model as a full-width pop-up, one row of settings (each a macOS menu; Sound a toggle), and Generate across the
+// whole width, the one colour on the panel.
 const KINDS = {
   image: { query: 'image generation', hint: 'Describe a picture', empty: 'Pictures you make show up here.', save: 'Pictures', tiles: 'square' },
   video: { query: 'video generation', hint: 'Describe a clip', empty: 'Clips you make show up here.', save: 'Movies', tiles: 'wide' },
@@ -336,7 +350,7 @@ function setKnob(m, k, value) {
 async function loadModels() {
   const k = kind;
   models = []; modelId = null;
-  drawForm(); drawFeed();
+  drawForm(); drawFeed(true);
   try {
     const list = await catalog(k);
     if (k !== kind) return;
@@ -380,7 +394,7 @@ $('go').onclick = () => {
     Object.assign(item, { prompt, request, cap: +(priceOf(m, request, prompt) * 1.5 + 0.02).toFixed(3) });
   }
   items.unshift(item); save();
-  drawFeed(); $('feed').scrollTop = 0;
+  drawFeed(true);
   run(item);
 };
 
@@ -486,8 +500,12 @@ async function keep(item, answer) {
 }
 
 // MARK: results
-function drawFeed() {
-  const mine = items.filter((i) => i.kind === kind);
+function drawFeed(follow) {
+  const feed = $('feed'), keep = feed.scrollTop;
+  draw(items.filter((i) => i.kind === kind).reverse());
+  feed.scrollTop = follow ? feed.scrollHeight : keep;
+}
+function draw(mine) {
   if (!mine.length) { $('feed').innerHTML = `<div class="empty">${KINDS[kind].empty}</div>`; return }
   const since = (it) => `<span class="numeric" data-since="${it.started}">${clock(Date.now() - it.started)}</span>`;
   if (KINDS[kind].tiles) {
