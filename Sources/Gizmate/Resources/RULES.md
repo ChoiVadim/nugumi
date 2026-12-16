@@ -41,7 +41,10 @@ in CLAUDE.md.
 ## Look
 
 - One look everywhere. A panel with sections uses the kit's `.rail` and the
-  card after it, never a rail of its own (DESIGN.md 19; 2026-12-15).
+  darker area after it, never a rail of its own (DESIGN.md 19; 2026-12-15).
+- That area runs to the glass with no inset, as ChatGPT's window, and only its
+  corners facing the rail are rounded, 8pt: an inset card, 12pt and the
+  window's 24pt were tried and looked worse (DESIGN.md 19; 2026-12-15).
 - Corners are concentric: a shape inside another takes the outer radius less
   the gap between them. Never write a radius; use `--concentric` and
   `--control-radius` (2026-12-11).
