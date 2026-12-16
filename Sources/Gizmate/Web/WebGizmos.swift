@@ -314,12 +314,12 @@ final class WebGizmos: ObservableObject {
         options[id] = (try? Data(contentsOf: gizmo.optionsFile)).flatMap { try? JSONDecoder().decode([WebGizmo.Option].self, from: $0) }
         let places = WebGizmo.Place.allCases.filter(gizmo.places.contains).map(\.rawValue).joined(separator: ", ")
         // A launch that keeps the last preview keeps its log too: its errors are still the gizmo's.
-        let keepsPreview = launching && !gizmo.resident && Self.previewIsCurrent(gizmo)
+        let keepsPreview = launching && !resident(gizmo) && Self.previewIsCurrent(gizmo)
         WebGizmoInstance.writeLog(gizmo.log, fresh: !keepsPreview, "Loaded \(gizmo.name) (place: \(places))")
         if ringFanIsFull(for: gizmo) {
             WebGizmoInstance.writeLog(gizmo.log, fresh: false, "Not on the ring: the folder holding \"*\" is full (\(RadialMenuLayoutPolicy.fanCapacity) buttons). Name it in a ring slot or folder in layout.json, or take another off")
         }
-        if !gizmo.resident {
+        if !resident(gizmo) {
             // A launch finds every gizmo at once. Previewing them all started ~50 web pages
             // (each with its own WebContent process, and real model calls on sample text) to
             // redraw pictures that had not changed. A save still previews.
@@ -355,7 +355,13 @@ final class WebGizmos: ObservableObject {
     /// A resident runs, unless the layout took it off and no edge still shows it:
     /// then it has nowhere to be seen, and its page would only spend.
     func runs(_ gizmo: WebGizmo) -> Bool {
-        gizmo.resident && (!layout.off.contains(gizmo.id) || DockEdge.allCases.contains { layout.ids(on: $0).contains(gizmo.id) })
+        resident(gizmo) && (!layout.off.contains(gizmo.id) || layout.namesOnAnEdge(gizmo.id))
+    }
+
+    /// Whether the gizmo keeps a page alive: its own place is an edge, the background or the desktop, or the layout
+    /// put it on an edge. A ring gizmo moved to an edge used to get no page, so its tab never came.
+    func resident(_ gizmo: WebGizmo) -> Bool {
+        gizmo.resident || layout.namesOnAnEdge(gizmo.id)
     }
 
     static func testInputs(_ gizmo: WebGizmo) -> [String: Any] {
@@ -385,7 +391,7 @@ final class WebGizmos: ObservableObject {
 
     /// Residents the layout put in or took out of off since they last loaded: they start or stop.
     private func residentsToggled() -> [String] {
-        gizmos.values.filter { $0.resident && runs($0) != (live[$0.id] != nil) }.map(\.id)
+        gizmos.values.filter { runs($0) != (live[$0.id] != nil) }.map(\.id)
     }
 
     /// A desktop window moved, or the person changed Keep on Top: remembered in layout.json,

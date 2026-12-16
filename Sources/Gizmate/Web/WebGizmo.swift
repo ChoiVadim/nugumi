@@ -278,6 +278,11 @@ struct WebGizmoLayout: Codable, Equatable {
         DockEdge.allCases.contains { $0 != edge && ids(on: $0).contains(id) }
     }
 
+    /// Whether some edge's dock names the gizmo.
+    func namesOnAnEdge(_ id: String) -> Bool {
+        DockEdge.allCases.contains { ids(on: $0).contains(id) }
+    }
+
     /// Every id the ring names, in a slot or a folder.
     var ringIDs: Set<String> { Set(ring.flatMap(\.ids)) }
 
