@@ -1,1 +1,1 @@
-{ "name": "Task Manager", "description": "What runs on your Mac and how much CPU and memory each app takes. Quit an app or stop a process from the list.", "icon": "cpu", "place": "ring", "size": [460, 540] }
+{ "name": "Task Manager", "description": "Every app and process with the CPU, memory, energy, disk and network it uses, live. Quit an app or stop a process from its row.", "icon": "cpu", "place": "ring", "size": [480, 560] }

@@ -27,8 +27,12 @@ enum SystemComponent: WebGizmoComponent {
     // The Mac itself
     system.info(): Promise<{os, version, build, model, modelName, chip, memory, serial, name, uptime, locked, dark, thermal: 'nominal'|'fair'|'serious'|'critical'}>
         // model: Mac16,5; modelName: MacBook Pro (16-inch, 2024); chip: Apple M4 Max; memory in bytes
-    system.processes({all?}?): Promise<{pid, ppid, name, command, tty, cpu, memory}[]>   // the person's processes (all: every user's),
-        // busiest first: cpu in % of one core, memory in bytes, tty like 'ttys003' for one running in a terminal, else ''
+    system.processes({all?, network?}?): Promise<{pid, ppid, name, command, tty, cpu, memory, energy, diskRead, diskWrite, netIn?, netOut?}[]>
+        // the person's processes (all: every user's), busiest first, tty like 'ttys003' for one running in a terminal, else ''.
+        // Measured since the last call (over ¼ s on the first): cpu in % of one core, energy in watts, diskRead and diskWrite
+        // in bytes a second; memory in bytes as Activity Monitor counts it. network: true adds netIn and netOut in bytes a
+        // second, null on the first two reads while it finds the connections. Another user's process (all) gives cpu and
+        // memory only, null for the rest
     system.usage(): Promise<{cpu, cores, memory: {total, used, app, wired, compressed, cached, swap, pressure: 'normal'|'warning'|'critical'}}>
         // cpu 0–1 over all cores since the last call (the last ¼ s on the first); memory in bytes, counted as Activity Monitor does
     system.admin(command): Promise<string>        // a shell command that needs an administrator (DNS servers, pmset, a system
@@ -84,7 +88,7 @@ enum SystemComponent: WebGizmoComponent {
         case "screenCapture":
             return ["active": ScreenCaptureIndicator.isOn()]
         case "processes":
-            return await processes(all: call.bool("all") == true)
+            return await processes(all: call.bool("all") == true, network: call.bool("network") == true)
         case "info":
             break
         default:
@@ -123,8 +127,10 @@ extension SystemComponent {
         return nil
     }
 
-    /// ps twice: the fixed columns with the executable last, then the whole command line, joined by pid.
-    static func processes(all: Bool) async -> [[String: Any]] {
+    /// ps twice for the list: the fixed columns with the executable last, then the whole command line, joined by pid.
+    /// Then each process's own counters (`ProcessMeter`) for what it used since the last call, and `NetTraffic` for
+    /// its network when asked. A process closed to us (another user's) keeps ps's CPU and resident memory.
+    static func processes(all: Bool, network: Bool = false) async -> [[String: Any]] {
         let who = all ? "-ax" : "-x -U \(getuid())"
         let columns = await WebGizmoBridge.exec("ps \(who) -o pid=,ppid=,pcpu=,rss=,tty=,comm=", args: [], cwd: FileManager.default.temporaryDirectory, stdin: nil, timeout: 10)
         let lines = await WebGizmoBridge.exec("ps \(who) -o pid=,args=", args: [], cwd: FileManager.default.temporaryDirectory, stdin: nil, timeout: 10)
@@ -133,14 +139,189 @@ extension SystemComponent {
             let parts = line.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 1)
             if parts.count == 2, let pid = Int(parts[0]) { commands[pid] = String(parts[1]) }
         }
-        return (columns["stdout"] as? String ?? "").split(separator: "\n").compactMap { line -> [String: Any]? in
+        let rows = (columns["stdout"] as? String ?? "").split(separator: "\n").compactMap { line -> [String: Any]? in
             let parts = line.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 5, omittingEmptySubsequences: true)
             guard parts.count == 6, let pid = Int(parts[0]) else { return nil }
             let tty = String(parts[4]) == "??" ? "" : String(parts[4])
             let path = parts[5].trimmingCharacters(in: .whitespaces)
             return ["pid": pid, "ppid": Int(parts[1]) ?? 0, "cpu": Double(parts[2]) ?? 0, "memory": (Int(parts[3]) ?? 0) * 1024,
-                    "tty": tty, "name": (path as NSString).lastPathComponent, "command": commands[pid] ?? path]
+                    "tty": tty, "name": (path as NSString).lastPathComponent, "command": commands[pid] ?? path,
+                    "energy": NSNull(), "diskRead": NSNull(), "diskWrite": NSNull()]
+        }
+        let used = await ProcessMeter.shared.read(rows.compactMap { ($0["pid"] as? Int).map(Int32.init) })
+        let net = network ? await NetTraffic.shared.read() : nil
+        return rows.map { row in
+            var row = row
+            let pid = Int32(row["pid"] as? Int ?? 0)
+            if let u = used[pid] {
+                row["cpu"] = u.cpu; row["memory"] = Int(u.memory); row["energy"] = u.energy
+                row["diskRead"] = u.read; row["diskWrite"] = u.written
+            }
+            if network {
+                let traffic = net?[pid]
+                row["netIn"] = net == nil ? NSNull() : traffic?.in ?? 0
+                row["netOut"] = net == nil ? NSNull() : traffic?.out ?? 0
+            }
+            return row
         }.sorted { ($0["cpu"] as? Double ?? 0) > ($1["cpu"] as? Double ?? 0) }
+    }
+}
+
+/// What each process used between two reads, from its own counters (`proc_pid_rusage`, open for the person's own
+/// processes without root): CPU time, energy (macOS's per-process estimate, in nanojoules), bytes read and written,
+/// and its memory footprint, the figure Activity Monitor shows. A first read, or one after a minute, measures over ¼ s.
+actor ProcessMeter {
+    static let shared = ProcessMeter()
+    struct Used: Sendable { let cpu: Double, energy: Double, read: Double, written: Double, memory: UInt64 }
+    private struct Counters { var at: UInt64, cpu: UInt64, energy: UInt64, read: UInt64, written: UInt64, memory: UInt64 }
+    private var last: [Int32: Counters] = [:]
+    private var lastAt: UInt64 = 0
+    private static let tick: Double = { var t = mach_timebase_info_data_t(); mach_timebase_info(&t); return Double(t.numer) / Double(t.denom) }()
+
+    private static func counters(_ pid: Int32, at now: UInt64) -> Counters? {
+        var info = rusage_info_v6()
+        let status = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V6, $0) }
+        }
+        guard status == 0 else { return nil }
+        return Counters(at: now, cpu: UInt64(Double(info.ri_user_time + info.ri_system_time) * tick), energy: info.ri_energy_nj,
+                        read: info.ri_diskio_bytesread, written: info.ri_diskio_byteswritten, memory: info.ri_phys_footprint)
+    }
+
+    func read(_ pids: [Int32]) async -> [Int32: Used] {
+        if last.isEmpty || clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - lastAt > 60_000_000_000 {
+            let start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+            last = Dictionary(uniqueKeysWithValues: pids.compactMap { pid in Self.counters(pid, at: start).map { (pid, $0) } })
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        let now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        var next: [Int32: Counters] = [:], out: [Int32: Used] = [:]
+        for pid in pids {
+            guard let c = Self.counters(pid, at: now) else { continue }
+            next[pid] = c
+            // A process born since the last read counts from nothing, and a reused pid whose counters went back starts over.
+            var p = last[pid] ?? Counters(at: lastAt, cpu: 0, energy: 0, read: 0, written: 0, memory: 0)
+            if c.cpu < p.cpu || c.energy < p.energy || c.read < p.read || c.written < p.written { p = Counters(at: lastAt, cpu: 0, energy: 0, read: 0, written: 0, memory: 0) }
+            let dt = max(Double(now &- p.at) / 1e9, 0.05)
+            out[pid] = Used(cpu: Double(c.cpu - p.cpu) / 1e9 / dt * 100, energy: Double(c.energy - p.energy) / 1e9 / dt,
+                            read: Double(c.read - p.read) / dt, written: Double(c.written - p.written) / dt, memory: c.memory)
+        }
+        last = next
+        lastAt = now
+        return out
+    }
+}
+
+/// Each process's network traffic, from the kernel's per-connection byte counts through NetworkStatistics, the private
+/// framework nettop and Activity Monitor read. Not nettop itself: on a Mac with a few hundred connections it took one
+/// and a half cores to report them; asking the framework directly takes about 1%. Opened on the first read and closed a
+/// minute after the last; a rate is the change in a process's totals between two reads. Without the framework (a
+/// future macOS that drops it) every read is nil and the network figures stay null.
+final class NetTraffic: @unchecked Sendable {
+    static let shared = NetTraffic()
+    private typealias SourceBlock = @convention(block) (OpaquePointer?, UnsafeRawPointer?) -> Void
+    private typealias DictBlock = @convention(block) (CFDictionary?) -> Void
+    private typealias VoidBlock = @convention(block) () -> Void
+
+    /// The framework's C functions and the keys of its dictionaries, looked up once.
+    private struct API {
+        let create: @convention(c) (CFAllocator?, DispatchQueue, SourceBlock) -> OpaquePointer?
+        let destroy: @convention(c) (OpaquePointer?) -> Void
+        let addTCP, addUDP: @convention(c) (OpaquePointer?) -> Void
+        let setDescription, setCounts: @convention(c) (OpaquePointer?, DictBlock) -> Void
+        let setRemoved: @convention(c) (OpaquePointer?, VoidBlock) -> Void
+        let queryDescriptions, queryCounts: @convention(c) (OpaquePointer?, VoidBlock) -> Void
+        let pid, received, sent: String
+
+        init?() {
+            guard let lib = dlopen("/System/Library/PrivateFrameworks/NetworkStatistics.framework/NetworkStatistics", RTLD_NOW) else { return nil }
+            func fn<T>(_ name: String, _: T.Type) -> T? { dlsym(lib, name).map { unsafeBitCast($0, to: T.self) } }
+            func key(_ name: String) -> String? { dlsym(lib, name).map { $0.assumingMemoryBound(to: CFString.self).pointee as String } }
+            guard let create = fn("NStatManagerCreate", (@convention(c) (CFAllocator?, DispatchQueue, SourceBlock) -> OpaquePointer?).self),
+                  let destroy = fn("NStatManagerDestroy", (@convention(c) (OpaquePointer?) -> Void).self),
+                  let addTCP = fn("NStatManagerAddAllTCP", (@convention(c) (OpaquePointer?) -> Void).self),
+                  let addUDP = fn("NStatManagerAddAllUDP", (@convention(c) (OpaquePointer?) -> Void).self),
+                  let setDescription = fn("NStatSourceSetDescriptionBlock", (@convention(c) (OpaquePointer?, DictBlock) -> Void).self),
+                  let setCounts = fn("NStatSourceSetCountsBlock", (@convention(c) (OpaquePointer?, DictBlock) -> Void).self),
+                  let setRemoved = fn("NStatSourceSetRemovedBlock", (@convention(c) (OpaquePointer?, VoidBlock) -> Void).self),
+                  let queryDescriptions = fn("NStatManagerQueryAllSourcesDescriptions", (@convention(c) (OpaquePointer?, VoidBlock) -> Void).self),
+                  let queryCounts = fn("NStatManagerQueryAllSources", (@convention(c) (OpaquePointer?, VoidBlock) -> Void).self),
+                  let pid = key("kNStatSrcKeyPID"), let received = key("kNStatSrcKeyRxBytes"), let sent = key("kNStatSrcKeyTxBytes")
+            else { return nil }
+            (self.create, self.destroy, self.addTCP, self.addUDP) = (create, destroy, addTCP, addUDP)
+            (self.setDescription, self.setCounts, self.setRemoved) = (setDescription, setCounts, setRemoved)
+            (self.queryDescriptions, self.queryCounts, self.pid, self.received, self.sent) = (queryDescriptions, queryCounts, pid, received, sent)
+        }
+    }
+
+    private static let api = API()
+    /// Everything below lives on this queue, which the framework also calls back on.
+    private let queue = DispatchQueue(label: "gizmate.net-traffic")
+    private var manager: OpaquePointer?
+    private var owner: [OpaquePointer: Int32] = [:], bytes: [OpaquePointer: (UInt64, UInt64)] = [:]
+    private var last: (at: Date, totals: [Int32: (UInt64, UInt64)])?
+    private var closing: DispatchWorkItem?
+
+    /// pid to bytes a second in and out since the last read; nil on the first two reads, while connections are found.
+    func read() async -> [Int32: (in: Double, out: Double)]? {
+        guard let api = Self.api else { return nil }
+        return await withCheckedContinuation { done in
+            queue.async { [self] in
+                if manager == nil { open(api) }
+                closing?.cancel()
+                let close = DispatchWorkItem { [weak self] in self?.close(api) }
+                closing = close
+                queue.asyncAfter(deadline: .now() + 60, execute: close)
+                let counted: VoidBlock = { [self] in done.resume(returning: rates()) }
+                let described: VoidBlock = { [self] in api.queryCounts(manager, counted) }
+                api.queryDescriptions(manager, described)
+            }
+        }
+    }
+
+    private func open(_ api: API) {
+        let added: SourceBlock = { [weak self] source, _ in
+            guard let self, let source else { return }
+            let described: DictBlock = { info in
+                if let pid = (info as? [String: Any])?[api.pid] as? Int { self.owner[source] = Int32(pid) }
+            }
+            let counted: DictBlock = { info in
+                guard let info = info as? [String: Any] else { return }
+                self.bytes[source] = (UInt64(info[api.received] as? Int ?? 0), UInt64(info[api.sent] as? Int ?? 0))
+            }
+            let removed: VoidBlock = { self.owner[source] = nil; self.bytes[source] = nil }
+            api.setDescription(source, described)
+            api.setCounts(source, counted)
+            api.setRemoved(source, removed)
+        }
+        manager = api.create(nil, queue, added)
+        api.addTCP(manager)
+        api.addUDP(manager)
+    }
+
+    private func close(_ api: API) {
+        api.destroy(manager)
+        (manager, owner, bytes, last) = (nil, [:], [:], nil)
+    }
+
+    /// Each process's totals now against the last read's. A connection that closed takes its bytes out of its process's
+    /// total, so a total can go down: that reads as nothing moved, not as a negative rate.
+    private func rates() -> [Int32: (in: Double, out: Double)]? {
+        var totals: [Int32: (UInt64, UInt64)] = [:]
+        for (source, count) in bytes {
+            guard let pid = owner[source] else { continue }
+            let sum = totals[pid] ?? (0, 0)
+            totals[pid] = (sum.0 + count.0, sum.1 + count.1)
+        }
+        let now = Date()
+        defer { last = (now, totals) }
+        guard let last, !last.totals.isEmpty, now.timeIntervalSince(last.at) > 0.2 else { return nil }
+        let dt = now.timeIntervalSince(last.at)
+        return totals.reduce(into: [:]) { out, entry in
+            let before = last.totals[entry.key] ?? entry.value
+            out[entry.key] = (in: Double(entry.value.0 &- min(before.0, entry.value.0)) / dt,
+                              out: Double(entry.value.1 &- min(before.1, entry.value.1)) / dt)
+        }
     }
 }
 
