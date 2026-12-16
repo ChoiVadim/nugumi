@@ -1412,6 +1412,8 @@ enum WebGizmoAssets {
     - `quick-toggles`: a grid of switches over the Mac; anything that cannot be undone asks for a second press.
     - `command-bar`: one search field over apps, files and the front app's menu commands (`apps.installed`, `spotlight.search`, `menus`).
     - `color-picker`, `qr-from-screen`: picking from the screen (`pickColor`, `screenshot('area')` with `barcodes`), with a picture in test.json for the preview.
+    - `task-manager`: every app and process with its CPU and memory (`system.processes`, an app's helpers counted with it
+      through `apps.running`), refreshed only while seen, and quit or stopped from its row after one confirmation.
     - `port-manager`, `homebrew`, `app-updates`, `uninstaller`, `cleaner`: the Mac's own programs from a panel: readings through `exec` with `readOnly`, live output through `spawn`, a look before anything is removed.
     - `shelf`, `scratchpad`: an edge that keeps things: files and text dropped in and dragged out (another gizmo shelves files with
       `send('shelf', { add: paths })` while the Shelf is on); tabs of Markdown saved as you type

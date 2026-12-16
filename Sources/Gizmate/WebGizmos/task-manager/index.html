@@ -1,0 +1,127 @@
+<style>
+  body { height: 100vh; display: flex; flex-direction: column; gap: 8px; }
+  .top { display: flex; gap: 8px; align-items: center; }
+  .top input { flex: 1; min-width: 0; }
+  #list { flex: 1; overflow: auto; }
+  .row .value { min-width: 52px; }
+  .row .value.sorted { color: var(--label); }
+  .actions { display: flex; gap: 8px; flex: none; }
+  #totals.warning { color: var(--orange); }
+  #totals.critical { color: var(--red); }
+</style>
+<div class="top">
+  <input type="search" id="filter" placeholder="Filter by name or PID">
+  <div class="segmented" id="sort"><button class="selected" data-k="cpu">CPU</button><button data-k="memory">Memory</button></div>
+</div>
+<small class="secondary" id="totals">Reading what runs…</small>
+<div id="list" class="list"></div>
+<script>
+// Your apps and processes with the CPU and memory each takes, busiest first, read every 3 s while the window is seen.
+// An app counts its helper processes with it (those inside its bundle), as Activity Monitor does; anything else
+// (a node server, a CLI) is its own row. CPU is in % of one core, so a busy app can pass 100%; memory is resident.
+// Quit… asks once, then quits an app as ⌘Q does or sends a process SIGTERM; if it lives on, Force Quit kills it.
+// ponytail: CPU and memory only; Activity Monitor's energy, disk and network columns would need new readings.
+gizmate.ui.fit({ max: 540 });
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const SHOWN = 60, EVERY = 3000;
+let rows = [], sort = 'cpu', confirming = null, forcing = new Set(), busy = new Set(), timer = null;
+
+const pct = (n) => (n >= 10 ? Math.round(n) : n.toFixed(1)) + '%';
+const size = (b) => b >= 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : Math.round(b / 1048576) + ' MB';
+const system = (path) => /^\/(System|usr\/libexec|usr\/sbin|usr\/bin|sbin|Library\/Apple)\//.test(path);
+
+async function load() {
+  const [procs, apps, usage] = await Promise.all([gizmate.system.processes(), gizmate.apps.running().catch(() => []),
+    gizmate.system.usage().catch(() => null)]);
+  // Longest bundle path first, so an app inside another app's bundle claims its own processes.
+  const bundles = apps.filter((a) => a.path).sort((a, b) => b.path.length - a.path.length);
+  const groups = new Map();
+  for (const p of procs) {
+    const app = bundles.find((a) => a.pid === p.pid) || bundles.find((a) => p.command.startsWith(a.path + '/'));
+    const key = app ? 'app:' + app.path : 'pid:' + p.pid;
+    let g = groups.get(key);
+    if (!g) groups.set(key, g = app ? { key, name: app.name, app, pid: app.pid, icon: app.path, count: 0, cpu: 0, memory: 0 }
+      : { key, name: p.name, pid: p.pid, path: p.command, system: system(p.command), count: 0, cpu: 0, memory: 0 });
+    g.count++; g.cpu += p.cpu; g.memory += p.memory;
+  }
+  return { rows: [...groups.values()], usage };
+}
+
+function draw(usage) {
+  if (usage) {
+    const m = usage.memory;
+    $('totals').className = m.pressure === 'normal' ? 'secondary' : m.pressure;
+    // Memory only: the list says where the CPU goes, and usage's first reading has no interval to measure CPU over.
+    $('totals').textContent = `Memory ${size(m.used)} of ${size(m.total)} used`
+      + (m.pressure === 'normal' ? '' : ` · memory pressure is ${m.pressure}`);
+  }
+  const q = $('filter').value.trim().toLowerCase();
+  const matching = rows.filter((r) => !q || r.name.toLowerCase().includes(q) || String(r.pid).includes(q))
+    .sort((a, b) => b[sort] - a[sort] || a.name.localeCompare(b.name));
+  $('list').innerHTML = matching.slice(0, SHOWN).map((r) => {
+    const icon = r.icon ? `<img src="${gizmate.thumbnail(r.icon, 56)}" alt="">` : `<span class="secondary" data-symbol="${r.system ? 'gearshape' : 'terminal'}"></span>`;
+    const force = forcing.has(r.key), verb = force ? 'Force Quit' : 'Quit';
+    const actions = busy.has(r.key) ? '<small>Quitting…</small>'
+      : confirming === r.key ? `<button class="destructive" data-act="${force ? 'kill' : 'stop'}" data-k="${esc(r.key)}">${verb} ${esc(r.name)}?</button><button data-act="cancel">Cancel</button>`
+      : `<button${force ? '' : ' class="reveal"'} data-act="ask" data-k="${esc(r.key)}">${verb}…</button>`;
+    const detail = r.app ? `${r.count} process${r.count === 1 ? '' : 'es'} · PID ${r.pid}` : `PID ${r.pid}${r.system ? ' · macOS service, may restart' : ''}`;
+    return `<div class="row" title="${esc(r.path || r.app?.path || '')}">
+      ${icon}
+      <div class="grow"><div class="truncate">${esc(r.name)}</div><div class="subheadline secondary truncate">${detail}</div></div>
+      <div class="actions">${actions}</div>
+      <span class="value numeric${sort === 'cpu' ? ' sorted' : ''}">${pct(r.cpu)}</span>
+      <span class="value numeric${sort === 'memory' ? ' sorted' : ''}">${size(r.memory)}</span>
+    </div>`;
+  }).join('') + (matching.length > SHOWN ? `<div class="empty">${matching.length - SHOWN} more, lighter. Filter to find one.</div>` : '')
+    || `<div class="empty">${rows.length ? 'Nothing matches.' : 'Reading what runs…'}</div>`;
+}
+
+async function refresh() {
+  clearTimeout(timer);
+  try { const r = await load(); rows = r.rows; draw(r.usage) }
+  catch (e) { $('totals').className = 'error'; $('totals').textContent = e.message }
+  // Only while someone looks: a closed window's page is hidden and reads nothing.
+  timer = setTimeout(() => document.visibilityState === 'visible' ? refresh() : (timer = null), EVERY);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !timer) refresh() });
+
+const alive = async (pid) => (await gizmate.exec('/bin/kill -0 "$1" 2>/dev/null', { args: [pid], readOnly: true })).code === 0;
+
+async function stop(r, force) {
+  busy.add(r.key); confirming = null; draw();
+  let error = '';
+  try {
+    if (r.app) await gizmate.apps.quit(r.pid, { force });
+    else {
+      const run = await gizmate.exec('/bin/kill -s "$1" "$2"', { args: [force ? 'KILL' : 'TERM', r.pid] });
+      if (run.code !== 0) error = run.stderr.trim() || `kill exited ${run.code}`;
+    }
+  } catch (e) { error = e.message }
+  // An app may ask to save first: give it a few seconds before saying it is still there.
+  for (let i = 0; i < 10 && !error && await alive(r.pid); i++) await new Promise((res) => setTimeout(res, 400));
+  busy.delete(r.key);
+  if (error) gizmate.toast(`Could not quit ${r.name}: ${error}`);
+  else if (await alive(r.pid)) { forcing.add(r.key); gizmate.toast(`${r.name} is still running. Force Quit is there if you need it.`) }
+  else { forcing.delete(r.key); gizmate.toast(`Quit ${r.name}`) }
+  await refresh();
+}
+
+$('list').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const r = rows.find((x) => x.key === b.dataset.k);
+  if (b.dataset.act === 'ask') confirming = r?.key ?? null;
+  else if (b.dataset.act === 'cancel') confirming = null;
+  else if (r) return stop(r, b.dataset.act === 'kill');
+  draw();
+});
+$('sort').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  sort = b.dataset.k;
+  for (const x of $('sort').children) x.classList.toggle('selected', x === b);
+  draw();
+});
+$('filter').addEventListener('input', () => draw());
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (confirming) { confirming = null; draw() } else gizmate.close() } });
+refresh();
+</script>
