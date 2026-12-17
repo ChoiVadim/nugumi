@@ -83,7 +83,15 @@ Updates** in the menu bar checks now.
 
 ## License
 
-Gizmate is available under the [PolyForm Noncommercial License 1.0.0](LICENSE). You can use, copy, and modify it for non-commercial purposes. Commercial resale or commercial use requires separate permission.
+Gizmate is open source under the [MIT License](LICENSE).
+
+It builds on other open-source work, each under its own license: the Home chat
+is ported from [Orca](https://github.com/stablyai/orca) and
+[T3 Code](https://github.com/pingdotgg/t3code) (MIT), updates come from
+[Sparkle](https://github.com/sparkle-project/Sparkle), the permission guide from
+[PermissionGuide](https://github.com/fcjr/PermissionGuide), Telegram from
+[TDLib](https://github.com/tdlib/td), icons from [Phosphor](https://phosphoricons.com)
+(MIT) and the pixel font from Pixelify Sans (OFL).
 
 <br>
 
