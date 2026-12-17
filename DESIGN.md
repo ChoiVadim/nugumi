@@ -764,6 +764,20 @@ thing side by side read as two apps.
   fading out is faded back where it is, never rebuilt: each tool has one live
   `WKWebView`, and moving it blanks it for a frame. Under Reduce Motion the
   plate jumps and the fades stay.
+- **A gizmo's own window is an edge panel off the edge** (Vadim and council,
+  2026-12-17). `WebGizmoPanel`, the window a ring press, `show()` or a widget
+  gets, is the same `GlassHostView` Liquid Glass as a floating panel, with the
+  window's shadow off and the same 64pt margin for the glass's own, so it
+  wears Apple's rim and no dark outline (`.hudWindow` with the window's shadow
+  drew one). `surface` is the glass: `frame()`, `show({frame})`, `resize` and
+  layout.json mean it, and the window takes the pointer only over it. Its bar
+  stays, unlike an edge's, because nothing else closes, pins or moves it: 36pt
+  on the glass, ✕ and pin 24pt round buttons 12pt off the corners (concentric
+  with them), the name 11pt medium between, drawn as §9 says (bare, 8% on
+  hover, the 18% quiet fill when pinned, never the accent). It arrives fading
+  in as it settles 8pt (0.24 s) and leaves drifting back as it fades (0.16 s),
+  by the glass's layer. A bar of round discs beside it, as a side edge's, was
+  the other proposal: heavy beside a 240pt thumbnail at the pointer.
 - **Black.** Flat black, no material (`GlassHostView(solidColor:)`), in the
   bezel shapes below: the strip and toolbar flaring into the edge, the top
   flush with it. This is the look the rest of this section describes.

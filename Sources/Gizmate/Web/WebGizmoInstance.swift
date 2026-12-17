@@ -140,15 +140,16 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
 
     func showPanel(near point: NSPoint) {
         let panel = WebGizmoPanel(content: webView, size: windowSize, bar: gizmo.name)
-        let size = panel.frame.size
+        let size = panel.surface.size
         let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main
         let visible = screen?.visibleFrame ?? .zero
         var origin = NSPoint(x: point.x + 12, y: point.y - size.height - 12)
         origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - size.width - 8)
         origin.y = min(max(origin.y, visible.minY + 8), visible.maxY - size.height - 8)
-        panel.setFrameOrigin(origin)
+        panel.surface = NSRect(origin: origin, size: size)
         panel.onCancel = { [weak self] in self?.close() }
         panel.makeKeyAndOrderFront(nil)
+        panel.arrive()
         self.panel = panel
         closeOnClickElsewhere()
     }
@@ -199,9 +200,8 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
             if asked == size, let parking, webView.window === parking { parking.setContentSize(size); webView.frame = NSRect(origin: .zero, size: size) }
             return
         }
-        let top = panel.frame.maxY
-        panel.setContentSize(NSSize(width: size.width, height: size.height + panel.barHeight))
-        panel.setFrameOrigin(NSPoint(x: panel.frame.minX, y: top - panel.frame.height))
+        let now = panel.surface, height = size.height + panel.barHeight
+        panel.surface = NSRect(x: now.minX, y: now.maxY - height, width: size.width, height: height)
     }
 
     func hidePanel() {
@@ -250,12 +250,13 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
             panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
             webView.menuItems = { [weak self] in self?.desktopMenu() ?? [] }
         }
-        panel.ignoresMouseEvents = options["clickThrough"] as? Bool ?? false
+        panel.passesClicks = options["clickThrough"] as? Bool ?? false
         var options = options
         if key != nil, !panel.isVisible, options["frame"] == nil, options["at"] == nil {
             if let spot { options["frame"] = ["x": spot.x, "y": spot.y, "width": spot.width, "height": spot.height] } else { options["at"] = "center" }
         }
-        if !panel.isVisible || options["frame"] != nil || options["at"] != nil || options["screen"] != nil {
+        let arriving = !panel.isVisible
+        if arriving || options["frame"] != nil || options["at"] != nil || options["screen"] != nil {
             Self.place(panel, options)
         }
         if mode == .run, panel.hasBar {
@@ -265,6 +266,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         } else {
             panel.orderFrontRegardless()
         }
+        if arriving { panel.arrive() }
         emit("show", [:])
     }
 
@@ -285,7 +287,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
               let spot = WebGizmos.shared.layout.desktop[key] else { return }
         panel.level = spot.onTop == true ? .statusBar : Self.desktopLevel
         let rect = WindowsComponent.flipped(CGRect(x: spot.x, y: spot.y, width: spot.width, height: spot.height))
-        if panel.frame.integral != rect.integral { panel.setFrame(rect, display: true) }
+        if panel.surface.integral != rect.integral { panel.surface = rect }
     }
 
     private func desktopMenu() -> [NSMenuItem] {
@@ -309,21 +311,23 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         return items
     }
 
-    private static func place(_ panel: NSPanel, _ options: [String: Any]) {
+    private static func place(_ panel: WebGizmoPanel, _ options: [String: Any]) {
         let screens = NSScreen.screens, pointer = NSEvent.mouseLocation
         guard let screen = (options["screen"] as? Int).flatMap({ screens.indices.contains($0) ? screens[$0] : nil })
                 ?? screens.first(where: { $0.frame.contains(pointer) }) ?? NSScreen.main else { return }
         if options["frame"] as? String == "screen" {
-            return panel.setFrame(screen.frame, display: true)
+            panel.surface = screen.frame
+            return
         }
         if let frame = options["frame"] as? [String: Any] {
             // Points from the top-left of the main display, as windows.list gives them; flipping is its own inverse.
-            let now = WindowsComponent.flipped(panel.frame)
+            let now = WindowsComponent.flipped(panel.surface)
             func value(_ key: String, _ fallback: CGFloat) -> CGFloat { (frame[key] as? NSNumber).map { CGFloat($0.doubleValue) } ?? fallback }
             let rect = CGRect(x: value("x", now.minX), y: value("y", now.minY), width: value("width", now.width), height: value("height", now.height))
-            return panel.setFrame(WindowsComponent.flipped(rect), display: true)
+            panel.surface = WindowsComponent.flipped(rect)
+            return
         }
-        let visible = screen.visibleFrame, size = panel.frame.size
+        let visible = screen.visibleFrame, size = panel.surface.size
         let at = options["at"] as? String ?? "pointer"
         var origin = switch at {
         case "bottomRight": NSPoint(x: visible.maxX - size.width - 20, y: visible.minY + 20)
@@ -334,7 +338,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         }
         origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - size.width - 8)
         origin.y = min(max(origin.y, visible.minY + 8), visible.maxY - size.height - 8)
-        panel.setFrameOrigin(origin)
+        panel.surface = NSRect(origin: origin, size: size)
     }
 
     func hideFloating() {
@@ -364,9 +368,14 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         clickMonitor = nil
         // Out of its window first: a closed window AppKit still holds kept the web view (and its
-        // WebContent process) alive after this instance had gone.
-        webView.removeFromSuperview()
-        panel?.close()
+        // WebContent process) alive after this instance had gone. A window on screen leaves as an
+        // edge panel does, then lets the page go.
+        let page = webView
+        if let panel {
+            panel.leave { page.removeFromSuperview(); panel.close() }
+        } else {
+            page.removeFromSuperview()
+        }
         parking?.close()
         parking = nil
         webView.stopLoading()
@@ -402,7 +411,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     /// Its own window's frame, in points from the top-left of the main display; nil while it has none.
     var frameJSON: [String: Any]? {
         guard let window = panel ?? webView.window, window !== parking else { return nil }
-        let frame = WindowsComponent.flipped(window.frame)
+        let frame = WindowsComponent.flipped((window as? WebGizmoPanel)?.surface ?? window.frame)
         return ["x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height]
     }
 
@@ -569,13 +578,17 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     }
 }
 
-/// A ring press's window, at the pointer, on the same dark glass as the edges.
+/// Every window a gizmo page gets outside an edge, on the edges' own glass (DESIGN.md §12, Vadim
+/// 2026-12-17): Liquid Glass with Apple's rim and shadow and nothing of ours under it. The window is the
+/// glass and a margin its shadow draws in, as an open edge panel's is; `surface` is the glass, and every
+/// frame a page, `place` or layout.json works with means it.
 final class WebGizmoPanel: NSPanel {
     var onCancel: (() -> Void)?
     /// False: the bare page, no glass and no shadow, for an overlay that draws only its marks.
     let glass: Bool
-    /// A ring tool's window carries Gizmate's bar above the page: ✕, its name, a pin.
-    static let barHeight: CGFloat = 28
+    /// A ring tool's window carries Gizmate's bar on its glass above the page: ✕, its name, a pin.
+    /// 36pt: its 24pt buttons sit 12pt off the glass, concentric with its corner.
+    static let barHeight: CGFloat = 36
     /// macOS 26's radius for a window with a toolbar, less its 2pt bezel. The page's 12pt gutter
     /// leaves 12pt, so a 24pt capsule (a search field) at the page's edge is concentric with it.
     static let cornerRadius: CGFloat = 24
@@ -584,19 +597,29 @@ final class WebGizmoPanel: NSPanel {
     private weak var bar: WebGizmoWindowBar?
     /// Pinned, it stays when the person clicks elsewhere; ✕, Esc and ⌘W still close it.
     var pinned = false { didSet { bar?.refresh() } }
+    /// Room for the glass's shadow, an open edge panel's (`EdgeDockController.install`). None
+    /// without Liquid Glass, where the window draws the shadow itself.
+    let margin: CGFloat
+    private weak var host: NSView?
+    private var pointerMonitors: [Any] = []
+    /// `show({clickThrough: true})`: every click goes to what is under the window.
+    var passesClicks = false { didSet { followPointer() } }
 
     init(content: NSView, size: NSSize, glass: Bool = true, bar title: String? = nil) {
         self.glass = glass
+        let liquid = glass && NSClassFromString("NSGlassEffectView") != nil
+        margin = liquid ? 64 : 0
         let barHeight = glass && title != nil ? Self.barHeight : 0
         let size = NSSize(width: size.width, height: size.height + barHeight)
-        super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
-                   backing: .buffered, defer: false)
+        super.init(contentRect: NSRect(origin: .zero, size: size).insetBy(dx: -margin, dy: -margin),
+                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         self.barHeight = barHeight
         isFloatingPanel = true
         level = .statusBar
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
+        // The glass draws its own shadow and rim; the window's added a dark outline around it.
+        hasShadow = glass && !liquid
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         appearance = NSAppearance(named: .darkAqua)
@@ -605,29 +628,113 @@ final class WebGizmoPanel: NSPanel {
         // without a click into it first. Keys it leaves alone (Esc) still reach the window.
         initialFirstResponder = content
         guard glass else {
-            hasShadow = false
             content.frame = NSRect(origin: .zero, size: size)
             content.autoresizingMask = [.width, .height]
             contentView = content
             return
         }
-        let glass = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
-        glass.material = .hudWindow
-        glass.blendingMode = .behindWindow
-        glass.state = .active
-        glass.roundCorners(Self.cornerRadius, continuous: true)
-        glass.autoresizingMask = [.width, .height]
+        let host = GlassHostView(frame: NSRect(origin: .zero, size: size), cornerRadius: Self.cornerRadius, tintColor: nil,
+                                 style: .regular, liquidGlass: true, materialAppearance: NSAppearance(named: .darkAqua))
+        // A page drawn to its edges (a picture pinned) takes the glass's corners.
+        host.contentView.wantsLayer = true
+        host.contentView.layer?.cornerRadius = Self.cornerRadius
+        host.contentView.layer?.cornerCurve = .continuous
+        host.contentView.layer?.masksToBounds = true
         content.frame = NSRect(x: 0, y: 0, width: size.width, height: size.height - barHeight)
         content.autoresizingMask = [.width, .height]
-        glass.addSubview(content)
+        host.contentView.addSubview(content)
         if let title, barHeight > 0 {
             let bar = WebGizmoWindowBar(title: title, panel: self)
             bar.frame = NSRect(x: 0, y: size.height - barHeight, width: size.width, height: barHeight)
             bar.autoresizingMask = [.width, .minYMargin]
-            glass.addSubview(bar)
+            host.contentView.addSubview(bar)
             self.bar = bar
         }
-        contentView = glass
+        let root = DockContentView(frame: NSRect(origin: .zero, size: frame.size))
+        root.addSubview(host)
+        root.shadowMargin = margin
+        contentView = root
+        self.host = host
+        guard margin > 0 else { return }
+        // The margin is the window's too, and a click in it would land on nothing: the window takes the
+        // pointer only over the glass, as an edge panel does (`EdgeDockController.pointerMoved`).
+        let follow: (NSEvent) -> Void = { [weak self] _ in MainActor.assumeIsolated { self?.followPointer() } }
+        pointerMonitors = [
+            NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: follow),
+            NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { follow($0); return $0 },
+        ].compactMap { $0 }
+        followPointer()
+    }
+
+    /// The glass, without the margin its shadow draws in.
+    var surface: NSRect {
+        get { frame.insetBy(dx: margin, dy: margin) }
+        set { setFrame(newValue.insetBy(dx: -margin, dy: -margin), display: true) }
+    }
+
+    private func followPointer() {
+        let away = margin > 0 && !surface.contains(NSEvent.mouseLocation)
+        if ignoresMouseEvents != (passesClicks || away) { ignoresMouseEvents = passesClicks || away }
+    }
+
+    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    /// Comes in as an edge panel does: fading in while it drifts a little into place, by the glass's
+    /// own layer, never the window's frame or alpha (DESIGN.md §9, §12). Under Reduce Motion, only the fade.
+    func arrive() {
+        guard let layer = host?.layer else { return }
+        followPointer()
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        fade.duration = 0.18
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        fade.fillMode = .backwards
+        layer.add(fade, forKey: "arriveFade")
+        guard !reduceMotion else { return }
+        // AppKit's y grows upward: it settles 8pt down into place.
+        let slide = CABasicAnimation(keyPath: "transform.translation.y")
+        slide.fromValue = 8
+        slide.toValue = 0
+        slide.isAdditive = true
+        slide.duration = 0.24
+        slide.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 0.9, 0.3, 1)
+        slide.fillMode = .backwards
+        layer.add(slide, forKey: "arrive")
+    }
+
+    /// Goes the way it came, faster, as exits are: drifting back up as it fades, accelerating away.
+    /// `done` runs once it is out of sight; a window not on screen, or bare, goes at once.
+    func leave(then done: @escaping () -> Void) {
+        guard isVisible, let layer = host?.layer else { return done() }
+        ignoresMouseEvents = true
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { MainActor.assumeIsolated { done() } }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = layer.presentation()?.opacity ?? 1
+        fade.toValue = 0
+        var animations = [fade]
+        if !reduceMotion {
+            let slide = CABasicAnimation(keyPath: "transform.translation.y")
+            slide.fromValue = 0
+            slide.toValue = 6
+            slide.isAdditive = true
+            animations.append(slide)
+        }
+        for animation in animations {
+            animation.duration = 0.16
+            animation.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0, 1, 1)
+            animation.fillMode = .forwards
+            animation.isRemovedOnCompletion = false
+            layer.add(animation, forKey: animation === fade ? "leaveFade" : "leave")
+        }
+        CATransaction.commit()
+    }
+
+    override func close() {
+        pointerMonitors.forEach(NSEvent.removeMonitor)
+        pointerMonitors = []
+        super.close()
     }
 
     override var canBecomeKey: Bool { true }
@@ -641,39 +748,41 @@ final class WebGizmoPanel: NSPanel {
     }
 }
 
-/// The bar on top of every window a ring press opens, laid out as a macOS
+/// The bar on the glass of every window a ring press opens, laid out as a macOS
 /// panel's: close on the leading side, the tool's name in the middle, a pin on
 /// the trailing side. Pressing the bar anywhere else moves the window.
 final class WebGizmoWindowBar: NSView {
     private weak var panel: WebGizmoPanel?
-    private let pin = FirstClickButton()
+    private let pin = GlassBarButton()
 
     init(title: String, panel: WebGizmoPanel) {
         self.panel = panel
         super.init(frame: .zero)
-        let close = FirstClickButton()
-        Self.style(close, symbol: "xmark", tip: "Close (⌘W)")
+        let close = GlassBarButton()
+        close.show("xmark", tip: "Close (⌘W)")
         close.target = self
         close.action = #selector(closeWindow)
         pin.target = self
         pin.action = #selector(togglePin)
         let label = NSTextField(labelWithString: title)
-        label.font = .systemFont(ofSize: 11, weight: .semibold)
+        label.font = .systemFont(ofSize: 11, weight: .medium)
         label.textColor = .secondaryLabelColor
         label.lineBreakMode = .byTruncatingTail
         for view in [close, label, pin] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
+        // 12pt off the glass's top and sides, the page's own gutter: each button's centre is the corner's.
+        let side = GlassBarButton.size
         NSLayoutConstraint.activate([
-            close.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            close.centerYAnchor.constraint(equalTo: centerYAnchor),
-            close.widthAnchor.constraint(equalToConstant: 20), close.heightAnchor.constraint(equalToConstant: 20),
-            pin.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            pin.centerYAnchor.constraint(equalTo: centerYAnchor),
-            pin.widthAnchor.constraint(equalToConstant: 20), pin.heightAnchor.constraint(equalToConstant: 20),
+            close.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            close.topAnchor.constraint(equalTo: topAnchor, constant: 12),
+            close.widthAnchor.constraint(equalToConstant: side), close.heightAnchor.constraint(equalToConstant: side),
+            pin.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            pin.topAnchor.constraint(equalTo: topAnchor, constant: 12),
+            pin.widthAnchor.constraint(equalToConstant: side), pin.heightAnchor.constraint(equalToConstant: side),
             label.centerXAnchor.constraint(equalTo: centerXAnchor),
-            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.centerYAnchor.constraint(equalTo: close.centerYAnchor),
             label.leadingAnchor.constraint(greaterThanOrEqualTo: close.trailingAnchor, constant: 8),
             label.trailingAnchor.constraint(lessThanOrEqualTo: pin.leadingAnchor, constant: -8),
         ])
@@ -682,20 +791,10 @@ final class WebGizmoWindowBar: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    private static func style(_ button: NSButton, symbol: String, tip: String, tint: NSColor = .secondaryLabelColor) {
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)?
-            .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
-        button.isBordered = false
-        button.imagePosition = .imageOnly
-        button.contentTintColor = tint
-        button.toolTip = tip
-    }
-
     func refresh() {
         let pinned = panel?.pinned ?? false
-        Self.style(pin, symbol: pinned ? "pin.fill" : "pin",
-                   tip: pinned ? "Pinned: stays open until you close it" : "Pin: keep open when you click elsewhere",
-                   tint: pinned ? .controlAccentColor : .secondaryLabelColor)
+        pin.show(pinned ? "pin.fill" : "pin", tip: pinned ? "Pinned: stays open until you close it" : "Pin: keep open when you click elsewhere",
+                 on: pinned)
     }
 
     @objc private func closeWindow() { panel?.onCancel?() }
@@ -705,7 +804,55 @@ final class WebGizmoWindowBar: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// A button that acts on the click that also brings its window forward.
-private final class FirstClickButton: NSButton {
+/// A round button on the glass, drawn as an edge's are: bare at rest in the secondary ink, a faint disc
+/// under the pointer, and when it is on (pinned) the quiet fill with its icon at full ink. No accent:
+/// that is the page's one thing (DESIGN.md §9, §12; `DockPick`).
+private final class GlassBarButton: NSButton {
+    static let size: CGFloat = 24
+    private var hovering = false { didSet { restyle() } }
+    private var on = false { didSet { restyle() } }
+    private var hover: NSTrackingArea?
+
+    init() {
+        super.init(frame: .zero)
+        isBordered = false
+        imagePosition = .imageOnly
+        // A press keeps the keyboard on the page.
+        refusesFirstResponder = true
+        restyle()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func show(_ symbol: String, tip: String, on: Bool = false) {
+        image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)?
+            .withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
+        toolTip = tip
+        self.on = on
+    }
+
+    private func restyle() {
+        contentTintColor = on || hovering ? .labelColor : .secondaryLabelColor
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if on || hovering {
+            NSColor.labelColor.withAlphaComponent(on ? 0.18 : 0.08).setFill()
+            NSBezierPath(ovalIn: bounds).fill()
+        }
+        super.draw(dirtyRect)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hover { removeTrackingArea(hover) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        hover = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
