@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Show a gizmo you made
+    url: https://github.com/ChoiVadim/nugumi/discussions/categories/show-and-tell
+    about: Share a tool your agent built, so others can use it too.
+  - name: Ask a question
+    url: https://github.com/ChoiVadim/nugumi/discussions/categories/q-a
+    about: How to do something with Gizmate or the gizmate.* API.

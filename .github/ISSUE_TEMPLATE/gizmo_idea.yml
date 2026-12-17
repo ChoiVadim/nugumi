@@ -1,0 +1,26 @@
+name: Gizmo idea
+description: A tool you would like Gizmate to have.
+labels: ["gizmo idea"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What should it do
+      description: Say it the way you would ask your agent in Home.
+      placeholder: Rename the files I drop by the date they were made.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where should it live
+      options:
+        - On the ring
+        - On a screen edge
+        - In the background
+        - Not sure
+  - type: textarea
+    id: why
+    attributes:
+      label: What do you do today instead
+      description: The app or the steps it would replace.

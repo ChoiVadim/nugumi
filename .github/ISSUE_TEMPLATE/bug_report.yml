@@ -1,0 +1,36 @@
+name: Bug report
+description: Something in Gizmate or one of its tools does not work.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: tool
+    attributes:
+      label: Which tool
+      description: The gizmo, if it is about one (Explain, Clipboard, Shelf...).
+  - type: input
+    id: version
+    attributes:
+      label: Gizmate version
+      description: Menu bar › About, for example 0.4.0.
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac
+      placeholder: macOS 26.1, MacBook Air M3
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: For a tool, the end of `~/Gizmos/<tool>/.gizmate/log.txt`. It records values by shape only, but read it before you paste.
+      render: text
