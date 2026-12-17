@@ -26,13 +26,15 @@
 <div class="shots" id="grid"><div class="empty">Reading your screenshots…</div></div>
 <script>
 // Your screenshots on the right edge, newest first: the ones macOS takes (⇧⌘3, ⇧⌘4, ⇧⌘5, saved where its
-// Screenshot app says) and the ones taken here or with the Screenshot tool, kept in ~/Desktop/Screenshots.
+// Screenshot app says), where the ones taken here and with the Screenshot tool go too. Nothing makes a folder of
+// its own: one on the Desktop kept coming back (Vadim, 2026-12-17). ~/Desktop/Screenshots, where they went before,
+// is still read while it is there.
 // Area and Full Screen take one, keep it and copy it. Press a screenshot to edit it in editor.html (arrows,
 // boxes, text, step numbers, pixelate, erase, spotlight, crop); drag one out to any app; right-click for more.
 // ⌘-click picks several (⇧-click a run of them, ⌘A all): dragged, copied, Quick Looked, named or trashed together.
 // Name by Content (right-click) has a model look at a screenshot and names the file by what it shows; More names
 // every one still carrying the name macOS gave it.
-const OWN = `${gizmate.home}/Desktop/Screenshots`;
+const OLD = `${gizmate.home}/Desktop/Screenshots`;
 const IMAGE = /\.(png|jpe?g|heic|tiff?)$/i;
 const MIN_W = 940;
 const $ = (id) => document.getElementById(id);
@@ -63,14 +65,14 @@ function when(ms) {
 async function folders() {
   const run = await gizmate.exec('defaults read com.apple.screencapture location 2>/dev/null', { readOnly: true });
   const mac = (run.stdout.trim() || '~/Desktop').replace(/^~/, gizmate.home).replace(/\/+$/, '');
-  return mac === OWN ? [OWN] : [OWN, mac];
+  return mac === OLD ? [OLD] : [OLD, mac];
 }
 const reload = () => { clearTimeout(timer); timer = setTimeout(load, 300) };
 
 async function load() {
   const dirs = await folders();
   const lists = await Promise.all(dirs.map(async (d) => (await gizmate.fs.stat(d)) ? gizmate.fs.list(d) : null));
-  // ~/Desktop/Screenshots appears with the first screenshot taken here: watched from then on.
+  // Each is watched once it is there.
   dirs.forEach((d, i) => { if (lists[i] && !watching.has(d)) watching.set(d, gizmate.watch(d, reload)) });
   const images = (list) => (list || []).filter((f) => !f.isDirectory && IMAGE.test(f.name)).sort((a, b) => b.created - a.created).slice(0, 150);
   const own = images(lists[0]), theirs = images(lists[1]);
@@ -184,7 +186,10 @@ async function capture(mode) {
   try {
     const shot = await gizmate.screenshot(mode);
     if (!shot || !shot.path) return; // Esc
-    const kept = await gizmate.fs.move(shot.path, `${OWN}/Screenshot ${stamp()}.png`);
+    const dirs = await folders();
+    const kept = await gizmate.fs.move(shot.path, `${dirs[dirs.length - 1]}/Screenshot ${stamp()}.png`);
+    // Marked as macOS marks its own (a Screen shot is not), so this edge lists it among them.
+    await gizmate.exec('xattr -p com.apple.metadata:kMDItemIsScreenCapture "$1" >/dev/null 2>&1 || xattr -wx com.apple.metadata:kMDItemIsScreenCapture 62706C697374303009080000000000000101000000000000000100000000000000000000000000000009 "$1"', { args: [kept] });
     await gizmate.clipboard.write({ image: kept });
     gizmate.toast('Copied');
     load();

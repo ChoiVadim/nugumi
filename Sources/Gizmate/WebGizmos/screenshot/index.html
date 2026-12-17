@@ -1,12 +1,15 @@
 <style>
-  #shot { display: block; max-width: 100%; max-height: 216px; margin: 0 auto; border-radius: 6px; }
+  /* One size for every screenshot, as Shottr's: the picture fits a 216×144 frame, the window never changes. */
+  .frame { height: 144px; display: flex; align-items: center; justify-content: center; }
+  #shot { max-width: 100%; max-height: 100%; border-radius: 6px; }
   .actions { display: flex; justify-content: space-between; margin-top: 8px; }
   /* Pinned: the picture alone, as big as it was on screen. */
   body.card { padding: 0; }
-  body.card #shot { max-width: none; max-height: none; border-radius: 0; }
+  body.card .frame { display: block; height: auto; }
+  body.card #shot { display: block; max-width: none; max-height: none; border-radius: 0; }
   body.card .actions { display: none; }
 </style>
-<img id="shot" alt="">
+<div class="frame"><img id="shot" alt=""></div>
 <div class="actions">
   <button class="plain" id="edit" title="Edit"><span data-symbol="pencil"></span></button>
   <button class="plain" id="copy" title="Copy"><span data-symbol="doc.on.doc"></span></button>
@@ -37,21 +40,18 @@ async function folder() {
   return (run.stdout.trim() || '~/Desktop').replace(/^~/, gizmate.home).replace(/\/+$/, '');
 }
 
-// The window fits the picture: a 216px thumbnail over the buttons, or pinned, its size on screen (up to 640×480).
+// The thumbnail is always the window gizmo.json sizes; pinned, the window takes the picture's size on screen (up to 640×480).
 async function draw() {
-  const { width, height } = await gizmate.image.info(path);
   const img = $('shot');
   img.src = gizmate.fileURL(path);
   img.dataset.dragImage = path;
-  if (pinned) {
-    const scale = window.devicePixelRatio || 2;
-    const k = Math.min(1, 640 * scale / width, 480 * scale / height);
-    const w = Math.round(width / scale * k), h = Math.round(height / scale * k);
-    img.style.width = `${w}px`; img.style.height = `${h}px`;
-    return gizmate.resize(w, h);
-  }
-  const k = Math.min(1, 216 / width, 216 / height);
-  return gizmate.resize(240, Math.round(height * k) + 24 + 8 + 24);
+  if (!pinned) return;
+  const { width, height } = await gizmate.image.info(path);
+  const scale = window.devicePixelRatio || 2;
+  const k = Math.min(1, 640 * scale / width, 480 * scale / height);
+  const w = Math.round(width / scale * k), h = Math.round(height / scale * k);
+  img.style.width = `${w}px`; img.style.height = `${h}px`;
+  await gizmate.resize(w, h);
 }
 
 // A thumbnail goes once it has done its job; a pinned picture stays.

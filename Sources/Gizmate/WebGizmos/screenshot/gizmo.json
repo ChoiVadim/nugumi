@@ -4,7 +4,7 @@
   "icon": "camera",
   "place": "ring",
   "window": false,
-  "size": [240, 272],
+  "size": [240, 200],
   "options": [
     { "label": "Area", "icon": "rectangle.dashed" },
     { "label": "Area + draw", "icon": "pencil.and.outline" },
