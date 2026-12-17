@@ -21,9 +21,15 @@ final class ProcessMeterTests: XCTestCase {
         let used = await ProcessMeter.shared.read(pids)
         let spinning = try XCTUnwrap(used[busy.processIdentifier]), idle = try XCTUnwrap(used[quiet.processIdentifier])
         XCTAssertGreaterThan(spinning.cpu, 60)
-        XCTAssertGreaterThan(spinning.energy, 0.1)
+        // A virtual machine (CI's macOS runners) reports no energy: the counters come from the hardware.
+        if !Self.inVirtualMachine { XCTAssertGreaterThan(spinning.energy, 0.1) }
         XCTAssertLessThan(idle.cpu, 5)
         XCTAssertGreaterThan(spinning.memory, 0)
+    }
+
+    static var inVirtualMachine: Bool {
+        var on: Int32 = 0, size = MemoryLayout<Int32>.size
+        return sysctlbyname("kern.hv_vmm_present", &on, &size, nil, 0) == 0 && on == 1
     }
 
     /// The connections are found on the first reads, and from the third every process with one has a rate.
