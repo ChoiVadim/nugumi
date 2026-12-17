@@ -1,5 +1,6 @@
 import AppKit
 import IOKit.pwr_mgt
+import SwiftUI
 import WebKit
 
 /// One loaded page of a web gizmo: the live page of an edge or background
@@ -67,6 +68,8 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
     var onClose: (() -> Void)?
     /// Bridge calls waiting on the person (a screen area, the capsule).
     var interacting = 0
+    /// The page's own buttons for its window's bar (`gizmate.bar`), kept for a window not open yet.
+    var barItems: [WindowBarItem] = [] { didSet { panel?.barItems = barItems } }
     /// Bridge calls in flight, and when the last one started or ended: the
     /// snapshot waits for a page that has stopped asking (an llm answer).
     var pendingCalls = 0 { didSet { lastActivity = Date() } }
@@ -147,11 +150,18 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
         origin.x = min(max(origin.x, visible.minX + 8), visible.maxX - size.width - 8)
         origin.y = min(max(origin.y, visible.minY + 8), visible.maxY - size.height - 8)
         panel.surface = NSRect(origin: origin, size: size)
+        adopt(panel)
         panel.onCancel = { [weak self] in self?.close() }
         panel.makeKeyAndOrderFront(nil)
         panel.arrive()
         self.panel = panel
         closeOnClickElsewhere()
+    }
+
+    /// A new window takes the page's bar buttons, and tells the page when one is pressed.
+    private func adopt(_ panel: WebGizmoPanel) {
+        panel.barItems = barItems
+        panel.onBarItem = { [weak self] index in self?.emit("bar", ["index": index]) }
     }
 
     /// Every window a ring press opens closes the same way: a click anywhere
@@ -229,6 +239,7 @@ final class WebGizmoInstance: NSObject, WKNavigationDelegate, WKScriptMessageHan
             panel.onCancel = key != nil ? nil : mode == .run ? { [weak self] in self?.close() } : { [weak panel] in panel?.orderOut(nil) }
             panel.delegate = self
             InvisibilityState.apply(to: panel)
+            adopt(panel)
             self.panel = panel
         }
         guard let panel else { return }
@@ -594,13 +605,23 @@ final class WebGizmoPanel: NSPanel {
     static let cornerRadius: CGFloat = 24
     private(set) var barHeight: CGFloat = 0
     var hasBar: Bool { barHeight > 0 }
-    private weak var bar: WebGizmoWindowBar?
+    private let barModel = WindowBarModel()
     /// Pinned, it stays when the person clicks elsewhere; ✕, Esc and ⌘W still close it.
-    var pinned = false { didSet { bar?.refresh() } }
+    var pinned: Bool {
+        get { barModel.pinned }
+        set { barModel.pinned = newValue }
+    }
+    /// The page's own buttons, before the pin (`gizmate.bar`); a press calls `onBarItem` with its index.
+    var barItems: [WindowBarItem] {
+        get { barModel.items }
+        set { barModel.items = newValue }
+    }
+    var onBarItem: ((Int) -> Void)?
     /// Room for the glass's shadow, an open edge panel's (`EdgeDockController.install`). None
     /// without Liquid Glass, where the window draws the shadow itself.
     let margin: CGFloat
     private weak var host: NSView?
+    private weak var page: NSView?
     private var pointerMonitors: [Any] = []
     /// `show({clickThrough: true})`: every click goes to what is under the window.
     var passesClicks = false { didSet { followPointer() } }
@@ -624,9 +645,7 @@ final class WebGizmoPanel: NSPanel {
         isReleasedWhenClosed = false
         appearance = NSAppearance(named: .darkAqua)
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        // The page has the keyboard from the moment it shows: ⌘C in a thumbnail or a result works
-        // without a click into it first. Keys it leaves alone (Esc) still reach the window.
-        initialFirstResponder = content
+        page = content
         guard glass else {
             content.frame = NSRect(origin: .zero, size: size)
             content.autoresizingMask = [.width, .height]
@@ -644,11 +663,10 @@ final class WebGizmoPanel: NSPanel {
         content.autoresizingMask = [.width, .height]
         host.contentView.addSubview(content)
         if let title, barHeight > 0 {
-            let bar = WebGizmoWindowBar(title: title, panel: self)
+            let bar = WebGizmoWindowBar(title: title, panel: self, model: barModel)
             bar.frame = NSRect(x: 0, y: size.height - barHeight, width: size.width, height: barHeight)
             bar.autoresizingMask = [.width, .minYMargin]
             host.contentView.addSubview(bar)
-            self.bar = bar
         }
         let root = DockContentView(frame: NSRect(origin: .zero, size: frame.size))
         root.addSubview(host)
@@ -739,6 +757,15 @@ final class WebGizmoPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
 
+    /// The page has the keyboard from the moment it shows: ⌘C in a thumbnail or a result works without a
+    /// click into it first, and keys it leaves alone (Esc) still reach the window. Made first responder
+    /// here, not as `initialFirstResponder`: arriving through the key view loop, WebKit focused the page's
+    /// first field (Explain's follow-up), and ⌘C went to the field.
+    override func becomeKey() {
+        super.becomeKey()
+        if firstResponder === self, let page { makeFirstResponder(page) }
+    }
+
     override func cancelOperation(_ sender: Any?) { onCancel?() }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -749,110 +776,95 @@ final class WebGizmoPanel: NSPanel {
 }
 
 /// The bar on the glass of every window a ring press opens, laid out as a macOS
-/// panel's: close on the leading side, the tool's name in the middle, a pin on
-/// the trailing side. Pressing the bar anywhere else moves the window.
+/// panel's: close on the leading side, the tool's name in the middle, the page's
+/// own buttons and a pin on the trailing side. Pressing the bar anywhere else moves the window.
 final class WebGizmoWindowBar: NSView {
-    private weak var panel: WebGizmoPanel?
-    private let pin = GlassBarButton()
-
-    init(title: String, panel: WebGizmoPanel) {
-        self.panel = panel
+    init(title: String, panel: WebGizmoPanel, model: WindowBarModel) {
         super.init(frame: .zero)
-        let close = GlassBarButton()
-        close.show("xmark", tip: "Close (⌘W)")
-        close.target = self
-        close.action = #selector(closeWindow)
-        pin.target = self
-        pin.action = #selector(togglePin)
+        let close = FirstMouseHostingView(rootView: GlassBarButton(symbol: "xmark", help: "Close (⌘W)") { [weak panel] in panel?.onCancel?() })
+        let trailing = FirstMouseHostingView(rootView: WindowBarTrailing(model: model,
+            onItem: { [weak panel] index in panel?.onBarItem?(index) },
+            onPin: { [weak panel] in panel?.pinned.toggle() }))
         let label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: 11, weight: .medium)
         label.textColor = .secondaryLabelColor
         label.lineBreakMode = .byTruncatingTail
-        for view in [close, label, pin] {
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        for view in [close, label, trailing] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
-        // 12pt off the glass's top and sides, the page's own gutter: each button's centre is the corner's.
-        let side = GlassBarButton.size
+        // Centred on the bar, until the page's buttons crowd it: then it gives way rather than overlap them.
+        let centered = label.centerXAnchor.constraint(equalTo: centerXAnchor)
+        centered.priority = .defaultHigh
+        // 12pt off the glass's top and sides, the page's own gutter: each corner button's centre is the corner's.
         NSLayoutConstraint.activate([
             close.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
             close.topAnchor.constraint(equalTo: topAnchor, constant: 12),
-            close.widthAnchor.constraint(equalToConstant: side), close.heightAnchor.constraint(equalToConstant: side),
-            pin.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
-            pin.topAnchor.constraint(equalTo: topAnchor, constant: 12),
-            pin.widthAnchor.constraint(equalToConstant: side), pin.heightAnchor.constraint(equalToConstant: side),
-            label.centerXAnchor.constraint(equalTo: centerXAnchor),
+            trailing.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            trailing.topAnchor.constraint(equalTo: topAnchor, constant: 12),
+            centered,
             label.centerYAnchor.constraint(equalTo: close.centerYAnchor),
             label.leadingAnchor.constraint(greaterThanOrEqualTo: close.trailingAnchor, constant: 8),
-            label.trailingAnchor.constraint(lessThanOrEqualTo: pin.leadingAnchor, constant: -8),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: trailing.leadingAnchor, constant: -8),
         ])
-        refresh()
     }
 
     required init?(coder: NSCoder) { nil }
-
-    func refresh() {
-        let pinned = panel?.pinned ?? false
-        pin.show(pinned ? "pin.fill" : "pin", tip: pinned ? "Pinned: stays open until you close it" : "Pin: keep open when you click elsewhere",
-                 on: pinned)
-    }
-
-    @objc private func closeWindow() { panel?.onCancel?() }
-    @objc private func togglePin() { panel?.pinned.toggle() }
 
     override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// A round button on the glass, drawn as an edge's are: bare at rest in the secondary ink, a faint disc
-/// under the pointer, and when it is on (pinned) the quiet fill with its icon at full ink. No accent:
-/// that is the page's one thing (DESIGN.md §9, §12; `DockPick`).
-private final class GlassBarButton: NSButton {
-    static let size: CGFloat = 24
-    private var hovering = false { didSet { restyle() } }
-    private var on = false { didSet { restyle() } }
-    private var hover: NSTrackingArea?
+/// What a window's bar shows besides ✕ and the name.
+final class WindowBarModel: ObservableObject {
+    @Published var pinned = false
+    @Published var items: [WindowBarItem] = []
+}
 
-    init() {
-        super.init(frame: .zero)
-        isBordered = false
-        imagePosition = .imageOnly
-        // A press keeps the keyboard on the page.
-        refusesFirstResponder = true
-        restyle()
-    }
+struct WindowBarItem: Equatable {
+    let symbol: String
+    let title: String
+}
 
-    required init?(coder: NSCoder) { nil }
+private struct WindowBarTrailing: View {
+    @ObservedObject var model: WindowBarModel
+    let onItem: (Int) -> Void
+    let onPin: () -> Void
 
-    func show(_ symbol: String, tip: String, on: Bool = false) {
-        image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)?
-            .withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
-        toolTip = tip
-        self.on = on
-    }
-
-    private func restyle() {
-        contentTintColor = on || hovering ? .labelColor : .secondaryLabelColor
-        needsDisplay = true
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        if on || hovering {
-            NSColor.labelColor.withAlphaComponent(on ? 0.18 : 0.08).setFill()
-            NSBezierPath(ovalIn: bounds).fill()
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Array(model.items.enumerated()), id: \.offset) { index, item in
+                GlassBarButton(symbol: item.symbol, help: item.title) { onItem(index) }
+            }
+            GlassBarButton(symbol: model.pinned ? "pin.fill" : "pin",
+                           help: model.pinned ? "Pinned: stays open until you close it" : "Pin: keep open when you click elsewhere",
+                           on: model.pinned, action: onPin)
         }
-        super.draw(dirtyRect)
     }
+}
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let hover { removeTrackingArea(hover) }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
-        addTrackingArea(area)
-        hover = area
+/// A round button on the glass, drawn as the edges' are (`DockRoundTabs`, `DockOrbs`): bare at rest in
+/// the secondary ink, a faint disc under the pointer, and when it is on (pinned) the quiet fill with its
+/// icon at full ink. No accent: that is the page's one thing (DESIGN.md §9, §12).
+private struct GlassBarButton: View {
+    let symbol: String
+    let help: String
+    var on = false
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(on || hovering ? FlowTheme.ink : FlowTheme.inkSecondary)
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(on ? DockPick.fill : hovering ? DockPick.hover : .clear))
+                .contentShape(Circle())
+        }
+        .plainButton()
+        .onHover { hovering = $0 }
+        .help(help)
     }
-
-    override func mouseEntered(with event: NSEvent) { hovering = true }
-    override func mouseExited(with event: NSEvent) { hovering = false }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

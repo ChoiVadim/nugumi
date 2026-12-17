@@ -774,7 +774,10 @@ thing side by side read as two apps.
   stays, unlike an edge's, because nothing else closes, pins or moves it: 36pt
   on the glass, ✕ and pin 24pt round buttons 12pt off the corners (concentric
   with them), the name 11pt medium between, drawn as §9 says (bare, 8% on
-  hover, the 18% quiet fill when pinned, never the accent). It arrives fading
+  hover, the 18% quiet fill when pinned, never the accent), in SwiftUI as the
+  edges' are: an `NSButton` there drew a hover of its own. A page's own buttons
+  (`gizmate.bar`: `ui.answer`'s Copy and Replace) sit before the pin, never in
+  a row under the bar. It arrives fading
   in as it settles 8pt (0.24 s) and leaves drifting back as it fades (0.16 s),
   by the glass's layer. A bar of round discs beside it, as a side edge's, was
   the other proposal: heavy beside a 240pt thumbnail at the pointer.

@@ -460,6 +460,7 @@ enum WebGizmoAssets {
       catch (e) { say('warn', 'localStorage: ' + e) }
 
       const listeners = {};
+      let barPress = [], barHeard = false;
       const sub = (event, fn) => { (listeners[event] ||= []).push(fn); post('subscribe', { event }) };
 
       // Markdown a model writes, as HTML: headings, emphasis, code, lists, quotes, links.
@@ -529,6 +530,12 @@ enum WebGizmoAssets {
         annotate: (marks, options = {}) => post('annotate', { marks: marks || [], ...options }),
         markup: (path) => post('markup', { path: String(path) }),
         show: (options = {}) => post('show', options),
+        // A ring window's own buttons go in Gizmate's bar beside the pin; false where there is no bar.
+        bar: (items = []) => {
+          barPress = items.map((item) => item.onClick);
+          if (!barHeard) { barHeard = true; sub('bar', ({ index }) => barPress[index]?.()) }
+          return post('bar', { items: items.map(({ symbol, title }) => ({ symbol, title })) });
+        },
         hide: () => post('hide'),
         dragWindow: () => post('dragWindow'),
         live: {
@@ -911,6 +918,14 @@ enum WebGizmoAssets {
           let put;
           if (replace) { put = el('button', 'g-icon', icons.insert); put.title = 'Replace'; tools.append(put) }
           head.append(title, tools);
+          // A ring window's bar already has the name and a row of buttons: Copy and Replace go there, beside the pin,
+          // not in a row of their own under it (Vadim, 2026-12-17).
+          if (window.gizmate.mode === 'run') {
+            head.hidden = true;
+            gizmate.bar([{ symbol: 'doc.on.doc', title: 'Copy', onClick: () => copy.click() },
+              ...(put ? [{ symbol: 'arrow.down.to.line', title: 'Replace', onClick: () => put.click() }] : [])])
+              .then((inBar) => { if (!inBar) { head.hidden = false; fit() } }).catch(() => { head.hidden = false });
+          }
           const body = el('div', 'g-body');
           root.append(head, body);
           let field;
@@ -1343,6 +1358,7 @@ enum WebGizmoAssets {
     .g-tools { display: flex; gap: 2px; }
     .g-icon { background: transparent; box-shadow: none; padding: 5px; min-height: 0; border-radius: 7px; color: var(--label-2); display: grid; place-items: center; }
     .g-icon:hover { background: var(--fill); color: var(--label); }
+    .g-head[hidden] + .g-body { padding-top: 12px; }
     .g-body { padding: 2px 14px 12px; font-size: 13px; line-height: 18px; user-select: text; -webkit-user-select: text; }
     .g-body > :last-child { margin-bottom: 0; }
     .g-foot { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--separator); color: var(--label-3); }
@@ -1661,6 +1677,9 @@ enum WebGizmoAssets {
         // clickThrough: true passes clicks to what is under it; glass: false draws only the page, for a transparent overlay;
         // private: true keeps it out of screen sharing, recordings and screenshots, so only the person sees it.
         // It is on every Space. show() again with a place moves it
+    bar([{symbol, title, onClick}]): Promise<boolean>   // a ring window's own buttons (Copy, Save) in Gizmate's bar, before
+        // the pin, drawn as the bar's: never a row of them under it. false where there is no bar (an edge, a preview):
+        // show them in the page then. Call again to change them; ⌘C and the like stay the page's keydown
     openWindow(page, {name?, ...show's options}?): Promise<name>   // another window of this gizmo: page is an .html in its folder
         // ('note.html?id=3'), with every gizmate call; again with the same name moves it. A sticky per note, a cover per screen.
         // It keeps no localStorage (the main page does: send it what it needs). gizmate.window is its name, null on the main page

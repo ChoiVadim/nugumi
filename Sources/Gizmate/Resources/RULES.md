@@ -58,6 +58,8 @@ in CLAUDE.md.
   bar (✕, name, pin) lies on that glass, the buttons round and 12pt off the
   corners, drawn as the edges' buttons are: bare, a faint disc on hover, the
   quiet fill when pinned, no accent (2026-12-17).
+- A ring window's own buttons (Copy, Replace) sit in that bar beside the pin
+  (`gizmate.bar`), never in a row of their own under it (2026-12-17).
 - One look everywhere. A panel with sections uses the kit's `.rail` and the
   darker area after it, never a rail of its own (DESIGN.md 19; 2026-12-15).
 - That area runs to the glass with no inset, as ChatGPT's window, and only its

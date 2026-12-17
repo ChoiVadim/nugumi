@@ -630,6 +630,14 @@ final class WebGizmoBridge: NSObject, WKScriptMessageHandlerWithReply {
         case "ocr":
             return try await Self.recognizeText(in: Self.url(string("path"), in: instance.gizmo))
 
+        case "bar":
+            // Only a ring press's window has the bar; anywhere else the page keeps its own buttons.
+            guard instance.mode == .run else { return false }
+            instance.barItems = (a["items"] as? [[String: Any]] ?? []).map {
+                WindowBarItem(symbol: $0["symbol"] as? String ?? "circle", title: $0["title"] as? String ?? "")
+            }
+            return true
+
         case "show":
             // A preview renders off screen; a window of its own would land on the person's screen with no way to close it.
             guard acts("show a window") else { return true }
