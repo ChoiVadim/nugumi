@@ -15,19 +15,27 @@ import SwiftUI
 struct DockRoundTabs: View {
     let items: [DockItem]
     @ObservedObject var selection: DockPick
+    var onMove: ([String]) -> Void = { _ in }
     let onPick: (String) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Buttons dragged up and down the column into a new order (`DockReorder`).
+    @StateObject private var drag = DockDrag()
+    private let pitch = DockGeometry.topTabSize + DockGeometry.topTabSpacing
 
     var body: some View {
-        let index = items.firstIndex { $0.id == selection.id } ?? 0
+        let index = drag.arranged(items).firstIndex { $0.id == selection.id } ?? 0
         let size = DockGeometry.topTabSize
+        // Carried with its button, or stepping aside with it.
         let plate = RoundedRectangle(cornerRadius: DockGeometry.topTabRadius, style: .continuous)
             .frame(width: size, height: size)
-            .offset(y: CGFloat(index) * (size + DockGeometry.topTabSpacing))
+            .offset(y: CGFloat(index) * pitch + drag.offset(selection.id, in: items, pitch: pitch))
         ZStack(alignment: .top) {
             // Cut out where the fill is, so the open tool's glyph is drawn once and a hover fill never
             // stacks under it. A mask draws nothing and leaves every button clickable.
-            column { item in RoundTab(item: item) { onPick(item.id) } }
+            column { item in
+                RoundTab(item: item) { if !drag.swallowsClick { onPick(item.id) } }
+                    .simultaneousGesture(drag.gesture(item.id, items: items, pitch: pitch, axis: .vertical, onMove: onMove))
+            }
                 .mask(alignment: .top) {
                     ZStack(alignment: .top) { Rectangle(); plate.blendMode(.destinationOut) }.compositingGroup()
                 }
@@ -42,8 +50,9 @@ struct DockRoundTabs: View {
 
     private func column<Cell: View>(_ cell: @escaping (DockItem) -> Cell) -> some View {
         VStack(spacing: DockGeometry.topTabSpacing) {
-            ForEach(items, id: \.id) { item in
+            ForEach(drag.arranged(items), id: \.id) { item in
                 cell(item).frame(width: DockGeometry.topTabSize, height: DockGeometry.topTabSize)
+                    .offset(y: drag.offset(item.id, in: items, pitch: pitch))
             }
         }
     }

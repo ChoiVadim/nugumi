@@ -31,6 +31,10 @@ in CLAUDE.md.
 - A tool that takes files takes them every way the Mac hands them over: dropped
   on the panel (`ui.dropTarget`) or on its edge tab, pasted with ⌘V (a `paste`
   listener and `clipboard.read`), and Choose File… (2026-12-15).
+- An edge's buttons (the side orbs and tabs, the top panel's column) are
+  dragged along their column into a new order, as a messenger's sidebar: the
+  others step aside, and the drop writes the edge's order to `layout.json`
+  (2026-12-17).
 - Keys are matched by `event.code` (`KeyV`), never by the letter in
   `event.key`: the person may type in a Russian or Korean layout, where ⌘V
   arrives as "м".

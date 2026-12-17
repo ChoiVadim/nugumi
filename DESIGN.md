@@ -460,6 +460,13 @@ the page. Content wider than its panel is a layout bug, never a scroll.
   rather than replacing it: a press that never moves stays a press, and a pull
   that ends back inside the tab firing both costs nothing, since `transition`
   refuses a state it is already in.
+- **A button is dragged along its column into a new order.** As a messenger's
+  sidebar (Vadim, 2026-12-17): the carried button follows the pointer, the
+  others step aside, and the drop writes the edge's order to `layout.json`,
+  as the Edges figure's rails do. Every look has it (`DockReorder`): the
+  Glass orbs move their discs by layer transform and swap frames on the drop
+  (§9), the SwiftUI columns by offset. The press that ends a drag is not a
+  click.
 - **The open tab is the way out.** Clicking the active tab again closes the
   panel, on the sides and on the notch's round buttons, and Escape closes any
   dock. The grab bar on the inner edge (`DockDragHandle`, drag toward the bezel

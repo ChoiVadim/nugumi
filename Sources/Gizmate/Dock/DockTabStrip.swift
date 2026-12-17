@@ -27,7 +27,10 @@ struct DockTabStrip: View {
     /// app, with nothing before them to stay continuous with.)
     var inPanel: Bool = false
     var onPull: ((String) -> Void)? = nil
+    var onMove: ([String]) -> Void = { _ in }
     let onPick: (String) -> Void
+    /// Tabs dragged along the strip into a new order (`DockReorder`).
+    @StateObject private var drag = DockDrag()
 
     private var axis: Axis { edge == .top ? .horizontal : .vertical }
 
@@ -37,15 +40,19 @@ struct DockTabStrip: View {
             : AnyLayout(VStackLayout(spacing: DockGeometry.tabSpacing))
 
         layout {
-            ForEach(items, id: \.id) { item in
+            let pitch = DockGeometry.tabExtent(for: edge) + DockGeometry.tabSpacing
+            ForEach(drag.arranged(items), id: \.id) { item in
+                let shift = drag.offset(item.id, in: items, pitch: pitch)
                 DockTab(
                     item: item,
                     isActive: item.id == selection.id,
                     edge: edge,
                     showsPlate: inPanel,
-                    onPick: { onPick(item.id) },
+                    onPick: { if !drag.swallowsClick { onPick(item.id) } },
                     onPull: { (onPull ?? onPick)(item.id) }
                 )
+                .offset(x: axis == .horizontal ? shift : 0, y: axis == .vertical ? shift : 0)
+                .simultaneousGesture(drag.gesture(item.id, items: items, pitch: pitch, axis: axis, onMove: onMove))
             }
         }
         .padding(padding)

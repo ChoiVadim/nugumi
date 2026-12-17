@@ -10,15 +10,17 @@ import SwiftUI
 @MainActor
 enum DockOrbs {
     static func column(items: [DockItem], selection: DockPick, onSpring: ((String) -> Void)? = nil,
-                       onFiles: ((String, [URL]) -> Void)? = nil, onPick: @escaping (String) -> Void) -> FramedLayoutView {
+                       onFiles: ((String, [URL]) -> Void)? = nil, onMove: @escaping ([String]) -> Void = { _ in },
+                       onPick: @escaping (String) -> Void) -> FramedLayoutView {
         let column = FramedLayoutView()
+        let reorder = OrbReorder(column: column, ids: items.map(\.id), onMove: onMove)
         let size = DockGeometry.orbSize
         let length = DockGeometry.orbColumnLength(count: items.count)
         for (index, item) in items.enumerated() {
             let disc = GlassHostView(frame: NSRect(x: 0, y: 0, width: size, height: size),
                                      cornerRadius: size / 2, tintColor: nil, style: .regular,
                                      liquidGlass: true, materialAppearance: NSAppearance(named: .darkAqua))
-            let button = DropHostingView(rootView: OrbButton(item: item, selection: selection) { onPick(item.id) })
+            let button = DropHostingView(rootView: OrbButton(item: item, selection: selection, reorder: reorder) { onPick(item.id) })
             button.target = { _ in item.id }
             button.glows = true
             button.grows = disc
@@ -38,7 +40,7 @@ enum DockOrbs {
     static func flyOut(_ column: NSView, from edge: DockEdge) {
         let travel = DockGeometry.floatInset + DockGeometry.orbSize + 24
         let start = CACurrentMediaTime()
-        for (index, disc) in column.subviews.enumerated() {
+        for (index, disc) in topFirst(column).enumerated() {
             guard let layer = disc.layer else { continue }
             let begin = start + Double(index) * 0.045
             let slide = CASpringAnimation(keyPath: "transform.translation.x")
@@ -62,6 +64,11 @@ enum DockOrbs {
         }
     }
 
+    /// The discs as they stand, top first: a reorder moves them without moving them in `subviews`.
+    private static func topFirst(_ column: NSView) -> [NSView] {
+        column.subviews.sorted { $0.frame.minY > $1.frame.minY }
+    }
+
     /// Back into the bezel, the reverse of `flyOut`: last out first in,
     /// accelerating away. Held at the end, since the window is ordered out
     /// after. Returns how long the whole column takes.
@@ -70,7 +77,7 @@ enum DockOrbs {
         let travel = DockGeometry.floatInset + DockGeometry.orbSize + 24
         let start = CACurrentMediaTime()
         let stagger = 0.035, duration = 0.2
-        let discs = Array(column.subviews.reversed())
+        let discs = Array(topFirst(column).reversed())
         for (index, disc) in discs.enumerated() {
             guard let layer = disc.layer else { continue }
             let begin = start + Double(index) * stagger
@@ -233,6 +240,15 @@ final class FramedLayoutView: NSView {
         view.frame = rect
     }
 
+    /// The views placed, in the order placed.
+    var placed: [NSView] { rects.map(\.0) }
+
+    /// The same rects handed to `views` in order: a column reordered in place.
+    func reassign(_ views: [NSView]) {
+        rects = zip(views, rects.map(\.1)).map { ($0, $1) }
+        rects.forEach { $0.0.frame = $0.1 }
+    }
+
     override func resizeSubviews(withOldSize oldSize: NSSize) {
         rects.forEach { $0.0.frame = $0.1 }
     }
@@ -246,13 +262,14 @@ final class FramedLayoutView: NSView {
 private struct OrbButton: View {
     let item: DockItem
     @ObservedObject var selection: DockPick
+    let reorder: OrbReorder
     let onPick: () -> Void
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let isActive = selection.id == item.id
-        Button(action: onPick) {
+        Button { if !reorder.swallowsClick { onPick() } } label: {
             Image(nsImage: item.icon.image(pointSize: 15))
                 .resizable()
                 .renderingMode(item.icon.isTemplate ? .template : .original)
@@ -273,6 +290,91 @@ private struct OrbButton: View {
         }
         .plainButton()
         .onHover { hovering = $0 }
+        // The window's space: the disc moves by its layer, its view stays where it was placed.
+        .simultaneousGesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
+            .onChanged { reorder.drag(item.id, down: $0.translation.height) }
+            .onEnded { _ in reorder.drop() })
         .help(item.title)
+    }
+}
+
+/// The orbs dragged into a new order (`DockReorder`). Each disc is its own glass, so it moves by its
+/// layer's transform, never its frame (DESIGN.md §9); the drop hands the discs their new slots'
+/// frames and clears the transforms in the same frame, so nothing jumps.
+@MainActor
+final class OrbReorder {
+    private weak var column: FramedLayoutView?
+    private var ids: [String]
+    private let onMove: ([String]) -> Void
+    private let pitch = DockGeometry.orbSize + DockGeometry.orbSpacing
+    private var from: Int?
+    private var to = 0
+    private var travel: CGFloat = 0
+    private var endedAt = Date.distantPast
+
+    init(column: FramedLayoutView, ids: [String], onMove: @escaping ([String]) -> Void) {
+        self.column = column
+        self.ids = ids
+        self.onMove = onMove
+    }
+
+    var swallowsClick: Bool { from != nil || -endedAt.timeIntervalSinceNow < DockReorder.clickAfterDrop }
+
+    /// `down` in SwiftUI's sense; AppKit's y grows upward.
+    func drag(_ id: String, down: CGFloat) {
+        guard ids.count > 1, let discs = column?.placed else { return }
+        if from == nil {
+            guard let start = ids.firstIndex(of: id) else { return }
+            (from, to) = (start, start)
+        }
+        guard let from else { return }
+        travel = DockReorder.clamp(down, from: from, count: ids.count, pitch: pitch)
+        slide(discs[from], to: -travel, animated: false)
+        let next = DockReorder.target(from: from, travel: travel, pitch: pitch, count: ids.count)
+        guard next != to else { return }
+        to = next
+        for (index, disc) in discs.enumerated() where index != from {
+            slide(disc, to: -DockReorder.shift(index, from: from, to: next) * pitch, animated: true)
+        }
+    }
+
+    func drop() {
+        guard let from, let column else { return }
+        self.from = nil
+        endedAt = Date()
+        let discs = column.placed
+        guard to != from else { return slide(discs[from], to: 0, animated: true) }
+        // Every disc but the carried one already stands on its new slot.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        discs.forEach { $0.layer?.removeAnimation(forKey: "reorder"); $0.layer?.transform = CATransform3DIdentity }
+        column.reassign(DockReorder.moved(discs, from: from, to: to))
+        CATransaction.commit()
+        // The carried one settles from where it was let go, measured from its new slot.
+        slide(discs[from], to: 0, animated: true, from: CGFloat(to - from) * pitch - travel)
+        ids = DockReorder.moved(ids, from: from, to: to)
+        onMove(ids)
+    }
+
+    /// `from` when the disc's frame just changed, so what is on screen is no longer the place to start.
+    private func slide(_ disc: NSView, to y: CGFloat, animated: Bool, from start: CGFloat? = nil) {
+        guard let layer = disc.layer else { return }
+        let target = CATransform3DMakeTranslation(0, y, 0)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if animated {
+            let move = CASpringAnimation(keyPath: "transform")
+            move.fromValue = NSValue(caTransform3D: start.map { CATransform3DMakeTranslation(0, $0, 0) }
+                ?? layer.presentation()?.transform ?? layer.transform)
+            move.toValue = NSValue(caTransform3D: target)
+            move.stiffness = 320
+            move.damping = 28
+            move.duration = move.settlingDuration
+            layer.add(move, forKey: "reorder")
+        } else {
+            layer.removeAnimation(forKey: "reorder")
+        }
+        layer.transform = target
+        CATransaction.commit()
     }
 }

@@ -494,6 +494,16 @@ final class EdgeDockController {
         item.receiveFiles?(urls.map(\.path))
     }
 
+    /// Buttons dragged into a new order: layout.json takes it, as when the Edges page's rail is
+    /// reordered. The buttons on screen already stand that way, so nothing is rebuilt, and a switch
+    /// to another tool keeps them (`builtFaces`).
+    private func reorder(_ ids: [String]) {
+        var layout = WebGizmos.shared.layout
+        layout.setIDs(ids.map { String($0.dropFirst("web.".count)) }, on: edge)
+        WebGizmos.shared.updateLayout(layout)
+        if !builtFaces.isEmpty { builtFaces = Face.of(dockItems()) }
+    }
+
     /// A tool opened by a file held over its button: the same switch a click makes.
     private func springOpen(_ id: String) {
         transition(to: .expanded(itemID: id))
@@ -559,7 +569,8 @@ final class EdgeDockController {
                                                      screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
             let orbs = DockOrbs.column(items: items, selection: DockPick(nil),
                                        onSpring: { [weak self] id in self?.springOpen(id) },
-                                       onFiles: { [weak self] id, urls in self?.deliver(urls, to: id) }) { [weak self] id in
+                                       onFiles: { [weak self] id, urls in self?.deliver(urls, to: id) },
+                                       onMove: { [weak self] in self?.reorder($0) }) { [weak self] id in
                 self?.transition(to: .expanded(itemID: id))
             }
             install(view: orbs, isTabStrip: true)
@@ -577,7 +588,8 @@ final class EdgeDockController {
                 DockTabStrip(
                     items: items,
                     selection: DockPick(nil),
-                    edge: edge
+                    edge: edge,
+                    onMove: { [weak self] in self?.reorder($0) }
                 ) { [weak self] id in
                     self?.transition(to: .expanded(itemID: id))
                 },
@@ -761,7 +773,8 @@ final class EdgeDockController {
                 inPanel: true,
                 onPull: { [weak self] id in
                     self?.transition(to: .expanded(itemID: id))
-                }
+                },
+                onMove: { [weak self] in self?.reorder($0) }
             ) { [weak self] id in
                 guard let self else { return }
                 self.transition(to: Self.stateAfterTabClick(id, in: self.state))
@@ -837,7 +850,8 @@ final class EdgeDockController {
                 guard let self, case .expanded(let open) = self.state, open != id else { return }
                 self.springOpen(id)
             },
-            onFiles: { [weak self] id, urls in self?.deliver(urls, to: id) }
+            onFiles: { [weak self] id, urls in self?.deliver(urls, to: id) },
+            onMove: { [weak self] in self?.reorder($0) }
         ) { [weak self] id in
             guard let self else { return }
             self.transition(to: Self.stateAfterTabClick(id, in: self.state))
@@ -854,7 +868,8 @@ final class EdgeDockController {
     /// the same glass. One tool alone needs no button for itself.
     private func topBody(_ resident: NSView, items: [DockItem], active: DockItem) -> NSView {
         guard items.count > 1 else { return resident }
-        let rail = hostingView(DockRoundTabs(items: items, selection: selection) { [weak self] id in
+        let rail = hostingView(DockRoundTabs(items: items, selection: selection,
+                                             onMove: { [weak self] in self?.reorder($0) }) { [weak self] id in
             guard let self else { return }
             self.transition(to: Self.stateAfterTabClick(id, in: self.state))
         })
@@ -1001,7 +1016,9 @@ final class EdgeDockController {
         let host = DropHostingView(rootView: view)
         host.translatesAutoresizingMaskIntoConstraints = false
         let edge = edge
-        host.target = { [weak host] point in
+        host.target = { [weak host, weak self] point in
+            // As the strip stands now: its tabs may have been dragged into another order since it was built.
+            let items = self?.dockItems() ?? items
             guard let host, !items.isEmpty else { return nil }
             let extent = DockGeometry.tabExtent(for: edge), spacing = DockGeometry.tabSpacing
             let total = CGFloat(items.count) * extent + CGFloat(items.count - 1) * spacing
