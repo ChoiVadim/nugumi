@@ -58,8 +58,10 @@ in CLAUDE.md.
   bar (✕, name, pin) lies on that glass, the buttons round and 12pt off the
   corners, drawn as the edges' buttons are: bare, a faint disc on hover, the
   quiet fill when pinned, no accent (2026-12-17).
-- A window with an answer (Explain, Reply, Summarize, Capture) is 360pt wide,
-  a side edge's page, not wider (2026-12-17).
+- A window with an answer (Explain, Reply, Summarize, Capture) is a side
+  edge's width, 360, and at least half its height: its glass grows with the
+  answer from 257 to the edge's 514, then the answer scrolls, the follow-up
+  field always at the foot (2026-12-17).
 - A ring window's own buttons (Copy, Replace) sit in that bar beside the pin
   (`gizmate.bar`), never in a row of their own under it (2026-12-17).
 - A field for a message, a question or a follow-up is the kit's `.input-bar`:

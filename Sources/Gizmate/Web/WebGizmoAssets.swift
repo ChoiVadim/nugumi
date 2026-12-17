@@ -926,6 +926,9 @@ enum WebGizmoAssets {
           const { label = '', loading = 'Thinking', run, followUp, replace = false, empty } = options;
           let text = '', busy = false, source = '';
           document.body.classList.add('g-answer-page');
+          // A ring window is a side edge's width, at least half its height and at most all of it (Vadim, 2026-12-17):
+          // the follow-up field stays at its foot and a longer answer scrolls above it.
+          if (window.gizmate.mode === 'run') document.body.classList.add('g-answer-window');
           const root = el('div', 'g-answer');
           const head = el('div', 'g-head');
           const title = el('span', 'g-label', '');
@@ -1386,6 +1389,10 @@ enum WebGizmoAssets {
     .g-body { padding: 2px 14px 12px; font-size: 13px; line-height: 18px; user-select: text; -webkit-user-select: text; }
     .g-body > :last-child { margin-bottom: 0; }
     .g-foot { padding: 0 12px 12px; }
+    /* A side edge's glass is 514 tall; the bar takes 36 of a ring window's: the page is 221 (half the glass) to 478.
+       In px, not vh: ui.fit measures the page, and a height in vh would hold the window at whatever it is. */
+    .g-answer-window .g-answer { min-height: 221px; max-height: 478px; }
+    .g-answer-window .g-body { flex: 1; min-height: 0; overflow: auto; }
     /* A field that holds its own buttons (Vadim, 2026-12-17, after ChatGPT's): a 36px capsule on a faint fill, the
        text in it, tools inside at its start bare until pointed at or .on (the edges' quiet fill), and the send
        button inside at its end, a white disc with a dark arrow. 24px buttons 6px in: concentric with the capsule.
