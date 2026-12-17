@@ -83,6 +83,9 @@ in CLAUDE.md.
 - Colour comes from the theme. What is coloured is `--accent`, the person's
   own from System Settings, which follows a change live. Never a colour of your
   own in its place, Graphite's grey included (DESIGN.md 3; 2026-12-15).
+- A picture of a tool shown to people (a README, a page, a post) puts its
+  glass over a colourful gradient, as a wallpaper is, so the Liquid Glass shows.
+  Never over a flat colour (2026-12-17).
 
 ## Building
 
