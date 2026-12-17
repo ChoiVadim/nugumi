@@ -9,19 +9,18 @@
   .a > :last-child { margin-bottom: 0; }
   .empty div { margin-top: 4px; }
   .composer { padding: 0 12px 12px; }
-  .composer .row { gap: 8px; align-items: flex-end; }
   #pinned { margin-bottom: 8px; }
-  #field { resize: none; min-height: 28px; max-height: 120px; padding: 6px 12px; border-radius: var(--concentric); }
+  #field { max-height: 120px; }
 </style>
 <div class="top"><button class="plain" id="new" title="New chat" hidden><span data-symbol="square.and.pencil"></span></button></div>
 <div class="log" id="log"></div>
 <div class="composer">
   <div class="subheadline secondary" id="pinned" hidden>Screen pinned. Draw on it, then send.</div>
-  <div class="row">
-    <button class="circle" id="camera" title="Send a screenshot with each question"><span data-symbol="camera"></span></button>
-    <button class="circle" id="pencil" title="Pin the screen and draw on it"><span data-symbol="pencil.tip"></span></button>
-    <textarea class="grow" id="field" rows="1" placeholder="Ask Gizmate"></textarea>
-    <button class="circle on accent" id="send" title="Send"><span data-symbol="arrow.up"></span></button>
+  <div class="input-bar">
+    <button id="camera" title="Send a screenshot with each question"><span data-symbol="camera"></span></button>
+    <button id="pencil" title="Pin the screen and draw on it"><span data-symbol="pencil.tip"></span></button>
+    <textarea id="field" rows="1" placeholder="Ask Gizmate"></textarea>
+    <button class="send" id="send" title="Send"><span data-symbol="arrow.up"></span></button>
   </div>
 </div>
 <script>

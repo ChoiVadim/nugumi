@@ -60,6 +60,9 @@ in CLAUDE.md.
   quiet fill when pinned, no accent (2026-12-17).
 - A ring window's own buttons (Copy, Replace) sit in that bar beside the pin
   (`gizmate.bar`), never in a row of their own under it (2026-12-17).
+- A field for a message, a question or a follow-up is the kit's `.input-bar`:
+  its icons inside the capsule, the send disc at its end, never buttons beside
+  it (DESIGN.md 20; 2026-12-17).
 - One look everywhere. A panel with sections uses the kit's `.rail` and the
   darker area after it, never a rail of its own (DESIGN.md 19; 2026-12-15).
 - That area runs to the glass with no inset, as ChatGPT's window, and only its

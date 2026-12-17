@@ -219,6 +219,10 @@ enum WebGizmoAssets {
        `.selected`. Leave its sizes, gaps, fills and that area to the kit. The
        page sets `body { padding: 0 }`, lays the rail and its content side by
        side, and gives the content its 12px gutter itself.
+    20. A field the person writes a message, a question or a follow-up in is
+       an `.input-bar`: a capsule holding its tools (attach, screenshot) at its
+       start and the send button, a white disc, at its end. Never a button
+       beside the field (Vadim, 2026-12-17).
 
     ## Variables
 
@@ -282,6 +286,14 @@ enum WebGizmoAssets {
     <input placeholder="Search"> <input type="search"> <textarea></textarea>
     <div class="segmented"><button class="selected">Day</button><button>Week</button></div>  <!-- the selection slides to whichever segment you mark .selected -->
     <progress value="0.6"></progress>
+
+    <!-- A field that holds its own buttons, for a message, a question or a follow-up: a capsule, its tools inside at
+         the start (.on when set), the text, and the send disc inside at the end. Never a button beside the field -->
+    <div class="input-bar">
+      <button title="Attach a screenshot"><span data-symbol="camera"></span></button>
+      <textarea rows="1" placeholder="Ask Gizmate"></textarea>
+      <button class="send" title="Send"><span data-symbol="arrow.up"></span></button>
+    </div>
 
     <!-- A form: a label and its field a line; .wide takes the whole line (the buttons) -->
     <div class="form">
@@ -666,6 +678,13 @@ enum WebGizmoAssets {
                           text: el.dataset.dragText ?? null, image: el.dataset.dragImage ?? null });
       });
 
+      // A press on an .input-bar's own padding puts the caret in its field, as a click anywhere in a text field does.
+      document.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || !e.target.classList || !e.target.classList.contains('input-bar')) return;
+        e.preventDefault();
+        e.target.querySelector('input, textarea')?.focus();
+      });
+
       // A desktop window moves by its empty space (the page itself, its padding) or by any element
       // with data-move, like a widget; controls, text and the rest stay the page's own.
       if (window.gizmate.places.includes('desktop') && window.gizmate.mode === 'live') {
@@ -928,11 +947,12 @@ enum WebGizmoAssets {
           }
           const body = el('div', 'g-body');
           root.append(head, body);
-          let field;
+          let field, send;
           if (followUp) {
-            const foot = el('div', 'g-foot', icons.pencil);
+            const foot = el('div', 'g-foot'), bar = el('div', 'input-bar');
             field = el('input'); field.placeholder = 'Revise or ask a follow-up';
-            foot.append(field); root.append(foot);
+            send = el('button', 'send', '<span data-symbol="arrow.up"></span>'); send.title = 'Send';
+            bar.append(field, send); foot.append(bar); root.append(foot);
           }
           document.body.append(root);
           const show = (value, final) => {
@@ -959,12 +979,16 @@ enum WebGizmoAssets {
               e.preventDefault(); copy.click();
             }
           });
-          if (field) field.addEventListener('keydown', (e) => {
-            if (e.key !== 'Enter' || e.isComposing || busy || !field.value.trim() || !text) return;
+          const revise = () => {
+            if (busy || !field.value.trim() || !text) return;
             const instruction = field.value.trim(); field.value = '';
             const previous = text;
             go((onText) => followUp(instruction, previous, onText), 'Revising');
-          });
+          };
+          if (field) {
+            field.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) revise() });
+            send.onclick = revise;
+          }
           if (empty) { body.innerHTML = ''; const n = el('div', 'secondary'); n.textContent = empty; body.append(n); fit(); return { root } }
           go(run, loading);
           return { root, get text() { return text } };
@@ -1361,8 +1385,23 @@ enum WebGizmoAssets {
     .g-head[hidden] + .g-body { padding-top: 12px; }
     .g-body { padding: 2px 14px 12px; font-size: 13px; line-height: 18px; user-select: text; -webkit-user-select: text; }
     .g-body > :last-child { margin-bottom: 0; }
-    .g-foot { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--separator); color: var(--label-3); }
-    .g-foot input { flex: 1; background: transparent; box-shadow: none; padding: 2px 0; }
+    .g-foot { padding: 0 12px 12px; }
+    /* A field that holds its own buttons (Vadim, 2026-12-17, after ChatGPT's): a 36px capsule on a faint fill, the
+       text in it, tools inside at its start bare until pointed at or .on (the edges' quiet fill), and the send
+       button inside at its end, a white disc with a dark arrow. 24px buttons 6px in: concentric with the capsule.
+       Focus rings the capsule, not the text inside it. */
+    :where(.input-bar) { display: flex; align-items: flex-end; gap: 2px; min-height: 36px; padding: 6px; border-radius: 18px;
+      background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); cursor: text; }
+    :where(.input-bar:focus-within) { box-shadow: inset 0 0 0 1px rgba(255,255,255,.24); }
+    :where(.input-bar > input, .input-bar > textarea) { flex: 1; min-width: 0; min-height: 24px; padding: 4px 6px; resize: none;
+      background: transparent; box-shadow: none; border-radius: 0; outline: none; }
+    :where(.input-bar > button) { flex: none; width: 24px; height: 24px; min-height: 0; padding: 0; border-radius: 50%;
+      -webkit-mask-box-image: none; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+      color: var(--label-2); display: grid; place-items: center; cursor: default; }
+    :where(.input-bar > button:hover) { background: rgba(255,255,255,.08); color: var(--label); }
+    :where(.input-bar > button.on) { background: rgba(255,255,255,.18); color: var(--label); }
+    :where(.input-bar > button.send) { background: var(--on); color: var(--on-label); }
+    :where(.input-bar > button.send:disabled) { background: rgba(255,255,255,.12); color: var(--label-3); }
     .g-shimmer { color: var(--label-3); animation: g-pulse 1.2s ease-in-out infinite; }
     :where(*) { scrollbar-width: none; }
     ::-webkit-scrollbar { display: none; }

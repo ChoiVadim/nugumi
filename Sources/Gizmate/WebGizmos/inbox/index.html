@@ -80,8 +80,7 @@
   .msg .sending { opacity: .7; }
 
   .composer { padding: 0 12px 12px; }
-  .composer .row { gap: 8px; align-items: flex-end; }
-  #field { resize: none; min-height: 28px; max-height: 160px; padding: 6px 12px; border-radius: var(--concentric); }
+  #field { max-height: 160px; }
   #status { margin-bottom: 8px; }
   .gate .sources { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
   .gate .sources button { display: flex; gap: 6px; align-items: center; }
@@ -105,11 +104,11 @@
 <div class="composer" id="composer" hidden>
   <div class="subheadline error" id="status" hidden></div>
   <div id="attached" hidden></div>
-  <div class="row">
-    <button class="circle" id="attach" title="Attach files"><span data-symbol="paperclip"></span></button>
-    <button class="circle" id="draft" title="Draft a reply. Anything typed here guides it."><span data-symbol="sparkles"></span></button>
-    <textarea class="grow" id="field" rows="1"></textarea>
-    <button class="circle on accent" id="send" title="Send"><span data-symbol="arrow.up"></span></button>
+  <div class="input-bar">
+    <button id="attach" title="Attach files"><span data-symbol="paperclip"></span></button>
+    <button id="draft" title="Draft a reply. Anything typed here guides it."><span data-symbol="sparkles"></span></button>
+    <textarea id="field" rows="1"></textarea>
+    <button class="send" id="send" title="Send"><span data-symbol="arrow.up"></span></button>
   </div>
 </div>
 </div>
