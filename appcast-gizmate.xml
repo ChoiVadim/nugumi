@@ -70,5 +70,16 @@
                 type="application/octet-stream"
                 sparkle:edSignature="zFEIQ+y/WusP66TzPV4e1bnZD2UXU3DppY0JQIfbSpoeISGFYQugGGE4LOHHJNcMXidBW/fO9cMqTFVAES3lCw==" length="179687492" />
         </item>
+        <item>
+            <title>Version 0.4.0</title>
+            <pubDate>Thu, 17 Dec 2026 05:45:25 +0000</pubDate>
+            <sparkle:version>6</sparkle:version>
+            <sparkle:shortVersionString>0.4.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure
+                url="https://github.com/ChoiVadim/nugumi/releases/download/gizmate-v0.4.0/Gizmate-0.4.0.dmg"
+                type="application/octet-stream"
+                sparkle:edSignature="yQCU9B5iorvUIn2Az3ZoqkrFTwNcr0WjYI4SLAxlyXXySVbAS5ehlbbq59codtGcYY7fC0DTQigACycOTo76Dg==" length="39745221" />
+        </item>
     </channel>
 </rss>
