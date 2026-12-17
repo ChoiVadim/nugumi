@@ -35,6 +35,12 @@ in CLAUDE.md.
   dragged along their column into a new order, as a messenger's sidebar: the
   others step aside, and the drop writes the edge's order to `layout.json`
   (2026-12-17).
+- A screenshot opens as a small thumbnail at the pointer, as Shottr's: ⌘C
+  copies it, ⌘S saves it in the folder macOS keeps screenshots in, and Pin
+  leaves the picture alone over every window. Nothing is copied or saved
+  until asked (2026-12-17).
+- A window's shortcuts work the moment it shows, with no click into it first
+  (2026-12-17).
 - Keys are matched by `event.code` (`KeyV`), never by the letter in
   `event.key`: the person may type in a Russian or Korean layout, where ⌘V
   arrives as "м".

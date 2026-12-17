@@ -601,6 +601,9 @@ final class WebGizmoPanel: NSPanel {
         isReleasedWhenClosed = false
         appearance = NSAppearance(named: .darkAqua)
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        // The page has the keyboard from the moment it shows: ⌘C in a thumbnail or a result works
+        // without a click into it first. Keys it leaves alone (Esc) still reach the window.
+        initialFirstResponder = content
         guard glass else {
             hasShadow = false
             content.frame = NSRect(origin: .zero, size: size)
