@@ -197,13 +197,17 @@ xattr -cr "$APP_DIR"
 # the builder's machine resolves them through .build and never notices, so this
 # check stands in for the other Mac nobody here can test on. 0.1.0 shipped a
 # fatalError-on-launch because it did not exist.
-test -f "$RESOURCES_DIR/Gizmate_Gizmate.bundle/logo.png" ||
+# A universal build (xcbuild) lays the bundle out as Contents/Resources, a host
+# build flat; Bundle.url(forResource:) reads both, so the checks take either.
+APP_RESOURCES="$RESOURCES_DIR/Gizmate_Gizmate.bundle"
+[ -d "$APP_RESOURCES/Contents/Resources" ] && APP_RESOURCES="$APP_RESOURCES/Contents/Resources"
+test -f "$APP_RESOURCES/logo.png" ||
     { echo "app resource bundle is not where GizmateResources.bundle looks" >&2; exit 1; }
 # --exclude: GizmateResources.swift names it in the comment explaining the ban.
 grep -rq --exclude=GizmateResources.swift "Bundle\.module" "$ROOT/Sources/Gizmate" &&
     { echo "Sources/Gizmate uses Bundle.module, which cannot resolve in a shipped .app" >&2; exit 1; }
 # The shipped gizmos, folders kept whole, where WebGizmoLibrary.bundled looks.
-test -f "$RESOURCES_DIR/Gizmate_Gizmate.bundle/WebGizmos/explain/index.html" ||
+test -f "$APP_RESOURCES/WebGizmos/explain/index.html" ||
     { echo "the shipped gizmo library is not inside the app resource bundle" >&2; exit 1; }
 
 # Notarize and staple the .app *before* it is dropped into the DMG. That way
